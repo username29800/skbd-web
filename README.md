@@ -5,11 +5,12 @@
 | 입력단 (single-file client) | `public/index.html` (`node build.js`로 `client/` + `shared/` 를 인라인) | 브라우저에서 열기 (`file://` 도 가능, settings → server 에 주소 입력) |
 | 출력단 (node.js 서버, 의존성 없음) | `server.js` | `npm start` → `http://localhost:8080` |
 | 출력 화면 (software output end) | `display/display.html` | `http://localhost:8080/display` |
-| 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링) | |
+| LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
+| 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·PNG) | |
 
 ```
 npm start          # build + server (PORT, SB_DATA 환경변수)
-npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이스/마이그레이션/복구 검증)
+npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이스/마이그레이션/복구 검증) + MCP 종단 테스트
 ```
 
 ## 데이터 모델
@@ -47,3 +48,31 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 - **기존 세그먼트에 그리기/지우기**: 세그먼트가 선택돼 있으면 `NEW` + `MRG`/`SUB`, 아니면 새 세그먼트로 그리고 지우기는 겹치는 세그먼트마다 `NEW` + `SUB`.
 - **플립**은 출력단의 임시 버퍼(마지막 커밋)를 화면에 올리고, 입력단의 메뉴/점 버퍼/선택 상태를 오버레이로 같이 보여줍니다(화면 없는 입력단용). 탐색기에서 플립하면 해당 시점 미리보기.
 - 탐색기 진입 시 커밋되지 않은 변경은 먼저 커밋합니다.
+
+## LLM 연동 (MCP)
+
+`mcp/server.js`는 출력단 HTTP API의 클라이언트로 동작하는 MCP 서버입니다(stdio, JSON-RPC, 의존성 없음).
+LLM이 그린 획도 패드와 같은 히스토리(`NEW`/`MRG`/`SUB`…)에 커밋되므로 패드·디스플레이·탐색기에서 그대로 보입니다.
+
+```
+npm start                                              # 출력단 서버 먼저
+claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js   # Claude Code에 등록 (SB_URL 기본값 http://localhost:8080)
+```
+
+Claude Desktop 등 다른 MCP 클라이언트는 설정 파일에 `{"command": "node", "args": ["<경로>/mcp/server.js"], "env": {"SB_URL": "http://localhost:8080"}}` 형태로 등록합니다.
+
+| tool | 내용 |
+|---|---|
+| `sboard_render` | 캔버스를 PNG로 반환. 좌표 격자(캔버스 좌표 라벨), `boxes`로 세그먼트 번호 표시, `cursor`로 과거 시점 |
+| `sboard_get_state` / `sboard_list_canvases` / `sboard_create_canvas` | 상태·목록·생성 |
+| `sboard_draw` | 폴리라인 획 → 서버 없이 래스터화해서 `NEW` (+ `merge_into` 시 `MRG`). `inner_radius`로 di-radial |
+| `sboard_draw_lines` | src × dst 직선 |
+| `sboard_erase` | 지우개 경로 → 겹치는 세그먼트마다 `NEW` + `SUB` |
+| `sboard_segment` | delete / move / resize / duplicate / merge / subtract (`#n` 번호로도 지정 가능) |
+| `sboard_history` / `sboard_undo` | 히스토리 읽기, 커서 이동(분기 없음) |
+| `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내) |
+
+- 캔버스를 생략하면 디스플레이에 떠 있는 캔버스(없으면 최신)를 씁니다. 마이그레이션된 캔버스는 이어진 캔버스로 따라갑니다.
+- 사람이 패드에서 동시에 커밋해 버전이 어긋나면(409) 최신 상태를 다시 읽어 최대 3번 재시도합니다.
+- 서버의 `GET /api/canvases/<id>/render.png?grid=100&boxes=1&max=1568&cursor=N` 은 MCP 없이도 쓸 수 있습니다.
+- 아직 없는 것: 텍스트·그래프 배치(현재 브라우저 canvas에 의존), 스니펫.

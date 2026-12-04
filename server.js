@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const core = require('./shared/core.js');
+const raster = require('./shared/raster.js');
 const { SBError, STATUS, COMPACT_STEPS } = core;
 
 const ROOT = __dirname;
@@ -375,7 +376,7 @@ route('GET', /^\/$/, (req, res) => {
   serveFile(res, fs.existsSync(built) ? built : path.join(ROOT, 'client', 'index.src.html'), 'text/html; charset=utf-8');
 });
 route('GET', /^\/display\/?$/, (req, res) => serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8'));
-route('GET', /^\/shared\/(core|ui)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
 route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, front: { seq: front.seq, canvasId: front.canvasId } }));
 route('GET', /^\/api\/settings$/, (req, res) => send(res, 200, settings));
@@ -414,6 +415,27 @@ route('POST', /^\/api\/canvases\/([^/]+)\/migrate$/, (req, res, m) => {
   // manual "continue on a new canvas" from the latest state
   const c = getCanvas(decodeURIComponent(m[1]));
   send(res, 200, modelPayload(c.migrate(c.model.cursor)));
+});
+/**
+ * PNG of a canvas state (for LLM tools and previews).
+ *   ?cursor=N (default: current)  &max=1568 (longest edge, px)  &grid=100 (canvas px, 0 = off)  &boxes=1 (numbered segment boxes)
+ */
+route('GET', /^\/api\/canvases\/([^/]+)\/render\.png$/, (req, res, m) => {
+  const c = getCanvas(decodeURIComponent(m[1])), mm = c.model;
+  const q = new URL(req.url, 'http://x').searchParams;
+  const cursor = q.has('cursor') ? Math.max(0, Math.min(mm.length, parseInt(q.get('cursor'), 10) || 0)) : mm.cursor;
+  const state = mm.stateAt(cursor);
+  c.materializeState(state);
+  const ink = raster.composeState(core, state, mm.width, mm.height, sid => c.getRaster(sid), null);
+  const max = Math.max(64, Math.min(core.LIMITS.MAX_DIM, parseInt(q.get('max'), 10) || 1568));
+  const scale = Math.min(1, max / Math.max(mm.width, mm.height));
+  const boxes = q.get('boxes') === '1' ? state.order.map((id, k) => Object.assign({ n: k + 1 }, state.segs[id])) : [];
+  const img = raster.annotate(raster.scaleRaster(ink, scale), { scale, grid: Math.max(0, parseInt(q.get('grid'), 10) || 0), boxes });
+  res.setHeader('X-SB-Version', String(mm.version));
+  res.setHeader('X-SB-Cursor', String(cursor));
+  res.setHeader('X-SB-Scale', String(scale));
+  res.setHeader('Access-Control-Expose-Headers', 'X-SB-Version, X-SB-Cursor, X-SB-Scale');
+  send(res, 200, raster.encodePNG(img, b => zlib.deflateSync(b, { level: 6 })), 'image/png');
 });
 route('GET', /^\/api\/canvases\/([^/]+)\/src\/([^/]+)$/, (req, res, m) => {
   const c = getCanvas(decodeURIComponent(m[1]));

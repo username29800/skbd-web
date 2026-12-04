@@ -1,0 +1,160 @@
+// End-to-end test of the MCP server: node test/mcp.test.js
+// Starts the output server on a temp data dir, drives mcp/server.js over stdio like an MCP client would.
+'use strict';
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const zlib = require('zlib');
+const assert = require('assert');
+const readline = require('readline');
+
+const PORT = 19000 + Math.floor(Math.random() * 1000);
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-mcp-'));
+const BASE = `http://127.0.0.1:${PORT}`;
+const OUT = process.env.SB_TEST_OUT; // optional dir to keep rendered PNGs
+
+/** Minimal PNG reader for 8-bit RGBA, filter 0 (what render.png writes). */
+function readPNG(buf) {
+  assert.deepStrictEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  let o = 8, w, h; const idat = [];
+  while (o < buf.length) {
+    const len = buf.readUInt32BE(o), type = buf.toString('ascii', o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); }
+    if (type === 'IDAT') idat.push(d);
+    o += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), px = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) raw.copy(px, y * w * 4, y * (w * 4 + 1) + 1, (y + 1) * (w * 4 + 1));
+  return { w, h, at: (x, y) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)] };
+}
+
+async function main() {
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA }), stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise(r => setTimeout(r, 600));
+  const mcp = spawn(process.execPath, [path.join(__dirname, '..', 'mcp', 'server.js')], {
+    env: Object.assign({}, process.env, { SB_URL: BASE }), stdio: ['pipe', 'pipe', process.env.VERBOSE ? 'inherit' : 'ignore'],
+  });
+  const pending = new Map(); let nextId = 1;
+  readline.createInterface({ input: mcp.stdout }).on('line', l => {
+    const m = JSON.parse(l); const p = pending.get(m.id); if (p) { pending.delete(m.id); p(m); }
+  });
+  const rpc = (method, params) => new Promise(res => { const id = nextId++; pending.set(id, res); mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+  const call = async (name, args) => (await rpc('tools/call', { name, arguments: args || {} })).result;
+  const txt = r => r.content.filter(c => c.type === 'text').map(c => c.text).join('\n');
+  const render = async (args) => {
+    const r = await call('sboard_render', Object.assign({ grid: 0 }, args));
+    assert.ok(!r.isError, txt(r));
+    const img = r.content.find(c => c.type === 'image');
+    const buf = Buffer.from(img.data, 'base64');
+    if (OUT) fs.writeFileSync(path.join(OUT, `render-${nextId}.png`), buf);
+    return readPNG(buf);
+  };
+
+  try {
+    // handshake
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    assert.strictEqual(init.result.protocolVersion, '2025-06-18');
+    assert.ok(init.result.capabilities.tools);
+    mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    const list = await rpc('tools/list', {});
+    const names = list.result.tools.map(t => t.name);
+    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo']) assert.ok(names.includes(n), n);
+    for (const t of list.result.tools) assert.strictEqual(t.inputSchema.type, 'object');
+    assert.strictEqual((await rpc('nope', {})).error.code, -32601);
+
+    // no canvas yet -> tool error, not a crash
+    let r = await call('sboard_get_state');
+    assert.ok(r.isError && /create_canvas/.test(txt(r)));
+
+    r = await call('sboard_create_canvas', { id: 'llm', width: 400, height: 300 });
+    assert.ok(!r.isError, txt(r));
+
+    // draw a solid red horizontal bar, default canvas = the one on the display
+    r = await call('sboard_draw', { strokes: [[[50, 100], [350, 100]]], radius: 10, color: 'red' });
+    assert.ok(!r.isError, txt(r));
+    let img = await render();
+    assert.strictEqual(img.w, 400);
+    assert.deepStrictEqual(img.at(200, 100), [224, 49, 49, 255]);
+    assert.deepStrictEqual(img.at(200, 130), [255, 255, 255, 255]);
+    assert.deepStrictEqual(img.at(200, 115), [255, 255, 255, 255]); // just outside radius 10 (+aa)
+
+    // hollow (di-radial) pen: centre stays empty, ring is inked
+    r = await call('sboard_draw', { strokes: [[[200, 220]]], radius: 30, inner_radius: 20, color: '#1971c2' });
+    assert.ok(!r.isError, txt(r));
+    img = await render();
+    assert.deepStrictEqual(img.at(200, 220), [255, 255, 255, 255]);
+    assert.deepStrictEqual(img.at(225, 220), [25, 113, 194, 255]);
+
+    // lines: 2 src x 2 dst
+    r = await call('sboard_draw_lines', { src: [[20, 20], [20, 60]], dst: [[380, 20]], radius: 1 });
+    assert.ok(!r.isError, txt(r));
+
+    let st = txt(await call('sboard_get_state', { canvas: 'llm' }));
+    assert.match(st, /segments \(bottom to top, 3\)/);
+
+    // erase through the middle of the bar: cut from the intersecting segment only
+    r = await call('sboard_erase', { strokes: [[[200, 80], [200, 120]]], radius: 6 });
+    assert.ok(!r.isError, txt(r));
+    img = await render();
+    assert.deepStrictEqual(img.at(200, 100), [255, 255, 255, 255]);
+    assert.deepStrictEqual(img.at(150, 100), [224, 49, 49, 255]);
+
+    // segment ops by #n, then merge
+    r = await call('sboard_segment', { op: 'move', segment: '#1', x: 40, y: 140 });
+    assert.ok(!r.isError, txt(r));
+    img = await render();
+    // bar's box started at y=88 (100 - r 10 - 2), so its centre line is now at 140 + 12
+    assert.deepStrictEqual(img.at(150, 152), [224, 49, 49, 255]);
+    assert.deepStrictEqual(img.at(150, 100), [255, 255, 255, 255]);
+    r = await call('sboard_segment', { op: 'merge', segment: '#1', others: ['#2'] });
+    assert.ok(!r.isError, txt(r));
+    st = txt(await call('sboard_get_state'));
+    assert.match(st, /segments \(bottom to top, 2\)/);
+
+    // bad input comes back as a tool error
+    r = await call('sboard_draw', { strokes: [[[1, 2, 3]]] });
+    assert.ok(r.isError && /strokes\[0\]\[0\]/.test(txt(r)), txt(r));
+    r = await call('sboard_draw', { strokes: [[[1, 2]]], color: 'chartreuse-ish' });
+    assert.ok(r.isError && /bad color/.test(txt(r)));
+    r = await call('sboard_segment', { op: 'delete', segment: 'zzz' });
+    assert.ok(r.isError && /not found/.test(txt(r)));
+
+    // undo / redo / history
+    const hist = txt(await call('sboard_history'));
+    assert.match(hist, /\+MRG:/);
+    r = await call('sboard_undo', { steps: -2 });
+    assert.ok(!r.isError && /cursor 7 -> 5/.test(txt(r)), txt(r));
+    st = txt(await call('sboard_get_state'));
+    assert.match(st, /2 undone change\(s\)/);
+    r = await call('sboard_undo', { steps: 1 });
+    assert.match(txt(r), /cursor 5 -> 6/);
+    // drawing now discards the remaining redo entry (no branching)
+    await call('sboard_draw', { strokes: [[[10, 290]]], radius: 3 });
+    st = txt(await call('sboard_get_state'));
+    assert.match(st, /cursor 7\/7/);
+
+    // a human commit in between -> version conflict is retried transparently
+    const cvp = await (await fetch(`${BASE}/api/canvases/llm`)).json();
+    await fetch(`${BASE}/api/canvases/llm/commit`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: cvp.version, keep: cvp.history.length, entries: [], cursor: cvp.history.length }) });
+    r = await call('sboard_draw', { strokes: [[[390, 290]]], radius: 3 });
+    assert.ok(!r.isError, txt(r));
+
+    // render with grid + boxes and scaling
+    r = await call('sboard_render', { boxes: true, max_size: 200 });
+    assert.match(txt(r), /scaled by 0\.500/);
+    assert.match(txt(r), /#1 s/);
+    img = readPNG(Buffer.from(r.content[0].data, 'base64'));
+    assert.strictEqual(img.w, 200); assert.strictEqual(img.h, 150);
+    if (OUT) fs.writeFileSync(path.join(OUT, 'render-annotated.png'), Buffer.from(r.content[0].data, 'base64'));
+
+    console.log('all mcp tests passed');
+  } finally {
+    mcp.stdin.end(); mcp.kill(); srv.kill();
+    fs.rmSync(DATA, { recursive: true, force: true });
+  }
+}
+main().catch(e => { console.error(e); process.exit(1); });
