@@ -1,0 +1,820 @@
+/* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
+(function () {
+  'use strict';
+  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc;
+  const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
+  const statusEl = document.getElementById('status');
+
+  /* ---------------- config ---------------- */
+  const CFG_KEY = 'sboard.cfg', STASH_KEY = 'sboard.stash';
+  const DEFAULT_CFG = {
+    server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
+    mode: 'integrated', syncSec: 15, color: '#111111',
+    brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
+    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null,
+  };
+  function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  const cfg = Object.assign({}, DEFAULT_CFG, lsGet(CFG_KEY) || {});
+  const saveCfg = () => lsSet(CFG_KEY, cfg);
+
+  /* ---------------- state ---------------- */
+  const S = {
+    model: null, canvasId: null, syncedLen: 0, syncedCursor: 0, online: false, pendingBlobs: new Map(),
+    tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
+    explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null,
+    calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
+    snippet: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
+  };
+  let cache = null;
+  function newCache(canvasId) {
+    cache = new UI.SourceCache({
+      fetchBytes: id => apiBin(`/api/canvases/${encodeURIComponent(canvasId)}/src/${id}`),
+      recipe: id => S.model && S.model.recipes.get(id),
+    });
+    cache.onLoad = schedule;
+  }
+
+  /* ---------------- server api ---------------- */
+  async function api(method, p, body) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p, {
+      method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
+    return d;
+  }
+  async function apiBin(p) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+
+  /* ---------------- serialized task queue (keeps entry order stable) ---------------- */
+  let queue = Promise.resolve();
+  function enqueue(fn) {
+    queue = queue.then(() => { S.busy = true; schedule(); return fn(); })
+      .catch(e => { console.error(e); toast(e.message || String(e)); })
+      .finally(() => { S.busy = false; schedule(); });
+    return queue;
+  }
+  function toast(t) { S.toast = t; S.toastAt = Date.now(); schedule(); }
+
+  /* ---------------- model / sync ---------------- */
+  const hasPending = () => S.model && (S.model.length !== S.syncedLen || S.model.cursor !== S.syncedCursor);
+  const pendingCount = () => S.model ? S.model.length - S.syncedLen : 0;
+  function loadPayload(p) {
+    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; }
+    S.model = new core.CanvasModel(p);
+    S.model.allSources();
+    S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor;
+    S.pendingBlobs = new Map(); S.lastSync = Date.now();
+    if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
+    cfg.lastCanvas = p.id; saveCfg();
+    pruneSel(); schedule();
+  }
+  function localModel() {
+    S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
+    S.canvasId = 'local'; S.syncedLen = 0; S.syncedCursor = 0; newCache('local');
+  }
+  async function connect() {
+    try {
+      const list = await api('GET', '/api/canvases');
+      S.online = true;
+      const live = list.filter(c => !c.migratedTo);
+      let id = live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
+      let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
+      // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
+      const localLines = [];
+      if (S.canvasId === 'local' && S.model) for (let t = 0; t < S.model.cursor; t++) localLines.push(wireLine(S.model.entryAt(t)));
+      loadPayload(p);
+      if (localLines.length && !applyLocal(localLines.map(core.parseEntry), true)) toast('offline changes could not be applied to ' + p.id);
+      restoreStash();
+      toast(`connected · ${S.canvasId}`);
+    } catch (e) {
+      S.online = false;
+      if (!S.model) localModel();
+      toast('offline (' + e.message + ') — working locally');
+    }
+    schedule();
+  }
+  /** Entry as sent to the server: NEW rasters not yet on the server are inlined. */
+  function wireLine(e) {
+    if (e.op === 'NEW' && e.params[4].startsWith('src:')) {
+      const id = e.params[4].slice(4), b = S.pendingBlobs.get(id) || (S.canvasId === 'local' && cache.bytes.get(id));
+      if (b) { const p = e.params.slice(); p[4] = 'b64:' + core.b64encode(b); return core.formatEntry(Object.assign({}, e, { params: p })); }
+    }
+    return core.formatEntry(e);
+  }
+  function localTruncate(t) {
+    const m = S.model;
+    if (t >= m.backup.length) m.truncate(t);
+    else { m.backup.length = t; m.history.length = 0; m.invalidateFrom(t); m.cursor = Math.min(m.cursor, t); }
+    S.syncedLen = Math.min(S.syncedLen, t);
+  }
+  /** Validate + append entries to the local timeline (the input-side temp buffer). */
+  function applyLocal(entries, quiet) {
+    if (S.explorer) { toast('history explorer is read-only'); return false; }
+    if (!entries.length) return true;
+    const m = S.model;
+    try {
+      core.validateEntries(m.current(), entries, {
+        recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
+      });
+    } catch (e) { if (!quiet) toast('rejected: ' + e.message); return false; }
+    if (m.cursor < m.length) localTruncate(m.cursor);
+    for (const e of entries) m.append(e, true);
+    m.cursor = m.length;
+    pruneSel(); schedule();
+    return true;
+  }
+  async function commit(quiet) {
+    if (!S.online) { stash(); toast('offline — changes kept in the temp buffer'); return false; }
+    if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
+    const m = S.model;
+    const lines = [];
+    for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
+    if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast('nothing to commit'); return true; }
+    try {
+      const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, {
+        version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }),
+      });
+      const moved = p.id !== S.canvasId;
+      loadPayload(p); S.trail = []; lsSet(STASH_KEY, null);
+      toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
+      return true;
+    } catch (e) {
+      if (e.status === 409) { await rebasePending(); toast('server changed — pending changes rebased, commit again'); }
+      else { stash(); toast('commit failed: ' + e.message); }
+      return false;
+    }
+  }
+  /** Replays local pending entries on top of the server's current model. */
+  async function rebasePending(payload) {
+    const m = S.model, pend = [];
+    for (let t = S.syncedLen; t < m.length; t++) pend.push(core.parseEntry(core.formatEntry(m.entryAt(t))));
+    const blobs = S.pendingBlobs;
+    let p = payload || await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
+    if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
+    loadPayload(p); S.pendingBlobs = blobs;
+    let dropped = 0;
+    for (const e of pend) if (!applyLocal([e], true)) dropped++;
+    if (dropped) toast(`${dropped} pending change(s) no longer apply and were dropped`);
+  }
+  async function sync(manual) {
+    if (!S.online || S.canvasId === 'local') { await connect(); return; }
+    let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
+    if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
+    S.lastSync = Date.now();
+    if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
+    if (p.id === S.canvasId && p.version === S.model.version) { if (manual) toast('up to date'); return; }
+    if (hasPending()) await rebasePending(p); else loadPayload(p);
+    if (manual) toast(`synced · v${S.model.version}`);
+  }
+  async function flip(extraUi) {
+    if (!S.online || S.canvasId === 'local') { toast('flip needs the output server'); return; }
+    const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
+    if (S.explorer) body.previewCursor = S.explorer.cursor;
+    await api('POST', '/api/flip', body);
+    toast(S.explorer ? `flipped preview ${S.explorer.cursor}/${S.model.length}` : 'flipped');
+  }
+  function stash() {
+    const m = S.model; if (!m) return;
+    const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
+    if (!lines.length) return;
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines })) toast('temp buffer too large for local storage');
+  }
+  function restoreStash() {
+    const st = lsGet(STASH_KEY);
+    if (!st || st.canvasId !== S.canvasId) return;
+    if (st.version === S.model.version && st.keep === S.syncedLen) {
+      if (applyLocal(st.lines.map(core.parseEntry), true)) toast(`restored ${st.lines.length} uncommitted change(s)`);
+    }
+    lsSet(STASH_KEY, null);
+  }
+
+  /* ---------------- helpers ---------------- */
+  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : S.model.current();
+  function pruneSel() { if (!S.model) return; const s = curState(); S.sel = S.sel.filter(id => s.segs[id]); }
+  const primary = () => { const s = curState(); return S.sel.find(id => s.segs[id]) || null; };
+  const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
+  /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
+  function hitSegment(st, x, y) {
+    const tol = 6;
+    for (let k = st.order.length - 1; k >= 0; k--) {
+      const g = st.segs[st.order[k]];
+      if (x < g.x - tol || y < g.y - tol || x >= g.x + g.w + tol || y >= g.y + g.h + tol) continue;
+      const r = cache.rasters.get(g.src);
+      if (!r) continue;
+      for (let dy = -tol; dy <= tol; dy += 2) for (let dx = -tol; dx <= tol; dx += 2) {
+        const px = Math.round(x - g.x + dx), py = Math.round(y - g.y + dy);
+        if (px >= 0 && py >= 0 && px < g.w && py < g.h && r.data[(py * g.w + px) * 4 + 3] > 16) return st.order[k];
+      }
+    }
+    return core.segmentAt(st, x, y);
+  }
+
+  async function newEntry(id, x, y, r, bytes) {
+    bytes = bytes || await UI.encodeRaster(r);
+    const sid = core.sourceIdForBlob(bytes);
+    cache.putBytes(sid, bytes); if (r) cache.putRaster(sid, r);
+    const hd = core.blobHeader(bytes);
+    return core.makeEntry(id, 'NEW', [x, y, hd.w, hd.h, 'b64:' + core.b64encode(bytes)]);
+  }
+  function bboxOf(polys, r) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const pl of polys) for (const p of pl) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const W = S.model.width, H = S.model.height;
+    x0 = Math.max(0, Math.floor(x0 - r - 2)); y0 = Math.max(0, Math.floor(y0 - r - 2));
+    x1 = Math.min(W, Math.ceil(x1 + r + 2)); y1 = Math.min(H, Math.ceil(y1 + r + 2));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  function makeRaster(bb, draw) {
+    const c = document.createElement('canvas'); c.width = bb.w; c.height = bb.h;
+    const g = c.getContext('2d'); g.translate(-bb.x, -bb.y); draw(g);
+    return UI.rasterFromCanvas(c);
+  }
+  function tracePoly(g, pl, r) {
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 2 * r;
+    const single = pl.every(p => p[0] === pl[0][0] && p[1] === pl[0][1]);
+    g.beginPath();
+    if (single) { g.arc(pl[0][0], pl[0][1], r, 0, Math.PI * 2); g.fill(); return; }
+    pl.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+    g.stroke();
+  }
+  /** di-radial: pixels whose distance to the path lies in [rIn, rOut]; mono-radial when rIn = 0. */
+  function shape(g, polys, rOut, rIn, color) {
+    g.fillStyle = g.strokeStyle = color;
+    for (const pl of polys) tracePoly(g, pl, rOut);
+    if (rIn > 0) { g.globalCompositeOperation = 'destination-out'; for (const pl of polys) tracePoly(g, pl, rIn); g.globalCompositeOperation = 'source-over'; }
+  }
+
+  /* drawing onto an existing segment = NEW + MRG ; erasing = NEW + SUB (all recorded in history) */
+  async function inkAdd(polys, rOut, rIn, color) {
+    const bb = bboxOf(polys, rOut); if (!bb) return;
+    const r = makeRaster(bb, g => shape(g, polys, rOut, rIn, color));
+    const nid = core.randomId('s');
+    const es = [await newEntry(nid, bb.x, bb.y, r)];
+    const t = cfg.inkTarget === 'auto' ? primary() : null;
+    if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
+    if (applyLocal(es) && cfg.mode === 'separated') S.trail.push({ polys, r: Math.max(1, rOut), color });
+  }
+  async function inkErase(polys, rOut, rIn) {
+    const bb = bboxOf(polys, rOut); if (!bb) return;
+    const st = curState(), p = primary();
+    const targets = p ? [p] : core.segmentsIntersecting(st, bb);
+    if (!targets.length) { toast('nothing to erase here'); return; }
+    const r = makeRaster(bb, g => shape(g, polys, rOut, rIn, '#000'));
+    const bytes = await UI.encodeRaster(r);
+    const es = [];
+    for (const t of targets) { const nid = core.randomId('e'); es.push(await newEntry(nid, bb.x, bb.y, r, bytes), core.makeEntry(t, 'SUB', [nid])); }
+    if (applyLocal(es) && cfg.mode === 'separated') S.trail.push({ polys, r: rOut, color: 'rgba(220,53,69,0.5)' });
+  }
+  async function addFreeSegment(x, y, r, select) {
+    const nid = core.randomId('s');
+    if (applyLocal([await newEntry(nid, Math.round(x), Math.round(y), r)]) && select) S.sel = [nid];
+  }
+
+  /* ---------------- tools ---------------- */
+  const TOOLS = {
+    draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
+    select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
+    position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
+    graph: 'place graph (2 corners)', snippet: 'place snippet (tap top-left)',
+  };
+  const CONTINUOUS = { draw: 1, erase: 1, modify: 1 };
+  function setTool(t) {
+    if (S.tool === 'cont' && t !== 'cont') finishCont();
+    S.tool = t; S.points.pick = []; S.menu.length = 0; schedule();
+  }
+  function finishCont() {
+    const pts = S.points.cont.slice(); S.points.cont = [];
+    if (pts.length >= 2) enqueue(() => inkAdd([pts], cfg.lineR, 0, cfg.color));
+  }
+  function drawLines() {
+    const { src, dst } = S.points;
+    if (!src.length || !dst.length) { toast('need at least one src and one dst point'); return; }
+    const polys = []; for (const a of src) for (const b of dst) polys.push([a, b]);
+    enqueue(async () => {
+      await inkAdd(polys, cfg.lineR, 0, cfg.color);
+      toast(`${polys.length} line(s) drawn`);
+      if (cfg.autoClearLines) { S.points.src = []; S.points.dst = []; }
+    });
+  }
+  function tap(x, y) {
+    const st = curState();
+    const P = clampPt([x, y]);
+    switch (S.tool) {
+      case 'src': S.points.src.push(P); break;
+      case 'dst': S.points.dst.push(P); break;
+      case 'cont': S.points.cont.push(P); break;
+      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; break; }
+      case 'selectAdd': {
+        const id = hitSegment(st, x, y); if (!id) break;
+        const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); break;
+      }
+      case 'create': case 'graph': {
+        S.points.pick.push(P);
+        if (S.points.pick.length < 2) break;
+        const [a, b] = S.points.pick; S.points.pick = [];
+        const x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]), w = Math.max(1, Math.abs(a[0] - b[0])), h = Math.max(1, Math.abs(a[1] - b[1]));
+        if (S.tool === 'create') enqueue(() => addFreeSegment(x0, y0, core.blankRaster(w, h), true));
+        else enqueue(() => placeGraph(x0, y0, w, h));
+        break;
+      }
+      case 'resize': case 'position': case 'duplicate': {
+        const p = primary(); if (!p) { toast('select a segment first'); break; }
+        const g = st.segs[p];
+        if (S.tool === 'resize') applyLocal([core.makeEntry(p, 'RSZ', [Math.max(1, P[0] - g.x), Math.max(1, P[1] - g.y)])]);
+        else if (S.tool === 'position') applyLocal([core.makeEntry(p, 'POS', P)]);
+        else { const nid = core.randomId('s'); if (applyLocal([core.makeEntry(nid, 'DUP', [p, P[0], P[1]])])) S.sel = [nid]; }
+        break;
+      }
+      case 'text': {
+        const preset = S.textPreset; S.textPreset = null;
+        openKeyboard('text', preset || '', v => { if (v) enqueue(() => placeText(P[0], P[1], v)); });
+        break;
+      }
+      case 'snippet': {
+        if (!S.snippet) { toast('choose a snippet first'); break; }
+        const sn = S.snippet;
+        enqueue(async () => { applyLocal([await newEntry(core.randomId('s'), P[0], P[1], null, sn.bytes)]); });
+        break;
+      }
+    }
+    schedule();
+  }
+  async function placeText(x, y, text) {
+    const size = cfg.textSize, font = `${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    const m = document.createElement('canvas').getContext('2d'); m.font = font;
+    const w = Math.ceil(m.measureText(text).width) + 6, h = Math.ceil(size * 1.35);
+    const r = makeRaster({ x: 0, y: 0, w, h }, g => { g.font = font; g.fillStyle = cfg.color; g.textBaseline = 'top'; g.fillText(text, 3, size * 0.12); });
+    const nid = core.randomId('t');
+    const es = [await newEntry(nid, x, y, r)];
+    const t = cfg.inkTarget === 'auto' ? primary() : null;
+    if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
+    applyLocal(es);
+  }
+  async function placeGraph(x, y, w, h) {
+    const c = S.calc;
+    const r = makeRaster({ x: 0, y: 0, w, h }, g => Calc.renderGraph(g, w, h, { expr: c.fx, angle: c.angle, xr: c.xr, yr: c.yr, integ: c.integ, ab: c.ab, color: cfg.color === '#111111' ? '#d6336c' : cfg.color }));
+    await addFreeSegment(x, y, r, false);
+  }
+  function segOp(op) {
+    const st = curState();
+    const sel = S.sel.filter(id => st.segs[id]);
+    if (op === 'DEL') { if (!sel.length) return toast('nothing selected'); applyLocal(sel.map(id => core.makeEntry(id, 'DEL', []))); S.sel = []; }
+    else { if (sel.length < 2) return toast('select a target and at least one more segment'); applyLocal([core.makeEntry(sel[0], op, sel.slice(1))]); S.sel = [sel[0]]; }
+    S.menu.length = 0; schedule();
+  }
+  function clearCanvas() {
+    const st = curState();
+    if (!st.order.length) return toast('canvas already empty');
+    applyLocal(st.order.slice().reverse().map(id => core.makeEntry(id, 'DEL', [])));
+    toast('canvas cleared (undoable in history)');
+  }
+  function clearInput() {
+    S.points = { src: [], dst: [], cont: [], pick: [] }; S.stroke = null; S.trail = [];
+    if (pendingCount() || hasPending()) {
+      const m = S.model;
+      if (S.canvasId === 'local') { localTruncate(0); m.cursor = 0; }
+      else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); loadPayload(p); });
+      toast('discarded uncommitted changes');
+    } else toast('point buffers cleared');
+    lsSet(STASH_KEY, null);
+    schedule();
+  }
+
+  /* ---------------- history explorer ---------------- */
+  function enterExplorer() {
+    S.menu.length = 0;
+    enqueue(async () => {
+      if (hasPending() && S.online && S.canvasId !== 'local') await commit(true);
+      S.explorer = { cursor: S.model.cursor, orig: S.model.cursor };
+    });
+  }
+  function explorerMenu() {
+    const E = S.explorer, m = S.model, n = m.length;
+    const e = E.cursor > 0 ? m.entryAt(E.cursor - 1) : null;
+    const go = c => () => { E.cursor = Math.max(0, Math.min(n, c)); pruneSel(); };
+    const label = e ? `${core.formatEntry(e).split(' = ')[0]}  ${core.describeEntry(e)}` : 'base snapshot';
+    return {
+      title: `history explorer · ${E.cursor} / ${n}`, layout: 'wide', items: [
+        { label: label + (E.cursor < m.backup.length ? '  [backup]' : ''), info: true },
+        { label: '◀  undo (previous)', fn: go(E.cursor - 1) },
+        { label: '▶  redo (next)', fn: go(E.cursor + 1) },
+        { label: '⏮  oldest', fn: go(0) },
+        { label: '⏭  latest', fn: go(n) },
+        { label: '✔  set here', fn: () => { const c = E.cursor; S.explorer = null; m.cursor = c; if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(`cursor set to ${c}`); } },
+        { label: '✕  leave unchanged', fn: () => { S.explorer = null; pruneSel(); } },
+      ],
+    };
+  }
+
+  /* ---------------- keyboard (6-square two-tap) ---------------- */
+  const KB_GROUPS = { a: 'abcdef', g: 'ghijkl', m: 'mnopqr', s: 'stuvwx' };
+  const SYMS = '0123456789.,+-*/^()=!?:;\'"%|_@#&<>[]$~'.split('');
+  function openKeyboard(title, value, done) { S.kb = { title, value: value || '', level: 'root', shift: false, scroll: 0, done }; schedule(); }
+  function kbType(ch) {
+    const k = S.kb; if (!k) return;
+    k.value += k.shift ? ch.toUpperCase() : ch; k.shift = false; k.level = 'root'; k.scroll = 0; schedule();
+  }
+  function kbBack() { const k = S.kb; if (k.level !== 'root') { k.level = 'root'; k.scroll = 0; } else S.kb = null; schedule(); }
+  function kbBackspace() { S.kb.value = S.kb.value.slice(0, -1); S.kb.level = 'root'; S.kb.scroll = 0; }
+  function kbEnter() { const k = S.kb; S.kb = null; k.done(k.value); schedule(); }
+  function kbMenu() {
+    const k = S.kb, it = (label, fn, x) => Object.assign({ label, fn }, x || {});
+    const lv = l => () => { k.level = l; k.scroll = 0; };
+    let items;
+    if (k.level === 'root') items = [it('a\na–f', lv('a')), it('g\ng–l', lv('g')), it('m\nm–r', lv('m')), it('s\ns–x', lv('s')), it('y\ny z ␣ ⌫ ⏎ ⇧', lv('y')), it('0\n0–9 #+', lv('sym'))];
+    else if (k.level === 'y') items = [it(k.shift ? 'Y' : 'y', () => kbType('y')), it(k.shift ? 'Z' : 'z', () => kbType('z')), it('␣\nspace', () => kbType(' ')),
+      it('⌫\nbackspace', kbBackspace), it('⏎\nenter', kbEnter), it('⇧\nshift', () => { k.shift = !k.shift; k.level = 'root'; }, { active: k.shift })];
+    else if (k.level === 'sym') items = [it('abc', lv('root')), it('⌫', kbBackspace), it('⏎', kbEnter), it('esc', () => { S.kb = null; })].concat(SYMS.map(c => it(c, () => kbType(c))));
+    else items = KB_GROUPS[k.level].split('').map(c => it(k.shift ? c.toUpperCase() : c, () => kbType(c)));
+    return { title: `${k.title}: ${k.value}▏`, layout: 'square', items, scroll: k.scroll };
+  }
+
+  /* ---------------- menus ---------------- */
+  const it = (label, fn, x) => Object.assign({ label, fn }, x || {});
+  function openMenu(build) { S.menu.push({ build, scroll: 0 }); schedule(); }
+  function back() {
+    if (S.kb) return kbBack();
+    if (S.explorer) return;
+    S.menu.pop(); schedule();
+  }
+  function currentMenu() {
+    if (S.kb) return kbMenu();
+    if (S.explorer) return explorerMenu();
+    if (!S.menu.length) return null;
+    const top = S.menu[S.menu.length - 1];
+    return Object.assign(top.build(), { scroll: top.scroll });
+  }
+  function setScroll(v) {
+    if (S.kb) S.kb.scroll = v; else if (S.menu.length) S.menu[S.menu.length - 1].scroll = v;
+  }
+  const toolItem = (label, t) => it(label, () => setTool(t), { active: S.tool === t });
+  const pick = (title, values, get, set, f) => () => ({
+    title, layout: 'square',
+    items: [it('◀', back)].concat(values.map(v => it((f || String)(v), () => { set(v); saveCfg(); back(); }, { active: get() === v }))),
+  });
+  const COLORS = [['#111111', 'black'], ['#d6336c', 'red'], ['#1c7ed6', 'blue'], ['#2b8a3e', 'green'], ['#f08c00', 'orange'], ['#7048e8', 'violet'], ['#ffffff', 'white']];
+  const RADII = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+
+  const rootMenu = () => ({
+    title: 'menu', layout: 'square', items: [
+      it('✕\nclose', () => { S.menu.length = 0; }),
+      it('✎\ndraw', () => openMenu(drawMenu)),
+      it('╱\nline', () => openMenu(lineMenu)),
+      it('▣\nsegment', () => openMenu(segMenu)),
+      it('∑\ncalc', () => openMenu(calcMenu)),
+      it('T\ntext', () => setTool('text'), { active: S.tool === 'text' }),
+      it('⟲\nhistory', enterExplorer),
+      it('▤\ncanvas', () => openMenu(canvasMenu)),
+      it('⚙\nsettings', () => openMenu(settingsMenu)),
+    ],
+  });
+  const drawMenu = () => ({
+    title: 'draw', layout: 'square', items: [
+      it('◀', back),
+      toolItem('✎\ndraw', 'draw'), toolItem('⌫\nerase', 'erase'), toolItem('↻\nmodify', 'modify'),
+      it(`brush\nr ${cfg.brush.outer}`, () => openMenu(pick('brush outer radius', RADII, () => cfg.brush.outer, v => { cfg.brush.outer = v; cfg.brush.inner = Math.min(cfg.brush.inner, v - 1); }))),
+      it(`hollow\nr ${cfg.brush.inner}`, () => openMenu(pick('brush inner radius (0 = solid)', [0].concat(RADII.filter(r => r < cfg.brush.outer)), () => cfg.brush.inner, v => { cfg.brush.inner = v; }))),
+      it(`eraser\nr ${cfg.erase.outer}`, () => openMenu(pick('eraser outer radius', RADII, () => cfg.erase.outer, v => { cfg.erase.outer = v; cfg.erase.inner = Math.min(cfg.erase.inner, v - 1); }))),
+      it(`eraser hollow\nr ${cfg.erase.inner}`, () => openMenu(pick('eraser inner radius', [0].concat(RADII.filter(r => r < cfg.erase.outer)), () => cfg.erase.inner, v => { cfg.erase.inner = v; }))),
+      it(`modify ✕\nr ${cfg.modify.erase}`, () => openMenu(pick('modify: erase radius', RADII, () => cfg.modify.erase, v => { cfg.modify.erase = v; cfg.modify.draw = Math.min(cfg.modify.draw, v); }))),
+      it(`modify ✎\nr ${cfg.modify.draw}`, () => openMenu(pick('modify: draw radius (≤ erase radius)', RADII.filter(r => r <= cfg.modify.erase), () => cfg.modify.draw, v => { cfg.modify.draw = v; }))),
+      it(`color\n${(COLORS.find(c => c[0] === cfg.color) || [0, cfg.color])[1]}`, () => openMenu(pick('color', COLORS.map(c => c[0]), () => cfg.color, v => { cfg.color = v; }, v => COLORS.find(c => c[0] === v)[1]))),
+    ],
+  });
+  const lineMenu = () => ({
+    title: `line · src ${S.points.src.length} · dst ${S.points.dst.length} · cont ${S.points.cont.length}`, layout: 'square', items: [
+      it('◀', back),
+      toolItem('○\nsrc point', 'src'), toolItem('×\ndst point', 'dst'),
+      it(`╱\ndraw ${S.points.src.length}×${S.points.dst.length}`, () => { drawLines(); S.menu.length = 0; }),
+      it('∅\nclear buf', () => { S.points.src = []; S.points.dst = []; toast('line buffers cleared'); }),
+      it(`auto clear\n${cfg.autoClearLines ? 'on' : 'off'}`, () => { cfg.autoClearLines = !cfg.autoClearLines; saveCfg(); }, { active: cfg.autoClearLines }),
+      toolItem('⌇\ncontinuous', 'cont'),
+      it('✔\nfinish cont.', () => { finishCont(); S.menu.length = 0; }),
+      it(`line\nr ${cfg.lineR}`, () => openMenu(pick('line radius', RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
+    ],
+  });
+  const segMenu = () => ({
+    title: `segment · ${S.sel.length ? S.sel.join(', ') : 'none selected'}`, layout: 'square', items: [
+      it('◀', back),
+      toolItem('☝\nselect', 'select'), toolItem('☝+\nselect add', 'selectAdd'),
+      it('∅\nunselect', () => { S.sel = []; }),
+      toolItem('▭\ncreate', 'create'),
+      it('🗑\nremove', () => segOp('DEL')),
+      toolItem('⤡\nresize', 'resize'), toolItem('✥\nposition', 'position'), toolItem('⧉\nduplicate', 'duplicate'),
+      it('⊕\nmerge', () => segOp('MRG')), it('⊖\nsubtract', () => segOp('SUB')),
+      it('→✂\nto snippet', saveSnippet), it('✂→\nfrom snippet', () => enqueue(snippetMenu)),
+      it(`ink\n${cfg.inkTarget === 'auto' ? 'into selected' : 'always new'}`, () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
+    ],
+  });
+  function saveSnippet() {
+    const p = primary(); if (!p) return toast('select a segment first');
+    if (!S.online) return toast('snippets are stored on the output server');
+    openKeyboard('snippet name', p, name => {
+      if (!name) return;
+      enqueue(async () => {
+        const r = await cache.raster(curState().segs[p].src);
+        const bytes = await UI.encodeRaster(r);
+        await api('POST', `/api/snippets/${encodeURIComponent(name)}`, { b64: core.b64encode(bytes) });
+        toast(`snippet "${name}" saved`);
+      });
+    });
+  }
+  async function snippetMenu() {
+    const list = await api('GET', '/api/snippets');
+    openMenu(() => ({
+      title: 'load snippet', layout: 'wide', items: [it('◀  back', back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})`, () => enqueue(async () => {
+        S.snippet = { name: s.name, bytes: await apiBin(`/api/snippets/${encodeURIComponent(s.name)}`) };
+        setTool('snippet');
+      })))).concat(list.length ? [] : [it('no snippets yet', null, { info: true })]),
+    }));
+  }
+  function calcEval() {
+    const c = S.calc;
+    try { const v = Calc.evaluate(Calc.parse(c.expr || '0'), { angle: c.angle, vars: { ans: parseFloat(c.result) || 0 } }); c.result = Calc.fmt(v); }
+    catch (e) { c.result = 'error: ' + e.message; }
+  }
+  const calcMenu = () => ({
+    title: 'calculator', layout: 'wide', items: [
+      it('◀  back', back),
+      it(`expr:  ${S.calc.expr || '…'}`, () => openKeyboard('expr', S.calc.expr, v => { S.calc.expr = v; calcEval(); })),
+      it(`=  ${S.calc.result || '(tap to evaluate)'}`, calcEval),
+      it(`angle:  ${S.calc.angle.toUpperCase()}`, () => { S.calc.angle = S.calc.angle === 'rad' ? 'deg' : 'rad'; if (S.calc.expr) calcEval(); }),
+      it('result → text (tap position)', () => { if (!S.calc.result) return toast('no result yet'); S.textPreset = S.calc.result; setTool('text'); }),
+      it('expression → text (tap position)', () => { S.textPreset = `${S.calc.expr} = ${S.calc.result}`; setTool('text'); }),
+      it('graph ▸', () => openMenu(graphMenu)),
+    ],
+  });
+  function parsePair(v, allowEmpty) {
+    if (allowEmpty && !v.trim()) return null;
+    const parts = v.split(/[,;]/).map(s => Calc.evaluate(Calc.parse(s), { angle: 'rad', vars: {} }));
+    if (parts.length !== 2 || !parts.every(isFinite) || parts[0] >= parts[1]) throw new Error('enter "a,b" with a < b');
+    return parts;
+  }
+  const pairInput = (title, cur, set, allowEmpty) => () => openKeyboard(title, cur ? cur.map(Calc.fmt).join(',') : '', v => {
+    try { set(parsePair(v, allowEmpty)); } catch (e) { toast(e.message); }
+  });
+  const graphMenu = () => {
+    const c = S.calc;
+    let integ = '';
+    if (c.integ) { try { integ = Calc.fmt(Calc.integrate(Calc.compile(c.fx, { angle: c.angle }), c.ab[0], c.ab[1])); } catch (e) { integ = e.message; } }
+    return {
+      title: 'graphing', layout: 'wide', items: [
+        it('◀  back', back),
+        it(`f(x) =  ${c.fx}`, () => openKeyboard('f(x)', c.fx, v => { try { Calc.parse(v); c.fx = v; } catch (e) { toast(e.message); } })),
+        it('presets ▸', () => openMenu(() => ({
+          title: 'graph presets', layout: 'square',
+          items: [it('◀', back)].concat(Calc.PRESETS.map(([n, e]) => it(`${n}\n${e}`, () => { c.fx = e; back(); }, { active: c.fx === e }))),
+        }))),
+        it(`x range:  [${c.xr.map(Calc.fmt).join(', ')}]`, pairInput('x range a,b', c.xr, v => { c.xr = v; })),
+        it(`y range:  ${c.yr ? '[' + c.yr.map(Calc.fmt).join(', ') + ']' : 'auto'}`, pairInput('y range a,b (empty = auto)', c.yr, v => { c.yr = v; }, true)),
+        it(`integrate (shade area):  ${c.integ ? 'on' : 'off'}`, () => { c.integ = !c.integ; }, { active: c.integ }),
+        it(`∫ from ${Calc.fmt(c.ab[0])} to ${Calc.fmt(c.ab[1])}` + (c.integ ? `   =  ${integ}` : ''), pairInput('integration bounds a,b', c.ab, v => { c.ab = v; })),
+        it('place graph on canvas (tap 2 corners)', () => setTool('graph')),
+      ],
+    };
+  };
+  function canvasInfo() {
+    const m = S.model;
+    return `${S.canvasId}${S.online ? '' : ' (offline)'} · v${m.version} · compactions ${m.compressCount} · pos ${m.cursor}/${m.length} · pending ${pendingCount()}`;
+  }
+  const canvasMenu = () => ({
+    title: 'canvas', layout: 'wide', items: [
+      it('◀  back', back),
+      it(canvasInfo(), null, { info: true }),
+      it('save  (commit to output)', () => enqueue(() => commit())),
+      it('sync now', () => enqueue(() => sync(true))),
+      it('load ▸', () => enqueue(async () => {
+        const list = await api('GET', '/api/canvases');
+        openMenu(() => ({ title: 'load canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(
+          `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
+          () => enqueue(async () => {
+            if (hasPending()) await commit(true);
+            loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
+          }), { active: c.id === S.canvasId }))) }));
+      })),
+      it('new canvas ▸', () => openMenu(() => ({
+        title: 'new canvas size', layout: 'square', items: [it('◀', back)].concat([[1600, 1000], [1920, 1080], [2400, 1600], [1000, 1400], [1200, 1200]].map(([w, h]) =>
+          it(`${w}\n× ${h}`, () => enqueue(async () => {
+            if (hasPending()) await commit(true);
+            loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast('new canvas ' + S.canvasId);
+          })))),
+      }))),
+      it('delete ▸', () => enqueue(async () => {
+        const list = await api('GET', '/api/canvases');
+        openMenu(() => ({ title: 'delete canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
+          title: `delete ${c.id}? this cannot be undone`, layout: 'square', items: [
+            it('✕\nkeep', back),
+            it('🗑\ndelete', () => enqueue(async () => {
+              await api('DELETE', `/api/canvases/${encodeURIComponent(c.id)}`);
+              toast(`deleted ${c.id}`); S.menu.length = 0;
+              if (c.id === S.canvasId) { S.canvasId = null; await connect(); }
+            })),
+          ],
+        }))))) }));
+      })),
+      it('continue on a new canvas (snapshot)', () => enqueue(async () => {
+        if (hasPending()) await commit(true);
+        loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast('continued on ' + S.canvasId);
+      })),
+      it('clean up unreferenced sources', () => enqueue(async () => {
+        const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/gc`); toast(`removed ${r.removed} source(s)`);
+      })),
+    ],
+  });
+  const MODES = ['integrated', 'separated', 'blind'], SYNCS = [0, 5, 15, 60];
+  const settingsMenu = () => ({
+    title: 'settings', layout: 'wide', items: [
+      it('◀  back', back),
+      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); }),
+      it(`auto sync:  ${cfg.syncSec ? 'every ' + cfg.syncSec + ' s' : 'off (manual)'}`, () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
+      it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
+        const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
+      })),
+      it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
+      it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
+      it('reconnect', () => enqueue(connect)),
+    ],
+  });
+
+  /* ---------------- ui snapshot (mirrored on the display after a flip) ---------------- */
+  function uiSnapshot() {
+    const m = currentMenu();
+    return {
+      menu: m ? { title: m.title, layout: m.layout, scroll: m.scroll || 0, items: m.items.map(i => ({ label: i.label, info: !!i.info, active: !!i.active })) } : null,
+      tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
+      points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
+      explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
+      hint: pendingCount() ? `${pendingCount()} uncommitted` : '',
+    };
+  }
+
+  /* ---------------- rendering ---------------- */
+  let raf = 0;
+  function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+  function render() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
+    if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
+    ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
+    if (!S.model) return;
+    const rect = S.rect = UI.fitRect(W, H, S.model.width, S.model.height, 6 * dpr);
+    const st = curState();
+    const mode = S.explorer ? 'integrated' : cfg.mode;
+    if (mode === 'integrated') { UI.drawCheck(ctx, rect); UI.renderState(ctx, st, cache, rect); }
+    else if (mode === 'separated') {
+      ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1; ctx.beginPath();
+      const step = 100 * rect.s;
+      for (let x = rect.x; x < rect.x + rect.w; x += step) { ctx.moveTo(x, rect.y); ctx.lineTo(x, rect.y + rect.h); }
+      for (let y = rect.y; y < rect.y + rect.h; y += step) { ctx.moveTo(rect.x, y); ctx.lineTo(rect.x + rect.w, y); }
+      ctx.stroke();
+      ctx.save(); ctx.globalAlpha = 0.35;
+      for (const t of S.trail) drawPolys(t.polys, t.r, t.color, rect);
+      ctx.restore();
+    } else { ctx.fillStyle = '#0b0c0f'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
+    if (mode !== 'blind') UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect);
+    if (S.stroke && S.stroke.pts.length) {
+      const t = S.stroke.tool;
+      const r = t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : cfg.modify.erase;
+      drawPolys([S.stroke.pts], r, t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
+    }
+    const menu = currentMenu();
+    if (menu) {
+      if (mode === 'blind') { ctx.globalAlpha = 0.18; UI.drawMenu(ctx, menu, rect); ctx.globalAlpha = 1; }
+      else UI.drawMenu(ctx, menu, rect);
+    }
+    if (S.ended) {
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${20 * dpr}px system-ui`;
+      ctx.fillText('session ended — committed. tap to resume', W / 2, H / 2);
+    }
+    renderStatus();
+  }
+  function drawPolys(polys, r, color, rect) {
+    ctx.save(); ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.translate(rect.x, rect.y); ctx.scale(rect.s, rect.s);
+    for (const pl of polys) tracePoly(ctx, pl, r);
+    ctx.restore();
+  }
+  function renderStatus() {
+    const m = S.model;
+    const parts = [
+      `<b>${S.online ? '●' : '○'} ${S.canvasId}</b>`,
+      `v${m.version} · c${m.compressCount} · ${m.cursor}/${m.length}`,
+      pendingCount() || m.cursor !== S.syncedCursor ? `<span class="pend">${pendingCount()} pending</span>` : 'synced',
+      `tool: ${TOOLS[S.tool]}`, `mode: ${cfg.mode}`, S.busy ? '…' : '',
+    ];
+    const t = Date.now() - S.toastAt < 4000 ? `<div class="toast">${escapeHtml(S.toast)}</div>` : '';
+    statusEl.innerHTML = parts.filter(Boolean).join('<br>') + t;
+    document.getElementById('b-commit').classList.toggle('hot', hasPending());
+  }
+  const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ---------------- input ---------------- */
+  function devPt(e) { const r = pad.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr]; }
+  function toCanvas(p) { const R = S.rect; return [(p[0] - R.x) / R.s, (p[1] - R.y) / R.s]; }
+  let activePointer = null;
+  pad.addEventListener('pointerdown', e => {
+    if (!S.model || !S.rect) return;
+    e.preventDefault();
+    if (S.ended) { S.ended = false; schedule(); return; }
+    const p = devPt(e);
+    const menu = currentMenu();
+    if (menu) {
+      const lay = UI.layoutMenu(menu, S.rect), h = UI.hitMenu(lay, p[0], p[1]);
+      if (!h) return;
+      if (h.type === 'top') lay.scroll > 0 ? setScroll(lay.scroll - 1) : back();
+      else if (h.type === 'bottom') lay.scroll < lay.maxScroll ? setScroll(lay.scroll + 1) : back();
+      else { const item = menu.items[h.index]; if (item && item.fn) item.fn(); }
+      schedule();
+      return;
+    }
+    if (activePointer != null) return;
+    const c = toCanvas(p);
+    if (CONTINUOUS[S.tool]) {
+      if (S.explorer) return toast('history explorer is read-only');
+      activePointer = e.pointerId; pad.setPointerCapture(e.pointerId);
+      S.stroke = { tool: S.tool, pts: [c.map(v => Math.round(v * 2) / 2)] };
+      schedule();
+    } else tap(c[0], c[1]);
+  });
+  pad.addEventListener('pointermove', e => {
+    if (e.pointerId !== activePointer || !S.stroke) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of (evs.length ? evs : [e])) {
+      const c = toCanvas(devPt(ev)).map(v => Math.round(v * 2) / 2), last = S.stroke.pts[S.stroke.pts.length - 1];
+      if (Math.hypot(c[0] - last[0], c[1] - last[1]) >= 0.75) S.stroke.pts.push(c);
+    }
+    schedule();
+  });
+  function endStroke(e) {
+    if (e.pointerId !== activePointer) return;
+    activePointer = null;
+    const s = S.stroke; if (!s) return;
+    const pts = s.pts;
+    enqueue(async () => {
+      if (s.tool === 'draw') await inkAdd([pts], cfg.brush.outer, cfg.brush.inner, cfg.color);
+      else if (s.tool === 'erase') await inkErase([pts], cfg.erase.outer, cfg.erase.inner);
+      else { await inkErase([pts], cfg.modify.erase, 0); await inkAdd([pts], cfg.modify.draw, 0, cfg.color); }
+      if (S.stroke === s) S.stroke = null;
+    });
+  }
+  pad.addEventListener('pointerup', endStroke);
+  pad.addEventListener('pointercancel', endStroke);
+
+  // physical keyboard helps when the on-screen two-tap keyboard is open
+  addEventListener('keydown', e => {
+    if (!S.kb) return;
+    if (e.key === 'Enter') kbEnter();
+    else if (e.key === 'Escape') S.kb = null;
+    else if (e.key === 'Backspace') kbBackspace();
+    else if (e.key.length === 1) { S.kb.value += e.key; }
+    else return;
+    e.preventDefault(); schedule();
+  });
+
+  /* system buttons: tap / long-press */
+  function bindButton(id, onTap, onLong) {
+    const b = document.getElementById(id); let t0 = 0, timer = 0, fired = false;
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); t0 = Date.now(); fired = false; b.classList.add('down');
+      if (onLong) timer = setTimeout(() => { fired = true; b.classList.remove('down'); onLong(); }, 650);
+    });
+    const up = e => { if (!t0) return; clearTimeout(timer); b.classList.remove('down'); if (!fired && e.type === 'pointerup') onTap(); t0 = 0; };
+    b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
+  }
+  bindButton('b-menu', () => {
+    if (S.kb) S.kb = null; else if (S.explorer) toast('use "set here" or "leave unchanged"'); else if (S.menu.length) S.menu.length = 0; else openMenu(rootMenu);
+    schedule();
+  });
+  bindButton('b-clear', clearInput, () => { if (!S.explorer) clearCanvas(); });
+  bindButton('b-commit', () => enqueue(() => commit()));
+  bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
+    const ok = await commit(true);
+    try { if (S.online) await flip({ ended: true }); } catch (e) { /* display unreachable */ }
+    if (!ok && hasPending()) stash();
+    S.ended = true; S.menu.length = 0; S.kb = null;
+    toast(ok ? 'committed and ended' : 'ended — uncommitted changes kept locally');
+  }));
+
+  addEventListener('resize', schedule);
+  addEventListener('beforeunload', () => { if (hasPending()) stash(); });
+  setInterval(() => {
+    if (cfg.syncSec && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
+      S.lastSync = Date.now();
+      enqueue(() => sync(false).catch(e => { S.online = false; toast('sync failed: ' + e.message); }));
+    }
+    if (S.toast && Date.now() - S.toastAt < 4500) schedule();
+  }, 1000);
+
+  // test hook
+  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, get cache() { return cache; } };
+  localModel();
+  enqueue(connect);
+})();

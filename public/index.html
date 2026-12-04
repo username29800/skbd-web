@@ -1,0 +1,1741 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<title>sboard pad</title>
+<style>
+  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+  body { display: flex; flex-direction: row; }
+  #pad { flex: 1; min-width: 0; height: 100%; touch-action: none; display: block; }
+  #bar { width: 112px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-left: 1px solid #2a2e37; }
+  #bar button { flex: 1; min-height: 56px; border: 0; border-radius: 12px; background: var(--btn); color: var(--fg);
+    font: 700 15px system-ui, sans-serif; letter-spacing: .04em; touch-action: none; cursor: pointer; }
+  #bar button small { display: block; font-weight: 500; font-size: 10px; color: var(--mute); margin-top: 3px; letter-spacing: 0; }
+  #bar button.down { background: #39404d; }
+  #bar button.hot { background: var(--btn-hi); }
+  #bar button.hot small { color: #dfe6ff; }
+  #status { flex: 1.6; overflow: hidden; font-size: 10.5px; line-height: 1.45; color: var(--mute); word-break: break-all; }
+  #status b { color: var(--fg); }
+  #status .pend { color: #ffb84d; }
+  #status .toast { margin-top: 6px; padding: 5px 6px; border-radius: 6px; background: #2b3242; color: #fff; }
+  @media (orientation: portrait) {
+    body { flex-direction: column; }
+    #pad { width: 100%; height: auto; flex: 1; }
+    #bar { width: 100%; height: 96px; flex-direction: row; border-left: 0; border-top: 1px solid #2a2e37; }
+    #status { flex: 1.4; }
+  }
+</style>
+</head>
+<body>
+<canvas id="pad"></canvas>
+<div id="bar">
+  <button id="b-menu">MENU<small>open / close</small></button>
+  <button id="b-clear">CLEAR<small>hold: clear canvas</small></button>
+  <button id="b-commit">COMMIT<small>send to output</small></button>
+  <button id="b-flip">FLIP<small>hold: commit + end</small></button>
+  <div id="status"></div>
+</div>
+<script>/* ../shared/core.js */
+/*
+ * sboard core — shared by the output server (node.js) and the input client (browser).
+ *
+ * History entry format (one line per change):
+ *     <compressCount>:<historyIndex> = <segmentId>+<OP>:<p1>,<p2>,...
+ *
+ *   NEW  seg = new segment id     x,y,w,h,<raster>    raster = b64:<blob> (wire) | src:<sourceId> (stored)
+ *   DEL  seg = target             (none)
+ *   RSZ  seg = target             w,h                 top-left anchored, destructive on shrink
+ *   POS  seg = target             x,y                 top-left
+ *   DUP  seg = new segment id     fromSeg,x,y         shares the source of fromSeg
+ *   MRG  seg = target             other1,other2,...   others are composited into target and their refs removed
+ *   SUB  seg = target             other1,other2,...   others' alpha is cut out of target, their refs removed
+ *
+ * Raster blob: [u32le width][u32le height][zlib-deflate(RGBA bytes)]
+ *
+ * State (reference buffer): { segs: { id: {src,x,y,w,h} }, order: [id, ...] }   (order = z, bottom first)
+ * Sources (source buffer) are immutable and keyed by id:
+ *   n<hash>  content-hashed NEW rasters
+ *   d<hash>  derived rasters (RSZ/MRG/SUB) — the id is a hash of the recipe, so both ends agree on it
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.SBCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, MAX_DIM: 8192 });
+  const STATUS = Object.freeze({
+    NORMAL: 0,
+    COMMITTED: 1, // temp buffer holds committed changes that were not flipped yet
+    COMPACT: 10,  // 10 + n : compaction step n completed (1..6)
+  });
+  const COMPACT_STEPS = ['-', 'backup-created', 'recent-history-saved', 'base-snapshot-saved',
+    'history-created', 'reference-moved', 'old-buffers-deleted'];
+  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB'];
+
+  class SBError extends Error {
+    constructor(msg, code) { super(msg); this.code = code || 'invalid'; }
+  }
+
+  /* ---------------- hashing / encoding ---------------- */
+  const te = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  function hashBytes(u8) {
+    let h1 = 0x811c9dc5 | 0, h2 = 0x9747b28c | 0;
+    for (let i = 0; i < u8.length; i++) {
+      const b = u8[i];
+      h1 = Math.imul(h1 ^ b, 16777619);
+      h2 = Math.imul(h2 ^ b, 0x5bd1e995); h2 ^= h2 >>> 15;
+    }
+    h1 = Math.imul(h1 ^ (u8.length & 0xffff), 16777619);
+    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  }
+  function hashStr(s) { return hashBytes(te.encode(s)); }
+
+  function b64encode(u8) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function b64decode(s) {
+    if (typeof Buffer !== 'undefined') { const b = Buffer.from(s, 'base64'); return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); }
+    const bin = atob(s); const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  function blobHeader(u8) {
+    if (!u8 || u8.length < 8) throw new SBError('raster blob too short');
+    const dv = new DataView(u8.buffer, u8.byteOffset, 8);
+    return { w: dv.getUint32(0, true), h: dv.getUint32(4, true) };
+  }
+  function blobPack(w, h, deflated) {
+    const out = new Uint8Array(8 + deflated.length);
+    const dv = new DataView(out.buffer); dv.setUint32(0, w, true); dv.setUint32(4, h, true);
+    out.set(deflated, 8);
+    return out;
+  }
+  function sourceIdForBlob(u8) { return 'n' + hashBytes(u8); }
+
+  /* ---------------- entries ---------------- */
+  const ENTRY_RE = /^(\d+):(\d+) = ([A-Za-z0-9_-]{1,32})\+([A-Z]{3}):(.*)$/;
+  function parseEntry(line) {
+    const m = ENTRY_RE.exec(String(line).trim());
+    if (!m) throw new SBError('malformed entry: ' + String(line).slice(0, 80));
+    if (OPS.indexOf(m[4]) < 0) throw new SBError('unknown op ' + m[4]);
+    return { c: +m[1], i: +m[2], seg: m[3], op: m[4], params: m[5] === '' ? [] : m[5].split(',') };
+  }
+  function formatEntry(e) { return e.c + ':' + e.i + ' = ' + e.seg + '+' + e.op + ':' + e.params.join(','); }
+  function makeEntry(seg, op, params) { return { c: 0, i: 0, seg, op, params: params.map(String) }; }
+  function describeEntry(e) {
+    const p = e.params;
+    switch (e.op) {
+      case 'NEW': return `create ${e.seg} @${p[0]},${p[1]} ${p[2]}x${p[3]}`;
+      case 'DEL': return `remove ${e.seg}`;
+      case 'RSZ': return `resize ${e.seg} -> ${p[0]}x${p[1]}`;
+      case 'POS': return `move ${e.seg} -> ${p[0]},${p[1]}`;
+      case 'DUP': return `duplicate ${p[0]} -> ${e.seg}`;
+      case 'MRG': return `merge ${p.join('+')} into ${e.seg}`;
+      case 'SUB': return `subtract ${p.join('+')} from ${e.seg}`;
+    }
+    return e.op;
+  }
+
+  /* ---------------- state ---------------- */
+  function emptyState() { return { segs: {}, order: [] }; }
+  function cloneState(s) {
+    const segs = {};
+    for (const k in s.segs) { const v = s.segs[k]; segs[k] = { src: v.src, x: v.x, y: v.y, w: v.w, h: v.h }; }
+    return { segs, order: s.order.slice() };
+  }
+  function stateSources(s) { const out = new Set(); for (const k in s.segs) out.add(s.segs[k].src); return out; }
+  function segmentAt(s, x, y) {
+    for (let i = s.order.length - 1; i >= 0; i--) {
+      const g = s.segs[s.order[i]];
+      if (x >= g.x && y >= g.y && x < g.x + g.w && y < g.y + g.h) return s.order[i];
+    }
+    return null;
+  }
+  function segmentsIntersecting(s, r) {
+    return s.order.filter(id => {
+      const g = s.segs[id];
+      return g.x < r.x + r.w && g.y < r.y + r.h && r.x < g.x + g.w && r.y < g.y + g.h;
+    });
+  }
+
+  function toInt(v, name) {
+    const n = Number(v);
+    if (!Number.isInteger(n) || Math.abs(n) > 1e7) throw new SBError('bad ' + name + ': ' + v);
+    return n;
+  }
+  function toDim(v, name) {
+    const n = toInt(v, name);
+    if (n < 1 || n > LIMITS.MAX_DIM) throw new SBError(name + ' out of range: ' + v);
+    return n;
+  }
+
+  /**
+   * Apply one entry to a state (mutates it). Metadata only: raster work is described as a recipe.
+   * ctx.recipes : Map(derivedId -> recipe)
+   * ctx.onBlob(id, bytes) : called for inline b64 rasters; the entry is normalised to src:<id>
+   * ctx.hasSource(id) : optional check for src: tokens
+   */
+  function applyEntry(S, e, ctx) {
+    const p = e.params, id = e.seg;
+    const need = sid => { const g = S.segs[sid]; if (!g) throw new SBError('segment not found: ' + sid); return g; };
+    const others = () => {
+      if (!p.length) throw new SBError(e.op + ' needs at least one argument segment');
+      const seen = new Set();
+      for (const o of p) { if (o === id || seen.has(o)) throw new SBError('bad argument segment ' + o); seen.add(o); need(o); }
+      return p.slice();
+    };
+    const drop = list => { for (const o of list) delete S.segs[o]; S.order = S.order.filter(o => list.indexOf(o) < 0); };
+    switch (e.op) {
+      case 'NEW': {
+        if (S.segs[id]) throw new SBError('segment exists: ' + id);
+        if (p.length !== 5) throw new SBError('NEW needs x,y,w,h,raster');
+        const x = toInt(p[0], 'x'), y = toInt(p[1], 'y'), w = toDim(p[2], 'w'), h = toDim(p[3], 'h');
+        let src;
+        if (p[4].startsWith('b64:')) {
+          const bytes = b64decode(p[4].slice(4));
+          const hd = blobHeader(bytes);
+          if (hd.w !== w || hd.h !== h) throw new SBError('raster size mismatch');
+          src = sourceIdForBlob(bytes);
+          if (ctx && ctx.onBlob) ctx.onBlob(src, bytes);
+          p[4] = 'src:' + src;
+        } else if (p[4].startsWith('src:')) {
+          src = p[4].slice(4);
+          if (ctx && ctx.hasSource && !ctx.hasSource(src)) throw new SBError('unknown source ' + src, 'missing-source');
+        } else throw new SBError('bad raster token');
+        S.segs[id] = { src, x, y, w, h }; S.order.push(id);
+        break;
+      }
+      case 'DEL': need(id); if (p.length) throw new SBError('DEL takes no params'); drop([id]); break;
+      case 'RSZ': {
+        const g = need(id); if (p.length !== 2) throw new SBError('RSZ needs w,h');
+        const w = toDim(p[0], 'w'), h = toDim(p[1], 'h');
+        if (w === g.w && h === g.h) break;
+        const did = 'd' + hashStr(`RSZ|${g.src}|${g.w}x${g.h}|${w}x${h}`);
+        ctx.recipes.set(did, { op: 'RSZ', src: g.src, w, h });
+        g.src = did; g.w = w; g.h = h;
+        break;
+      }
+      case 'POS': {
+        const g = need(id); if (p.length !== 2) throw new SBError('POS needs x,y');
+        g.x = toInt(p[0], 'x'); g.y = toInt(p[1], 'y');
+        break;
+      }
+      case 'DUP': {
+        if (S.segs[id]) throw new SBError('segment exists: ' + id);
+        if (p.length !== 3) throw new SBError('DUP needs fromSeg,x,y');
+        const f = need(p[0]);
+        S.segs[id] = { src: f.src, x: toInt(p[1], 'x'), y: toInt(p[2], 'y'), w: f.w, h: f.h };
+        S.order.push(id);
+        break;
+      }
+      case 'MRG': {
+        const t = need(id), os = others();
+        const parts = [id].concat(os).sort((a, b) => S.order.indexOf(a) - S.order.indexOf(b));
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const sid of parts) { const g = S.segs[sid]; x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); }
+        const W = x1 - x0, H = y1 - y0;
+        if (W > LIMITS.MAX_DIM || H > LIMITS.MAX_DIM) throw new SBError('merged segment too large');
+        const layers = parts.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - x0, dy: g.y - y0 }; });
+        const did = 'd' + hashStr('MRG|' + W + 'x' + H + '|' + layers.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
+        ctx.recipes.set(did, { op: 'MRG', w: W, h: H, layers });
+        t.src = did; t.x = x0; t.y = y0; t.w = W; t.h = H;
+        drop(os);
+        break;
+      }
+      case 'SUB': {
+        const t = need(id), os = others();
+        const cutters = os.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - t.x, dy: g.y - t.y }; });
+        const did = 'd' + hashStr(`SUB|${t.src}|${t.w}x${t.h}|` + cutters.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
+        ctx.recipes.set(did, { op: 'SUB', src: t.src, w: t.w, h: t.h, cutters });
+        t.src = did;
+        drop(os);
+        break;
+      }
+      default: throw new SBError('unknown op ' + e.op);
+    }
+    return S;
+  }
+
+  /* ---------------- rasters (RGBA, straight alpha) ---------------- */
+  function blankRaster(w, h) { return { w, h, data: new Uint8ClampedArray(w * h * 4) }; }
+  function copyRaster(r) { return { w: r.w, h: r.h, data: new Uint8ClampedArray(r.data) }; }
+  function blitCopy(dst, src, dx, dy) {
+    const x0 = Math.max(0, dx), y0 = Math.max(0, dy), x1 = Math.min(dst.w, dx + src.w), y1 = Math.min(dst.h, dy + src.h);
+    for (let y = y0; y < y1; y++) {
+      const so = ((y - dy) * src.w + (x0 - dx)) * 4, n = (x1 - x0) * 4;
+      if (n > 0) dst.data.set(src.data.subarray(so, so + n), (y * dst.w + x0) * 4);
+    }
+  }
+  function blitOver(dst, src, dx, dy) {
+    const x0 = Math.max(0, dx), y0 = Math.max(0, dy), x1 = Math.min(dst.w, dx + src.w), y1 = Math.min(dst.h, dy + src.h);
+    const d = dst.data, s = src.data;
+    for (let y = y0; y < y1; y++) {
+      let si = ((y - dy) * src.w + (x0 - dx)) * 4, di = (y * dst.w + x0) * 4;
+      for (let x = x0; x < x1; x++, si += 4, di += 4) {
+        const sa = s[si + 3];
+        if (sa === 0) continue;
+        if (sa === 255) { d[di] = s[si]; d[di + 1] = s[si + 1]; d[di + 2] = s[si + 2]; d[di + 3] = 255; continue; }
+        const a = sa / 255, da = d[di + 3] / 255, oa = a + da * (1 - a);
+        const k = da * (1 - a);
+        d[di] = (s[si] * a + d[di] * k) / oa;
+        d[di + 1] = (s[si + 1] * a + d[di + 1] * k) / oa;
+        d[di + 2] = (s[si + 2] * a + d[di + 2] * k) / oa;
+        d[di + 3] = oa * 255;
+      }
+    }
+  }
+  function cutOut(dst, src, dx, dy) {
+    const x0 = Math.max(0, dx), y0 = Math.max(0, dy), x1 = Math.min(dst.w, dx + src.w), y1 = Math.min(dst.h, dy + src.h);
+    const d = dst.data, s = src.data;
+    for (let y = y0; y < y1; y++) {
+      let si = ((y - dy) * src.w + (x0 - dx)) * 4 + 3, di = (y * dst.w + x0) * 4 + 3;
+      for (let x = x0; x < x1; x++, si += 4, di += 4) {
+        const sa = s[si];
+        if (sa) d[di] = d[di] * (255 - sa) / 255;
+      }
+    }
+  }
+  /** Compute a derived raster. get(srcId) must return a raster synchronously. */
+  function computeRecipe(r, get) {
+    switch (r.op) {
+      case 'RSZ': { const out = blankRaster(r.w, r.h); blitCopy(out, get(r.src), 0, 0); return out; }
+      case 'MRG': { const out = blankRaster(r.w, r.h); for (const l of r.layers) blitOver(out, get(l.src), l.dx, l.dy); return out; }
+      case 'SUB': { const out = copyRaster(get(r.src)); for (const c of r.cutters) cutOut(out, get(c.src), c.dx, c.dy); return out; }
+    }
+    throw new SBError('bad recipe');
+  }
+  function recipeInputs(r) {
+    if (r.op === 'MRG') return r.layers.map(l => l.src);
+    if (r.op === 'SUB') return [r.src].concat(r.cutters.map(c => c.src));
+    return [r.src];
+  }
+
+  /* ---------------- canvas model (base + backup + history + cursor) ---------------- */
+  const CHECKPOINT = 64;
+  class CanvasModel {
+    /**
+     * o: { id, width, height, compressCount, version, base, backup:[lines], history:[lines], cursor, limits }
+     * timeline = backup ++ history ; cursor = number of timeline entries applied (0..length)
+     */
+    constructor(o) {
+      this.id = o.id;
+      this.width = o.width || 1600; this.height = o.height || 1000;
+      this.compressCount = o.compressCount || 0;
+      this.version = o.version || 0;
+      this.limits = Object.assign({}, LIMITS, o.limits || {});
+      this.base = o.base ? cloneState(o.base) : emptyState();
+      this.backup = (o.backup || []).map(l => typeof l === 'string' ? parseEntry(l) : l);
+      this.history = (o.history || []).map(l => typeof l === 'string' ? parseEntry(l) : l);
+      this.cursor = o.cursor == null ? this.length : Math.max(0, Math.min(o.cursor, this.length));
+      this.recipes = o.recipes || new Map();
+      this.ctx = { recipes: this.recipes, onBlob: o.onBlob || null, hasSource: null };
+      this._cache = new Map();
+    }
+    get length() { return this.backup.length + this.history.length; }
+    entryAt(t) { return t < this.backup.length ? this.backup[t] : this.history[t - this.backup.length]; }
+    timelineLines() { return this.backup.concat(this.history).map(formatEntry); }
+    invalidateFrom(t) { for (const k of Array.from(this._cache.keys())) if (k > t) this._cache.delete(k); }
+    stateAt(t) {
+      t = Math.max(0, Math.min(t, this.length));
+      let k = Math.floor(t / CHECKPOINT) * CHECKPOINT;
+      while (k > 0 && !this._cache.has(k)) k -= CHECKPOINT;
+      if (!this._cache.has(k)) { this._cache.set(0, cloneState(this.base)); k = 0; }
+      const S = cloneState(this._cache.get(k));
+      for (let j = k; j < t; j++) {
+        applyEntry(S, this.entryAt(j), this.ctx);
+        if ((j + 1) % CHECKPOINT === 0 && !this._cache.has(j + 1)) this._cache.set(j + 1, cloneState(S));
+      }
+      return S;
+    }
+    current() { return this.stateAt(this.cursor); }
+    /** Replays the whole timeline once: registers recipes and returns every source id reachable from base..end. */
+    allSources() {
+      const S = cloneState(this.base), set = stateSources(S);
+      for (let j = 0; j < this.length; j++) {
+        applyEntry(S, this.entryAt(j), this.ctx);
+        for (const k in S.segs) set.add(S.segs[k].src);
+      }
+      return set;
+    }
+    /** Drop entries at timeline positions >= t (only inside the history buffer). */
+    truncate(t) {
+      if (t < this.backup.length) throw new SBError('cannot truncate into backup buffer', 'needs-rebase');
+      if (t >= this.length) return;
+      this.history.length = t - this.backup.length;
+      this.cursor = Math.min(this.cursor, t);
+      this.invalidateFrom(t);
+    }
+    /** Append at the end (caller handles compaction). Labels the entry. */
+    append(e, allowOverflow) {
+      if (!allowOverflow && this.history.length >= this.limits.HIST_SIZE) throw new SBError('history buffer full', 'full');
+      e.c = this.compressCount; e.i = this.history.length;
+      this.history.push(e);
+      return e;
+    }
+    /** What the base/backup would be after compacting the timeline truncated at t. */
+    planCompaction(t) {
+      t = t == null ? this.length : t;
+      const keep = Math.min(this.limits.KEEP, t), baseT = t - keep;
+      const base = this.stateAt(baseT);
+      const backup = [];
+      for (let j = baseT; j < t; j++) backup.push(formatEntry(this.entryAt(j)));
+      return { base, backup, baseT };
+    }
+    toJSON() {
+      return {
+        id: this.id, width: this.width, height: this.height, compressCount: this.compressCount, version: this.version,
+        cursor: this.cursor, base: this.base, backup: this.backup.map(formatEntry), history: this.history.map(formatEntry),
+      };
+    }
+  }
+
+  /** Dry-run: validate entries on top of a state. Returns the resulting state. */
+  function validateEntries(state, entries, ctx) {
+    const S = cloneState(state);
+    for (const e of entries) applyEntry(S, e, ctx);
+    return S;
+  }
+
+  function randomId(prefix) {
+    let s = '';
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    for (let i = 0; i < 7; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return (prefix || 's') + s;
+  }
+
+  return {
+    LIMITS, STATUS, COMPACT_STEPS, OPS, SBError,
+    hashBytes, hashStr, b64encode, b64decode, blobHeader, blobPack, sourceIdForBlob,
+    parseEntry, formatEntry, makeEntry, describeEntry,
+    emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
+    blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
+    CanvasModel, randomId,
+  };
+});
+
+</script>
+<script>/* ../shared/ui.js */
+/*
+ * sboard browser-side helpers shared by the input pad and the display (output end):
+ * raster codec, source cache, state rendering, point-and-flip menu layout/drawing, overlays.
+ */
+(function (root) {
+  'use strict';
+  const core = root.SBCore;
+
+  /* ---------------- raster codec (CompressionStream 'deflate' == zlib) ---------------- */
+  async function streamBytes(bytes, stream) {
+    const out = await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
+    return new Uint8Array(out);
+  }
+  async function encodeRaster(r) {
+    const raw = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+    return core.blobPack(r.w, r.h, await streamBytes(raw, new CompressionStream('deflate')));
+  }
+  async function decodeBlob(bytes) {
+    const { w, h } = core.blobHeader(bytes);
+    const raw = await streamBytes(bytes.subarray(8), new DecompressionStream('deflate'));
+    if (raw.length !== w * h * 4) throw new Error('corrupt raster');
+    return { w, h, data: new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.length) };
+  }
+  function rasterFromCanvas(cv) {
+    const id = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
+    return { w: cv.width, h: cv.height, data: id.data };
+  }
+  function canvasFromRaster(r) {
+    const cv = document.createElement('canvas'); cv.width = r.w; cv.height = r.h;
+    cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.data), r.w, r.h), 0, 0);
+    return cv;
+  }
+
+  /* ---------------- source cache ---------------- */
+  /**
+   * opts.fetchBytes(id) -> Promise<Uint8Array>   (server source buffer)
+   * opts.recipe(id)     -> recipe | undefined     (derived rasters can be computed locally)
+   */
+  class SourceCache {
+    constructor(opts) {
+      this.opts = opts; this.rasters = new Map(); this.images = new Map(); this.bytes = new Map();
+      this.loading = new Map(); this.failed = new Set(); this.onLoad = null;
+    }
+    clear() { this.rasters.clear(); this.images.clear(); this.loading.clear(); this.failed.clear(); }
+    putBytes(id, b) { this.bytes.set(id, b); }
+    putRaster(id, r) { this.rasters.set(id, r); this.images.delete(id); this.trim(); }
+    trim() {
+      while (this.rasters.size > 160) { const k = this.rasters.keys().next().value; this.rasters.delete(k); this.images.delete(k); }
+      while (this.images.size > 160) this.images.delete(this.images.keys().next().value);
+    }
+    async raster(id) {
+      if (this.rasters.has(id)) return this.rasters.get(id);
+      if (this.loading.has(id)) return this.loading.get(id);
+      const p = (async () => {
+        let r;
+        const recipe = this.opts.recipe && this.opts.recipe(id);
+        if (this.bytes.has(id)) r = await decodeBlob(this.bytes.get(id));
+        else if (recipe && core.recipeInputs(recipe).every(s => this.rasters.has(s))) r = core.computeRecipe(recipe, s => this.rasters.get(s));
+        else {
+          try { r = await decodeBlob(await this.opts.fetchBytes(id)); }
+          catch (e) {
+            if (!recipe) throw e;
+            const ins = core.recipeInputs(recipe);
+            const got = new Map();
+            for (const s of ins) got.set(s, await this.raster(s));
+            r = core.computeRecipe(recipe, s => got.get(s));
+          }
+        }
+        this.putRaster(id, r);
+        return r;
+      })();
+      this.loading.set(id, p);
+      try { return await p; } finally { this.loading.delete(id); }
+    }
+    /** Synchronous image lookup for rendering; kicks off loading when missing. */
+    image(id) {
+      if (this.images.has(id)) return this.images.get(id);
+      if (this.rasters.has(id)) { const cv = canvasFromRaster(this.rasters.get(id)); this.images.set(id, cv); return cv; }
+      if (!this.loading.has(id) && !this.failed.has(id)) {
+        this.raster(id).then(() => this.onLoad && this.onLoad(id), e => { this.failed.add(id); console.warn('source', id, e); });
+      }
+      return null;
+    }
+  }
+
+  /* ---------------- geometry ---------------- */
+  function fitRect(availW, availH, cw, ch, pad) {
+    pad = pad || 0;
+    const s = Math.min((availW - 2 * pad) / cw, (availH - 2 * pad) / ch);
+    const w = cw * s, h = ch * s;
+    return { x: (availW - w) / 2, y: (availH - h) / 2, w, h, s };
+  }
+
+  /* ---------------- state rendering ---------------- */
+  function drawCheck(ctx, r) {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+  /** Draw segments; returns number of segments still loading. */
+  function renderState(ctx, state, cache, rect) {
+    let missing = 0;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+    ctx.imageSmoothingEnabled = rect.s < 1;
+    for (const id of state.order) {
+      const g = state.segs[id];
+      const img = cache.image(g.src);
+      if (!img) { missing++; continue; }
+      ctx.drawImage(img, rect.x + g.x * rect.s, rect.y + g.y * rect.s, g.w * rect.s, g.h * rect.s);
+    }
+    ctx.restore();
+    return missing;
+  }
+
+  /* ---------------- point-and-flip menus ---------------- */
+  const MARGIN = 0.12;
+  /** menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll } */
+  function layoutMenu(menu, rect) {
+    const mh = rect.h * MARGIN;
+    const top = { x: rect.x, y: rect.y, w: rect.w, h: mh };
+    const bottom = { x: rect.x, y: rect.y + rect.h - mh, w: rect.w, h: mh };
+    const A = { x: rect.x + rect.w * 0.02, y: rect.y + mh, w: rect.w * 0.96, h: rect.h - 2 * mh };
+    const n = menu.items.length;
+    const cells = [];
+    let maxScroll = 0, scroll = 0;
+    if (menu.layout === 'wide') {
+      let rowH = Math.min(A.h / 3, Math.max(A.h / Math.max(n, 1), A.h / 8));
+      let vis = Math.max(1, Math.floor(A.h / rowH + 1e-6));
+      if (vis < n) rowH = A.h / vis; else vis = n;
+      maxScroll = Math.max(0, n - vis);
+      scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
+      const oy = A.y + (A.h - vis * rowH) / 2;
+      for (let k = 0; k < vis && scroll + k < n; k++) {
+        cells.push({ index: scroll + k, x: A.x, y: oy + k * rowH, w: A.w, h: rowH });
+      }
+    } else {
+      let best = { s: 0, cols: 1, rows: 1 };
+      for (let cols = 1; cols <= Math.max(n, 1); cols++) {
+        const rows = Math.ceil(n / cols), s = Math.min(A.w / cols, A.h / rows);
+        if (s > best.s) best = { s, cols, rows };
+      }
+      const minS = Math.min(A.w, A.h) / 3;
+      let { s, cols, rows } = best;
+      if (s < minS) { s = minS; cols = Math.max(1, Math.floor(A.w / s + 1e-6)); rows = Math.ceil(n / cols); }
+      const vis = Math.max(1, Math.min(rows, Math.floor(A.h / s + 1e-6)));
+      maxScroll = Math.max(0, rows - vis);
+      scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
+      const ox = A.x + (A.w - cols * s) / 2, oy = A.y + (A.h - vis * s) / 2;
+      for (let r = 0; r < vis; r++) for (let c = 0; c < cols; c++) {
+        const idx = (scroll + r) * cols + c;
+        if (idx < n) cells.push({ index: idx, x: ox + c * s, y: oy + r * s, w: s, h: s });
+      }
+    }
+    return { cells, top, bottom, scroll, maxScroll };
+  }
+  function hitMenu(lay, x, y) {
+    const inR = r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+    if (inR(lay.top)) return { type: 'top' };
+    if (inR(lay.bottom)) return { type: 'bottom' };
+    for (const c of lay.cells) if (inR(c)) return { type: 'item', index: c.index };
+    return null;
+  }
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function fitText(ctx, text, maxW, size, weight) {
+    let s = size;
+    ctx.font = `${weight || 600} ${s}px system-ui, sans-serif`;
+    while (s > 8 && ctx.measureText(text).width > maxW) { s *= 0.9; ctx.font = `${weight || 600} ${s}px system-ui, sans-serif`; }
+    return s;
+  }
+  function drawMenu(ctx, menu, rect, opts) {
+    opts = opts || {};
+    const lay = layoutMenu(menu, rect);
+    ctx.save();
+    ctx.fillStyle = opts.alpha != null ? `rgba(20,24,32,${opts.alpha})` : 'rgba(20,24,32,0.86)';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    // margins
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(lay.top.x, lay.top.y, lay.top.w, lay.top.h);
+    ctx.fillRect(lay.bottom.x, lay.bottom.y, lay.bottom.w, lay.bottom.h);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8ecf4';
+    const th = lay.top.h * 0.42;
+    fitText(ctx, menu.title || '', lay.top.w * 0.8, th, 600);
+    ctx.fillText(menu.title || '', lay.top.x + lay.top.w / 2, lay.top.y + lay.top.h / 2);
+    ctx.fillStyle = '#8b95a8';
+    ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
+    if (lay.scroll > 0) ctx.fillText('▲ scroll', lay.top.x + lay.top.w - lay.top.w * 0.08, lay.top.y + lay.top.h / 2);
+    else ctx.fillText('◀ back', lay.top.x + lay.top.w * 0.07, lay.top.y + lay.top.h / 2);
+    ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
+    for (const c of lay.cells) {
+      const it = menu.items[c.index];
+      const pad = Math.min(c.w, c.h) * 0.05;
+      const x = c.x + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad;
+      roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12);
+      ctx.fillStyle = it.info ? 'rgba(255,255,255,0.04)' : it.active ? '#3d6df2' : 'rgba(255,255,255,0.13)';
+      ctx.fill();
+      if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke(); ctx.setLineDash([]); }
+      ctx.fillStyle = it.info ? '#b9c2d3' : '#ffffff';
+      const lines = String(it.label).split('\n');
+      const base = menu.layout === 'wide' ? h * 0.38 : Math.min(w, h) * (lines[0].length <= 2 ? 0.42 : 0.2);
+      const lh = Math.min(base, h / (lines.length + 0.6));
+      lines.forEach((ln, k) => {
+        const sz = fitText(ctx, ln, w * 0.9, k ? lh * 0.75 : lh, k ? 500 : 650);
+        ctx.fillText(ln, x + w / 2, y + h / 2 + (k - (lines.length - 1) / 2) * sz * 1.25);
+      });
+    }
+    ctx.restore();
+    return lay;
+  }
+
+  /* ---------------- overlays (selection, point buffers, tool info) ---------------- */
+  function drawOverlay(ctx, ui, state, rect) {
+    if (!ui) return;
+    const X = x => rect.x + x * rect.s, Y = y => rect.y + y * rect.s;
+    const u = Math.max(1, rect.w / 800);
+    ctx.save();
+    if (state && ui.sel) ui.sel.forEach((id, k) => {
+      const g = state.segs[id]; if (!g) return;
+      ctx.strokeStyle = k === 0 ? '#2f6bff' : '#ff8a00'; ctx.lineWidth = 2 * u;
+      ctx.setLineDash(k === 0 ? [] : [6 * u, 4 * u]);
+      ctx.strokeRect(X(g.x) - u, Y(g.y) - u, g.w * rect.s + 2 * u, g.h * rect.s + 2 * u);
+    });
+    ctx.setLineDash([]);
+    const pts = ui.points || {};
+    const mark = (p, color, kind) => {
+      const x = X(p[0]), y = Y(p[1]), r = 7 * u;
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2 * u;
+      ctx.beginPath();
+      if (kind === 'x') { ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }
+      else if (kind === 'sq') { ctx.strokeRect(x - r, y - r, 2 * r, 2 * r); }
+      else { ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
+    };
+    (pts.src || []).forEach(p => mark(p, '#14a44d', 'o'));
+    (pts.dst || []).forEach(p => mark(p, '#dc3545', 'x'));
+    if (pts.cont && pts.cont.length) {
+      ctx.strokeStyle = 'rgba(47,107,255,0.6)'; ctx.lineWidth = 2 * u; ctx.setLineDash([5 * u, 5 * u]);
+      ctx.beginPath(); pts.cont.forEach((p, k) => k ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+      ctx.setLineDash([]); pts.cont.forEach(p => mark(p, '#2f6bff', 'o'));
+    }
+    (pts.pick || []).forEach(p => mark(p, '#9b30ff', 'sq'));
+    // info badge
+    const parts = [];
+    if (ui.toolLabel) parts.push(ui.toolLabel);
+    if (ui.explorer) parts.push(`history ${ui.explorer.cursor}/${ui.explorer.length}${ui.explorer.label ? ' — ' + ui.explorer.label : ''}`);
+    if (ui.hint) parts.push(ui.hint);
+    if (parts.length) {
+      const txt = parts.join('   ·   ');
+      const fs = 13 * u;
+      ctx.font = `600 ${fs}px system-ui, sans-serif`;
+      const w = ctx.measureText(txt).width + fs * 1.4;
+      ctx.fillStyle = 'rgba(20,24,32,0.75)';
+      roundRect(ctx, rect.x + 8 * u, rect.y + rect.h - fs * 2.4 - 8 * u, w, fs * 2.2, fs * 0.5); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillText(txt, rect.x + 8 * u + fs * 0.7, rect.y + rect.h - fs * 1.3 - 8 * u);
+    }
+    ctx.restore();
+  }
+
+  root.SBUI = { encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, renderState, drawCheck,
+    layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText };
+})(typeof self !== 'undefined' ? self : globalThis);
+
+</script>
+<script>/* calc.js */
+/* sboard engineering / graphing calculator (no eval): parser, evaluator, integration, graph renderer. */
+(function (root) {
+  'use strict';
+
+  function tokenize(src) {
+    const toks = []; let i = 0;
+    while (i < src.length) {
+      const ch = src[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      const num = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(src.slice(i));
+      if (num) { toks.push({ t: 'num', v: parseFloat(num[0]) }); i += num[0].length; continue; }
+      const id = /^[A-Za-z_][A-Za-z_0-9]*/.exec(src.slice(i));
+      if (id) { toks.push({ t: 'id', v: id[0].toLowerCase() }); i += id[0].length; continue; }
+      if ('+-*/^%!(),|'.includes(ch)) { toks.push({ t: ch }); i++; continue; }
+      if (ch === 'π') { toks.push({ t: 'id', v: 'pi' }); i++; continue; }
+      throw new Error(`unexpected '${ch}'`);
+    }
+    return toks;
+  }
+
+  // grammar: add := mul (('+'|'-') mul)* ; mul := unary (('*'|'/'|'%'|implicit) unary)* ;
+  // unary := ('-'|'+') unary | pow ; pow := post ('^' unary)? ; post := prim '!'* ;
+  // prim := num | id | id '(' args ')' | '(' add ')' | '|' add '|'
+  function parse(src) {
+    const toks = tokenize(src); let p = 0;
+    const peek = () => toks[p] || { t: 'end' };
+    const eat = t => { if (peek().t !== t) throw new Error(`expected '${t}'`); return toks[p++]; };
+    let absDepth = 0;
+    function add() {
+      let n = mul();
+      while (peek().t === '+' || peek().t === '-') { const op = toks[p++].t; n = { k: 'bin', op, a: n, b: mul() }; }
+      return n;
+    }
+    function startsPrimary(t) { return t.t === 'num' || t.t === 'id' || t.t === '(' || (t.t === '|' && absDepth === 0); }
+    function mul() {
+      let n = unary();
+      for (;;) {
+        const t = peek();
+        if (t.t === '*' || t.t === '/' || t.t === '%') { p++; n = { k: 'bin', op: t.t, a: n, b: unary() }; }
+        else if (startsPrimary(t)) n = { k: 'bin', op: '*', a: n, b: pow() };
+        else return n;
+      }
+    }
+    function unary() {
+      if (peek().t === '-') { p++; return { k: 'neg', a: unary() }; }
+      if (peek().t === '+') { p++; return unary(); }
+      return pow();
+    }
+    function pow() {
+      const b = post();
+      if (peek().t === '^') { p++; return { k: 'bin', op: '^', a: b, b: unary() }; }
+      return b;
+    }
+    function post() { let n = prim(); while (peek().t === '!') { p++; n = { k: 'fact', a: n }; } return n; }
+    function prim() {
+      const t = toks[p++] || { t: 'end' };
+      if (t.t === 'num') return { k: 'num', v: t.v };
+      if (t.t === '(') { const n = add(); eat(')'); return n; }
+      if (t.t === '|') { absDepth++; const n = add(); absDepth--; eat('|'); return { k: 'call', f: 'abs', args: [n] }; }
+      if (t.t === 'id') {
+        if (peek().t === '(') {
+          p++; const args = [];
+          if (peek().t !== ')') { args.push(add()); while (peek().t === ',') { p++; args.push(add()); } }
+          eat(')');
+          return { k: 'call', f: t.v, args };
+        }
+        if (FUNCS[t.v] && startsPrimary(peek())) return { k: 'call', f: t.v, args: [pow()] }; // sin x
+        return { k: 'var', v: t.v };
+      }
+      throw new Error(t.t === 'end' ? 'unexpected end' : `unexpected '${t.t}'`);
+    }
+    const tree = add();
+    if (p < toks.length) throw new Error(`unexpected '${toks[p].t === 'num' || toks[p].t === 'id' ? toks[p].v : toks[p].t}'`);
+    return tree;
+  }
+
+  function gamma(z) {
+    if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+    const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+      -176.61503916999185, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+    z -= 1; let x = c[0];
+    for (let i = 1; i < g + 2; i++) x += c[i] / (z + i);
+    const t = z + g + 0.5;
+    return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * x;
+  }
+  function factorial(n) {
+    if (Number.isInteger(n) && n >= 0) { if (n > 170) return Infinity; let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; }
+    return gamma(n + 1);
+  }
+  const FUNCS = {
+    sin: 'trig', cos: 'trig', tan: 'trig', asin: 'atrig', acos: 'atrig', atan: 'atrig',
+    sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh,
+    sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log10: Math.log10, log2: Math.log2,
+    log: (x, b) => b === undefined ? Math.log10(x) : Math.log(x) / Math.log(b),
+    floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign, min: Math.min, max: Math.max,
+    gamma, fact: factorial, ncr: (n, k) => factorial(n) / (factorial(k) * factorial(n - k)), npr: (n, k) => factorial(n) / factorial(n - k),
+    mod: (a, b) => ((a % b) + b) % b, hypot: Math.hypot, atan2: Math.atan2,
+  };
+  const CONSTS = { pi: Math.PI, e: Math.E, tau: 2 * Math.PI, phi: (1 + Math.sqrt(5)) / 2 };
+
+  function evaluate(tree, env) {
+    env = env || {};
+    const deg = env.angle === 'deg', k = deg ? Math.PI / 180 : 1;
+    function ev(n) {
+      switch (n.k) {
+        case 'num': return n.v;
+        case 'neg': return -ev(n.a);
+        case 'fact': return factorial(ev(n.a));
+        case 'var':
+          if (n.v in env.vars) return env.vars[n.v];
+          if (n.v in CONSTS) return CONSTS[n.v];
+          throw new Error('unknown name ' + n.v);
+        case 'bin': {
+          const a = ev(n.a), b = ev(n.b);
+          switch (n.op) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; case '^': return Math.pow(a, b); }
+          break;
+        }
+        case 'call': {
+          const f = FUNCS[n.f];
+          if (!f) throw new Error('unknown function ' + n.f);
+          const args = n.args.map(ev);
+          if (f === 'trig') return Math[n.f](args[0] * k);
+          if (f === 'atrig') return Math[n.f](args[0]) / k;
+          return f.apply(null, args);
+        }
+      }
+      throw new Error('bad expression');
+    }
+    return ev(tree);
+  }
+  function compile(src, env) {
+    const tree = parse(src);
+    return x => evaluate(tree, { angle: env && env.angle, vars: Object.assign({}, env && env.vars, { x }) });
+  }
+  function fmt(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return String(v);
+    if (Math.abs(v) >= 1e12 || (Math.abs(v) < 1e-6 && v !== 0)) return v.toExponential(8).replace(/\.?0+e/, 'e');
+    return String(parseFloat(v.toPrecision(12)));
+  }
+  /** Composite Simpson; NaN samples are treated as 0. */
+  function integrate(f, a, b, n) {
+    n = n || 2000; if (n % 2) n++;
+    const h = (b - a) / n; let s = 0;
+    const F = x => { const y = f(x); return isFinite(y) ? y : 0; };
+    for (let i = 0; i <= n; i++) s += F(a + i * h) * (i === 0 || i === n ? 1 : i % 2 ? 4 : 2);
+    return s * h / 3;
+  }
+
+  const PRESETS = [
+    ['sin', 'sin(x)'], ['cos', 'cos(x)'], ['tan', 'tan(x)'], ['x²', 'x^2'], ['x³', 'x^3-3x'], ['√x', 'sqrt(x)'],
+    ['eˣ', 'exp(x)'], ['ln', 'ln(x)'], ['1/x', '1/x'], ['|x|', 'abs(x)'], ['sinc', 'sin(x)/x'], ['gauss', 'exp(-x^2/2)'],
+  ];
+
+  /**
+   * Draw a graph into a 2D context of size w×h (transparent background).
+   * o: { expr, angle, xr:[a,b], yr:[a,b]|null, integ:bool, ab:[a,b], color }
+   */
+  function renderGraph(g, w, h, o) {
+    const f = compile(o.expr, { angle: o.angle });
+    const [x0, x1] = o.xr;
+    const N = Math.max(200, Math.min(4000, w * 2));
+    const xs = [], ys = [];
+    for (let i = 0; i <= N; i++) { const x = x0 + (x1 - x0) * i / N; let y; try { y = f(x); } catch (e) { y = NaN; } xs.push(x); ys.push(y); }
+    let y0, y1;
+    if (o.yr) [y0, y1] = o.yr;
+    else {
+      const fin = ys.filter(isFinite).sort((a, b) => a - b);
+      if (!fin.length) { y0 = -1; y1 = 1; }
+      else { y0 = fin[Math.floor(fin.length * 0.02)]; y1 = fin[Math.floor(fin.length * 0.98)]; }
+      if (y0 > 0) y0 = Math.min(0, y0); if (y1 < 0) y1 = Math.max(0, y1);
+      if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+      const m = (y1 - y0) * 0.08; y0 -= m; y1 += m;
+    }
+    const PX = x => (x - x0) / (x1 - x0) * w, PY = y => h - (y - y0) / (y1 - y0) * h;
+    const u = Math.max(1, Math.min(w, h) / 300);
+    g.save();
+    g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(0, 0, w, h);
+    // grid
+    const step = v => { const r = Math.pow(10, Math.floor(Math.log10(v / 8))); for (const m of [1, 2, 5, 10]) if (v / (r * m) <= 10) return r * m; return r * 10; };
+    const sx = step(x1 - x0), sy = step(y1 - y0);
+    g.strokeStyle = 'rgba(0,0,0,0.08)'; g.lineWidth = u;
+    g.beginPath();
+    for (let x = Math.ceil(x0 / sx) * sx; x <= x1; x += sx) { g.moveTo(PX(x), 0); g.lineTo(PX(x), h); }
+    for (let y = Math.ceil(y0 / sy) * sy; y <= y1; y += sy) { g.moveTo(0, PY(y)); g.lineTo(w, PY(y)); }
+    g.stroke();
+    // axes + labels
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1.2 * u; g.beginPath();
+    const ax = Math.min(Math.max(PY(0), 0), h), ay = Math.min(Math.max(PX(0), 0), w);
+    g.moveTo(0, ax); g.lineTo(w, ax); g.moveTo(ay, 0); g.lineTo(ay, h); g.stroke();
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.font = `${10 * u}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
+    for (let x = Math.ceil(x0 / sx) * sx; x <= x1; x += sx) if (Math.abs(x) > sx / 2) g.fillText(fmt(+x.toPrecision(6)), PX(x), Math.min(ax + 3 * u, h - 12 * u));
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (let y = Math.ceil(y0 / sy) * sy; y <= y1; y += sy) if (Math.abs(y) > sy / 2) g.fillText(fmt(+y.toPrecision(6)), Math.max(ay - 3 * u, 28 * u), PY(y));
+    // integral shading
+    let integral = null;
+    if (o.integ && o.ab) {
+      const [a, b] = o.ab;
+      integral = integrate(f, a, b);
+      g.fillStyle = 'rgba(61,109,242,0.28)';
+      g.beginPath(); g.moveTo(PX(a), PY(0));
+      const M = 400;
+      for (let i = 0; i <= M; i++) { const x = a + (b - a) * i / M; let y; try { y = f(x); } catch (e) { y = 0; } if (!isFinite(y)) y = 0; g.lineTo(PX(x), PY(Math.max(Math.min(y, y1 + (y1 - y0)), y0 - (y1 - y0)))); }
+      g.lineTo(PX(b), PY(0)); g.closePath(); g.fill();
+    }
+    // curve
+    g.strokeStyle = o.color || '#d6336c'; g.lineWidth = 2 * u; g.lineJoin = 'round'; g.beginPath();
+    let pen = false;
+    for (let i = 0; i <= N; i++) {
+      const y = ys[i];
+      if (!isFinite(y) || y < y0 - (y1 - y0) * 4 || y > y1 + (y1 - y0) * 4) { pen = false; continue; }
+      if (pen && i && Math.abs(y - ys[i - 1]) > (y1 - y0) * 2) pen = false;
+      pen ? g.lineTo(PX(xs[i]), PY(y)) : g.moveTo(PX(xs[i]), PY(y)); pen = true;
+    }
+    g.stroke();
+    g.fillStyle = '#111'; g.font = `600 ${12 * u}px system-ui, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'top';
+    g.fillText('f(x) = ' + o.expr, 6 * u, 6 * u);
+    if (integral != null) g.fillText(`∫[${fmt(o.ab[0])}, ${fmt(o.ab[1])}] f dx = ${fmt(integral)}`, 6 * u, 22 * u);
+    g.restore();
+    return { integral, yr: [y0, y1] };
+  }
+
+  root.SBCalc = { parse, evaluate, compile, fmt, integrate, renderGraph, PRESETS };
+})(typeof self !== 'undefined' ? self : globalThis);
+
+</script>
+<script>/* app.js */
+/* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
+(function () {
+  'use strict';
+  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc;
+  const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
+  const statusEl = document.getElementById('status');
+
+  /* ---------------- config ---------------- */
+  const CFG_KEY = 'sboard.cfg', STASH_KEY = 'sboard.stash';
+  const DEFAULT_CFG = {
+    server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
+    mode: 'integrated', syncSec: 15, color: '#111111',
+    brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
+    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null,
+  };
+  function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  const cfg = Object.assign({}, DEFAULT_CFG, lsGet(CFG_KEY) || {});
+  const saveCfg = () => lsSet(CFG_KEY, cfg);
+
+  /* ---------------- state ---------------- */
+  const S = {
+    model: null, canvasId: null, syncedLen: 0, syncedCursor: 0, online: false, pendingBlobs: new Map(),
+    tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
+    explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null,
+    calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
+    snippet: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
+  };
+  let cache = null;
+  function newCache(canvasId) {
+    cache = new UI.SourceCache({
+      fetchBytes: id => apiBin(`/api/canvases/${encodeURIComponent(canvasId)}/src/${id}`),
+      recipe: id => S.model && S.model.recipes.get(id),
+    });
+    cache.onLoad = schedule;
+  }
+
+  /* ---------------- server api ---------------- */
+  async function api(method, p, body) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p, {
+      method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
+    return d;
+  }
+  async function apiBin(p) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+
+  /* ---------------- serialized task queue (keeps entry order stable) ---------------- */
+  let queue = Promise.resolve();
+  function enqueue(fn) {
+    queue = queue.then(() => { S.busy = true; schedule(); return fn(); })
+      .catch(e => { console.error(e); toast(e.message || String(e)); })
+      .finally(() => { S.busy = false; schedule(); });
+    return queue;
+  }
+  function toast(t) { S.toast = t; S.toastAt = Date.now(); schedule(); }
+
+  /* ---------------- model / sync ---------------- */
+  const hasPending = () => S.model && (S.model.length !== S.syncedLen || S.model.cursor !== S.syncedCursor);
+  const pendingCount = () => S.model ? S.model.length - S.syncedLen : 0;
+  function loadPayload(p) {
+    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; }
+    S.model = new core.CanvasModel(p);
+    S.model.allSources();
+    S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor;
+    S.pendingBlobs = new Map(); S.lastSync = Date.now();
+    if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
+    cfg.lastCanvas = p.id; saveCfg();
+    pruneSel(); schedule();
+  }
+  function localModel() {
+    S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
+    S.canvasId = 'local'; S.syncedLen = 0; S.syncedCursor = 0; newCache('local');
+  }
+  async function connect() {
+    try {
+      const list = await api('GET', '/api/canvases');
+      S.online = true;
+      const live = list.filter(c => !c.migratedTo);
+      let id = live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
+      let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
+      // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
+      const localLines = [];
+      if (S.canvasId === 'local' && S.model) for (let t = 0; t < S.model.cursor; t++) localLines.push(wireLine(S.model.entryAt(t)));
+      loadPayload(p);
+      if (localLines.length && !applyLocal(localLines.map(core.parseEntry), true)) toast('offline changes could not be applied to ' + p.id);
+      restoreStash();
+      toast(`connected · ${S.canvasId}`);
+    } catch (e) {
+      S.online = false;
+      if (!S.model) localModel();
+      toast('offline (' + e.message + ') — working locally');
+    }
+    schedule();
+  }
+  /** Entry as sent to the server: NEW rasters not yet on the server are inlined. */
+  function wireLine(e) {
+    if (e.op === 'NEW' && e.params[4].startsWith('src:')) {
+      const id = e.params[4].slice(4), b = S.pendingBlobs.get(id) || (S.canvasId === 'local' && cache.bytes.get(id));
+      if (b) { const p = e.params.slice(); p[4] = 'b64:' + core.b64encode(b); return core.formatEntry(Object.assign({}, e, { params: p })); }
+    }
+    return core.formatEntry(e);
+  }
+  function localTruncate(t) {
+    const m = S.model;
+    if (t >= m.backup.length) m.truncate(t);
+    else { m.backup.length = t; m.history.length = 0; m.invalidateFrom(t); m.cursor = Math.min(m.cursor, t); }
+    S.syncedLen = Math.min(S.syncedLen, t);
+  }
+  /** Validate + append entries to the local timeline (the input-side temp buffer). */
+  function applyLocal(entries, quiet) {
+    if (S.explorer) { toast('history explorer is read-only'); return false; }
+    if (!entries.length) return true;
+    const m = S.model;
+    try {
+      core.validateEntries(m.current(), entries, {
+        recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
+      });
+    } catch (e) { if (!quiet) toast('rejected: ' + e.message); return false; }
+    if (m.cursor < m.length) localTruncate(m.cursor);
+    for (const e of entries) m.append(e, true);
+    m.cursor = m.length;
+    pruneSel(); schedule();
+    return true;
+  }
+  async function commit(quiet) {
+    if (!S.online) { stash(); toast('offline — changes kept in the temp buffer'); return false; }
+    if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
+    const m = S.model;
+    const lines = [];
+    for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
+    if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast('nothing to commit'); return true; }
+    try {
+      const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, {
+        version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }),
+      });
+      const moved = p.id !== S.canvasId;
+      loadPayload(p); S.trail = []; lsSet(STASH_KEY, null);
+      toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
+      return true;
+    } catch (e) {
+      if (e.status === 409) { await rebasePending(); toast('server changed — pending changes rebased, commit again'); }
+      else { stash(); toast('commit failed: ' + e.message); }
+      return false;
+    }
+  }
+  /** Replays local pending entries on top of the server's current model. */
+  async function rebasePending(payload) {
+    const m = S.model, pend = [];
+    for (let t = S.syncedLen; t < m.length; t++) pend.push(core.parseEntry(core.formatEntry(m.entryAt(t))));
+    const blobs = S.pendingBlobs;
+    let p = payload || await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
+    if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
+    loadPayload(p); S.pendingBlobs = blobs;
+    let dropped = 0;
+    for (const e of pend) if (!applyLocal([e], true)) dropped++;
+    if (dropped) toast(`${dropped} pending change(s) no longer apply and were dropped`);
+  }
+  async function sync(manual) {
+    if (!S.online || S.canvasId === 'local') { await connect(); return; }
+    let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
+    if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
+    S.lastSync = Date.now();
+    if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
+    if (p.id === S.canvasId && p.version === S.model.version) { if (manual) toast('up to date'); return; }
+    if (hasPending()) await rebasePending(p); else loadPayload(p);
+    if (manual) toast(`synced · v${S.model.version}`);
+  }
+  async function flip(extraUi) {
+    if (!S.online || S.canvasId === 'local') { toast('flip needs the output server'); return; }
+    const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
+    if (S.explorer) body.previewCursor = S.explorer.cursor;
+    await api('POST', '/api/flip', body);
+    toast(S.explorer ? `flipped preview ${S.explorer.cursor}/${S.model.length}` : 'flipped');
+  }
+  function stash() {
+    const m = S.model; if (!m) return;
+    const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
+    if (!lines.length) return;
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines })) toast('temp buffer too large for local storage');
+  }
+  function restoreStash() {
+    const st = lsGet(STASH_KEY);
+    if (!st || st.canvasId !== S.canvasId) return;
+    if (st.version === S.model.version && st.keep === S.syncedLen) {
+      if (applyLocal(st.lines.map(core.parseEntry), true)) toast(`restored ${st.lines.length} uncommitted change(s)`);
+    }
+    lsSet(STASH_KEY, null);
+  }
+
+  /* ---------------- helpers ---------------- */
+  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : S.model.current();
+  function pruneSel() { if (!S.model) return; const s = curState(); S.sel = S.sel.filter(id => s.segs[id]); }
+  const primary = () => { const s = curState(); return S.sel.find(id => s.segs[id]) || null; };
+  const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
+  /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
+  function hitSegment(st, x, y) {
+    const tol = 6;
+    for (let k = st.order.length - 1; k >= 0; k--) {
+      const g = st.segs[st.order[k]];
+      if (x < g.x - tol || y < g.y - tol || x >= g.x + g.w + tol || y >= g.y + g.h + tol) continue;
+      const r = cache.rasters.get(g.src);
+      if (!r) continue;
+      for (let dy = -tol; dy <= tol; dy += 2) for (let dx = -tol; dx <= tol; dx += 2) {
+        const px = Math.round(x - g.x + dx), py = Math.round(y - g.y + dy);
+        if (px >= 0 && py >= 0 && px < g.w && py < g.h && r.data[(py * g.w + px) * 4 + 3] > 16) return st.order[k];
+      }
+    }
+    return core.segmentAt(st, x, y);
+  }
+
+  async function newEntry(id, x, y, r, bytes) {
+    bytes = bytes || await UI.encodeRaster(r);
+    const sid = core.sourceIdForBlob(bytes);
+    cache.putBytes(sid, bytes); if (r) cache.putRaster(sid, r);
+    const hd = core.blobHeader(bytes);
+    return core.makeEntry(id, 'NEW', [x, y, hd.w, hd.h, 'b64:' + core.b64encode(bytes)]);
+  }
+  function bboxOf(polys, r) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const pl of polys) for (const p of pl) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const W = S.model.width, H = S.model.height;
+    x0 = Math.max(0, Math.floor(x0 - r - 2)); y0 = Math.max(0, Math.floor(y0 - r - 2));
+    x1 = Math.min(W, Math.ceil(x1 + r + 2)); y1 = Math.min(H, Math.ceil(y1 + r + 2));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  function makeRaster(bb, draw) {
+    const c = document.createElement('canvas'); c.width = bb.w; c.height = bb.h;
+    const g = c.getContext('2d'); g.translate(-bb.x, -bb.y); draw(g);
+    return UI.rasterFromCanvas(c);
+  }
+  function tracePoly(g, pl, r) {
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 2 * r;
+    const single = pl.every(p => p[0] === pl[0][0] && p[1] === pl[0][1]);
+    g.beginPath();
+    if (single) { g.arc(pl[0][0], pl[0][1], r, 0, Math.PI * 2); g.fill(); return; }
+    pl.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+    g.stroke();
+  }
+  /** di-radial: pixels whose distance to the path lies in [rIn, rOut]; mono-radial when rIn = 0. */
+  function shape(g, polys, rOut, rIn, color) {
+    g.fillStyle = g.strokeStyle = color;
+    for (const pl of polys) tracePoly(g, pl, rOut);
+    if (rIn > 0) { g.globalCompositeOperation = 'destination-out'; for (const pl of polys) tracePoly(g, pl, rIn); g.globalCompositeOperation = 'source-over'; }
+  }
+
+  /* drawing onto an existing segment = NEW + MRG ; erasing = NEW + SUB (all recorded in history) */
+  async function inkAdd(polys, rOut, rIn, color) {
+    const bb = bboxOf(polys, rOut); if (!bb) return;
+    const r = makeRaster(bb, g => shape(g, polys, rOut, rIn, color));
+    const nid = core.randomId('s');
+    const es = [await newEntry(nid, bb.x, bb.y, r)];
+    const t = cfg.inkTarget === 'auto' ? primary() : null;
+    if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
+    if (applyLocal(es) && cfg.mode === 'separated') S.trail.push({ polys, r: Math.max(1, rOut), color });
+  }
+  async function inkErase(polys, rOut, rIn) {
+    const bb = bboxOf(polys, rOut); if (!bb) return;
+    const st = curState(), p = primary();
+    const targets = p ? [p] : core.segmentsIntersecting(st, bb);
+    if (!targets.length) { toast('nothing to erase here'); return; }
+    const r = makeRaster(bb, g => shape(g, polys, rOut, rIn, '#000'));
+    const bytes = await UI.encodeRaster(r);
+    const es = [];
+    for (const t of targets) { const nid = core.randomId('e'); es.push(await newEntry(nid, bb.x, bb.y, r, bytes), core.makeEntry(t, 'SUB', [nid])); }
+    if (applyLocal(es) && cfg.mode === 'separated') S.trail.push({ polys, r: rOut, color: 'rgba(220,53,69,0.5)' });
+  }
+  async function addFreeSegment(x, y, r, select) {
+    const nid = core.randomId('s');
+    if (applyLocal([await newEntry(nid, Math.round(x), Math.round(y), r)]) && select) S.sel = [nid];
+  }
+
+  /* ---------------- tools ---------------- */
+  const TOOLS = {
+    draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
+    select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
+    position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
+    graph: 'place graph (2 corners)', snippet: 'place snippet (tap top-left)',
+  };
+  const CONTINUOUS = { draw: 1, erase: 1, modify: 1 };
+  function setTool(t) {
+    if (S.tool === 'cont' && t !== 'cont') finishCont();
+    S.tool = t; S.points.pick = []; S.menu.length = 0; schedule();
+  }
+  function finishCont() {
+    const pts = S.points.cont.slice(); S.points.cont = [];
+    if (pts.length >= 2) enqueue(() => inkAdd([pts], cfg.lineR, 0, cfg.color));
+  }
+  function drawLines() {
+    const { src, dst } = S.points;
+    if (!src.length || !dst.length) { toast('need at least one src and one dst point'); return; }
+    const polys = []; for (const a of src) for (const b of dst) polys.push([a, b]);
+    enqueue(async () => {
+      await inkAdd(polys, cfg.lineR, 0, cfg.color);
+      toast(`${polys.length} line(s) drawn`);
+      if (cfg.autoClearLines) { S.points.src = []; S.points.dst = []; }
+    });
+  }
+  function tap(x, y) {
+    const st = curState();
+    const P = clampPt([x, y]);
+    switch (S.tool) {
+      case 'src': S.points.src.push(P); break;
+      case 'dst': S.points.dst.push(P); break;
+      case 'cont': S.points.cont.push(P); break;
+      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; break; }
+      case 'selectAdd': {
+        const id = hitSegment(st, x, y); if (!id) break;
+        const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); break;
+      }
+      case 'create': case 'graph': {
+        S.points.pick.push(P);
+        if (S.points.pick.length < 2) break;
+        const [a, b] = S.points.pick; S.points.pick = [];
+        const x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]), w = Math.max(1, Math.abs(a[0] - b[0])), h = Math.max(1, Math.abs(a[1] - b[1]));
+        if (S.tool === 'create') enqueue(() => addFreeSegment(x0, y0, core.blankRaster(w, h), true));
+        else enqueue(() => placeGraph(x0, y0, w, h));
+        break;
+      }
+      case 'resize': case 'position': case 'duplicate': {
+        const p = primary(); if (!p) { toast('select a segment first'); break; }
+        const g = st.segs[p];
+        if (S.tool === 'resize') applyLocal([core.makeEntry(p, 'RSZ', [Math.max(1, P[0] - g.x), Math.max(1, P[1] - g.y)])]);
+        else if (S.tool === 'position') applyLocal([core.makeEntry(p, 'POS', P)]);
+        else { const nid = core.randomId('s'); if (applyLocal([core.makeEntry(nid, 'DUP', [p, P[0], P[1]])])) S.sel = [nid]; }
+        break;
+      }
+      case 'text': {
+        const preset = S.textPreset; S.textPreset = null;
+        openKeyboard('text', preset || '', v => { if (v) enqueue(() => placeText(P[0], P[1], v)); });
+        break;
+      }
+      case 'snippet': {
+        if (!S.snippet) { toast('choose a snippet first'); break; }
+        const sn = S.snippet;
+        enqueue(async () => { applyLocal([await newEntry(core.randomId('s'), P[0], P[1], null, sn.bytes)]); });
+        break;
+      }
+    }
+    schedule();
+  }
+  async function placeText(x, y, text) {
+    const size = cfg.textSize, font = `${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    const m = document.createElement('canvas').getContext('2d'); m.font = font;
+    const w = Math.ceil(m.measureText(text).width) + 6, h = Math.ceil(size * 1.35);
+    const r = makeRaster({ x: 0, y: 0, w, h }, g => { g.font = font; g.fillStyle = cfg.color; g.textBaseline = 'top'; g.fillText(text, 3, size * 0.12); });
+    const nid = core.randomId('t');
+    const es = [await newEntry(nid, x, y, r)];
+    const t = cfg.inkTarget === 'auto' ? primary() : null;
+    if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
+    applyLocal(es);
+  }
+  async function placeGraph(x, y, w, h) {
+    const c = S.calc;
+    const r = makeRaster({ x: 0, y: 0, w, h }, g => Calc.renderGraph(g, w, h, { expr: c.fx, angle: c.angle, xr: c.xr, yr: c.yr, integ: c.integ, ab: c.ab, color: cfg.color === '#111111' ? '#d6336c' : cfg.color }));
+    await addFreeSegment(x, y, r, false);
+  }
+  function segOp(op) {
+    const st = curState();
+    const sel = S.sel.filter(id => st.segs[id]);
+    if (op === 'DEL') { if (!sel.length) return toast('nothing selected'); applyLocal(sel.map(id => core.makeEntry(id, 'DEL', []))); S.sel = []; }
+    else { if (sel.length < 2) return toast('select a target and at least one more segment'); applyLocal([core.makeEntry(sel[0], op, sel.slice(1))]); S.sel = [sel[0]]; }
+    S.menu.length = 0; schedule();
+  }
+  function clearCanvas() {
+    const st = curState();
+    if (!st.order.length) return toast('canvas already empty');
+    applyLocal(st.order.slice().reverse().map(id => core.makeEntry(id, 'DEL', [])));
+    toast('canvas cleared (undoable in history)');
+  }
+  function clearInput() {
+    S.points = { src: [], dst: [], cont: [], pick: [] }; S.stroke = null; S.trail = [];
+    if (pendingCount() || hasPending()) {
+      const m = S.model;
+      if (S.canvasId === 'local') { localTruncate(0); m.cursor = 0; }
+      else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); loadPayload(p); });
+      toast('discarded uncommitted changes');
+    } else toast('point buffers cleared');
+    lsSet(STASH_KEY, null);
+    schedule();
+  }
+
+  /* ---------------- history explorer ---------------- */
+  function enterExplorer() {
+    S.menu.length = 0;
+    enqueue(async () => {
+      if (hasPending() && S.online && S.canvasId !== 'local') await commit(true);
+      S.explorer = { cursor: S.model.cursor, orig: S.model.cursor };
+    });
+  }
+  function explorerMenu() {
+    const E = S.explorer, m = S.model, n = m.length;
+    const e = E.cursor > 0 ? m.entryAt(E.cursor - 1) : null;
+    const go = c => () => { E.cursor = Math.max(0, Math.min(n, c)); pruneSel(); };
+    const label = e ? `${core.formatEntry(e).split(' = ')[0]}  ${core.describeEntry(e)}` : 'base snapshot';
+    return {
+      title: `history explorer · ${E.cursor} / ${n}`, layout: 'wide', items: [
+        { label: label + (E.cursor < m.backup.length ? '  [backup]' : ''), info: true },
+        { label: '◀  undo (previous)', fn: go(E.cursor - 1) },
+        { label: '▶  redo (next)', fn: go(E.cursor + 1) },
+        { label: '⏮  oldest', fn: go(0) },
+        { label: '⏭  latest', fn: go(n) },
+        { label: '✔  set here', fn: () => { const c = E.cursor; S.explorer = null; m.cursor = c; if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(`cursor set to ${c}`); } },
+        { label: '✕  leave unchanged', fn: () => { S.explorer = null; pruneSel(); } },
+      ],
+    };
+  }
+
+  /* ---------------- keyboard (6-square two-tap) ---------------- */
+  const KB_GROUPS = { a: 'abcdef', g: 'ghijkl', m: 'mnopqr', s: 'stuvwx' };
+  const SYMS = '0123456789.,+-*/^()=!?:;\'"%|_@#&<>[]$~'.split('');
+  function openKeyboard(title, value, done) { S.kb = { title, value: value || '', level: 'root', shift: false, scroll: 0, done }; schedule(); }
+  function kbType(ch) {
+    const k = S.kb; if (!k) return;
+    k.value += k.shift ? ch.toUpperCase() : ch; k.shift = false; k.level = 'root'; k.scroll = 0; schedule();
+  }
+  function kbBack() { const k = S.kb; if (k.level !== 'root') { k.level = 'root'; k.scroll = 0; } else S.kb = null; schedule(); }
+  function kbBackspace() { S.kb.value = S.kb.value.slice(0, -1); S.kb.level = 'root'; S.kb.scroll = 0; }
+  function kbEnter() { const k = S.kb; S.kb = null; k.done(k.value); schedule(); }
+  function kbMenu() {
+    const k = S.kb, it = (label, fn, x) => Object.assign({ label, fn }, x || {});
+    const lv = l => () => { k.level = l; k.scroll = 0; };
+    let items;
+    if (k.level === 'root') items = [it('a\na–f', lv('a')), it('g\ng–l', lv('g')), it('m\nm–r', lv('m')), it('s\ns–x', lv('s')), it('y\ny z ␣ ⌫ ⏎ ⇧', lv('y')), it('0\n0–9 #+', lv('sym'))];
+    else if (k.level === 'y') items = [it(k.shift ? 'Y' : 'y', () => kbType('y')), it(k.shift ? 'Z' : 'z', () => kbType('z')), it('␣\nspace', () => kbType(' ')),
+      it('⌫\nbackspace', kbBackspace), it('⏎\nenter', kbEnter), it('⇧\nshift', () => { k.shift = !k.shift; k.level = 'root'; }, { active: k.shift })];
+    else if (k.level === 'sym') items = [it('abc', lv('root')), it('⌫', kbBackspace), it('⏎', kbEnter), it('esc', () => { S.kb = null; })].concat(SYMS.map(c => it(c, () => kbType(c))));
+    else items = KB_GROUPS[k.level].split('').map(c => it(k.shift ? c.toUpperCase() : c, () => kbType(c)));
+    return { title: `${k.title}: ${k.value}▏`, layout: 'square', items, scroll: k.scroll };
+  }
+
+  /* ---------------- menus ---------------- */
+  const it = (label, fn, x) => Object.assign({ label, fn }, x || {});
+  function openMenu(build) { S.menu.push({ build, scroll: 0 }); schedule(); }
+  function back() {
+    if (S.kb) return kbBack();
+    if (S.explorer) return;
+    S.menu.pop(); schedule();
+  }
+  function currentMenu() {
+    if (S.kb) return kbMenu();
+    if (S.explorer) return explorerMenu();
+    if (!S.menu.length) return null;
+    const top = S.menu[S.menu.length - 1];
+    return Object.assign(top.build(), { scroll: top.scroll });
+  }
+  function setScroll(v) {
+    if (S.kb) S.kb.scroll = v; else if (S.menu.length) S.menu[S.menu.length - 1].scroll = v;
+  }
+  const toolItem = (label, t) => it(label, () => setTool(t), { active: S.tool === t });
+  const pick = (title, values, get, set, f) => () => ({
+    title, layout: 'square',
+    items: [it('◀', back)].concat(values.map(v => it((f || String)(v), () => { set(v); saveCfg(); back(); }, { active: get() === v }))),
+  });
+  const COLORS = [['#111111', 'black'], ['#d6336c', 'red'], ['#1c7ed6', 'blue'], ['#2b8a3e', 'green'], ['#f08c00', 'orange'], ['#7048e8', 'violet'], ['#ffffff', 'white']];
+  const RADII = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+
+  const rootMenu = () => ({
+    title: 'menu', layout: 'square', items: [
+      it('✕\nclose', () => { S.menu.length = 0; }),
+      it('✎\ndraw', () => openMenu(drawMenu)),
+      it('╱\nline', () => openMenu(lineMenu)),
+      it('▣\nsegment', () => openMenu(segMenu)),
+      it('∑\ncalc', () => openMenu(calcMenu)),
+      it('T\ntext', () => setTool('text'), { active: S.tool === 'text' }),
+      it('⟲\nhistory', enterExplorer),
+      it('▤\ncanvas', () => openMenu(canvasMenu)),
+      it('⚙\nsettings', () => openMenu(settingsMenu)),
+    ],
+  });
+  const drawMenu = () => ({
+    title: 'draw', layout: 'square', items: [
+      it('◀', back),
+      toolItem('✎\ndraw', 'draw'), toolItem('⌫\nerase', 'erase'), toolItem('↻\nmodify', 'modify'),
+      it(`brush\nr ${cfg.brush.outer}`, () => openMenu(pick('brush outer radius', RADII, () => cfg.brush.outer, v => { cfg.brush.outer = v; cfg.brush.inner = Math.min(cfg.brush.inner, v - 1); }))),
+      it(`hollow\nr ${cfg.brush.inner}`, () => openMenu(pick('brush inner radius (0 = solid)', [0].concat(RADII.filter(r => r < cfg.brush.outer)), () => cfg.brush.inner, v => { cfg.brush.inner = v; }))),
+      it(`eraser\nr ${cfg.erase.outer}`, () => openMenu(pick('eraser outer radius', RADII, () => cfg.erase.outer, v => { cfg.erase.outer = v; cfg.erase.inner = Math.min(cfg.erase.inner, v - 1); }))),
+      it(`eraser hollow\nr ${cfg.erase.inner}`, () => openMenu(pick('eraser inner radius', [0].concat(RADII.filter(r => r < cfg.erase.outer)), () => cfg.erase.inner, v => { cfg.erase.inner = v; }))),
+      it(`modify ✕\nr ${cfg.modify.erase}`, () => openMenu(pick('modify: erase radius', RADII, () => cfg.modify.erase, v => { cfg.modify.erase = v; cfg.modify.draw = Math.min(cfg.modify.draw, v); }))),
+      it(`modify ✎\nr ${cfg.modify.draw}`, () => openMenu(pick('modify: draw radius (≤ erase radius)', RADII.filter(r => r <= cfg.modify.erase), () => cfg.modify.draw, v => { cfg.modify.draw = v; }))),
+      it(`color\n${(COLORS.find(c => c[0] === cfg.color) || [0, cfg.color])[1]}`, () => openMenu(pick('color', COLORS.map(c => c[0]), () => cfg.color, v => { cfg.color = v; }, v => COLORS.find(c => c[0] === v)[1]))),
+    ],
+  });
+  const lineMenu = () => ({
+    title: `line · src ${S.points.src.length} · dst ${S.points.dst.length} · cont ${S.points.cont.length}`, layout: 'square', items: [
+      it('◀', back),
+      toolItem('○\nsrc point', 'src'), toolItem('×\ndst point', 'dst'),
+      it(`╱\ndraw ${S.points.src.length}×${S.points.dst.length}`, () => { drawLines(); S.menu.length = 0; }),
+      it('∅\nclear buf', () => { S.points.src = []; S.points.dst = []; toast('line buffers cleared'); }),
+      it(`auto clear\n${cfg.autoClearLines ? 'on' : 'off'}`, () => { cfg.autoClearLines = !cfg.autoClearLines; saveCfg(); }, { active: cfg.autoClearLines }),
+      toolItem('⌇\ncontinuous', 'cont'),
+      it('✔\nfinish cont.', () => { finishCont(); S.menu.length = 0; }),
+      it(`line\nr ${cfg.lineR}`, () => openMenu(pick('line radius', RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
+    ],
+  });
+  const segMenu = () => ({
+    title: `segment · ${S.sel.length ? S.sel.join(', ') : 'none selected'}`, layout: 'square', items: [
+      it('◀', back),
+      toolItem('☝\nselect', 'select'), toolItem('☝+\nselect add', 'selectAdd'),
+      it('∅\nunselect', () => { S.sel = []; }),
+      toolItem('▭\ncreate', 'create'),
+      it('🗑\nremove', () => segOp('DEL')),
+      toolItem('⤡\nresize', 'resize'), toolItem('✥\nposition', 'position'), toolItem('⧉\nduplicate', 'duplicate'),
+      it('⊕\nmerge', () => segOp('MRG')), it('⊖\nsubtract', () => segOp('SUB')),
+      it('→✂\nto snippet', saveSnippet), it('✂→\nfrom snippet', () => enqueue(snippetMenu)),
+      it(`ink\n${cfg.inkTarget === 'auto' ? 'into selected' : 'always new'}`, () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
+    ],
+  });
+  function saveSnippet() {
+    const p = primary(); if (!p) return toast('select a segment first');
+    if (!S.online) return toast('snippets are stored on the output server');
+    openKeyboard('snippet name', p, name => {
+      if (!name) return;
+      enqueue(async () => {
+        const r = await cache.raster(curState().segs[p].src);
+        const bytes = await UI.encodeRaster(r);
+        await api('POST', `/api/snippets/${encodeURIComponent(name)}`, { b64: core.b64encode(bytes) });
+        toast(`snippet "${name}" saved`);
+      });
+    });
+  }
+  async function snippetMenu() {
+    const list = await api('GET', '/api/snippets');
+    openMenu(() => ({
+      title: 'load snippet', layout: 'wide', items: [it('◀  back', back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})`, () => enqueue(async () => {
+        S.snippet = { name: s.name, bytes: await apiBin(`/api/snippets/${encodeURIComponent(s.name)}`) };
+        setTool('snippet');
+      })))).concat(list.length ? [] : [it('no snippets yet', null, { info: true })]),
+    }));
+  }
+  function calcEval() {
+    const c = S.calc;
+    try { const v = Calc.evaluate(Calc.parse(c.expr || '0'), { angle: c.angle, vars: { ans: parseFloat(c.result) || 0 } }); c.result = Calc.fmt(v); }
+    catch (e) { c.result = 'error: ' + e.message; }
+  }
+  const calcMenu = () => ({
+    title: 'calculator', layout: 'wide', items: [
+      it('◀  back', back),
+      it(`expr:  ${S.calc.expr || '…'}`, () => openKeyboard('expr', S.calc.expr, v => { S.calc.expr = v; calcEval(); })),
+      it(`=  ${S.calc.result || '(tap to evaluate)'}`, calcEval),
+      it(`angle:  ${S.calc.angle.toUpperCase()}`, () => { S.calc.angle = S.calc.angle === 'rad' ? 'deg' : 'rad'; if (S.calc.expr) calcEval(); }),
+      it('result → text (tap position)', () => { if (!S.calc.result) return toast('no result yet'); S.textPreset = S.calc.result; setTool('text'); }),
+      it('expression → text (tap position)', () => { S.textPreset = `${S.calc.expr} = ${S.calc.result}`; setTool('text'); }),
+      it('graph ▸', () => openMenu(graphMenu)),
+    ],
+  });
+  function parsePair(v, allowEmpty) {
+    if (allowEmpty && !v.trim()) return null;
+    const parts = v.split(/[,;]/).map(s => Calc.evaluate(Calc.parse(s), { angle: 'rad', vars: {} }));
+    if (parts.length !== 2 || !parts.every(isFinite) || parts[0] >= parts[1]) throw new Error('enter "a,b" with a < b');
+    return parts;
+  }
+  const pairInput = (title, cur, set, allowEmpty) => () => openKeyboard(title, cur ? cur.map(Calc.fmt).join(',') : '', v => {
+    try { set(parsePair(v, allowEmpty)); } catch (e) { toast(e.message); }
+  });
+  const graphMenu = () => {
+    const c = S.calc;
+    let integ = '';
+    if (c.integ) { try { integ = Calc.fmt(Calc.integrate(Calc.compile(c.fx, { angle: c.angle }), c.ab[0], c.ab[1])); } catch (e) { integ = e.message; } }
+    return {
+      title: 'graphing', layout: 'wide', items: [
+        it('◀  back', back),
+        it(`f(x) =  ${c.fx}`, () => openKeyboard('f(x)', c.fx, v => { try { Calc.parse(v); c.fx = v; } catch (e) { toast(e.message); } })),
+        it('presets ▸', () => openMenu(() => ({
+          title: 'graph presets', layout: 'square',
+          items: [it('◀', back)].concat(Calc.PRESETS.map(([n, e]) => it(`${n}\n${e}`, () => { c.fx = e; back(); }, { active: c.fx === e }))),
+        }))),
+        it(`x range:  [${c.xr.map(Calc.fmt).join(', ')}]`, pairInput('x range a,b', c.xr, v => { c.xr = v; })),
+        it(`y range:  ${c.yr ? '[' + c.yr.map(Calc.fmt).join(', ') + ']' : 'auto'}`, pairInput('y range a,b (empty = auto)', c.yr, v => { c.yr = v; }, true)),
+        it(`integrate (shade area):  ${c.integ ? 'on' : 'off'}`, () => { c.integ = !c.integ; }, { active: c.integ }),
+        it(`∫ from ${Calc.fmt(c.ab[0])} to ${Calc.fmt(c.ab[1])}` + (c.integ ? `   =  ${integ}` : ''), pairInput('integration bounds a,b', c.ab, v => { c.ab = v; })),
+        it('place graph on canvas (tap 2 corners)', () => setTool('graph')),
+      ],
+    };
+  };
+  function canvasInfo() {
+    const m = S.model;
+    return `${S.canvasId}${S.online ? '' : ' (offline)'} · v${m.version} · compactions ${m.compressCount} · pos ${m.cursor}/${m.length} · pending ${pendingCount()}`;
+  }
+  const canvasMenu = () => ({
+    title: 'canvas', layout: 'wide', items: [
+      it('◀  back', back),
+      it(canvasInfo(), null, { info: true }),
+      it('save  (commit to output)', () => enqueue(() => commit())),
+      it('sync now', () => enqueue(() => sync(true))),
+      it('load ▸', () => enqueue(async () => {
+        const list = await api('GET', '/api/canvases');
+        openMenu(() => ({ title: 'load canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(
+          `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
+          () => enqueue(async () => {
+            if (hasPending()) await commit(true);
+            loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
+          }), { active: c.id === S.canvasId }))) }));
+      })),
+      it('new canvas ▸', () => openMenu(() => ({
+        title: 'new canvas size', layout: 'square', items: [it('◀', back)].concat([[1600, 1000], [1920, 1080], [2400, 1600], [1000, 1400], [1200, 1200]].map(([w, h]) =>
+          it(`${w}\n× ${h}`, () => enqueue(async () => {
+            if (hasPending()) await commit(true);
+            loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast('new canvas ' + S.canvasId);
+          })))),
+      }))),
+      it('delete ▸', () => enqueue(async () => {
+        const list = await api('GET', '/api/canvases');
+        openMenu(() => ({ title: 'delete canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
+          title: `delete ${c.id}? this cannot be undone`, layout: 'square', items: [
+            it('✕\nkeep', back),
+            it('🗑\ndelete', () => enqueue(async () => {
+              await api('DELETE', `/api/canvases/${encodeURIComponent(c.id)}`);
+              toast(`deleted ${c.id}`); S.menu.length = 0;
+              if (c.id === S.canvasId) { S.canvasId = null; await connect(); }
+            })),
+          ],
+        }))))) }));
+      })),
+      it('continue on a new canvas (snapshot)', () => enqueue(async () => {
+        if (hasPending()) await commit(true);
+        loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast('continued on ' + S.canvasId);
+      })),
+      it('clean up unreferenced sources', () => enqueue(async () => {
+        const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/gc`); toast(`removed ${r.removed} source(s)`);
+      })),
+    ],
+  });
+  const MODES = ['integrated', 'separated', 'blind'], SYNCS = [0, 5, 15, 60];
+  const settingsMenu = () => ({
+    title: 'settings', layout: 'wide', items: [
+      it('◀  back', back),
+      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); }),
+      it(`auto sync:  ${cfg.syncSec ? 'every ' + cfg.syncSec + ' s' : 'off (manual)'}`, () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
+      it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
+        const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
+      })),
+      it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
+      it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
+      it('reconnect', () => enqueue(connect)),
+    ],
+  });
+
+  /* ---------------- ui snapshot (mirrored on the display after a flip) ---------------- */
+  function uiSnapshot() {
+    const m = currentMenu();
+    return {
+      menu: m ? { title: m.title, layout: m.layout, scroll: m.scroll || 0, items: m.items.map(i => ({ label: i.label, info: !!i.info, active: !!i.active })) } : null,
+      tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
+      points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
+      explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
+      hint: pendingCount() ? `${pendingCount()} uncommitted` : '',
+    };
+  }
+
+  /* ---------------- rendering ---------------- */
+  let raf = 0;
+  function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+  function render() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
+    if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
+    ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
+    if (!S.model) return;
+    const rect = S.rect = UI.fitRect(W, H, S.model.width, S.model.height, 6 * dpr);
+    const st = curState();
+    const mode = S.explorer ? 'integrated' : cfg.mode;
+    if (mode === 'integrated') { UI.drawCheck(ctx, rect); UI.renderState(ctx, st, cache, rect); }
+    else if (mode === 'separated') {
+      ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1; ctx.beginPath();
+      const step = 100 * rect.s;
+      for (let x = rect.x; x < rect.x + rect.w; x += step) { ctx.moveTo(x, rect.y); ctx.lineTo(x, rect.y + rect.h); }
+      for (let y = rect.y; y < rect.y + rect.h; y += step) { ctx.moveTo(rect.x, y); ctx.lineTo(rect.x + rect.w, y); }
+      ctx.stroke();
+      ctx.save(); ctx.globalAlpha = 0.35;
+      for (const t of S.trail) drawPolys(t.polys, t.r, t.color, rect);
+      ctx.restore();
+    } else { ctx.fillStyle = '#0b0c0f'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
+    if (mode !== 'blind') UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect);
+    if (S.stroke && S.stroke.pts.length) {
+      const t = S.stroke.tool;
+      const r = t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : cfg.modify.erase;
+      drawPolys([S.stroke.pts], r, t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
+    }
+    const menu = currentMenu();
+    if (menu) {
+      if (mode === 'blind') { ctx.globalAlpha = 0.18; UI.drawMenu(ctx, menu, rect); ctx.globalAlpha = 1; }
+      else UI.drawMenu(ctx, menu, rect);
+    }
+    if (S.ended) {
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${20 * dpr}px system-ui`;
+      ctx.fillText('session ended — committed. tap to resume', W / 2, H / 2);
+    }
+    renderStatus();
+  }
+  function drawPolys(polys, r, color, rect) {
+    ctx.save(); ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.translate(rect.x, rect.y); ctx.scale(rect.s, rect.s);
+    for (const pl of polys) tracePoly(ctx, pl, r);
+    ctx.restore();
+  }
+  function renderStatus() {
+    const m = S.model;
+    const parts = [
+      `<b>${S.online ? '●' : '○'} ${S.canvasId}</b>`,
+      `v${m.version} · c${m.compressCount} · ${m.cursor}/${m.length}`,
+      pendingCount() || m.cursor !== S.syncedCursor ? `<span class="pend">${pendingCount()} pending</span>` : 'synced',
+      `tool: ${TOOLS[S.tool]}`, `mode: ${cfg.mode}`, S.busy ? '…' : '',
+    ];
+    const t = Date.now() - S.toastAt < 4000 ? `<div class="toast">${escapeHtml(S.toast)}</div>` : '';
+    statusEl.innerHTML = parts.filter(Boolean).join('<br>') + t;
+    document.getElementById('b-commit').classList.toggle('hot', hasPending());
+  }
+  const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ---------------- input ---------------- */
+  function devPt(e) { const r = pad.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr]; }
+  function toCanvas(p) { const R = S.rect; return [(p[0] - R.x) / R.s, (p[1] - R.y) / R.s]; }
+  let activePointer = null;
+  pad.addEventListener('pointerdown', e => {
+    if (!S.model || !S.rect) return;
+    e.preventDefault();
+    if (S.ended) { S.ended = false; schedule(); return; }
+    const p = devPt(e);
+    const menu = currentMenu();
+    if (menu) {
+      const lay = UI.layoutMenu(menu, S.rect), h = UI.hitMenu(lay, p[0], p[1]);
+      if (!h) return;
+      if (h.type === 'top') lay.scroll > 0 ? setScroll(lay.scroll - 1) : back();
+      else if (h.type === 'bottom') lay.scroll < lay.maxScroll ? setScroll(lay.scroll + 1) : back();
+      else { const item = menu.items[h.index]; if (item && item.fn) item.fn(); }
+      schedule();
+      return;
+    }
+    if (activePointer != null) return;
+    const c = toCanvas(p);
+    if (CONTINUOUS[S.tool]) {
+      if (S.explorer) return toast('history explorer is read-only');
+      activePointer = e.pointerId; pad.setPointerCapture(e.pointerId);
+      S.stroke = { tool: S.tool, pts: [c.map(v => Math.round(v * 2) / 2)] };
+      schedule();
+    } else tap(c[0], c[1]);
+  });
+  pad.addEventListener('pointermove', e => {
+    if (e.pointerId !== activePointer || !S.stroke) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of (evs.length ? evs : [e])) {
+      const c = toCanvas(devPt(ev)).map(v => Math.round(v * 2) / 2), last = S.stroke.pts[S.stroke.pts.length - 1];
+      if (Math.hypot(c[0] - last[0], c[1] - last[1]) >= 0.75) S.stroke.pts.push(c);
+    }
+    schedule();
+  });
+  function endStroke(e) {
+    if (e.pointerId !== activePointer) return;
+    activePointer = null;
+    const s = S.stroke; if (!s) return;
+    const pts = s.pts;
+    enqueue(async () => {
+      if (s.tool === 'draw') await inkAdd([pts], cfg.brush.outer, cfg.brush.inner, cfg.color);
+      else if (s.tool === 'erase') await inkErase([pts], cfg.erase.outer, cfg.erase.inner);
+      else { await inkErase([pts], cfg.modify.erase, 0); await inkAdd([pts], cfg.modify.draw, 0, cfg.color); }
+      if (S.stroke === s) S.stroke = null;
+    });
+  }
+  pad.addEventListener('pointerup', endStroke);
+  pad.addEventListener('pointercancel', endStroke);
+
+  // physical keyboard helps when the on-screen two-tap keyboard is open
+  addEventListener('keydown', e => {
+    if (!S.kb) return;
+    if (e.key === 'Enter') kbEnter();
+    else if (e.key === 'Escape') S.kb = null;
+    else if (e.key === 'Backspace') kbBackspace();
+    else if (e.key.length === 1) { S.kb.value += e.key; }
+    else return;
+    e.preventDefault(); schedule();
+  });
+
+  /* system buttons: tap / long-press */
+  function bindButton(id, onTap, onLong) {
+    const b = document.getElementById(id); let t0 = 0, timer = 0, fired = false;
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); t0 = Date.now(); fired = false; b.classList.add('down');
+      if (onLong) timer = setTimeout(() => { fired = true; b.classList.remove('down'); onLong(); }, 650);
+    });
+    const up = e => { if (!t0) return; clearTimeout(timer); b.classList.remove('down'); if (!fired && e.type === 'pointerup') onTap(); t0 = 0; };
+    b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
+  }
+  bindButton('b-menu', () => {
+    if (S.kb) S.kb = null; else if (S.explorer) toast('use "set here" or "leave unchanged"'); else if (S.menu.length) S.menu.length = 0; else openMenu(rootMenu);
+    schedule();
+  });
+  bindButton('b-clear', clearInput, () => { if (!S.explorer) clearCanvas(); });
+  bindButton('b-commit', () => enqueue(() => commit()));
+  bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
+    const ok = await commit(true);
+    try { if (S.online) await flip({ ended: true }); } catch (e) { /* display unreachable */ }
+    if (!ok && hasPending()) stash();
+    S.ended = true; S.menu.length = 0; S.kb = null;
+    toast(ok ? 'committed and ended' : 'ended — uncommitted changes kept locally');
+  }));
+
+  addEventListener('resize', schedule);
+  addEventListener('beforeunload', () => { if (hasPending()) stash(); });
+  setInterval(() => {
+    if (cfg.syncSec && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
+      S.lastSync = Date.now();
+      enqueue(() => sync(false).catch(e => { S.online = false; toast('sync failed: ' + e.message); }));
+    }
+    if (S.toast && Date.now() - S.toastAt < 4500) schedule();
+  }, 1000);
+
+  // test hook
+  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, get cache() { return cache; } };
+  localModel();
+  enqueue(connect);
+})();
+
+</script>
+</body>
+</html>

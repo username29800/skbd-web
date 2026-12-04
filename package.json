@@ -1,0 +1,13 @@
+{
+  "name": "sboard",
+  "version": "0.1.0",
+  "description": "Point-and-flip handwriting board: single-file browser input pad + node.js output server",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "build": "node build.js",
+    "start": "node build.js && node server.js",
+    "test": "node test/server.test.js"
+  },
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<title>sboard pad</title>
+<style>
+  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+  body { display: flex; flex-direction: row; }
+  #pad { flex: 1; min-width: 0; height: 100%; touch-action: none; display: block; }
+  #bar { width: 112px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-left: 1px solid #2a2e37; }
+  #bar button { flex: 1; min-height: 56px; border: 0; border-radius: 12px; background: var(--btn); color: var(--fg);
+    font: 700 15px system-ui, sans-serif; letter-spacing: .04em; touch-action: none; cursor: pointer; }
+  #bar button small { display: block; font-weight: 500; font-size: 10px; color: var(--mute); margin-top: 3px; letter-spacing: 0; }
+  #bar button.down { background: #39404d; }
+  #bar button.hot { background: var(--btn-hi); }
+  #bar button.hot small { color: #dfe6ff; }
+  #status { flex: 1.6; overflow: hidden; font-size: 10.5px; line-height: 1.45; color: var(--mute); word-break: break-all; }
+  #status b { color: var(--fg); }
+  #status .pend { color: #ffb84d; }
+  #status .toast { margin-top: 6px; padding: 5px 6px; border-radius: 6px; background: #2b3242; color: #fff; }
+  @media (orientation: portrait) {
+    body { flex-direction: column; }
+    #pad { width: 100%; height: auto; flex: 1; }
+    #bar { width: 100%; height: 96px; flex-direction: row; border-left: 0; border-top: 1px solid #2a2e37; }
+    #status { flex: 1.4; }
+  }
+</style>
+</head>
+<body>
+<canvas id="pad"></canvas>
+<div id="bar">
+  <button id="b-menu">MENU<small>open / close</small></button>
+  <button id="b-clear">CLEAR<small>hold: clear canvas</small></button>
+  <button id="b-commit">COMMIT<small>send to output</small></button>
+  <button id="b-flip">FLIP<small>hold: commit + end</small></button>
+  <div id="status"></div>
+</div>
+<script src="../shared/core.js"></script>
+<script src="../shared/ui.js"></script>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

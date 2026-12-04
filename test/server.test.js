@@ -1,0 +1,147 @@
+// Integration test for the output server: node test/server.test.js
+'use strict';
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const zlib = require('zlib');
+const assert = require('assert');
+const core = require('../shared/core.js');
+
+const PORT = 18000 + Math.floor(Math.random() * 1000);
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-test-'));
+const BASE = `http://127.0.0.1:${PORT}`;
+
+function raster(w, h, rgba) {
+  const r = core.blankRaster(w, h);
+  for (let i = 0; i < w * h; i++) r.data.set(rgba, i * 4);
+  return r;
+}
+function blobB64(r) { return core.b64encode(core.blobPack(r.w, r.h, zlib.deflateSync(Buffer.from(r.data.buffer)))); }
+function decode(buf) {
+  const u8 = new Uint8Array(buf); const { w, h } = core.blobHeader(u8);
+  return { w, h, data: zlib.inflateSync(Buffer.from(u8.buffer, 8)) };
+}
+async function api(method, url, body) {
+  const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer());
+  return { status: r.status, data };
+}
+const L = (seg, op, params) => core.formatEntry(core.makeEntry(seg, op, params));
+
+async function main() {
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2' }),
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  srv.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d));
+  await new Promise(r => setTimeout(r, 600));
+  try {
+    let m = (await api('POST', '/api/canvases', { id: 't1', width: 200, height: 100 })).data;
+    assert.strictEqual(m.version, 0);
+
+    // NEW red 10x10 at 0,0 ; NEW blue 10x10 at 5,5 ; MRG
+    const red = blobB64(raster(10, 10, [255, 0, 0, 255])), blue = blobB64(raster(10, 10, [0, 0, 255, 255]));
+    let r = await api('POST', '/api/canvases/t1/commit', { version: 0, keep: 0, cursor: 3, entries: [
+      L('a', 'NEW', [0, 0, 10, 10, 'b64:' + red]), L('b', 'NEW', [5, 5, 10, 10, 'b64:' + blue]), L('a', 'MRG', ['b']),
+    ] });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    m = r.data;
+    assert.deepStrictEqual(m.history.map(l => l.split(' = ')[0]), ['0:0', '0:1', '0:2']);
+    assert.ok(m.history[0].includes('src:n'), 'stored line uses src token');
+    const disp = (await api('GET', '/api/display')).data;
+    assert.strictEqual(disp.canvasId, 't1'); // autoFlip on
+    const seg = disp.state.segs.a;
+    assert.deepStrictEqual([seg.x, seg.y, seg.w, seg.h], [0, 0, 15, 15]);
+    const img = decode((await api('GET', `/api/canvases/t1/src/${seg.src}`)).data);
+    const px = (x, y) => Array.from(img.data.subarray((y * img.w + x) * 4, (y * img.w + x) * 4 + 4));
+    assert.deepStrictEqual(px(0, 0), [255, 0, 0, 255]);
+    assert.deepStrictEqual(px(7, 7), [0, 0, 255, 255]);
+    assert.deepStrictEqual(px(14, 0), [0, 0, 0, 0]);
+
+    // SUB: cut blue square out of a
+    r = await api('POST', '/api/canvases/t1/commit', { version: 1, keep: 3, cursor: 5, entries: [
+      L('e', 'NEW', [0, 0, 10, 10, 'b64:' + blue]), L('a', 'SUB', ['e']),
+    ] });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    const s2 = (await api('GET', '/api/display')).data.state.segs.a;
+    const img2 = decode((await api('GET', `/api/canvases/t1/src/${s2.src}`)).data);
+    assert.strictEqual(img2.data[3], 0, 'cut out');
+    assert.strictEqual(img2.data[(12 * 15 + 12) * 4 + 3], 255, 'kept outside cutter');
+
+    // undo (cursor move only), then branch-free overwrite truncates redo tail
+    r = await api('POST', '/api/canvases/t1/commit', { version: 2, cursor: 3, entries: [] });
+    assert.strictEqual(r.data.cursor, 3); assert.strictEqual(r.data.history.length, 5);
+    r = await api('POST', '/api/canvases/t1/commit', { version: 3, keep: 3, cursor: 4, entries: [L('a', 'POS', [20, 20])] });
+    assert.strictEqual(r.data.history.length, 4); assert.strictEqual(r.data.cursor, 4);
+
+    // version conflict
+    r = await api('POST', '/api/canvases/t1/commit', { version: 1, keep: 4, entries: [L('a', 'POS', [1, 1])] });
+    assert.strictEqual(r.status, 409);
+    // invalid entry rejected without changes
+    r = await api('POST', '/api/canvases/t1/commit', { version: 4, keep: 4, entries: [L('zz', 'DEL', [])] });
+    assert.strictEqual(r.status, 400);
+
+    // fill history (HIST_SIZE=8) -> compaction keeps last 3 in backup
+    let v = 4, len = 4;
+    const moves = [];
+    for (let k = 0; k < 6; k++) moves.push(L('a', 'POS', [k, k]));
+    r = await api('POST', '/api/canvases/t1/commit', { version: v, keep: len, cursor: len + 6, entries: moves });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    m = r.data; v = m.version;
+    assert.strictEqual(m.compressCount, 1);
+    assert.strictEqual(m.backup.length, 3);
+    assert.strictEqual(m.history.length, 2);
+    assert.ok(m.history[0].startsWith('1:0 = '), m.history[0]);
+    assert.strictEqual(m.cursor, 5);
+    const files = fs.readdirSync(path.join(DATA, 'canvases', 't1')).sort();
+    assert.ok(files.includes('base.1.json') && !files.includes('base.0.json'), files.join());
+
+    // rebase: undo into the backup buffer, then edit
+    r = await api('POST', '/api/canvases/t1/commit', { version: v, cursor: 1, entries: [] }); v = r.data.version;
+    r = await api('POST', '/api/canvases/t1/commit', { version: v, keep: 1, cursor: 2, entries: [L('a', 'POS', [99, 99])] });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    m = r.data; v = m.version;
+    assert.strictEqual(m.compressCount, 2); assert.strictEqual(m.backup.length, 1); assert.strictEqual(m.history.length, 1);
+
+    // next compaction exceeds MAX_COMPRESS=2 -> migrate to t1~1
+    const more = []; for (let k = 0; k < 8; k++) more.push(L('a', 'POS', [k, 0]));
+    more.push(L('n2', 'NEW', [0, 0, 10, 10, 'b64:' + red]));
+    r = await api('POST', '/api/canvases/t1/commit', { version: v, keep: m.backup.length + m.history.length, entries: more });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    m = r.data;
+    assert.strictEqual(m.id, 't1~1'); assert.strictEqual(m.migratedFrom, 't1');
+    assert.strictEqual(m.compressCount, 0);
+    const st = (await api('GET', '/api/display')).data;
+    assert.strictEqual(st.canvasId, 't1~1');
+    assert.ok(st.state.segs.n2, 'entry after migration applied');
+    r = await api('GET', `/api/canvases/t1~1/src/${st.state.segs.n2.src}`);
+    assert.strictEqual(r.status, 200, 'pending blob carried to migrated canvas');
+
+    // snippets
+    r = await api('POST', '/api/snippets/sq', { canvasId: 't1~1', seg: 'a' }); assert.strictEqual(r.status, 201);
+    r = await api('GET', '/api/snippets'); assert.strictEqual(r.data[0].name, 'sq');
+
+    // crash recovery: leftover next-generation files are discarded
+    const cdir = path.join(DATA, 'canvases', 't1~1');
+    fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');
+    const tmp = JSON.parse(fs.readFileSync(path.join(cdir, 'temp.json'))); tmp.status = 13;
+    fs.writeFileSync(path.join(cdir, 'temp.json'), JSON.stringify(tmp));
+    console.log('all server tests passed (phase 1)');
+  } finally {
+    srv.kill();
+  }
+  // restart -> recovery
+  const srv2 = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2' }), stdio: 'ignore' });
+  await new Promise(r => setTimeout(r, 600));
+  try {
+    const r = await api('GET', '/api/canvases/t1~1');
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.status, 1);
+    assert.ok(!fs.existsSync(path.join(DATA, 'canvases', 't1~1', 'base.7.json')));
+    console.log('recovery test passed');
+  } finally { srv2.kill(); fs.rmSync(DATA, { recursive: true, force: true }); }
+}
+main().catch(e => { console.error(e); process.exit(1); });

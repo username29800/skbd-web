@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sboard display</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #2a2e36; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #ctl { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 8px; opacity: .25; transition: opacity .2s; }
+  #ctl:hover { opacity: 1; }
+  #ctl button { font: 600 13px system-ui; padding: 8px 12px; border-radius: 8px; border: 0; background: #e8ecf4; color: #111; cursor: pointer; }
+  #ctl button.on { background: #3d6df2; color: #fff; }
+  #msg { position: fixed; left: 12px; top: 10px; color: #c9d1e0; font: 500 12px system-ui; opacity: .6; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="msg"></div>
+<div id="ctl">
+  <button id="flip" title="Flip: show the latest committed state (F)">Flip</button>
+  <button id="auto" title="Auto-flip after every commit">Auto-flip</button>
+  <button id="ovl" class="on" title="Show the input pad's UI overlay">Overlay</button>
+</div>
+<script src="/shared/core.js"></script>
+<script src="/shared/ui.js"></script>
+<script>
+'use strict';
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const msg = document.getElementById('msg');
+let front = null, showOverlay = true, settings = { autoFlip: true };
+let cache = null, cacheCanvas = null;
+
+function cacheFor(id) {
+  if (cacheCanvas !== id) {
+    cacheCanvas = id;
+    cache = new SBUI.SourceCache({
+      fetchBytes: async sid => {
+        const r = await fetch(`/api/canvases/${encodeURIComponent(id)}/src/${sid}`);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return new Uint8Array(await r.arrayBuffer());
+      },
+    });
+    cache.onLoad = () => schedule();
+  }
+  return cache;
+}
+
+let raf = 0;
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+function render() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  ctx.fillStyle = '#2a2e36'; ctx.fillRect(0, 0, W, H);
+  if (!front || !front.canvasId) {
+    ctx.fillStyle = '#c9d1e0'; ctx.font = `500 ${18 * dpr}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillText('waiting for a flip from the input pad…', W / 2, H / 2);
+    return;
+  }
+  const rect = SBUI.fitRect(W, H, front.width, front.height, 16 * dpr);
+  SBUI.drawCheck(ctx, rect);
+  const missing = SBUI.renderState(ctx, front.state, cacheFor(front.canvasId), rect);
+  const ui = front.ui;
+  if (showOverlay && ui) {
+    SBUI.drawOverlay(ctx, ui, front.state, rect);
+    if (ui.menu) SBUI.drawMenu(ctx, ui.menu, rect, { alpha: 0.72 });
+  }
+  if (front.preview) {
+    ctx.fillStyle = 'rgba(255,190,0,0.9)'; ctx.font = `700 ${14 * dpr}px system-ui`; ctx.textAlign = 'right';
+    ctx.fillText(`HISTORY PREVIEW ${front.cursor}/${front.length}`, rect.x + rect.w - 10 * dpr, rect.y + 22 * dpr);
+  }
+  if (ui && ui.ended) {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.fillStyle = '#fff'; ctx.font = `600 ${22 * dpr}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillText('input session ended (committed)', rect.x + rect.w / 2, rect.y + rect.h / 2);
+  }
+  msg.textContent = `${front.canvasId} · v${front.version} · ${front.cursor}/${front.length} · flip #${front.seq}` + (missing ? ` · loading ${missing}` : '');
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/display');
+    front = await r.json();
+    schedule();
+  } catch (e) { msg.textContent = 'offline: ' + e.message; }
+}
+async function manualFlip() {
+  // output-side manual refresh: move the temp buffer (latest commit) to the screen
+  const r = await fetch('/api/flip', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ canvasId: front && front.canvasId, ui: front && front.ui }) });
+  if (!r.ok) msg.textContent = (await r.json()).error;
+}
+function syncButtons() {
+  document.getElementById('auto').classList.toggle('on', !!settings.autoFlip);
+  document.getElementById('ovl').classList.toggle('on', showOverlay);
+}
+document.getElementById('flip').onclick = manualFlip;
+document.getElementById('auto').onclick = async () => {
+  const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoFlip: !settings.autoFlip }) });
+  settings = await r.json(); syncButtons();
+};
+document.getElementById('ovl').onclick = () => { showOverlay = !showOverlay; syncButtons(); schedule(); };
+addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') manualFlip(); if (e.key === 'o') document.getElementById('ovl').click(); });
+addEventListener('resize', schedule);
+
+function connect() {
+  const es = new EventSource('/api/events');
+  es.addEventListener('hello', e => { const d = JSON.parse(e.data); settings = d.settings; syncButtons(); load(); });
+  es.addEventListener('flip', load);
+  es.addEventListener('settings', e => { settings = JSON.parse(e.data); syncButtons(); });
+  es.onerror = () => { msg.textContent = 'reconnecting…'; };
+}
+syncButtons(); connect(); load();
+</script>
+</body>
+</html>
