@@ -7,6 +7,7 @@
  *   composeState(core, state, W, H, getRaster, bg) -> raster     (segments in z-order over a background)
  *   scaleRaster(raster, s)                        -> raster       (area average, s <= 1)
  *   annotate(ink, opts)                            -> raster       (background + grid under the ink, labels + numbered boxes on top)
+ *   fillPolygon(pts, color, W, H, alpha)           -> raster       (antialiased even-odd fill), fade(raster, k)
  *   encodePNG(raster, deflateSync)                 -> Uint8Array   (RGBA, 8-bit)
  */
 (function (root, factory) {
@@ -191,6 +192,42 @@
     return r;
   }
 
+  /** Filled polygon (even-odd) as a W x H raster: 4 sub-scanlines per row, exact horizontal span coverage. */
+  function fillPolygon(pts, color, W, H, alpha) {
+    const rgb = parseColor(color), A = alpha == null ? 1 : alpha, SUB = 4;
+    const acc = new Float32Array(W * H), n = pts.length;
+    let ymin = Infinity, ymax = -Infinity;
+    for (const p of pts) { ymin = Math.min(ymin, p[1]); ymax = Math.max(ymax, p[1]); }
+    const sy0 = Math.max(0, Math.floor(ymin * SUB)), sy1 = Math.min(H * SUB, Math.ceil(ymax * SUB));
+    const xs = [];
+    for (let sy = sy0; sy < sy1; sy++) {
+      const y = (sy + 0.5) / SUB, row = Math.floor(sy / SUB) * W;
+      xs.length = 0;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const [xi, yi] = pts[i], [xj, yj] = pts[j];
+        if ((yi > y) !== (yj > y)) xs.push(xi + (y - yi) / (yj - yi) * (xj - xi));
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const a = Math.max(0, xs[k]), b = Math.min(W, xs[k + 1]);
+        if (b <= a) continue;
+        const ia = Math.floor(a), ib = Math.min(W - 1, Math.floor(b));
+        if (ia === ib) { acc[row + ia] += (b - a) / SUB; continue; }
+        acc[row + ia] += (ia + 1 - a) / SUB;
+        for (let x = ia + 1; x < ib; x++) acc[row + x] += 1 / SUB;
+        if (ib < W) acc[row + ib] += (b - ib) / SUB;
+      }
+    }
+    const r = blank(W, H), d = r.data;
+    for (let i = 0; i < acc.length; i++) {
+      const c = Math.min(1, acc[i]); if (c <= 0) continue;
+      d[i * 4] = rgb[0]; d[i * 4 + 1] = rgb[1]; d[i * 4 + 2] = rgb[2]; d[i * 4 + 3] = Math.round(c * A * 255);
+    }
+    return r;
+  }
+  /** Scales a raster's alpha in place (translucent ink). */
+  function fade(r, k) { if (k < 1) for (let i = 3; i < r.data.length; i += 4) r.data[i] = Math.round(r.data[i] * k); return r; }
+
   /* ---------------- PNG ---------------- */
   let CRC;
   function crc32(u8, start, end) {
@@ -219,5 +256,5 @@
     return out;
   }
 
-  return { parseColor, strokeRaster, composeState, scaleRaster, annotate, encodePNG, NAMED_COLORS: NAMED };
+  return { parseColor, blank, strokeRaster, fillPolygon, fade, composeState, scaleRaster, annotate, encodePNG, NAMED_COLORS: NAMED };
 });

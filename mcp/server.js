@@ -12,6 +12,7 @@ const zlib = require('zlib');
 const readline = require('readline');
 const core = require('../shared/core.js');
 const raster = require('../shared/raster.js');
+const math = require('./math.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SERVER_INFO = { name: 'sboard', version: '0.1.0' };
@@ -81,6 +82,30 @@ function newEntryFromRaster(id, x, y, r) {
   const raw = Buffer.from(r.data.buffer, r.data.byteOffset, r.data.byteLength);
   const bytes = core.blobPack(r.w, r.h, zlib.deflateSync(raw, { level: 6 }));
   return core.makeEntry(id, 'NEW', [x, y, r.w, r.h, 'b64:' + core.b64encode(bytes)]);
+}
+
+/**
+ * Commit one new segment built from the latest state: make(cv) -> { x, y, raster } | null.
+ * merge_into (id or #n) merges it into an existing segment (NEW + MRG). Returns { r, seg, box }.
+ */
+async function commitInk(canvas, make, mergeInto, prefix) {
+  let seg, box;
+  const r = await commitWith(canvas, cv => {
+    const st = make(cv);
+    if (!st) throw new ToolError('nothing lands inside the canvas (' + cv.model.width + 'x' + cv.model.height + ')');
+    const id = core.randomId(prefix || 's'), es = [newEntryFromRaster(id, st.x, st.y, st.raster)];
+    seg = mergeInto ? segRef(cv, mergeInto, 'merge_into') : id;
+    if (mergeInto) es.push(core.makeEntry(seg, 'MRG', [id]));
+    box = { x: st.x, y: st.y, w: st.raster.w, h: st.raster.h };
+    return { entries: es };
+  });
+  return { r, seg, box };
+}
+const boxText = b => `x=${b.x} y=${b.y} w=${b.w} h=${b.h}`;
+function range(v, name, opt) {
+  if (v === undefined || v === null) return opt;
+  if (!Array.isArray(v) || v.length !== 2 || !v.every(n => typeof n === 'number' && Number.isFinite(n)) || v[0] >= v[1]) throw new ToolError(`${name} must be [a, b] with a < b`);
+  return [v[0], v[1]];
 }
 
 /* ---------------- argument checks ---------------- */
@@ -223,34 +248,129 @@ const TOOLS = [
       const rOut = num(a.radius, 'radius', 2), rIn = num(a.inner_radius, 'inner_radius', 0);
       if (rOut <= 0 || rOut > 500) throw new ToolError('radius must be in (0, 500]');
       raster.parseColor(a.color);
-      let made;
-      const r = await commitWith(a.canvas, cv => {
-        const st = raster.strokeRaster(polys, rOut, rIn, a.color, cv.model.width, cv.model.height);
-        if (!st) throw new ToolError('every point is outside the canvas (' + cv.model.width + 'x' + cv.model.height + ')');
-        const id = core.randomId('s'), es = [newEntryFromRaster(id, st.x, st.y, st.raster)];
-        made = a.merge_into ? segRef(cv, a.merge_into, 'merge_into') : id;
-        if (a.merge_into) es.push(core.makeEntry(made, 'MRG', [id]));
-        return { entries: es };
-      });
-      return text(committed(r, `ink is in segment ${made}`));
+      const { r, seg } = await commitInk(a.canvas, cv => raster.strokeRaster(polys, rOut, rIn, a.color, cv.model.width, cv.model.height), a.merge_into);
+      return text(committed(r, `ink is in segment ${seg}`));
     },
   },
   {
     name: 'sboard_draw_lines',
-    description: 'Straight lines from every source point to every destination point (|src| x |dst| lines), as one new segment. ' +
-      'For a polygon or connected path use sboard_draw with one polyline instead.',
+    description: 'The pad\'s line tool. src/dst mode: a straight line from every src point to every dst point (|src| x |dst| lines, ' +
+      'e.g. one src and many dst = a fan, 2 src x 2 dst = a box with crossing diagonals). cont mode: one continuous line through ' +
+      'the cont points in order (closed: true joins the last point back to the first, for polygons). Both may be given in one call; ' +
+      'everything becomes one new segment.',
     inputSchema: obj({
       canvas: canvasProp,
-      src: { type: 'array', items: pointSchema, minItems: 1 },
-      dst: { type: 'array', items: pointSchema, minItems: 1 },
+      src: { type: 'array', items: pointSchema, minItems: 1, description: 'Source points (with dst).' },
+      dst: { type: 'array', items: pointSchema, minItems: 1, description: 'Destination points (with src).' },
+      cont: { type: 'array', items: pointSchema, minItems: 2, description: 'Points of one continuous line, in order.' },
+      closed: { type: 'boolean', description: 'Close the cont line into a polygon. Default false.' },
       radius: { type: 'number', description: 'Pen radius in px. Default 2.' },
       color: colorProp,
-    }, ['src', 'dst']),
+      merge_into: { type: 'string', description: 'Merge the lines into this existing segment.' },
+    }),
     async run(a) {
-      const src = points(a.src, 'src'), dst = points(a.dst, 'dst');
-      if (src.length * dst.length > 2000) throw new ToolError('at most 2000 lines per call');
-      const polys = []; for (const p of src) for (const q of dst) polys.push([p, q]);
-      return TOOLS_BY_NAME.sboard_draw.run({ canvas: a.canvas, strokes: polys, radius: a.radius, color: a.color });
+      const polys = [];
+      if (a.src !== undefined || a.dst !== undefined) {
+        const src = points(a.src, 'src'), dst = points(a.dst, 'dst');
+        if (src.length * dst.length > 2000) throw new ToolError('at most 2000 lines per call');
+        for (const p of src) for (const q of dst) polys.push([p, q]);
+      }
+      if (a.cont !== undefined) {
+        const c = points(a.cont, 'cont');
+        if (c.length < 2) throw new ToolError('cont needs at least 2 points');
+        if (a.closed) c.push(c[0]);
+        polys.push(c);
+      }
+      if (!polys.length) throw new ToolError('give src + dst, or cont');
+      const n = polys.length - (a.cont !== undefined ? 1 : 0);
+      const res = await TOOLS_BY_NAME.sboard_draw.run({ canvas: a.canvas, strokes: polys, radius: a.radius, color: a.color, merge_into: a.merge_into });
+      res.content[0].text += `\n${n ? n + ' straight line(s)' : ''}${n && a.cont ? ' + ' : ''}${a.cont ? `a continuous ${a.closed ? 'closed ' : ''}line through ${a.cont.length} points` : ''}`;
+      return res;
+    },
+  },
+  {
+    name: 'sboard_text',
+    description: 'Write text, like the pad\'s text tool: (x, y) is the top-left of the text box, size is the font size in px ' +
+      '(cap height is about 0.68 x size, each line is 1.35 x size tall). Drawn with a single-stroke font: printable ASCII and ' +
+      'math symbols (π √ ∫ × ÷ · ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³ ¹ ⁰ ⁿ); other characters (e.g. Hangul) appear as empty boxes. ' +
+      'Use \\n for more lines. The text becomes one new segment unless merge_into is given.',
+    inputSchema: obj({
+      canvas: canvasProp,
+      text: { type: 'string' },
+      x: { type: 'number' }, y: { type: 'number' },
+      size: { type: 'number', description: 'Font size in px, 6-400. Default 36 (the pad default).' },
+      align: { type: 'string', enum: ['left', 'center', 'right'], description: 'Alignment of multi-line text inside its box. Default left.' },
+      weight: { type: 'number', description: 'Pen radius in px. Default about size / 21.' },
+      color: colorProp,
+      merge_into: { type: 'string', description: 'Merge the text into this existing segment.' },
+    }, ['text', 'x', 'y']),
+    async run(a) {
+      return placeText(a, a.text);
+    },
+  },
+  {
+    name: 'sboard_calc',
+    description: 'The pad\'s engineering calculator. Evaluates an expression (no code execution): + - * / % ^ !, implicit ' +
+      'multiplication (2pi, 3x), |x|, constants pi e tau phi, functions sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh ' +
+      'sqrt cbrt abs exp ln log(x[,base]) log10 log2 floor ceil round sign min max gamma fact ncr npr mod hypot atan2. ' +
+      'Optionally writes the result (or "expression = result") on the canvas at place.',
+    inputSchema: obj({
+      expr: { type: 'string' },
+      angle: { type: 'string', enum: ['rad', 'deg'], description: 'Unit for trig functions. Default rad.' },
+      vars: { type: 'object', additionalProperties: { type: 'number' }, description: 'Extra variables, e.g. {"x": 2}.' },
+      place: obj({ x: { type: 'number' }, y: { type: 'number' } }, ['x', 'y']),
+      show: { type: 'string', enum: ['expression', 'result'], description: 'What to write when placing. Default expression ("expr = result").' },
+      canvas: canvasProp,
+      size: { type: 'number', description: 'Font size when placing. Default 36.' },
+      color: colorProp,
+      merge_into: { type: 'string' },
+    }, ['expr']),
+    async run(a) {
+      if (typeof a.expr !== 'string' || !a.expr.trim()) throw new ToolError('expr must be a non-empty string');
+      let v;
+      try { v = math.Calc.evaluate(math.Calc.parse(a.expr), { angle: a.angle === 'deg' ? 'deg' : 'rad', vars: Object.assign({}, a.vars) }); }
+      catch (e) { throw new ToolError('cannot evaluate: ' + e.message); }
+      const result = math.Calc.fmt(v);
+      if (!a.place) return text(`${a.expr} = ${result}`);
+      const line = a.show === 'result' ? result : `${a.expr} = ${result}`;
+      const res = await placeText(Object.assign({}, a, { x: a.place.x, y: a.place.y }), line);
+      res.content[0].text = `${a.expr} = ${result}\n` + res.content[0].text;
+      return res;
+    },
+  },
+  {
+    name: 'sboard_graph',
+    description: 'The pad\'s graphing tool: plots y = f(x) into the box (x, y, w, h) as one new segment — a translucent white card ' +
+      'with grid, axes, tick labels, the curve and the caption "f(x) = ...". With integrate: [a, b] the area under the curve is ' +
+      'shaded and the integral (Simpson) is printed and returned. Same expression syntax as sboard_calc, with x as the variable.',
+    inputSchema: obj({
+      canvas: canvasProp,
+      expr: { type: 'string', description: 'f(x), e.g. "sin(x)/x" or "x^3-3x".' },
+      x: { type: 'number' }, y: { type: 'number' },
+      w: { type: 'number', description: 'Width in px. Default 600.' }, h: { type: 'number', description: 'Height in px. Default 400.' },
+      x_range: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[a, b]. Default [-10, 10].' },
+      y_range: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[a, b]. Default: fit the curve.' },
+      angle: { type: 'string', enum: ['rad', 'deg'] },
+      integrate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Shade and integrate over [a, b].' },
+      color: { type: 'string', description: 'Curve color. Default #d6336c (as on the pad).' },
+    }, ['expr', 'x', 'y']),
+    async run(a) {
+      if (typeof a.expr !== 'string' || !a.expr.trim()) throw new ToolError('expr must be a non-empty string');
+      try { math.Calc.parse(a.expr); } catch (e) { throw new ToolError('bad expression: ' + e.message); }
+      const gx = int(a.x, 'x'), gy = int(a.y, 'y'), w = int(a.w, 'w', 600), h = int(a.h, 'h', 400);
+      if (w < 40 || h < 40 || w > 4096 || h > 4096) throw new ToolError('w and h must be 40-4096');
+      const xr = range(a.x_range, 'x_range', [-10, 10]), yr = range(a.y_range, 'y_range', null);
+      const integ = a.integrate === undefined ? null : range(a.integrate, 'integrate');
+      raster.parseColor(a.color || '#d6336c');
+      let info;
+      const { r, seg, box } = await commitInk(a.canvas, cv => {
+        const g = math.renderGraph(w, h, { expr: a.expr, angle: a.angle === 'deg' ? 'deg' : 'rad', xr, yr, integ, color: a.color || '#d6336c' });
+        info = g;
+        return clipToCanvas(g.raster, gx, gy, cv.model.width, cv.model.height);
+      }, null, 'g');
+      const fmt = math.Calc.fmt;
+      return text(committed(r, `graph of f(x) = ${a.expr} is segment ${seg} (${boxText(box)}), x in [${xr.map(fmt).join(', ')}], ` +
+        `y in [${info.yr.map(v => fmt(+v.toPrecision(6))).join(', ')}]` + (info.integral != null ? `\nintegral over [${integ.map(fmt).join(', ')}] = ${fmt(info.integral)}` : '')));
     },
   },
   {
@@ -364,10 +484,38 @@ const TOOLS = [
   },
 ];
 const TOOLS_BY_NAME = Object.fromEntries(TOOLS.map(t => [t.name, t]));
+
+async function placeText(a, str) {
+  if (typeof str !== 'string' || !str.length) throw new ToolError('text must be a non-empty string');
+  if (str.length > 4000) throw new ToolError('at most 4000 characters per call');
+  const x = num(a.x, 'x'), y = num(a.y, 'y'), size = num(a.size, 'size', 36);
+  if (size < 6 || size > 400) throw new ToolError('size must be 6-400');
+  const rad = num(a.weight, 'weight', math.textRadius(size));
+  if (rad <= 0 || rad > 100) throw new ToolError('weight must be in (0, 100]');
+  raster.parseColor(a.color);
+  const L = math.textStrokes(str, x, y, size, a.align);
+  if (!L.polys.length) throw new ToolError('nothing to draw (only spaces?)');
+  const { r, seg, box } = await commitInk(a.canvas, cv => raster.strokeRaster(L.polys, rad, 0, a.color, cv.model.width, cv.model.height), a.merge_into, 't');
+  return text(committed(r, `text is in segment ${seg}; its ink spans ${boxText(box)} (text box ${L.width}x${L.height} at ${Math.round(x)},${Math.round(y)})` +
+    (L.missing.length ? `\nnot in the stroke font, drawn as boxes: ${L.missing.join(' ')}` : '')));
+}
+/** Crop a raster placed at (x, y) to the canvas. */
+function clipToCanvas(r, x, y, W, H) {
+  const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(W, x + r.w), y1 = Math.min(H, y + r.h);
+  if (x1 <= x0 || y1 <= y0) return null;
+  if (x0 === x && y0 === y && x1 - x0 === r.w && y1 - y0 === r.h) return { x, y, raster: r };
+  const out = raster.blank(x1 - x0, y1 - y0);
+  for (let row = 0; row < out.h; row++) {
+    const s = ((row + y0 - y) * r.w + (x0 - x)) * 4;
+    out.data.set(r.data.subarray(s, s + out.w * 4), row * out.w * 4);
+  }
+  return { x: x0, y: y0, raster: out };
+}
 function text(s) { return { content: [{ type: 'text', text: s }] }; }
 
 const INSTRUCTIONS = 'sboard is a handwriting board. Coordinates are canvas pixels, origin top-left. ' +
-  'Typical loop: sboard_render (grid on) to see the board, draw with sboard_draw / sboard_draw_lines, then sboard_render again to check. ' +
+  'Typical loop: sboard_render (grid on) to see the board, draw with sboard_draw / sboard_draw_lines / sboard_text / sboard_graph, ' +
+  'then sboard_render again to check. sboard_calc evaluates math (and can write the result on the board). ' +
   'Every change is committed to a shared history that a human may also be editing; use sboard_undo to step back.';
 
 /* ---------------- MCP / JSON-RPC over stdio ---------------- */

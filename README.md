@@ -6,7 +6,7 @@
 | 출력단 (node.js 서버, 의존성 없음) | `server.js` | `npm start` → `http://localhost:8080` |
 | 출력 화면 (software output end) | `display/display.html` | `http://localhost:8080/display` |
 | LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
-| 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·PNG) | |
+| 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
 
 ```
 npm start          # build + server (PORT, SB_DATA 환경변수)
@@ -66,7 +66,10 @@ Claude Desktop 등 다른 MCP 클라이언트는 설정 파일에 `{"command": "
 | `sboard_render` | 캔버스를 PNG로 반환. 좌표 격자(캔버스 좌표 라벨), `boxes`로 세그먼트 번호 표시, `cursor`로 과거 시점 |
 | `sboard_get_state` / `sboard_list_canvases` / `sboard_create_canvas` | 상태·목록·생성 |
 | `sboard_draw` | 폴리라인 획 → 서버 없이 래스터화해서 `NEW` (+ `merge_into` 시 `MRG`). `inner_radius`로 di-radial |
-| `sboard_draw_lines` | src × dst 직선 |
+| `sboard_draw_lines` | 라인 도구: `src` × `dst` 직선, `cont` 연속선(`closed`로 다각형) |
+| `sboard_text` | 텍스트 도구: (x, y)=텍스트 상자 좌상단, `size`(기본 36), 단선 벡터 폰트로 래스터화 |
+| `sboard_calc` | 계산기(`client/calc.js` 공용): 수식 평가, `place`를 주면 `수식 = 결과`(또는 결과만)를 캔버스에 씀 |
+| `sboard_graph` | 그래프 도구: f(x)를 (x, y, w, h) 상자에 그림, `x_range`/`y_range`, `integrate:[a,b]`로 면적 음영 + 적분값 |
 | `sboard_erase` | 지우개 경로 → 겹치는 세그먼트마다 `NEW` + `SUB` |
 | `sboard_segment` | delete / move / resize / duplicate / merge / subtract (`#n` 번호로도 지정 가능) |
 | `sboard_history` / `sboard_undo` | 히스토리 읽기, 커서 이동(분기 없음) |
@@ -75,4 +78,6 @@ Claude Desktop 등 다른 MCP 클라이언트는 설정 파일에 `{"command": "
 - 캔버스를 생략하면 디스플레이에 떠 있는 캔버스(없으면 최신)를 씁니다. 마이그레이션된 캔버스는 이어진 캔버스로 따라갑니다.
 - 사람이 패드에서 동시에 커밋해 버전이 어긋나면(409) 최신 상태를 다시 읽어 최대 3번 재시도합니다.
 - 서버의 `GET /api/canvases/<id>/render.png?grid=100&boxes=1&max=1568&cursor=N` 은 MCP 없이도 쓸 수 있습니다.
-- 아직 없는 것: 텍스트·그래프 배치(현재 브라우저 canvas에 의존), 스니펫.
+- 텍스트는 브라우저 폰트 대신 `shared/strokefont.js`의 단선 폰트로 그립니다: 인쇄 가능한 ASCII와 수학 기호(π √ ∫ × ÷ ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³). 한글 등 그 밖의 글자는 빈 상자로 그려지고 결과에 안내됩니다.
+- 그래프는 패드의 그래프 도구와 같은 계산(`client/calc.js`)과 모양(반투명 카드, 격자, 축, 눈금, 캡션)을 `mcp/math.js`에서 canvas 없이 재현합니다.
+- 아직 없는 것: 스니펫.

@@ -143,6 +143,47 @@ async function main() {
     r = await call('sboard_draw', { strokes: [[[390, 290]]], radius: 3 });
     assert.ok(!r.isError, txt(r));
 
+    // line tool: continuous closed polygon (cont mode)
+    r = await call('sboard_draw_lines', { cont: [[300, 200], [380, 200], [380, 280], [300, 280]], closed: true, radius: 1, color: 'blue' });
+    assert.ok(!r.isError && /continuous closed line through 4 points/.test(txt(r)), txt(r));
+    img = await render();
+    assert.deepStrictEqual(img.at(300, 240), [25, 113, 194, 255]); // the closing edge
+    assert.deepStrictEqual(img.at(340, 240), [255, 255, 255, 255]);
+    r = await call('sboard_draw_lines', { radius: 1 });
+    assert.ok(r.isError && /src \+ dst, or cont/.test(txt(r)));
+
+    // text tool
+    const inkIn = (im, b) => { let n = 0; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (im.at(x, y)[0] < 128) n++; return n; };
+    r = await call('sboard_text', { text: 'Hi 2', x: 20, y: 180, size: 36 });
+    assert.ok(!r.isError, txt(r));
+    let m = /spans x=(\d+) y=(\d+) w=(\d+) h=(\d+)/.exec(txt(r));
+    const tbox = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
+    assert.ok(tbox.x >= 15 && tbox.y >= 180 && tbox.w > 40 && tbox.h > 20 && tbox.h < 40, JSON.stringify(tbox));
+    img = await render();
+    assert.ok(inkIn(img, tbox) > 100);
+    r = await call('sboard_text', { text: 'ok 가', x: 20, y: 10, size: 12 });
+    assert.ok(!r.isError && /drawn as boxes: 가/.test(txt(r)), txt(r));
+
+    // calculator
+    assert.match(txt(await call('sboard_calc', { expr: '2^10 + 3!' })), /= 1030$/);
+    assert.match(txt(await call('sboard_calc', { expr: 'sin(90) + x', angle: 'deg', vars: { x: 1 } })), /= 2$/);
+    r = await call('sboard_calc', { expr: '2*(3' });
+    assert.ok(r.isError && /cannot evaluate/.test(txt(r)));
+    r = await call('sboard_calc', { expr: '1/4', place: { x: 120, y: 10 }, size: 20 });
+    assert.ok(!r.isError && /1\/4 = 0\.25/.test(txt(r)) && /text is in segment t/.test(txt(r)), txt(r));
+
+    // graph (clipped to the canvas) with an integral
+    r = await call('sboard_graph', { expr: 'x^2', x: 250, y: 0, w: 200, h: 150, x_range: [-2, 2], integrate: [0, 2] });
+    assert.ok(!r.isError, txt(r));
+    assert.match(txt(r), /integral over \[0, 2\] = 2\.66666666667/);
+    assert.match(txt(r), /x=250 y=0 w=150 h=150/); // cropped at the right edge of the 400px canvas
+    img = await render();
+    assert.notDeepStrictEqual(img.at(325, 75), [255, 255, 255, 255]);
+    r = await call('sboard_graph', { expr: 'sin(', x: 0, y: 0 });
+    assert.ok(r.isError && /bad expression/.test(txt(r)));
+    r = await call('sboard_graph', { expr: 'x', x: 0, y: 0, x_range: [3, 1] });
+    assert.ok(r.isError && /x_range/.test(txt(r)));
+
     // render with grid + boxes and scaling
     r = await call('sboard_render', { boxes: true, max_size: 200 });
     assert.match(txt(r), /scaled by 0\.500/);
