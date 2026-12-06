@@ -941,7 +941,7 @@
     tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null,
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
-    snippet: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
+    snippet: null, shown: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
   function newCache(canvasId) {
@@ -1088,8 +1088,18 @@
     if (hasPending()) await rebasePending(p); else loadPayload(p);
     if (manual) toast(`synced · v${S.model.version}`);
   }
+  /** async mode: what the pad shows = committed state as of the last flip (like the output end). */
+  function committedState() { return S.model.stateAt(Math.min(S.syncedCursor, S.syncedLen)); }
+  function shownState() {
+    if (!S.shown || S.shown.id !== S.canvasId) S.shown = { id: S.canvasId, st: committedState() };
+    return S.shown.st;
+  }
   async function flip(extraUi) {
-    if (!S.online || S.canvasId === 'local') { toast('flip needs the output server'); return; }
+    if (cfg.mode === 'async' && !S.explorer) {
+      if (S.online && S.canvasId !== 'local') { try { await sync(false); } catch (e) { toast('sync failed: ' + e.message); } }
+      S.shown = { id: S.canvasId, st: committedState() }; schedule();
+    }
+    if (!S.online || S.canvasId === 'local') { toast(cfg.mode === 'async' ? 'pad view refreshed (no output server to flip)' : 'flip needs the output server'); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
     if (S.explorer) body.previewCursor = S.explorer.cursor;
     await api('POST', '/api/flip', body);
@@ -1544,11 +1554,11 @@
       })),
     ],
   });
-  const MODES = ['integrated', 'separated', 'blind'], SYNCS = [0, 5, 15, 60];
+  const MODES = ['integrated', 'separated', 'blind', 'async'], SYNCS = [0, 5, 15, 60];
   const settingsMenu = () => ({
     title: 'settings', layout: 'wide', items: [
       it('◀  back', back),
-      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); }),
+      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; S.shown = null; saveCfg(); }),
       it(`auto sync:  ${cfg.syncSec ? 'every ' + cfg.syncSec + ' s' : 'off (manual)'}`, () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
       it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
@@ -1594,9 +1604,10 @@
       ctx.save(); ctx.globalAlpha = 0.35;
       for (const t of S.trail) drawPolys(t.polys, t.r, t.color, rect);
       ctx.restore();
-    } else { ctx.fillStyle = '#0b0c0f'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
-    if (mode !== 'blind') UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect);
-    if (S.stroke && S.stroke.pts.length) {
+    } else if (mode === 'async') { UI.drawCheck(ctx, rect); UI.renderState(ctx, shownState(), cache, rect); }
+    else { ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); } // blind: light paper, no ink at all
+    if (mode !== 'blind') UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), mode === 'async' ? shownState() : st, rect);
+    if (S.stroke && S.stroke.pts.length && mode !== 'blind' && mode !== 'async') {
       const t = S.stroke.tool;
       const r = t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : cfg.modify.erase;
       drawPolys([S.stroke.pts], r, t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
