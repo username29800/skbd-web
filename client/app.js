@@ -675,37 +675,51 @@
     if (!S.model) return;
     const rect = S.rect = UI.fitRect(W, H, S.model.width, S.model.height, 6 * dpr);
     const st = curState();
-    const mode = S.explorer ? 'integrated' : cfg.mode;
-    if (mode === 'integrated') { UI.drawCheck(ctx, rect); UI.renderState(ctx, st, cache, rect); }
-    else if (mode === 'separated') {
-      ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1; ctx.beginPath();
-      const step = 100 * rect.s;
-      for (let x = rect.x; x < rect.x + rect.w; x += step) { ctx.moveTo(x, rect.y); ctx.lineTo(x, rect.y + rect.h); }
-      for (let y = rect.y; y < rect.y + rect.h; y += step) { ctx.moveTo(rect.x, y); ctx.lineTo(rect.x + rect.w, y); }
-      ctx.stroke();
-      ctx.save(); ctx.globalAlpha = 0.35;
-      for (const t of S.trail) drawPolys(t.polys, t.r, t.color, rect);
-      ctx.restore();
-    } else if (mode === 'async') { UI.drawCheck(ctx, rect); UI.renderState(ctx, shownState(), cache, rect); }
-    else { ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); } // blind: light paper, no ink at all
-    if (mode !== 'blind') UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), mode === 'async' ? shownState() : st, rect);
-    if (S.stroke && S.stroke.pts.length && mode !== 'blind' && mode !== 'async') {
-      const t = S.stroke.tool;
-      const r = t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : cfg.modify.erase;
-      drawPolys([S.stroke.pts], r, t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
+    const mode = S.explorer ? 'integrated' : cfg.mode, view = MODE_VIEW[mode] || MODE_VIEW.integrated;
+    // canvas background + ink
+    if (view.ink === 'paper') paper(rect, mode === 'separated');
+    else UI.drawCheck(ctx, rect);
+    if (view.ink === 'live') UI.renderState(ctx, st, cache, rect);
+    else if (view.ink === 'committed') UI.renderState(ctx, shownState(), cache, rect);
+    if (mode === 'separated') { ctx.save(); ctx.globalAlpha = 0.35; for (const t of S.trail) drawPolys(t.polys, t.r, t.color, rect); ctx.restore(); }
+    // input feedback: selection boxes, line points, tool badge, the stroke being drawn
+    if (view.feedback) {
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect);
+      if (S.stroke && S.stroke.pts.length) {
+        const t = S.stroke.tool;
+        const r = t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : cfg.modify.erase;
+        drawPolys([S.stroke.pts], r, t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
+      }
     }
+    // controls (menus, keyboard) stay usable in every mode
     const menu = currentMenu();
-    if (menu) {
-      if (mode === 'blind') { ctx.globalAlpha = 0.18; UI.drawMenu(ctx, menu, rect); ctx.globalAlpha = 1; }
-      else UI.drawMenu(ctx, menu, rect);
-    }
+    if (menu) { ctx.globalAlpha = view.menuAlpha; UI.drawMenu(ctx, menu, rect); ctx.globalAlpha = 1; }
     if (S.ended) {
       ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${20 * dpr}px system-ui`;
       ctx.fillText('session ended — committed. tap to resume', W / 2, H / 2);
     }
     renderStatus();
+  }
+  /**
+   * What each pad mode draws inside the canvas.
+   *   ink: live (current local state) | paper (no committed ink; separated adds its uncommitted trail) | committed (state at the last flip)
+   *   feedback: selection boxes, line src/dst/cont points, pick marks, tool badge and the stroke being drawn
+   */
+  const MODE_VIEW = {
+    integrated: { ink: 'live', feedback: true, menuAlpha: 1 },
+    separated: { ink: 'paper', feedback: true, menuAlpha: 1 },
+    blind: { ink: 'paper', feedback: false, menuAlpha: 0.18 },
+    async: { ink: 'committed', feedback: false, menuAlpha: 1 },
+  };
+  function paper(rect, grid) {
+    ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    if (!grid) return;
+    ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1; ctx.beginPath();
+    const step = 100 * rect.s;
+    for (let x = rect.x; x < rect.x + rect.w; x += step) { ctx.moveTo(x, rect.y); ctx.lineTo(x, rect.y + rect.h); }
+    for (let y = rect.y; y < rect.y + rect.h; y += step) { ctx.moveTo(rect.x, y); ctx.lineTo(rect.x + rect.w, y); }
+    ctx.stroke();
   }
   function drawPolys(polys, r, color, rect) {
     ctx.save(); ctx.strokeStyle = ctx.fillStyle = color;
