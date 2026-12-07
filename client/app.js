@@ -622,6 +622,17 @@
       })))] : []).concat([it(o.apply, () => o.done(ed.w, ed.h))]),
     });
   }
+  /**
+   * Canvas resize as history: a temporary empty 1x1 segment is created, used as the segment id that records the
+   * canvas-size change, then deleted (NEW tmp / CSZ on tmp / DEL tmp). Pending like any edit until COMMIT; undoable.
+   */
+  async function resizeCanvas(w, h) {
+    S.menu.length = 0;
+    if (w === S.model.width && h === S.model.height) return toast(`canvas is already ${w}×${h}`);
+    const tmp = core.randomId('z');
+    const es = [await newEntry(tmp, 0, 0, core.blankRaster(1, 1)), core.makeEntry(tmp, 'CSZ', [w, h]), core.makeEntry(tmp, 'DEL', [])];
+    if (applyLocal(es)) toast(`canvas resized to ${w}×${h} (commit to send)`);
+  }
   /** Canvas → snippet: composite every segment (z-order) into one temporary raster, cropped to the ink, and save it. Nothing is committed. */
   function canvasToSnippet() {
     if (!S.online) return toast('snippets are stored on the output server');
@@ -632,7 +643,7 @@
       enqueue(async () => {
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const id of st.order) { const g = st.segs[id]; x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); }
-        x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(S.model.width, x1); y1 = Math.min(S.model.height, y1);
+        x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(st.size.w, x1); y1 = Math.min(st.size.h, y1);
         if (x1 <= x0 || y1 <= y0) return toast('no segment lies inside the canvas');
         const out = core.blankRaster(x1 - x0, y1 - y0);
         for (const id of st.order) { const g = st.segs[id]; core.blitOver(out, await cache.raster(g.src), g.x - x0, g.y - y0); }
@@ -664,14 +675,10 @@
         }),
       }))),
       it(`resize canvas ▸   (${S.model.width}×${S.model.height})`, () => {
-        if (!S.online || S.canvasId === 'local') return toast('resizing needs the output server');
+        if (S.explorer) return toast('history explorer is read-only');
         openMenu(sizeEditor({
           title: 'resize canvas', w: S.model.width, h: S.model.height, apply: '✔\nresize',
-          done: (w, h) => enqueue(async () => {
-            if (hasPending() && !(await commit(true))) return;
-            loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/resize`, { version: S.model.version, width: w, height: h, ui: uiSnapshot() }));
-            S.menu.length = 0; toast(`canvas resized to ${w}×${h}`);
-          }),
+          done: (w, h) => enqueue(() => resizeCanvas(w, h)),
         }));
       }),
       it('delete ▸', () => enqueue(async () => {
@@ -735,8 +742,10 @@
     const view = modeView();
     if (view.menu === 'screen') renderMenuScreen(dpr);
     if (!S.model) return;
-    const rect = S.rect = UI.fitRect(W, H, S.model.width, S.model.height, 6 * dpr);
     const st = curState();
+    // the canvas size is part of the state: use the size of the state being shown (explorer / committed view included)
+    const size = view.ink === 'live' ? st.size : view.ink === 'committed' ? (S.explorer ? st : committedState()).size : S.model.size;
+    const rect = S.rect = UI.fitRect(W, H, size.w, size.h, 6 * dpr);
     // canvas surface + content
     if (view.ink === 'live') { UI.drawCheck(ctx, rect); UI.renderState(ctx, st, cache, rect); }
     else if (view.ink === 'committed') { UI.drawCheck(ctx, rect); UI.renderState(ctx, S.explorer ? st : committedState(), cache, rect); }

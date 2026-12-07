@@ -123,18 +123,34 @@ async function main() {
     r = await api('POST', '/api/snippets/sq', { canvasId: 't1~1', seg: 'a' }); assert.strictEqual(r.status, 201);
     r = await api('GET', '/api/snippets'); assert.strictEqual(r.data[0].name, 'sq');
 
-    // canvas resize: metadata only, versioned like a commit, flipped, survives a restart
+    // canvas resize: recorded in the history as NEW tmp 1x1 / CSZ on tmp / DEL tmp (undoable, survives compaction + restart)
     let cv = (await api('GET', '/api/canvases/t1~1')).data;
+    const size0 = [cv.width, cv.height], len0 = cv.backup.length + cv.history.length;
     r = await api('POST', '/api/canvases/t1~1/resize', { version: cv.version - 1, width: 300, height: 120 });
     assert.strictEqual(r.status, 409, 'stale version rejected');
     r = await api('POST', '/api/canvases/t1~1/resize', { version: cv.version, width: 20, height: 120 });
     assert.strictEqual(r.status, 400, 'too small rejected');
     r = await api('POST', '/api/canvases/t1~1/resize', { version: cv.version, width: 300, height: 120 });
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-    assert.deepStrictEqual([r.data.width, r.data.height, r.data.version], [300, 120, cv.version + 1]);
-    assert.deepStrictEqual(r.data.history, cv.history, 'resize adds no history entry');
-    const fr = (await api('GET', '/api/display')).data;
+    cv = r.data;
+    assert.deepStrictEqual([cv.width, cv.height], [300, 120]);
+    const tl = cv.backup.concat(cv.history), last3 = tl.slice(-3).map(l => core.parseEntry(l));
+    assert.deepStrictEqual(last3.map(e => e.op), ['NEW', 'CSZ', 'DEL']);
+    assert.ok(last3.every(e => e.seg === last3[0].seg), 'one temporary segment id carries the resize');
+    assert.deepStrictEqual(last3[0].params.slice(0, 4), ['0', '0', '1', '1']);
+    assert.deepStrictEqual(last3[1].params, ['300', '120']);
+    assert.ok(tl.length === len0 + 3 || cv.compressCount > 0, 'three entries added (or compacted)');
+    let fr = (await api('GET', '/api/display')).data;
     assert.deepStrictEqual([fr.canvasId, fr.width, fr.height], ['t1~1', 300, 120]);
+    assert.ok(!Object.keys(fr.state.segs).includes(last3[0].seg), 'temporary segment is gone');
+    // undo the three entries -> previous size, redo -> new size
+    const end = cv.cursor;
+    r = await api('POST', '/api/canvases/t1~1/commit', { version: cv.version, keep: tl.length, entries: [], cursor: end - 3 });
+    assert.deepStrictEqual([r.data.width, r.data.height], size0, 'undo restores the size');
+    r = await api('POST', '/api/canvases/t1~1/commit', { version: r.data.version, keep: tl.length, entries: [], cursor: end });
+    assert.deepStrictEqual([r.data.width, r.data.height], [300, 120], 'redo applies it again');
+    const listed = (await api('GET', '/api/canvases')).data.find(x => x.id === 't1~1');
+    assert.deepStrictEqual([listed.width, listed.height], [300, 120], 'list shows the current size');
 
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');

@@ -25,7 +25,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, MAX_DIM: 8192 });
+  const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, MAX_DIM: 8192, MIN_CANVAS: 64 });
   const STATUS = Object.freeze({
     NORMAL: 0,
     COMMITTED: 1, // temp buffer holds committed changes that were not flipped yet
@@ -33,7 +33,7 @@
   });
   const COMPACT_STEPS = ['-', 'backup-created', 'recent-history-saved', 'base-snapshot-saved',
     'history-created', 'reference-moved', 'old-buffers-deleted'];
-  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB'];
+  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ'];
 
   class SBError extends Error {
     constructor(msg, code) { super(msg); this.code = code || 'invalid'; }
@@ -94,6 +94,7 @@
       case 'NEW': return `create ${e.seg} @${p[0]},${p[1]} ${p[2]}x${p[3]}`;
       case 'DEL': return `remove ${e.seg}`;
       case 'RSZ': return `resize ${e.seg} -> ${p[0]}x${p[1]}`;
+      case 'CSZ': return `canvas size -> ${p[0]}x${p[1]} (recorded on ${e.seg})`;
       case 'POS': return `move ${e.seg} -> ${p[0]},${p[1]}`;
       case 'DUP': return `duplicate ${p[0]} -> ${e.seg}`;
       case 'MRG': return `merge ${p.join('+')} into ${e.seg}`;
@@ -103,11 +104,14 @@
   }
 
   /* ---------------- state ---------------- */
-  function emptyState() { return { segs: {}, order: [] }; }
+  /** State = segment reference buffer { segs, order } + canvas size { w, h } (the size is part of the history: CSZ). */
+  function emptyState(w, h) { const s = { segs: {}, order: [] }; if (w && h) s.size = { w, h }; return s; }
   function cloneState(s) {
     const segs = {};
     for (const k in s.segs) { const v = s.segs[k]; segs[k] = { src: v.src, x: v.x, y: v.y, w: v.w, h: v.h }; }
-    return { segs, order: s.order.slice() };
+    const out = { segs, order: s.order.slice() };
+    if (s.size) out.size = { w: s.size.w, h: s.size.h };
+    return out;
   }
   function stateSources(s) { const out = new Set(); for (const k in s.segs) out.add(s.segs[k].src); return out; }
   function segmentAt(s, x, y) {
@@ -179,6 +183,14 @@
         const did = 'd' + hashStr(`RSZ|${g.src}|${g.w}x${g.h}|${w}x${h}`);
         ctx.recipes.set(did, { op: 'RSZ', src: g.src, w, h });
         g.src = did; g.w = w; g.h = h;
+        break;
+      }
+      case 'CSZ': {
+        // canvas resize, recorded on a temporary 1x1 segment (NEW tmp -> CSZ on tmp -> DEL tmp)
+        need(id); if (p.length !== 2) throw new SBError('CSZ needs w,h');
+        const w = toDim(p[0], 'w'), h = toDim(p[1], 'h');
+        if (w < LIMITS.MIN_CANVAS || h < LIMITS.MIN_CANVAS) throw new SBError(`canvas size must be at least ${LIMITS.MIN_CANVAS}`);
+        S.size = { w, h };
         break;
       }
       case 'POS': {
@@ -285,11 +297,14 @@
      */
     constructor(o) {
       this.id = o.id;
-      this.width = o.width || 1600; this.height = o.height || 1000;
+      // o.width/height: size of a base snapshot written before sizes were part of the state (fallback only)
+      const w0 = o.width || 1600, h0 = o.height || 1000;
       this.compressCount = o.compressCount || 0;
       this.version = o.version || 0;
       this.limits = Object.assign({}, LIMITS, o.limits || {});
       this.base = o.base ? cloneState(o.base) : emptyState();
+      if (!this.base.size) this.base.size = { w: w0, h: h0 };
+      this._rev = 0; this._sizeMemo = null;
       this.backup = (o.backup || []).map(l => typeof l === 'string' ? parseEntry(l) : l);
       this.history = (o.history || []).map(l => typeof l === 'string' ? parseEntry(l) : l);
       this.cursor = o.cursor == null ? this.length : Math.max(0, Math.min(o.cursor, this.length));
@@ -300,7 +315,17 @@
     get length() { return this.backup.length + this.history.length; }
     entryAt(t) { return t < this.backup.length ? this.backup[t] : this.history[t - this.backup.length]; }
     timelineLines() { return this.backup.concat(this.history).map(formatEntry); }
-    invalidateFrom(t) { for (const k of Array.from(this._cache.keys())) if (k > t) this._cache.delete(k); }
+    invalidateFrom(t) { this._rev++; for (const k of Array.from(this._cache.keys())) if (k > t) this._cache.delete(k); }
+    /** Canvas size at timeline position t (CSZ entries change it). */
+    sizeAt(t) { return this.stateAt(t).size; }
+    /** Current canvas size (at the cursor), memoised until the timeline or cursor changes. */
+    get size() {
+      const key = this.cursor + ':' + this.length + ':' + this._rev;
+      if (!this._sizeMemo || this._sizeMemo.key !== key) this._sizeMemo = { key, size: this.sizeAt(this.cursor) };
+      return this._sizeMemo.size;
+    }
+    get width() { return this.size.w; }
+    get height() { return this.size.h; }
     stateAt(t) {
       t = Math.max(0, Math.min(t, this.length));
       let k = Math.floor(t / CHECKPOINT) * CHECKPOINT;
@@ -335,7 +360,7 @@
     append(e, allowOverflow) {
       if (!allowOverflow && this.history.length >= this.limits.HIST_SIZE) throw new SBError('history buffer full', 'full');
       e.c = this.compressCount; e.i = this.history.length;
-      this.history.push(e);
+      this.history.push(e); this._rev++;
       return e;
     }
     /** What the base/backup would be after compacting the timeline truncated at t. */

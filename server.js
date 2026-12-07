@@ -256,7 +256,8 @@ function listCanvases() {
     const meta = readJSON(path.join(CANVAS_DIR, name, 'meta.json'), null);
     if (!meta) continue;
     const temp = readJSON(path.join(CANVAS_DIR, name, 'temp.json'), {});
-    out.push({ id: meta.id, width: meta.width, height: meta.height, compressCount: meta.compressCount,
+    const size = (temp.state && temp.state.size) || { w: meta.width, h: meta.height }; // temp buffer = latest state
+    out.push({ id: meta.id, width: size.w, height: size.h, compressCount: meta.compressCount,
       version: meta.version, created: meta.created, migratedTo: meta.migratedTo || null, status: temp.status || 0 });
   }
   return out.sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -324,24 +325,27 @@ function applyCommit(c, body, keep, entries, pin) {
 }
 
 /**
- * Change the canvas size (canvas metadata, not a history entry). Segments keep their coordinates; ink beyond the new
- * edge is hidden, not deleted, so growing the canvas again brings it back. Counts as a commit (version bump, auto-flip).
+ * Canvas resize, recorded in the history: a temporary empty 1x1 segment is created, used as the segment id of the
+ * canvas-size entry, then deleted -> NEW tmp / CSZ on tmp / DEL tmp, committed like any other change (undoable,
+ * compacted, migrated with the rest). Segments keep their coordinates; ink beyond a shrunk edge is hidden, not lost.
  * body: { version, width, height, ui? }
  */
+function resizeEntries(w, h, tmpId) {
+  const blank = core.blobPack(1, 1, zlib.deflateSync(Buffer.alloc(4)));
+  return [
+    core.makeEntry(tmpId, 'NEW', [0, 0, 1, 1, 'b64:' + core.b64encode(blank)]),
+    core.makeEntry(tmpId, 'CSZ', [w, h]),
+    core.makeEntry(tmpId, 'DEL', []),
+  ].map(core.formatEntry);
+}
 function resizeCanvas(c, body) {
-  if (c.meta.migratedTo) throw new SBError('canvas migrated to ' + c.meta.migratedTo, 'conflict');
-  const m = c.model;
-  if (body.version !== m.version) throw new SBError(`version conflict (server ${m.version}, client ${body.version})`, 'conflict');
   const dim = (v, name) => {
-    if (!Number.isInteger(v) || v < 64 || v > core.LIMITS.MAX_DIM) throw new SBError(`${name} must be an integer 64-${core.LIMITS.MAX_DIM}`);
+    if (!Number.isInteger(v) || v < core.LIMITS.MIN_CANVAS || v > core.LIMITS.MAX_DIM) throw new SBError(`${name} must be an integer ${core.LIMITS.MIN_CANVAS}-${core.LIMITS.MAX_DIM}`);
     return v;
   };
-  const w = dim(body.width, 'width'), h = dim(body.height, 'height');
-  m.width = c.meta.width = w; m.height = c.meta.height = h;
-  m.version += 1; c.meta.version = m.version; c.writeMeta();
-  c.saveTemp(STATUS.COMMITTED);
-  if (settings.autoFlip) flip(c, body.ui || null);
-  return c;
+  const w = dim(body.width, 'width'), h = dim(body.height, 'height'), m = c.model;
+  const entries = resizeEntries(w, h, core.randomId('z'));
+  return commit(c, { version: body.version, keep: m.cursor, entries, cursor: m.cursor + entries.length, ui: body.ui });
 }
 
 function flip(c, ui, previewCursor) {
@@ -350,7 +354,7 @@ function flip(c, ui, previewCursor) {
   const state = preview ? m.stateAt(previewCursor) : m.current();
   c.materializeState(state);
   front = {
-    seq: (front.seq || 0) + 1, canvasId: c.id, width: m.width, height: m.height, version: m.version,
+    seq: (front.seq || 0) + 1, canvasId: c.id, width: state.size.w, height: state.size.h, version: m.version,
     cursor: preview ? previewCursor : m.cursor, length: m.length, preview, state, ui: ui || null, at: Date.now(),
   };
   writeAtomic(FRONT_FILE, JSON.stringify(front));
@@ -451,9 +455,10 @@ route('GET', /^\/api\/canvases\/([^/]+)\/render\.png$/, (req, res, m) => {
   const cursor = q.has('cursor') ? Math.max(0, Math.min(mm.length, parseInt(q.get('cursor'), 10) || 0)) : mm.cursor;
   const state = mm.stateAt(cursor);
   c.materializeState(state);
-  const ink = raster.composeState(core, state, mm.width, mm.height, sid => c.getRaster(sid), null);
+  const { w: cw, h: ch } = state.size;
+  const ink = raster.composeState(core, state, cw, ch, sid => c.getRaster(sid), null);
   const max = Math.max(64, Math.min(core.LIMITS.MAX_DIM, parseInt(q.get('max'), 10) || 1568));
-  const scale = Math.min(1, max / Math.max(mm.width, mm.height));
+  const scale = Math.min(1, max / Math.max(cw, ch));
   const boxes = q.get('boxes') === '1' ? state.order.map((id, k) => Object.assign({ n: k + 1 }, state.segs[id])) : [];
   const img = raster.annotate(raster.scaleRaster(ink, scale), { scale, grid: Math.max(0, parseInt(q.get('grid'), 10) || 0), boxes });
   res.setHeader('X-SB-Version', String(mm.version));
