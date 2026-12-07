@@ -338,6 +338,19 @@ async function main() {
     assert.ok((await call('GET', '/api/snippets', { inst: K2 })).data.some(s => s.name === 'dot'));
     assert.strictEqual((await call('DELETE', '/api/roles/root_maker')).status, 403);
 
+    // commit = 1. check the head, 2. refused while behind, 3. send the entries
+    let head = (await call('GET', '/api/canvases/other/head')).data;
+    assert.deepStrictEqual([head.id, head.migratedTo], ['other', null]);
+    const v0 = head.version, hl0 = head.length;
+    const dot = (id) => [L(id, 'NEW', [1, 1, 2, 2, 'b64:' + blobB64(raster(2, 2, [9, 9, 9, 255]))])];
+    r = await call('POST', '/api/canvases/other/commit', { body: { version: v0, keep: head.length, entries: dot('hA'), cursor: head.length + 1 } });
+    assert.strictEqual(r.status, 200, 'pad A was up to date');
+    head = (await call('GET', '/api/canvases/other/head')).data;
+    assert.deepStrictEqual([head.version, head.length], [v0 + 1, hl0 + 1], 'the head moved on');
+    r = await call('POST', '/api/canvases/other/commit', { body: { version: v0, keep: head.length - 1, entries: dot('hB'), cursor: head.length } });
+    assert.strictEqual(r.status, 409, 'pad B is behind: refused until it fetches');
+    assert.strictEqual((await call('GET', '/api/canvases/other/head', { inst: await newInst() })).status, 200, 'readable with sync/read');
+
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');
     fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');

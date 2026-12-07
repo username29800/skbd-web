@@ -37,6 +37,7 @@
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
     instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
+    behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
@@ -84,7 +85,7 @@
     if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; }
     S.model = new core.CanvasModel(p);
     S.model.allSources();
-    S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor;
+    S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
     cfg.lastCanvas = p.id; saveCfg();
@@ -159,6 +160,13 @@
     pruneSel(); schedule();
     return true;
   }
+  /**
+   * Every commit attempt:
+   *   1. verify with the server that this pad's canvas is the latest (GET .../head: same canvas, same version);
+   *   2. if it is not, refuse the commit until the changes are fetched with FLIP (pending work stays on the pad);
+   *   3. if it is, send the new changes as history log entries (the server still refuses with 409 if someone
+   *      committed in between, which counts as step 2).
+   */
   async function commit(quiet) {
     if (!S.online) { stash(); toast('offline — changes kept in the temp buffer'); return false; }
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
@@ -167,7 +175,8 @@
     for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
     if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast('nothing to commit'); return true; }
     try {
-      const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, {
+      if (!(await checkHead())) { refuseBehind(); return false; } // 1 + 2
+      const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, { // 3
         version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }),
       });
       const moved = p.id !== S.canvasId;
@@ -175,11 +184,33 @@
       toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
       return true;
     } catch (e) {
-      if (e.status === 409) { await rebasePending(); toast('server changed — pending changes rebased, commit again'); }
+      if (e.status === 409) { await checkHead().catch(() => {}); if (!S.behind) S.behind = { id: S.canvasId, version: null }; refuseBehind(); }
       else if (S.instGone) return false;
       else { stash(); toast('commit failed: ' + e.message); }
       return false;
     }
+  }
+  /** Commit step 1: is this pad's canvas the server's latest? Records the server head in S.behind when it is not. */
+  async function checkHead() {
+    const h = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}/head`);
+    const fresh = h.id === S.canvasId && !h.migratedTo && h.version === S.model.version;
+    S.behind = fresh ? null : h; schedule();
+    return fresh;
+  }
+  /** Commit step 2: refused — the pending changes stay here (and in the temp buffer) until FLIP fetches the server's. */
+  function refuseBehind() {
+    stash();
+    const to = S.behind && S.behind.migratedTo ? ` (continued as ${S.behind.migratedTo})` : S.behind && S.behind.version != null ? ` (v${S.model.version} → v${S.behind.version})` : '';
+    toast(`commit refused: the canvas changed on the server${to} — press FLIP to fetch the changes, then commit`);
+  }
+  /** FLIP while behind: load the server's latest canvas and replay this pad's pending changes on top of it. */
+  async function fetchLatest() {
+    const pend = pendingCount();
+    let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
+    for (let k = 0; p.migratedTo && k < 8; k++) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
+    if (hasPending()) await rebasePending(p); else loadPayload(p);
+    lsSet(STASH_KEY, null); if (hasPending()) stash(); // the temp buffer follows the new base
+    toast(`fetched ${S.canvasId} v${S.model.version}` + (pend ? ` — ${pendingCount()} pending change(s) re-applied on top; commit to send them` : ''));
   }
   /** Replays local pending entries on top of the server's current model. */
   async function rebasePending(payload) {
@@ -200,7 +231,9 @@
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     S.lastSync = Date.now();
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
-    if (p.id === S.canvasId && p.version === S.model.version) { if (manual) toast('up to date'); return; }
+    if (p.id === S.canvasId && p.version === S.model.version) { S.behind = null; if (manual) toast('up to date'); return; }
+    // with pending work the pad only learns it is behind; the changes come in with FLIP (or "sync now")
+    if (hasPending() && !manual) { S.behind = { id: p.id, version: p.version, migratedTo: null }; schedule(); return; }
     if (hasPending()) await rebasePending(p); else loadPayload(p);
     if (manual) toast(`synced · v${S.model.version}`);
   }
@@ -211,7 +244,12 @@
     if (!committedMemo || committedMemo.key !== key) committedMemo = { key, st: S.model.stateAt(t) };
     return committedMemo.st;
   }
+  /** FLIP: when the pad is behind the server it fetches the changes (and flips nothing); otherwise it flips. */
   async function flip(extraUi) {
+    if (S.online && S.canvasId !== 'local' && !S.explorer && (S.behind || !(await checkHead()))) return fetchLatest();
+    return flipDisplay(extraUi);
+  }
+  async function flipDisplay(extraUi) {
     // synced mode: the line reference points and segment geometry markers are shown as of the last flip
     S.flipMarks = { canvasId: S.canvasId, sel: S.sel.slice(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
     if (!isRoot) { toast('flipped (this instance only — the display follows the root instance)'); return; }
@@ -232,8 +270,14 @@
     if (!st || st.canvasId !== S.canvasId) return;
     if (st.version === S.model.version && st.keep === S.syncedLen) {
       if (applyLocal(st.lines.map(core.parseEntry), true)) toast(`restored ${st.lines.length} uncommitted change(s)`);
+      lsSet(STASH_KEY, null);
+      return;
     }
-    lsSet(STASH_KEY, null);
+    // the canvas moved on since (e.g. a commit was refused, then the page closed): replay the work on the latest state
+    let kept = 0;
+    for (const l of st.lines) if (applyLocal([core.parseEntry(l)], true)) kept++;
+    lsSet(STASH_KEY, null); if (hasPending()) stash();
+    if (st.lines.length) toast(`restored ${kept} of ${st.lines.length} uncommitted change(s) on the latest v${S.model.version}`);
   }
 
   /* ---------------- helpers ---------------- */
@@ -435,7 +479,7 @@
   function enterExplorer() {
     S.menu.length = 0;
     enqueue(async () => {
-      if (hasPending() && S.online && S.canvasId !== 'local') await commit(true);
+      if (hasPending() && S.online && S.canvasId !== 'local' && !(await commit(true))) return; // refused: stay put
       S.explorer = { cursor: S.model.cursor, orig: S.model.cursor };
     });
   }
@@ -796,14 +840,14 @@
         openMenu(() => ({ title: 'load canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(
           `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
-            if (hasPending()) await commit(true);
+            if (hasPending() && !(await commit(true))) return; // refused: keep the pending work on this canvas
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
       it('new canvas ▸', () => openMenu(sizeEditor({
         title: 'new canvas', w: 1600, h: 1000, apply: '✚\ncreate', presets: true,
         done: (w, h) => enqueue(async () => {
-          if (hasPending()) await commit(true);
+          if (hasPending() && !(await commit(true))) return;
           loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast(`new canvas ${S.canvasId} (${w}×${h})`);
         }),
       }))),
@@ -829,7 +873,7 @@
       })),
       it('canvas → snippet  (all segments merged)', canvasToSnippet),
       it('continue on a new canvas (snapshot)', () => enqueue(async () => {
-        if (hasPending()) await commit(true);
+        if (hasPending() && !(await commit(true))) return;
         loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast('continued on ' + S.canvasId);
       })),
       it('clean up unreferenced sources', () => enqueue(async () => {
@@ -1072,7 +1116,11 @@
   }
   /** Navigates to another instance URL, committing first so nothing is left behind. */
   function leavePad(url) {
-    enqueue(async () => { if (hasPending() && S.online && S.canvasId !== 'local') await commit(true); else if (hasPending()) stash(); location.href = url; });
+    enqueue(async () => {
+      if (hasPending() && S.online && S.canvasId !== 'local') { if (!(await commit(true))) return; } // refused: stay (FLIP, commit, then leave)
+      else if (hasPending()) stash();
+      location.href = url;
+    });
   }
 
   /* ---------------- ui snapshot (mirrored on the display after a flip) ----------------
@@ -1214,10 +1262,11 @@
     ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
     const pend = pendingCount(), moved = m.cursor !== S.syncedCursor;
     revEl.innerHTML = `<b>rev ${m.cursor}/${m.length}</b> · v${m.version} · c${m.compressCount}<br>` +
-      (pend || moved ? `<span class="pend">${pend} uncommitted change${pend === 1 ? '' : 's'}${moved && !pend ? ' (cursor moved)' : ''}</span>` : 'no uncommitted changes');
+      (S.behind ? `<span class="pend">server has ${S.behind.migratedTo ? 'moved to ' + escapeHtml(S.behind.migratedTo) : 'v' + (S.behind.version != null ? S.behind.version : '?')} — FLIP to fetch</span>` : pend || moved ? `<span class="pend">${pend} uncommitted change${pend === 1 ? '' : 's'}${moved && !pend ? ' (cursor moved)' : ''}</span>` : 'no uncommitted changes');
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;
-    document.getElementById('b-commit').classList.toggle('hot', hasPending());
+    document.getElementById('b-commit').classList.toggle('hot', hasPending() && !S.behind);
+    document.getElementById('b-flip').classList.toggle('hot', !!S.behind); // FLIP fetches while the pad is behind
   }
   /** Drawer and (mobile) menu fold state; runs before anything is sized so both canvases measure the new layout. */
   function applyPanels() {
@@ -1306,7 +1355,7 @@
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
     const ok = await commit(true);
-    try { if (S.online && isRoot) await flip({ ended: true }); } catch (e) { /* display unreachable */ }
+    try { if (S.online && isRoot) await flipDisplay({ ended: true }); } catch (e) { /* display unreachable */ }
     if (!ok && hasPending()) stash();
     S.ended = true; S.menu.length = 0; S.kb = null;
     toast(ok ? 'committed and ended' : 'ended — uncommitted changes kept locally');

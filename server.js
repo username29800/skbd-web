@@ -539,6 +539,8 @@ function modelPayload(c) {
 
 /* ---------------- commit / flip ---------------- */
 /**
+ * Commit step 3 (after the client checked GET .../head and found itself up to date): the new changes as history log
+ * entries. The version check here still refuses a client that fell behind in between (409): it has to fetch first.
  * body: { version, keep, entries:[lines], cursor, ui? }
  *  keep    = timeline length (server coordinates) the client's pending entries start from
  *  cursor  = final cursor in the client's timeline (keep + entries.length = client's end)
@@ -899,6 +901,14 @@ route('POST', /^\/api\/canvases$/, async (req, res) => {
 });
 const canvasFor = (a, m) => { const id = decodeURIComponent(m[1]); needCanvas(a, id); return getCanvas(id); };
 route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => send(res, 200, modelPayload(canvasFor(need(actorOf(req, null), 'sync/read'), m))));
+/**
+ * Commit step 1 — freshness check: the canvas head a client compares with its own (version + timeline) before it
+ * sends anything. A client whose version differs is behind and must fetch first (the pad: FLIP).
+ */
+route('GET', /^\/api\/canvases\/([^/]+)\/head$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), mm = c.model;
+  send(res, 200, { id: c.id, version: mm.version, length: mm.length, cursor: mm.cursor, migratedTo: c.meta.migratedTo || null });
+});
 route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sys/destructive'), m);
   canvases.delete(c.id);
