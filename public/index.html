@@ -13,7 +13,12 @@
   /* layout: side panel (session info + honeycomb menu) | stage (canvas with the button drawer, drawer handle below) */
   body { display: flex; flex-direction: row; gap: 10px; padding: 10px; }
   #side { flex: none; width: clamp(200px, 24vw, 320px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-  #info { flex: none; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
+  #sidehead { flex: none; display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+  /* menu fold button: mobile only (portrait, or a short landscape phone screen) */
+  #b-menu { display: none; flex: none; height: 30px; padding: 0 10px; border: 1px solid #353b48; border-radius: 8px; background: var(--btn);
+    color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; touch-action: none; white-space: nowrap; }
+  #b-menu.on { background: #2f3a55; border-color: #4a63a8; }
+  #info { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
   #info span { display: block; }
   #info b { color: var(--fg); font-size: 12.5px; }
   #info .sess { color: #9db4ff; }
@@ -41,9 +46,19 @@
   #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
     font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
   #b-drawer:hover { color: var(--fg); }
+  @media (orientation: portrait), (max-height: 520px) {
+    #b-menu { display: block; }
+    body.menu-closed #mscr { display: none; }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    body.menu-closed #side { width: auto; }
+    body.menu-closed #info { display: none; }
+  }
   @media (orientation: portrait) {
     body { flex-direction: column; }
     #side { order: 2; width: 100%; height: 38vh; }
+    body.menu-closed #side { height: auto; }
+    #sidehead { align-items: center; }
     #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #info span { display: inline; }
     #info span + span::before { content: ' · '; }
@@ -64,7 +79,7 @@
 </head>
 <body>
 <aside id="side">
-  <div id="info"></div>
+  <div id="sidehead"><button id="b-menu"></button><div id="info"></div></div>
   <canvas id="mscr"></canvas>
 </aside>
 <main id="stage">
@@ -1043,6 +1058,7 @@
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
+  const menuBtn = document.getElementById('b-menu'); // folds the menu panel (mobile layouts only, see index.src.html)
   const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the honeycomb menu, always on
 
   /* ---------------- config ---------------- */
@@ -1055,7 +1071,7 @@
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
     brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
-    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true,
+    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true, menuOpen: true,
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -1064,6 +1080,7 @@
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => lsSet(CFG_KEY, cfg);
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
+  document.body.classList.toggle('menu-closed', !cfg.menuOpen);
 
   /* ---------------- state ---------------- */
   const S = {
@@ -2129,6 +2146,7 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
   function render() {
     updateKbInput(); // the text field follows the 6-key keyboard (opened / closed from many places)
+    applyPanels();
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
@@ -2253,8 +2271,16 @@
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;
     document.getElementById('b-commit').classList.toggle('hot', hasPending());
+  }
+  /** Drawer and (mobile) menu fold state; runs before anything is sized so both canvases measure the new layout. */
+  function applyPanels() {
     document.body.classList.toggle('drawer-closed', !cfg.drawer);
     drawerBtn.textContent = cfg.drawer ? '﹀' : '︿';
+    // a folded menu still opens while the 6-key keyboard or the history explorer needs it
+    const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;
+    document.body.classList.toggle('menu-closed', !menuShown);
+    menuBtn.classList.toggle('on', menuShown);
+    menuBtn.textContent = menuShown ? (cfg.menuOpen ? '☰ fold' : '☰ keep open') : '☰ menu';
   }
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -2328,6 +2354,7 @@
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
   }
   drawerBtn.addEventListener('click', () => { cfg.drawer = !cfg.drawer; saveCfg(); schedule(); });
+  menuBtn.addEventListener('click', () => { cfg.menuOpen = !cfg.menuOpen; saveCfg(); schedule(); });
   bindButton('b-clear', clearInput, () => { S.trail = []; S.flipMarks = null; if (!S.explorer) clearCanvas(); schedule(); });
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {

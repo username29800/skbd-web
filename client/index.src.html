@@ -13,7 +13,12 @@
   /* layout: side panel (session info + honeycomb menu) | stage (canvas with the button drawer, drawer handle below) */
   body { display: flex; flex-direction: row; gap: 10px; padding: 10px; }
   #side { flex: none; width: clamp(200px, 24vw, 320px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-  #info { flex: none; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
+  #sidehead { flex: none; display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+  /* menu fold button: mobile only (portrait, or a short landscape phone screen) */
+  #b-menu { display: none; flex: none; height: 30px; padding: 0 10px; border: 1px solid #353b48; border-radius: 8px; background: var(--btn);
+    color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; touch-action: none; white-space: nowrap; }
+  #b-menu.on { background: #2f3a55; border-color: #4a63a8; }
+  #info { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
   #info span { display: block; }
   #info b { color: var(--fg); font-size: 12.5px; }
   #info .sess { color: #9db4ff; }
@@ -41,9 +46,19 @@
   #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
     font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
   #b-drawer:hover { color: var(--fg); }
+  @media (orientation: portrait), (max-height: 520px) {
+    #b-menu { display: block; }
+    body.menu-closed #mscr { display: none; }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    body.menu-closed #side { width: auto; }
+    body.menu-closed #info { display: none; }
+  }
   @media (orientation: portrait) {
     body { flex-direction: column; }
     #side { order: 2; width: 100%; height: 38vh; }
+    body.menu-closed #side { height: auto; }
+    #sidehead { align-items: center; }
     #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #info span { display: inline; }
     #info span + span::before { content: ' · '; }
@@ -64,7 +79,7 @@
 </head>
 <body>
 <aside id="side">
-  <div id="info"></div>
+  <div id="sidehead"><button id="b-menu"></button><div id="info"></div></div>
   <canvas id="mscr"></canvas>
 </aside>
 <main id="stage">

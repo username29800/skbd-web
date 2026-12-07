@@ -5,6 +5,7 @@
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
+  const menuBtn = document.getElementById('b-menu'); // folds the menu panel (mobile layouts only, see index.src.html)
   const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the honeycomb menu, always on
 
   /* ---------------- config ---------------- */
@@ -17,7 +18,7 @@
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
     brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
-    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true,
+    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true, menuOpen: true,
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -26,6 +27,7 @@
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => lsSet(CFG_KEY, cfg);
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
+  document.body.classList.toggle('menu-closed', !cfg.menuOpen);
 
   /* ---------------- state ---------------- */
   const S = {
@@ -1091,6 +1093,7 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
   function render() {
     updateKbInput(); // the text field follows the 6-key keyboard (opened / closed from many places)
+    applyPanels();
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
@@ -1215,8 +1218,16 @@
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;
     document.getElementById('b-commit').classList.toggle('hot', hasPending());
+  }
+  /** Drawer and (mobile) menu fold state; runs before anything is sized so both canvases measure the new layout. */
+  function applyPanels() {
     document.body.classList.toggle('drawer-closed', !cfg.drawer);
     drawerBtn.textContent = cfg.drawer ? '﹀' : '︿';
+    // a folded menu still opens while the 6-key keyboard or the history explorer needs it
+    const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;
+    document.body.classList.toggle('menu-closed', !menuShown);
+    menuBtn.classList.toggle('on', menuShown);
+    menuBtn.textContent = menuShown ? (cfg.menuOpen ? '☰ fold' : '☰ keep open') : '☰ menu';
   }
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -1290,6 +1301,7 @@
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
   }
   drawerBtn.addEventListener('click', () => { cfg.drawer = !cfg.drawer; saveCfg(); schedule(); });
+  menuBtn.addEventListener('click', () => { cfg.menuOpen = !cfg.menuOpen; saveCfg(); schedule(); });
   bindButton('b-clear', clearInput, () => { S.trail = []; S.flipMarks = null; if (!S.explorer) clearCanvas(); schedule(); });
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
