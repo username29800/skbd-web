@@ -6,12 +6,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>sboard pad</title>
 <style>
-  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; }
+  :root { --mscr-w: 300px; --mscr-h: 210px; color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
   body { display: flex; flex-direction: row; }
-  #pad { flex: 1; min-width: 0; height: 100%; touch-action: none; display: block; }
+  #pad { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; touch-action: none; display: block; }
   #bar { width: 112px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-left: 1px solid #2a2e37; }
   #bar button { flex: 1; min-height: 56px; border: 0; border-radius: 12px; background: var(--btn); color: var(--fg);
     font: 700 15px system-ui, sans-serif; letter-spacing: .04em; touch-action: none; cursor: pointer; }
@@ -24,12 +24,12 @@
   #status .pend { color: #ffb84d; }
   #status .toast { margin-top: 6px; padding: 5px 6px; border-radius: 6px; background: #2b3242; color: #fff; }
   /* separate small menu screen (local-cached / dedicated modes) */
-  #mscr { display: none; width: 300px; height: 100%; touch-action: none; border-left: 1px solid #2a2e37; }
+  #mscr { display: none; flex: none; width: var(--mscr-w); height: 100%; touch-action: none; border-left: 1px solid #2a2e37; }
   body.menu-screen #mscr { display: block; }
   @media (orientation: portrait) {
     body { flex-direction: column; }
-    #mscr { width: 100%; height: 210px; border-left: 0; border-top: 1px solid #2a2e37; }
-    #pad { width: 100%; height: auto; flex: 1; }
+    #mscr { width: 100%; height: var(--mscr-h); border-left: 0; border-top: 1px solid #2a2e37; }
+    #pad { width: 100%; height: 0; flex: 1 1 0; }
     #bar { width: 100%; height: 96px; flex-direction: row; border-left: 0; border-top: 1px solid #2a2e37; }
     #status { flex: 1.4; }
   }

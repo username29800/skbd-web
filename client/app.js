@@ -737,8 +737,28 @@
     g.fillText('session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
   /* ---------------- separate menu screen ---------------- */
+  /**
+   * Switches the page layout for the current mode. Entering a menu-screen mode:
+   *   1. shrink the pad canvas (keeping its aspect ratio) by the room the menu screen needs, and render it at that size;
+   *   2. then switch the layout. Without step 1 the canvas keeps its old pixel size as its flex minimum, so on a phone the
+   *      menu screen and the buttons were pushed below the screen until a reload.
+   */
   function applyModeLayout() {
-    document.body.classList.toggle('menu-screen', modeView().menu === 'screen');
+    const screen = modeView().menu === 'screen', body = document.body;
+    if (screen && !body.classList.contains('menu-screen')) {
+      const css = getComputedStyle(document.documentElement), portrait = matchMedia('(orientation: portrait)').matches;
+      const room = parseFloat(css.getPropertyValue(portrait ? '--mscr-h' : '--mscr-w')) || 0;
+      const cw = pad.clientWidth, ch = pad.clientHeight;
+      const k = Math.max(0.1, portrait ? (ch - room) / ch : (cw - room) / cw);
+      if (k < 1 && cw && ch) {
+        pad.style.width = `${cw * k}px`; pad.style.height = `${ch * k}px`;
+        const dpr = window.devicePixelRatio || 1;
+        pad.width = Math.round(cw * k * dpr); pad.height = Math.round(ch * k * dpr);
+        render();
+      }
+      body.classList.add('menu-screen');
+      pad.style.width = pad.style.height = ''; // back to the flex layout, now with room for the menu screen
+    } else if (!screen) body.classList.remove('menu-screen');
     schedule();
   }
   function menuScreenRect() { return { x: 0, y: 0, w: mscr.width, h: mscr.height, s: 1 }; }
