@@ -7,7 +7,11 @@
   const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // separate small menu screen (local-cached, dedicated)
 
   /* ---------------- config ---------------- */
-  const CFG_KEY = 'sboard.cfg', STASH_KEY = 'sboard.stash';
+  // instance: the last part of the URL (/mango4821); none = the root instance, the only one whose flips reach the display
+  const INST = (/^\/([a-z]+\d{4})\/?$/.exec(location.pathname) || [])[1] || null;
+  const isRoot = !INST;
+  const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash');
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
@@ -28,6 +32,7 @@
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
+    instName: '', instGone: false,
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
@@ -41,10 +46,12 @@
 
   /* ---------------- server api ---------------- */
   async function api(method, p, body) {
+    if (INST && body && method === 'POST') body = Object.assign({ instance: INST }, body);
     const r = await fetch(cfg.server.replace(/\/$/, '') + p, {
       method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
     });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 410 && INST) instanceGone();
     if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
     return d;
   }
@@ -81,8 +88,17 @@
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.canvasId = 'local'; S.syncedLen = 0; S.syncedCursor = 0; newCache('local');
   }
+  /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
+  function instanceGone() {
+    if (S.instGone) return;
+    S.instGone = true; S.menu.length = 0; S.kb = null;
+    lsSet(CFG_KEY, null); lsSet(STASH_KEY, null);
+    schedule();
+  }
   async function connect() {
+    if (S.instGone) return;
     try {
+      if (INST) S.instName = (await api('GET', `/api/instances/${INST}`)).name || '';
       const list = await api('GET', '/api/canvases');
       S.online = true;
       const live = list.filter(c => !c.migratedTo);
@@ -96,6 +112,7 @@
       restoreStash();
       toast(`connected · ${S.canvasId}`);
     } catch (e) {
+      if (S.instGone) return;
       S.online = false;
       if (!S.model) localModel();
       toast('offline (' + e.message + ') — working locally');
@@ -149,6 +166,7 @@
       return true;
     } catch (e) {
       if (e.status === 409) { await rebasePending(); toast('server changed — pending changes rebased, commit again'); }
+      else if (S.instGone) return false;
       else { stash(); toast('commit failed: ' + e.message); }
       return false;
     }
@@ -167,6 +185,7 @@
   }
   async function sync(manual) {
     if (!S.online || S.canvasId === 'local') { await connect(); return; }
+    if (INST) await api('GET', `/api/instances/${INST}`); // 410 once the instance was ended elsewhere
     let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     S.lastSync = Date.now();
@@ -185,6 +204,7 @@
   async function flip(extraUi) {
     // synced mode: the line reference points and segment geometry markers are shown as of the last flip
     S.flipMarks = { canvasId: S.canvasId, sel: S.sel.slice(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
+    if (!isRoot) { toast('flipped (this instance only — the display follows the root instance)'); return; }
     if (!S.online || S.canvasId === 'local') { toast('flip needs the output server'); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
     if (S.explorer) body.previewCursor = S.explorer.cursor;
@@ -192,7 +212,7 @@
     toast(S.explorer ? `flipped preview ${S.explorer.cursor}/${S.model.length}` : 'flipped');
   }
   function stash() {
-    const m = S.model; if (!m) return;
+    const m = S.model; if (!m || S.instGone) return;
     const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
     if (!lines.length) return;
     if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines })) toast('temp buffer too large for local storage');
@@ -760,8 +780,35 @@
       it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it('reconnect', () => enqueue(connect)),
+      it(`instance ▸   (${instLabel()})`, () => openMenu(instanceMenu)),
     ],
   });
+  const instLabel = () => isRoot ? 'root' : INST + (S.instName ? ` · ${S.instName}` : '');
+  const instanceMenu = () => ({
+    title: 'instance', layout: 'wide', items: [
+      it('◀  back', back),
+      it(isRoot ? 'root instance — flips reach the display' : `instance ${instLabel()} — flips stay on this pad`, null, { info: true }),
+      !isRoot && it('rename ▸', () => openKeyboard('instance name', S.instName, v => enqueue(async () => {
+        S.instName = (await api('POST', `/api/instances/${INST}`, { name: v || '' })).name;
+      }))),
+      it('new instance  (opens it here)', () => leavePad('/inst')),
+      it('instances ▸', () => enqueue(async () => {
+        const list = await api('GET', '/api/instances');
+        openMenu(() => ({ title: 'instances', layout: 'wide', items: [it('◀  back', back), it('root', () => leavePad('/'), { active: isRoot })]
+          .concat(list.map(i => it(`${i.code}${i.name ? '   ' + i.name : ''}`, () => leavePad('/' + i.code), { active: i.code === INST }))) }));
+      })),
+      !isRoot && it('end this instance ▸', () => openMenu(() => ({
+        title: `end ${INST}? its settings and uncommitted changes are dropped`, layout: 'square', items: [
+          it('✕\nkeep', back),
+          it('⏻\nend', () => enqueue(async () => { if (hasPending()) await commit(true); S.instGone = true; location.href = `/${INST}/term`; })),
+        ],
+      }))),
+    ].filter(Boolean),
+  });
+  /** Navigates to another instance URL, committing first so nothing is left behind. */
+  function leavePad(url) {
+    enqueue(async () => { if (hasPending() && S.online && S.canvasId !== 'local') await commit(true); else if (hasPending()) stash(); location.href = url; });
+  }
 
   /* ---------------- ui snapshot (mirrored on the display after a flip) ---------------- */
   function uiSnapshot() {
@@ -821,7 +868,7 @@
     if (view.menu === 'overlay') {
       const menu = currentMenu();
       if (menu) UI.drawMenu(ctx, menu, frame);
-      if (S.ended) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
+      if (S.ended || S.instGone) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
     }
     renderStatus();
   }
@@ -852,7 +899,7 @@
   function endedNotice(g, r, dpr) {
     g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.min(20, r.w / 18) * dpr}px system-ui`;
-    g.fillText('session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
+    g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad` : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
   /* ---------------- separate menu screen ---------------- */
   /**
@@ -892,7 +939,7 @@
       mctx.fillText(`${TOOLS[S.tool]}  ·  ${cfg.mode}`, W / 2, H / 2 - 9 * dpr);
       mctx.font = `500 ${11 * dpr}px system-ui`; mctx.fillText('MENU to open', W / 2, H / 2 + 9 * dpr);
     }
-    if (S.ended) endedNotice(mctx, r, dpr);
+    if (S.ended || S.instGone) endedNotice(mctx, r, dpr);
   }
   /** A tap on a menu (on the pad overlay or on the menu screen); p in that surface's pixels. */
   function menuTap(menu, rect, p) {
@@ -905,6 +952,7 @@
   }
   mscr.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (S.instGone) { location.href = '/'; return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const menu = currentMenu(); if (!menu) return;
     const b = mscr.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -920,6 +968,7 @@
     const m = S.model;
     const parts = [
       `<b>${S.online ? '●' : '○'} ${S.canvasId}</b>`,
+      isRoot ? '' : `inst: ${escapeHtml(instLabel())}`,
       `v${m.version} · c${m.compressCount} · ${m.cursor}/${m.length}`,
       pendingCount() || m.cursor !== S.syncedCursor ? `<span class="pend">${pendingCount()} pending</span>` : 'synced',
       `tool: ${TOOLS[S.tool]}`, `mode: ${cfg.mode}`, S.busy ? '…' : '',
@@ -937,6 +986,7 @@
   pad.addEventListener('pointerdown', e => {
     if (!S.model || !S.rect) return;
     e.preventDefault();
+    if (S.instGone) { location.href = '/'; return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const p = devPt(e);
     const menu = modeView().menu === 'overlay' ? currentMenu() : null; // with a menu screen the pad stays a pure input surface
@@ -1007,7 +1057,7 @@
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
     const ok = await commit(true);
-    try { if (S.online) await flip({ ended: true }); } catch (e) { /* display unreachable */ }
+    try { if (S.online && isRoot) await flip({ ended: true }); } catch (e) { /* display unreachable */ }
     if (!ok && hasPending()) stash();
     S.ended = true; S.menu.length = 0; S.kb = null;
     toast(ok ? 'committed and ended' : 'ended — uncommitted changes kept locally');
@@ -1015,8 +1065,9 @@
 
   addEventListener('resize', schedule);
   addEventListener('beforeunload', () => { if (hasPending()) stash(); });
+  if (INST) document.title = `sboard pad · ${INST}`;
   setInterval(() => {
-    if (cfg.syncSec && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
+    if (cfg.syncSec && !S.instGone && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
       S.lastSync = Date.now();
       enqueue(() => sync(false).catch(e => { S.online = false; toast('sync failed: ' + e.message); }));
     }

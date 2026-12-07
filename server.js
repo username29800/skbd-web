@@ -63,6 +63,40 @@ function decodeBlob(bytes) {
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const FRONT_FILE = path.join(DATA, 'front.json');
 const settings = Object.assign({ autoFlip: true }, readJSON(SETTINGS_FILE, {}));
+
+/* ---------------- input-end instances ----------------
+ * The pad can run as several instances. Each non-root instance has a code (a food word + 4 digits) that is the last
+ * part of its URL, e.g. /mango4821. The root instance (the bare base URL) has no code and is the only one whose flips
+ * reach the display. Creating, ending and renaming instances is bookkeeping only — never part of a canvas history. */
+const INST_FILE = path.join(DATA, 'instances.json');
+const INST_RE = /^[a-z]+\d{4}$/;
+const FOODS = ['apple', 'apricot', 'bagel', 'banana', 'barley', 'basil', 'bean', 'berry', 'biscuit', 'bread', 'brownie',
+  'butter', 'cabbage', 'cake', 'candy', 'carrot', 'cashew', 'celery', 'cheese', 'cherry', 'chestnut', 'chili', 'cocoa',
+  'coconut', 'cookie', 'corn', 'cracker', 'cream', 'cucumber', 'cupcake', 'curry', 'date', 'donut', 'dumpling', 'fig',
+  'garlic', 'ginger', 'grape', 'guava', 'hazelnut', 'honey', 'jam', 'kale', 'kimchi', 'kiwi', 'leek', 'lemon', 'lentil',
+  'lettuce', 'lime', 'lychee', 'mango', 'maple', 'melon', 'mochi', 'muffin', 'mushroom', 'noodle', 'nutmeg', 'oat',
+  'olive', 'onion', 'orange', 'papaya', 'pancake', 'pasta', 'peach', 'peanut', 'pear', 'pepper', 'pickle', 'pie',
+  'plum', 'popcorn', 'potato', 'pretzel', 'pudding', 'pumpkin', 'radish', 'raisin', 'ramen', 'rice', 'salmon', 'sesame',
+  'soup', 'spinach', 'sushi', 'taco', 'tea', 'toast', 'tofu', 'tomato', 'truffle', 'tuna', 'waffle', 'walnut', 'yam', 'yogurt'];
+const instances = readJSON(INST_FILE, {}); // code -> { name, created }
+const saveInstances = () => writeAtomic(INST_FILE, JSON.stringify(instances));
+function createInstance() {
+  for (let i = 0; i < 1000; i++) {
+    const code = FOODS[Math.floor(Math.random() * FOODS.length)] + String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+    if (instances[code]) continue; // unique among active instances
+    instances[code] = { name: '', created: Date.now() };
+    saveInstances();
+    return code;
+  }
+  throw new SBError('no free instance code');
+}
+/** Resolves the instance a request acts for: null = root; a code must belong to an active instance. */
+function instanceOf(body) {
+  const code = body && body.instance;
+  if (code == null || code === '') return null;
+  if (typeof code !== 'string' || !instances[code]) throw new SBError('instance ' + code + ' has ended', 'gone');
+  return code;
+}
 let front = readJSON(FRONT_FILE, null) || { seq: 0, canvasId: null };
 const sseClients = new Set();
 function broadcast(type, data) {
@@ -278,6 +312,7 @@ function modelPayload(c) {
 function commit(c, body) {
   if (c.meta.migratedTo) throw new SBError('canvas migrated to ' + c.meta.migratedTo, 'conflict');
   const m = c.model;
+  const inst = instanceOf(body);
   if (body.version !== m.version) throw new SBError(`version conflict (server ${m.version}, client ${body.version})`, 'conflict');
   const lines = Array.isArray(body.entries) ? body.entries : [];
   const keep = lines.length ? body.keep : m.length;
@@ -294,7 +329,7 @@ function commit(c, body) {
   const pin = cv => { for (const [id, b] of blobs) { cv.putBlob(id, b); cv.pinned.add(id); } if (touched.indexOf(cv) < 0) touched.push(cv); };
   pin(c);
   try { c = applyCommit(c, body, keep, entries, pin); } finally { for (const cv of touched) cv.pinned.clear(); }
-  if (settings.autoFlip) flip(c, body.ui || null);
+  if (settings.autoFlip && !inst) flip(c, body.ui || null); // only the root instance drives the display
   return c;
 }
 function applyCommit(c, body, keep, entries, pin) {
@@ -345,7 +380,7 @@ function resizeCanvas(c, body) {
   };
   const w = dim(body.width, 'width'), h = dim(body.height, 'height'), m = c.model;
   const entries = resizeEntries(w, h, core.randomId('z'));
-  return commit(c, { version: body.version, keep: m.cursor, entries, cursor: m.cursor + entries.length, ui: body.ui });
+  return commit(c, { version: body.version, keep: m.cursor, entries, cursor: m.cursor + entries.length, ui: body.ui, instance: body.instance });
 }
 
 function flip(c, ui, previewCursor) {
@@ -396,9 +431,45 @@ function serveFile(res, file, type) {
 const routes = [];
 const route = (method, re, fn) => routes.push({ method, re, fn });
 
-route('GET', /^\/$/, (req, res) => {
+function padFile() {
   const built = path.join(ROOT, 'public', 'index.html');
-  serveFile(res, fs.existsSync(built) ? built : path.join(ROOT, 'client', 'index.src.html'), 'text/html; charset=utf-8');
+  return fs.existsSync(built) ? built : path.join(ROOT, 'client', 'index.src.html');
+}
+function instancePage(msg, clearCode) {
+  const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const clear = clearCode ? `<script>try{['cfg','stash'].forEach(k=>localStorage.removeItem('sboard.'+k+'@'+${JSON.stringify(clearCode)}))}catch(e){}</script>` : '';
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sboard instance</title>` +
+    `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
+    `<div style="text-align:center"><p>${esc(msg)}</p><p><a style="color:#8fb3ff" href="/">root pad</a> · <a style="color:#8fb3ff" href="/inst">new instance</a></p></div>${clear}`;
+}
+route('GET', /^\/$/, (req, res) => serveFile(res, padFile(), 'text/html; charset=utf-8'));
+route('GET', /^\/inst\/?$/, (req, res) => {
+  const code = createInstance();
+  res.writeHead(302, { Location: '/' + code, 'Cache-Control': 'no-store' }); res.end();
+});
+route('GET', /^\/([a-z]+\d{4})\/?$/, (req, res, m) => {
+  if (!instances[m[1]]) return send(res, 404, instancePage(`instance ${m[1]} does not exist or has ended.`), 'text/html; charset=utf-8');
+  serveFile(res, padFile(), 'text/html; charset=utf-8');
+});
+route('GET', /^\/([a-z]+\d{4})\/term\/?$/, (req, res, m) => {
+  const code = m[1], was = !!instances[code];
+  if (was) { delete instances[code]; saveInstances(); broadcast('instances', { ended: code }); }
+  // the page also drops the ended instance's pad state (config + stash) from this browser
+  send(res, was ? 200 : 404, instancePage(was ? `instance ${code} ended.` : `instance ${code} does not exist or has already ended.`, code), 'text/html; charset=utf-8');
+});
+route('GET', /^\/term\/?$/, (req, res) => send(res, 400, instancePage('the root instance cannot be ended.'), 'text/html; charset=utf-8'));
+route('GET', /^\/api\/instances$/, (req, res) => send(res, 200, Object.keys(instances).map(code => Object.assign({ code }, instances[code]))));
+route('GET', /^\/api\/instances\/([^/]+)$/, (req, res, m) => {
+  const code = m[1];
+  if (!INST_RE.test(code) || !instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  send(res, 200, Object.assign({ code }, instances[code]));
+});
+route('POST', /^\/api\/instances\/([^/]+)$/, async (req, res, m) => {
+  const code = m[1], b = await readJSONBody(req);
+  if (!instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  if (typeof b.name === 'string') instances[code].name = b.name.trim().slice(0, 40);
+  saveInstances();
+  send(res, 200, Object.assign({ code }, instances[code]));
 });
 route('GET', /^\/display\/?$/, (req, res) => serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8'));
 route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
@@ -477,7 +548,8 @@ route('GET', /^\/api\/canvases\/([^/]+)\/src\/([^/]+)$/, (req, res, m) => {
 
 route('POST', /^\/api\/flip$/, async (req, res) => {
   const b = await readJSONBody(req);
-  if (b.ended && !b.canvasId) { front = Object.assign({}, front, { seq: front.seq + 1, ui: Object.assign({}, front.ui, { ended: true }) }); broadcast('flip', { seq: front.seq }); return send(res, 200, front); }
+  if (b.ended && !b.canvasId && !b.instance) { front = Object.assign({}, front, { seq: front.seq + 1, ui: Object.assign({}, front.ui, { ended: true }) }); broadcast('flip', { seq: front.seq }); return send(res, 200, front); }
+  if (instanceOf(b)) throw new SBError('only the root instance flips the display', 'forbidden');
   const id = b.canvasId || front.canvasId;
   if (!id) throw new SBError('no canvas to flip');
   const c = getCanvas(id);
@@ -542,7 +614,7 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' ? 409 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
       if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
     }
@@ -558,4 +630,4 @@ if (require.main === module) {
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
   });
 }
-module.exports = { server, commit, flip, getCanvas, createCanvas, settings };
+module.exports = { server, commit, flip, getCanvas, createCanvas, settings, instances, createInstance };

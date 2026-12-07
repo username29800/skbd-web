@@ -152,6 +152,37 @@ async function main() {
     const listed = (await api('GET', '/api/canvases')).data.find(x => x.id === 't1~1');
     assert.deepStrictEqual([listed.width, listed.height], [300, 120], 'list shows the current size');
 
+    // input-end instances: /inst creates + redirects, only the root instance drives the display, /term ends it
+    let rr = await fetch(BASE + '/inst', { redirect: 'manual' });
+    assert.strictEqual(rr.status, 302);
+    const code = rr.headers.get('location').slice(1);
+    assert.ok(/^[a-z]+\d{4}$/.test(code), 'food word + 4 digits: ' + code);
+    rr = await fetch(BASE + '/' + code);
+    assert.strictEqual(rr.status, 200); assert.ok((await rr.text()).includes('<canvas'), 'instance URL serves the pad');
+    assert.strictEqual((await fetch(BASE + '/nosuch1234')).status, 404);
+    const codes = new Set([code]);
+    for (let i = 0; i < 30; i++) codes.add((await fetch(BASE + '/inst', { redirect: 'manual' })).headers.get('location').slice(1));
+    assert.strictEqual(codes.size, 31, 'codes are unique among active instances');
+    r = await api('POST', `/api/instances/${code}`, { name: 'side notes' });
+    assert.strictEqual(r.data.name, 'side notes');
+    const seq0 = (await api('GET', '/api/display')).data.seq;
+    let ic = (await api('GET', '/api/canvases/t1~1')).data;
+    r = await api('POST', '/api/canvases/t1~1/commit', { instance: code, version: ic.version, keep: ic.backup.length + ic.history.length, cursor: ic.backup.length + ic.history.length + 1,
+      entries: [L('ix', 'NEW', [0, 0, 2, 2, 'b64:' + blobB64(raster(2, 2, [1, 2, 3, 255]))])] });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    assert.strictEqual((await api('GET', '/api/display')).data.seq, seq0, 'instance commits do not auto-flip the display');
+    r = await api('POST', '/api/flip', { instance: code, canvasId: 't1~1' });
+    assert.strictEqual(r.status, 403, 'instances cannot flip the display');
+    rr = await fetch(BASE + `/${code}/term`);
+    assert.strictEqual(rr.status, 200); assert.ok((await rr.text()).includes('sboard.'), 'term page clears local state');
+    assert.strictEqual((await api('GET', `/api/instances/${code}`)).status, 410);
+    assert.strictEqual((await fetch(BASE + '/' + code)).status, 404, 'ended instance URL is gone');
+    r = await api('POST', '/api/canvases/t1~1/commit', { instance: code, version: r.data.version, keep: 0, entries: [], cursor: 0 });
+    assert.strictEqual(r.status, 410, 'ended instance cannot commit');
+    assert.strictEqual((await fetch(BASE + '/term')).status, 400, 'root instance cannot be ended');
+    const left = (await api('GET', '/api/instances')).data;
+    assert.ok(!left.find(i => i.code === code) && left.length === 30);
+
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');
     fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');
