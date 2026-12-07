@@ -1075,11 +1075,11 @@
     enqueue(async () => { if (hasPending() && S.online && S.canvasId !== 'local') await commit(true); else if (hasPending()) stash(); location.href = url; });
   }
 
-  /* ---------------- ui snapshot (mirrored on the display after a flip) ---------------- */
+  /* ---------------- ui snapshot (mirrored on the display after a flip) ----------------
+   * Line points, selection, tool badge, explorer position and viewport only: menus stay on the pad (the menu panel is
+   * always open, so mirroring it would cover the output screen). */
   function uiSnapshot() {
-    const m = S.kb || S.explorer || S.menu.length ? currentMenu() : null; // the resting root menu is not mirrored
     return {
-      menu: m ? { title: m.title, layout: m.layout, scroll: m.scroll || 0, items: m.items.map(i => ({ label: i.label, info: !!i.info, active: !!i.active })) } : null,
       tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
       points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
       explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
@@ -1117,7 +1117,7 @@
     if (S.vpPick && S.vpPick.prev && view.feedback !== 'none') outlineViewport(S.vpPick.prev, rect);
     // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
     if (view.feedback === 'live') {
-      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null, badgeTop: true }), st, rect, frame);
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { badgeTop: true }), st, rect, frame);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
         drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);

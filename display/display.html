@@ -68,7 +68,7 @@ function render() {
   const missing = SBUI.renderState(ctx, front.state, cacheFor(front.canvasId), view);
   if (showOverlay && ui) SBUI.drawOverlay(ctx, ui, front.state, view, rect);
   ctx.restore();
-  if (showOverlay && ui && ui.menu) SBUI.drawMenu(ctx, ui.menu, rect, { alpha: 0.72 });
+  // menus are never drawn here, even when a snapshot carries one (older pads, a saved front buffer)
   if (front.preview) {
     ctx.fillStyle = 'rgba(255,190,0,0.9)'; ctx.font = `700 ${14 * dpr}px system-ui`; ctx.textAlign = 'right';
     ctx.fillText(`HISTORY PREVIEW ${front.cursor}/${front.length}`, rect.x + rect.w - 10 * dpr, rect.y + 22 * dpr);
