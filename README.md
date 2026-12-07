@@ -41,6 +41,15 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 - 패드 모드: settings → pad mode (아래 표). 이전 이름 separated/blind/async 설정은 local-cached/dedicated/synced로 자동 변환됩니다.
 - 출력 자동 플립 토글: settings 또는 디스플레이 우하단.
 
+### 캔버스 단위 작업 (MENU → canvas)
+
+| 항목 | 동작 |
+|---|---|
+| new canvas ▸ / delete ▸ | 캔버스 생성(크기 편집기: W/H 숫자 입력 또는 −/+ 버튼, 증감 단위 10·50·100·500, 프리셋) / 삭제(확인 후, 되돌릴 수 없음) |
+| resize canvas ▸ | 같은 크기 편집기로 현재 캔버스 크기 변경 (`POST /api/canvases/<id>/resize`). 히스토리 항목이 아닌 캔버스 메타데이터이며 커밋처럼 버전이 오르고 자동 플립됩니다. 세그먼트 좌표는 그대로라, 줄여서 가려진 잉크는 다시 키우면 돌아옵니다 |
+| continue on a new canvas (snapshot) | 현재 상태를 압축 스냅샷으로 새 캔버스(`<id>~n`)에 이어서 작업 |
+| canvas → snippet | 모든 세그먼트를 z-순서대로 임시 합성(히스토리에는 기록 안 함)하고 잉크 영역(캔버스 안)으로 잘라 스니펫으로 저장 |
+
 ### 입력단 모드
 
 | 모드 | 패드 캔버스에 보이는 것 | 기능 메뉴 |

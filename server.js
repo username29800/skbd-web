@@ -323,6 +323,27 @@ function applyCommit(c, body, keep, entries, pin) {
   return c;
 }
 
+/**
+ * Change the canvas size (canvas metadata, not a history entry). Segments keep their coordinates; ink beyond the new
+ * edge is hidden, not deleted, so growing the canvas again brings it back. Counts as a commit (version bump, auto-flip).
+ * body: { version, width, height, ui? }
+ */
+function resizeCanvas(c, body) {
+  if (c.meta.migratedTo) throw new SBError('canvas migrated to ' + c.meta.migratedTo, 'conflict');
+  const m = c.model;
+  if (body.version !== m.version) throw new SBError(`version conflict (server ${m.version}, client ${body.version})`, 'conflict');
+  const dim = (v, name) => {
+    if (!Number.isInteger(v) || v < 64 || v > core.LIMITS.MAX_DIM) throw new SBError(`${name} must be an integer 64-${core.LIMITS.MAX_DIM}`);
+    return v;
+  };
+  const w = dim(body.width, 'width'), h = dim(body.height, 'height');
+  m.width = c.meta.width = w; m.height = c.meta.height = h;
+  m.version += 1; c.meta.version = m.version; c.writeMeta();
+  c.saveTemp(STATUS.COMMITTED);
+  if (settings.autoFlip) flip(c, body.ui || null);
+  return c;
+}
+
 function flip(c, ui, previewCursor) {
   const m = c.model;
   const preview = Number.isInteger(previewCursor) && previewCursor !== m.cursor;
@@ -406,6 +427,10 @@ route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const c = commit(getCanvas(decodeURIComponent(m[1])), b);
   send(res, 200, modelPayload(c));
+});
+route('POST', /^\/api\/canvases\/([^/]+)\/resize$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  send(res, 200, modelPayload(resizeCanvas(getCanvas(decodeURIComponent(m[1])), b)));
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/gc$/, (req, res, m) => {
   const c = getCanvas(decodeURIComponent(m[1]));

@@ -123,6 +123,19 @@ async function main() {
     r = await api('POST', '/api/snippets/sq', { canvasId: 't1~1', seg: 'a' }); assert.strictEqual(r.status, 201);
     r = await api('GET', '/api/snippets'); assert.strictEqual(r.data[0].name, 'sq');
 
+    // canvas resize: metadata only, versioned like a commit, flipped, survives a restart
+    let cv = (await api('GET', '/api/canvases/t1~1')).data;
+    r = await api('POST', '/api/canvases/t1~1/resize', { version: cv.version - 1, width: 300, height: 120 });
+    assert.strictEqual(r.status, 409, 'stale version rejected');
+    r = await api('POST', '/api/canvases/t1~1/resize', { version: cv.version, width: 20, height: 120 });
+    assert.strictEqual(r.status, 400, 'too small rejected');
+    r = await api('POST', '/api/canvases/t1~1/resize', { version: cv.version, width: 300, height: 120 });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    assert.deepStrictEqual([r.data.width, r.data.height, r.data.version], [300, 120, cv.version + 1]);
+    assert.deepStrictEqual(r.data.history, cv.history, 'resize adds no history entry');
+    const fr = (await api('GET', '/api/display')).data;
+    assert.deepStrictEqual([fr.canvasId, fr.width, fr.height], ['t1~1', 300, 120]);
+
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');
     fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');
@@ -140,6 +153,7 @@ async function main() {
     const r = await api('GET', '/api/canvases/t1~1');
     assert.strictEqual(r.status, 200);
     assert.strictEqual(r.data.status, 1);
+    assert.deepStrictEqual([r.data.width, r.data.height], [300, 120], 'resized size persisted');
     assert.ok(!fs.existsSync(path.join(DATA, 'canvases', 't1~1', 'base.7.json')));
     console.log('recovery test passed');
   } finally { srv2.kill(); fs.rmSync(DATA, { recursive: true, force: true }); }
