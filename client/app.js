@@ -4,6 +4,7 @@
   const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const statusEl = document.getElementById('status');
+  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // separate small menu screen (local-cached, dedicated)
 
   /* ---------------- config ---------------- */
   const CFG_KEY = 'sboard.cfg', STASH_KEY = 'sboard.stash';
@@ -16,6 +17,8 @@
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
   const cfg = Object.assign({}, DEFAULT_CFG, lsGet(CFG_KEY) || {});
+  const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
+  if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => lsSet(CFG_KEY, cfg);
 
   /* ---------------- state ---------------- */
@@ -24,7 +27,7 @@
     tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null,
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
-    snippet: null, shown: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
+    snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
   function newCache(canvasId) {
@@ -140,7 +143,7 @@
         version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }),
       });
       const moved = p.id !== S.canvasId;
-      loadPayload(p); S.trail = []; lsSet(STASH_KEY, null);
+      loadPayload(p); lsSet(STASH_KEY, null);
       toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
       return true;
     } catch (e) {
@@ -171,18 +174,17 @@
     if (hasPending()) await rebasePending(p); else loadPayload(p);
     if (manual) toast(`synced · v${S.model.version}`);
   }
-  /** async mode: what the pad shows = committed state as of the last flip (like the output end). */
-  function committedState() { return S.model.stateAt(Math.min(S.syncedCursor, S.syncedLen)); }
-  function shownState() {
-    if (!S.shown || S.shown.id !== S.canvasId) S.shown = { id: S.canvasId, st: committedState() };
-    return S.shown.st;
+  /** synced mode: committed state (what the output end shows), cached per commit. */
+  let committedMemo = null;
+  function committedState() {
+    const t = Math.min(S.syncedCursor, S.syncedLen), key = `${S.canvasId}:${S.model.version}:${t}:${S.model.length}`;
+    if (!committedMemo || committedMemo.key !== key) committedMemo = { key, st: S.model.stateAt(t) };
+    return committedMemo.st;
   }
   async function flip(extraUi) {
-    if (cfg.mode === 'async' && !S.explorer) {
-      if (S.online && S.canvasId !== 'local') { try { await sync(false); } catch (e) { toast('sync failed: ' + e.message); } }
-      S.shown = { id: S.canvasId, st: committedState() }; schedule();
-    }
-    if (!S.online || S.canvasId === 'local') { toast(cfg.mode === 'async' ? 'pad view refreshed (no output server to flip)' : 'flip needs the output server'); return; }
+    // synced mode: the line reference points and segment geometry markers are shown as of the last flip
+    S.flipMarks = { canvasId: S.canvasId, sel: S.sel.slice(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
+    if (!S.online || S.canvasId === 'local') { toast('flip needs the output server'); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
     if (S.explorer) body.previewCursor = S.explorer.cursor;
     await api('POST', '/api/flip', body);
@@ -268,7 +270,7 @@
     const es = [await newEntry(nid, bb.x, bb.y, r)];
     const t = cfg.inkTarget === 'auto' ? primary() : null;
     if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
-    if (applyLocal(es) && cfg.mode === 'separated') S.trail.push({ polys, r: Math.max(1, rOut), color });
+    applyLocal(es);
   }
   async function inkErase(polys, rOut, rIn) {
     const bb = bboxOf(polys, rOut); if (!bb) return;
@@ -279,7 +281,7 @@
     const bytes = await UI.encodeRaster(r);
     const es = [];
     for (const t of targets) { const nid = core.randomId('e'); es.push(await newEntry(nid, bb.x, bb.y, r, bytes), core.makeEntry(t, 'SUB', [nid])); }
-    if (applyLocal(es) && cfg.mode === 'separated') S.trail.push({ polys, r: rOut, color: 'rgba(220,53,69,0.5)' });
+    applyLocal(es);
   }
   async function addFreeSegment(x, y, r, select) {
     const nid = core.randomId('s');
@@ -385,7 +387,7 @@
     toast('canvas cleared (undoable in history)');
   }
   function clearInput() {
-    S.points = { src: [], dst: [], cont: [], pick: [] }; S.stroke = null; S.trail = [];
+    S.points = { src: [], dst: [], cont: [], pick: [] }; S.stroke = null; S.trail = []; S.flipMarks = null;
     if (pendingCount() || hasPending()) {
       const m = S.model;
       if (S.canvasId === 'local') { localTruncate(0); m.cursor = 0; }
@@ -637,11 +639,11 @@
       })),
     ],
   });
-  const MODES = ['integrated', 'separated', 'blind', 'async'], SYNCS = [0, 5, 15, 60];
+  const MODES = ['integrated', 'synced', 'local-cached', 'dedicated'], SYNCS = [0, 5, 15, 60];
   const settingsMenu = () => ({
     title: 'settings', layout: 'wide', items: [
       it('◀  back', back),
-      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; S.shown = null; saveCfg(); }),
+      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); applyModeLayout(); }),
       it(`auto sync:  ${cfg.syncSec ? 'every ' + cfg.syncSec + ' s' : 'off (manual)'}`, () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
       it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
@@ -672,55 +674,104 @@
     const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
     ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
+    const view = modeView();
+    if (view.menu === 'screen') renderMenuScreen(dpr);
     if (!S.model) return;
     const rect = S.rect = UI.fitRect(W, H, S.model.width, S.model.height, 6 * dpr);
     const st = curState();
-    const mode = S.explorer ? 'integrated' : cfg.mode, view = MODE_VIEW[mode] || MODE_VIEW.integrated;
-    // canvas background + ink
-    if (view.ink === 'paper') paper(rect, mode === 'separated');
-    else UI.drawCheck(ctx, rect);
-    if (view.ink === 'live') UI.renderState(ctx, st, cache, rect);
-    else if (view.ink === 'committed') UI.renderState(ctx, shownState(), cache, rect);
-    if (mode === 'separated') { ctx.save(); ctx.globalAlpha = 0.35; for (const t of S.trail) drawPolys(t.polys, t.r, t.color, rect); ctx.restore(); }
-    // input feedback: selection boxes, line points, tool badge, the stroke being drawn
-    if (view.feedback) {
+    // canvas surface + content
+    if (view.ink === 'live') { UI.drawCheck(ctx, rect); UI.renderState(ctx, st, cache, rect); }
+    else if (view.ink === 'committed') { UI.drawCheck(ctx, rect); UI.renderState(ctx, S.explorer ? st : committedState(), cache, rect); }
+    else paper(rect);
+    // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
+    if (view.feedback === 'live') {
       UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
-        const r = t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : cfg.modify.erase;
-        drawPolys([S.stroke.pts], r, t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
+        drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
       }
     }
-    // controls (menus, keyboard) stay usable in every mode
-    const menu = currentMenu();
-    if (menu) { ctx.globalAlpha = view.menuAlpha; UI.drawMenu(ctx, menu, rect); ctx.globalAlpha = 1; }
-    if (S.ended) {
-      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${20 * dpr}px system-ui`;
-      ctx.fillText('session ended — committed. tap to resume', W / 2, H / 2);
+    // synced: line reference points + segment geometry markers as of the last flip
+    if (view.feedback === 'flip' && S.flipMarks && S.flipMarks.canvasId === S.canvasId) {
+      UI.drawOverlay(ctx, { sel: S.flipMarks.sel, points: S.flipMarks.points }, S.explorer ? st : committedState(), rect);
+    }
+    // local-cached: pen contact trail only — dots and lines at the pen radius, updated live
+    if (view.feedback === 'trail') {
+      const polys = S.trail.slice(); if (S.stroke && S.stroke.pts.length) polys.push({ pts: S.stroke.pts, r: strokeRadius(S.stroke.tool) });
+      for (const t of polys) drawPolys([t.pts], t.r, TRAIL_COLOR, rect);
+    }
+    if (view.menu === 'overlay') {
+      const menu = currentMenu();
+      if (menu) UI.drawMenu(ctx, menu, rect);
+      if (S.ended) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
     }
     renderStatus();
   }
   /**
-   * What each pad mode draws inside the canvas.
-   *   ink: live (current local state) | paper (no committed ink; separated adds its uncommitted trail) | committed (state at the last flip)
-   *   feedback: selection boxes, line src/dst/cont points, pick marks, tool badge and the stroke being drawn
+   * Pad modes (README "입력단 모드"):
+   *   integrated    live preview + output functions — an ordinary whiteboard
+   *   synced        no live preview; shows committed changes at once (as the output end does) plus the line reference
+   *                 points and segment geometry markers captured at the last flip; menus are a live overlay
+   *   local-cached  minimal local preview: the pen's contact trail as dots/lines of the pen radius, cleared by CLEAR;
+   *                 the output content is synced but never shown; menus on a separate small screen
+   *   dedicated     no feedback on the pad at all (digitizer); menus on a separate small screen
+   * ink: live | committed | none   feedback: live | flip | trail | none   menu: overlay | screen
    */
   const MODE_VIEW = {
-    integrated: { ink: 'live', feedback: true, menuAlpha: 1 },
-    separated: { ink: 'paper', feedback: true, menuAlpha: 1 },
-    blind: { ink: 'paper', feedback: false, menuAlpha: 0.18 },
-    async: { ink: 'committed', feedback: false, menuAlpha: 1 },
+    integrated: { ink: 'live', feedback: 'live', menu: 'overlay' },
+    synced: { ink: 'committed', feedback: 'flip', menu: 'overlay' },
+    'local-cached': { ink: 'none', feedback: 'trail', menu: 'screen' },
+    dedicated: { ink: 'none', feedback: 'none', menu: 'screen' },
   };
-  function paper(rect, grid) {
-    ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-    if (!grid) return;
-    ctx.strokeStyle = 'rgba(0,0,0,0.05)'; ctx.lineWidth = 1; ctx.beginPath();
-    const step = 100 * rect.s;
-    for (let x = rect.x; x < rect.x + rect.w; x += step) { ctx.moveTo(x, rect.y); ctx.lineTo(x, rect.y + rect.h); }
-    for (let y = rect.y; y < rect.y + rect.h; y += step) { ctx.moveTo(rect.x, y); ctx.lineTo(rect.x + rect.w, y); }
-    ctx.stroke();
+  const TRAIL_COLOR = '#2b2f36';
+  function modeView() {
+    const v = MODE_VIEW[cfg.mode] || MODE_VIEW.integrated;
+    return S.explorer && v.ink === 'committed' ? Object.assign({}, v, { feedback: 'none' }) : v; // explorer previews stay output-only
   }
+  /** Pen contact radius of a tool: the brush / eraser / modify-eraser radius for strokes, the line radius for taps. */
+  function strokeRadius(t) { return t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : t === 'modify' ? cfg.modify.erase : cfg.lineR; }
+  function paper(rect) { ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
+  function endedNotice(g, r, dpr) {
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(r.x, r.y, r.w, r.h);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.min(20, r.w / 18) * dpr}px system-ui`;
+    g.fillText('session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
+  }
+  /* ---------------- separate menu screen ---------------- */
+  function applyModeLayout() {
+    document.body.classList.toggle('menu-screen', modeView().menu === 'screen');
+    schedule();
+  }
+  function menuScreenRect() { return { x: 0, y: 0, w: mscr.width, h: mscr.height, s: 1 }; }
+  function renderMenuScreen(dpr) {
+    const W = Math.round(mscr.clientWidth * dpr), H = Math.round(mscr.clientHeight * dpr);
+    if (!W || !H) return;
+    if (mscr.width !== W || mscr.height !== H) { mscr.width = W; mscr.height = H; }
+    const r = menuScreenRect(), menu = currentMenu();
+    mctx.fillStyle = '#0f1115'; mctx.fillRect(0, 0, W, H);
+    if (menu) UI.drawMenu(mctx, menu, r);
+    else {
+      mctx.fillStyle = '#5d6678'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle'; mctx.font = `600 ${13 * dpr}px system-ui`;
+      mctx.fillText(`${TOOLS[S.tool]}  ·  ${cfg.mode}`, W / 2, H / 2 - 9 * dpr);
+      mctx.font = `500 ${11 * dpr}px system-ui`; mctx.fillText('MENU to open', W / 2, H / 2 + 9 * dpr);
+    }
+    if (S.ended) endedNotice(mctx, r, dpr);
+  }
+  /** A tap on a menu (on the pad overlay or on the menu screen); p in that surface's pixels. */
+  function menuTap(menu, rect, p) {
+    const lay = UI.layoutMenu(menu, rect), h = UI.hitMenu(lay, p[0], p[1]);
+    if (!h) return;
+    if (h.type === 'top') lay.scroll > 0 ? setScroll(lay.scroll - 1) : back();
+    else if (h.type === 'bottom') lay.scroll < lay.maxScroll ? setScroll(lay.scroll + 1) : back();
+    else { const item = menu.items[h.index]; if (item && item.fn) item.fn(); }
+    schedule();
+  }
+  mscr.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (S.ended) { S.ended = false; schedule(); return; }
+    const menu = currentMenu(); if (!menu) return;
+    const b = mscr.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    menuTap(menu, menuScreenRect(), [(e.clientX - b.left) * dpr, (e.clientY - b.top) * dpr]);
+  });
   function drawPolys(polys, r, color, rect) {
     ctx.save(); ctx.strokeStyle = ctx.fillStyle = color;
     ctx.translate(rect.x, rect.y); ctx.scale(rect.s, rect.s);
@@ -750,16 +801,8 @@
     e.preventDefault();
     if (S.ended) { S.ended = false; schedule(); return; }
     const p = devPt(e);
-    const menu = currentMenu();
-    if (menu) {
-      const lay = UI.layoutMenu(menu, S.rect), h = UI.hitMenu(lay, p[0], p[1]);
-      if (!h) return;
-      if (h.type === 'top') lay.scroll > 0 ? setScroll(lay.scroll - 1) : back();
-      else if (h.type === 'bottom') lay.scroll < lay.maxScroll ? setScroll(lay.scroll + 1) : back();
-      else { const item = menu.items[h.index]; if (item && item.fn) item.fn(); }
-      schedule();
-      return;
-    }
+    const menu = modeView().menu === 'overlay' ? currentMenu() : null; // with a menu screen the pad stays a pure input surface
+    if (menu) { menuTap(menu, S.rect, p); return; }
     if (activePointer != null) return;
     const c = toCanvas(p);
     if (CONTINUOUS[S.tool]) {
@@ -767,7 +810,10 @@
       activePointer = e.pointerId; pad.setPointerCapture(e.pointerId);
       S.stroke = { tool: S.tool, pts: [c.map(v => Math.round(v * 2) / 2)] };
       schedule();
-    } else tap(c[0], c[1]);
+    } else {
+      if (modeView().feedback === 'trail') { S.trail.push({ pts: [c], r: strokeRadius(S.tool) }); schedule(); }
+      tap(c[0], c[1]);
+    }
   });
   pad.addEventListener('pointermove', e => {
     if (e.pointerId !== activePointer || !S.stroke) return;
@@ -783,6 +829,7 @@
     activePointer = null;
     const s = S.stroke; if (!s) return;
     const pts = s.pts;
+    if (modeView().feedback === 'trail') S.trail.push({ pts, r: strokeRadius(s.tool) });
     enqueue(async () => {
       if (s.tool === 'draw') await inkAdd([pts], cfg.brush.outer, cfg.brush.inner, cfg.color);
       else if (s.tool === 'erase') await inkErase([pts], cfg.erase.outer, cfg.erase.inner);
@@ -818,7 +865,7 @@
     if (S.kb) S.kb = null; else if (S.explorer) toast('use "set here" or "leave unchanged"'); else if (S.menu.length) S.menu.length = 0; else openMenu(rootMenu);
     schedule();
   });
-  bindButton('b-clear', clearInput, () => { if (!S.explorer) clearCanvas(); });
+  bindButton('b-clear', clearInput, () => { S.trail = []; S.flipMarks = null; if (!S.explorer) clearCanvas(); schedule(); });
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
     const ok = await commit(true);
@@ -840,6 +887,7 @@
 
   // test hook
   self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, get cache() { return cache; } };
+  applyModeLayout();
   localModel();
   enqueue(connect);
 })();
