@@ -6,7 +6,7 @@
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
   const menuBtn = document.getElementById('b-menu'); // folds the menu panel (mobile layouts only, see index.src.html)
-  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the honeycomb menu, always on
+  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the menu (slit tiles), always on
 
   /* ---------------- config ---------------- */
   // instance: the last part of the URL (/mango4821); none = the root instance, the only one whose flips reach the display
@@ -1166,7 +1166,7 @@
     g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad`
       : S.authNeeded ? 'login required (password) — tap to sign in' : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
-  /* ---------------- side panel: honeycomb menu ---------------- */
+  /* ---------------- side panel: menu ---------------- */
   function applyModeLayout() { schedule(); } // the layout no longer depends on the pad mode
   function menuScreenRect() { return { x: 0, y: 0, w: mscr.width, h: mscr.height, s: 1 }; }
   function renderMenuScreen(dpr) {

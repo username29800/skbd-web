@@ -129,13 +129,14 @@
 
   /* ---------------- point-and-flip menus ---------------- */
   const MARGIN = 0.12;
-  const SQ3 = Math.sqrt(3);
-  /** Honeycomb rows alternate cols and cols-1 tiles (odd rows shifted by half a tile). */
-  const hexRowLen = (r, cols) => r % 2 ? cols - 1 : cols;
-  function hexRows(n, cols) { let rows = 0; for (let left = n; left > 0; rows++) left -= hexRowLen(rows, cols); return Math.max(rows, 1); }
+  const SLANT = 0.25;  // slit tiles: horizontal-shift of the top edge, as a fraction of the tile height
+  const ASPECT = 1.25; // grid tiles: width / height
   /**
    * menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll, root? }
-   *   square -> honeycomb of pointy-top hexagon tiles; wide -> list rows. root = the top-level menu (no "back").
+   * Every entry is a slit: a parallelogram whose top and bottom edges are horizontal and whose sides lean right.
+   * A cell is { x, y, w, h, sl }: bottom-left (x, y+h), top-left (x+sl, y); its width along each horizontal is w.
+   * Cells of one row tessellate (the next one starts at x+w), so a row of n cells spans n*w + sl.
+   *   square -> grid of slits; wide -> one slit per row. root = the top-level menu (no "back").
    */
   function layoutMenu(menu, rect) {
     const mh = rect.h * MARGIN;
@@ -151,32 +152,29 @@
       if (vis < n) rowH = A.h / vis; else vis = n;
       maxScroll = Math.max(0, n - vis);
       scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
-      const oy = A.y + (A.h - vis * rowH) / 2;
+      const oy = A.y + (A.h - vis * rowH) / 2, sl = Math.min(rowH * SLANT * 1.4, A.w * 0.06);
       for (let k = 0; k < vis && scroll + k < n; k++) {
-        cells.push({ index: scroll + k, x: A.x, y: oy + k * rowH, w: A.w, h: rowH });
+        cells.push({ index: scroll + k, x: A.x, y: oy + k * rowH, w: A.w - sl, h: rowH, sl });
       }
     } else {
-      // honeycomb: pick the tile count per row (3+ across, as a 3-2-3 comb) that gives the largest tiles without scrolling;
+      // grid of slits: the column count that gives the largest tiles without scrolling
+      const fitH = (cols, rows) => Math.min(A.w / (cols * ASPECT + SLANT), A.h / rows);
       let best = null;
-      for (let cols = Math.min(3, Math.max(2, n)); cols <= Math.max(2, n); cols++) {
-        const rows = hexRows(n, cols), R = Math.min(A.w / (cols * SQ3), A.h / (2 + 1.5 * (rows - 1)));
-        if (!best || R > best.R + 1e-9) best = { R, cols, rows };
+      for (let cols = 1; cols <= Math.max(1, n); cols++) {
+        const rows = Math.ceil(n / cols), h = fitH(cols, rows);
+        if (!best || h > best.h + 1e-9) best = { h, cols, rows };
       }
-      let { R, cols, rows } = best;
-      const minR = Math.min(A.w / (5 * SQ3), A.h / 6.5); // smaller than 5 across / 4 rows tall: scroll instead
-      if (R < minR) { R = minR; cols = Math.max(2, Math.floor(A.w / (R * SQ3) + 1e-6)); rows = hexRows(n, cols); }
-      const vis = Math.max(1, Math.min(rows, Math.floor((A.h - 2 * R) / (1.5 * R) + 1e-6) + 1));
+      let { h, cols, rows } = best;
+      const minH = Math.min(A.w / (4 * ASPECT + SLANT), A.h / 6); // smaller than 4 across / 6 rows tall: scroll instead
+      if (h < minH) { h = minH; cols = Math.max(1, Math.floor((A.w / h - SLANT) / ASPECT + 1e-6)); rows = Math.ceil(n / cols); }
+      const vis = Math.max(1, Math.min(rows, Math.floor(A.h / h + 1e-6)));
       maxScroll = Math.max(0, rows - vis);
       scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
-      let start = 0; for (let r = 0; r < scroll; r++) start += hexRowLen(r, cols);
-      const ox = A.x + (A.w - cols * SQ3 * R) / 2, oy = A.y + Math.min(R * 0.25, (A.h - (2 * R + 1.5 * R * (vis - 1))) / 2); // top-aligned
-      for (let v = 0; v < vis; v++) {
-        const r = scroll + v, len = hexRowLen(r, cols);
-        for (let c = 0; c < len && start + c < n; c++) {
-          const cx = ox + (c + 0.5 + (r % 2 ? 0.5 : 0)) * SQ3 * R, cy = oy + R + v * 1.5 * R;
-          cells.push({ index: start + c, hex: true, cx, cy, R, x: cx - SQ3 / 2 * R, y: cy - R, w: SQ3 * R, h: 2 * R });
-        }
-        start += len;
+      const w = h * ASPECT, sl = h * SLANT;
+      const ox = A.x + (A.w - (cols * w + sl)) / 2, oy = A.y + Math.min(h * 0.15, (A.h - vis * h) / 2); // top-aligned
+      for (let r = 0; r < vis; r++) for (let c = 0; c < cols; c++) {
+        const idx = (scroll + r) * cols + c;
+        if (idx < n) cells.push({ index: idx, x: ox + c * w, y: oy + r * h, w, h, sl });
       }
     }
     return { cells, top, bottom, scroll, maxScroll };
@@ -186,10 +184,9 @@
     if (inR(lay.top)) return { type: 'top' };
     if (inR(lay.bottom)) return { type: 'bottom' };
     for (const c of lay.cells) {
-      if (c.hex) {
-        const dx = Math.abs(x - c.cx), dy = Math.abs(y - c.cy);
-        if (dx <= SQ3 / 2 * c.R && dy <= c.R - dx / SQ3) return { type: 'item', index: c.index };
-      } else if (inR(c)) return { type: 'item', index: c.index };
+      if (y < c.y || y >= c.y + c.h) continue;
+      const left = c.x + c.sl * (1 - (y - c.y) / c.h); // the leaning left side at this height
+      if (x >= left && x < left + c.w) return { type: 'item', index: c.index };
     }
     return null;
   }
@@ -233,18 +230,14 @@
     if (lay.scroll < lay.maxScroll || !menu.root) ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
     for (const c of lay.cells) {
       const it = menu.items[c.index];
-      let x, y, w, h;
-      if (c.hex) {
-        const r = c.R * 0.94; // gap between tiles
-        ctx.beginPath();
-        for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k - Math.PI / 2; ctx.lineTo(c.cx + r * Math.cos(a), c.cy + r * Math.sin(a)); }
-        ctx.closePath();
-        x = c.cx - 0.74 * c.R; w = 1.48 * c.R; y = c.cy - 0.72 * c.R; h = 1.44 * c.R; // label box inside the hexagon
-      } else {
-        const pad = Math.min(c.w, c.h) * 0.05;
-        x = c.x + pad; y = c.y + pad; w = c.w - 2 * pad; h = c.h - 2 * pad;
-        roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12);
-      }
+      // the slit, inset for the gap between neighbours (same lean, so the gaps stay even)
+      const pad = Math.min(c.w, c.h) * 0.05, t0 = pad / c.h, t1 = 1 - t0;
+      const lx = t => c.x + c.sl * (1 - t) + pad;
+      ctx.beginPath();
+      ctx.moveTo(lx(t0), c.y + pad); ctx.lineTo(lx(t0) + c.w - 2 * pad, c.y + pad);
+      ctx.lineTo(lx(t1) + c.w - 2 * pad, c.y + c.h - pad); ctx.lineTo(lx(t1), c.y + c.h - pad);
+      ctx.closePath();
+      const x = c.x + c.sl / 2 + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad; // label box (slit centre line)
       ctx.fillStyle = it.info ? 'rgba(255,255,255,0.04)' : it.active ? '#3d6df2' : 'rgba(255,255,255,0.13)';
       ctx.fill();
       if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke(); ctx.setLineDash([]); }
