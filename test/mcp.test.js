@@ -61,7 +61,7 @@ async function main() {
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     const names = list.result.tools.map(t => t.name);
-    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo']) assert.ok(names.includes(n), n);
+    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role']) assert.ok(names.includes(n), n);
     for (const t of list.result.tools) assert.strictEqual(t.inputSchema.type, 'object');
     assert.strictEqual((await rpc('nope', {})).error.code, -32601);
 
@@ -191,6 +191,31 @@ async function main() {
     img = readPNG(Buffer.from(r.content[0].data, 'base64'));
     assert.strictEqual(img.w, 200); assert.strictEqual(img.h, 150);
     if (OUT) fs.writeFileSync(path.join(OUT, 'render-annotated.png'), Buffer.from(r.content[0].data, 'base64'));
+
+    // session-mode instance management (the MCP server is the root instance)
+    const ok = async (name, args) => { const x = await call(name, args); assert.ok(!x.isError, txt(x)); return txt(x); };
+    assert.match(await ok('sboard_session'), /session mode: off\nroot/);
+    assert.match(await ok('sboard_session', { mode: 'on' }), /session mode: on/);
+    let t = await ok('sboard_role', { action: 'list' });
+    assert.match(t, /cap:sync\/read/); assert.match(t, /canvas:\*/);
+    assert.match(await ok('sboard_role', { action: 'preview', commits: [['cap:sync/read'], ['canvas:*']], override: { add: { caps: ['sync/write'] } } }),
+      /caps \[sync\/read, sync\/write\] · all canvases/);
+    assert.match(await ok('sboard_role', { action: 'build', name: 'lead', commits: [['cap:sync/read', 'cap:sync/write', 'cap:sys/destructive', 'canvas:*']] }), /saved role root_lead/);
+    t = await ok('sboard_instance', { action: 'create', name: 'lead', role: 'root_lead' });
+    const lead = /created (\w+)/.exec(t)[1];
+    assert.match(t, /root_lead: caps \[sync\/read, sync\/write, sys\/destructive\]/);
+    const member = /created (\w+)/.exec(await ok('sboard_instance', { action: 'create', parent: lead }))[1];
+    const other = /created (\w+)/.exec(await ok('sboard_instance', { action: 'create' }))[1];
+    assert.match(await ok('sboard_instance', { action: 'delegate', code: other, parent: member }), new RegExp('parent ' + member));
+    t = await ok('sboard_session');
+    assert.match(t, new RegExp(`root\n  ${lead} "lead".*\n    ${member} · no role.*\n      ${other}`), t);
+    r = await call('sboard_instance', { action: 'delegate', code: lead, parent: other });
+    assert.ok(r.isError && /descendant/.test(txt(r)), 'no cycles');
+    assert.match(await ok('sboard_instance', { action: 'assign_role', code: member, role: null }), /no role/);
+    assert.match(await ok('sboard_instance', { action: 'end', code: member }), /ended/);
+    assert.match(await ok('sboard_session'), new RegExp(`\n  ${other}`), 'orphan moves under the root');
+    assert.match(await ok('sboard_role', { action: 'delete', name: 'root_lead' }), /deleted/);
+    assert.match(await ok('sboard_session', { mode: 'off' }), /session mode: off/);
 
     console.log('all mcp tests passed');
   } finally {

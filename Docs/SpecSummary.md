@@ -208,7 +208,9 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js   # Claude Code
 
 Claude Desktop 등 다른 MCP 클라이언트는 설정 파일에 `{"command": "node", "args": ["<경로>/mcp/server.js"], "env": {"SB_URL": "http://localhost:8080"}}` 형태로 등록합니다.
 
-MCP 서버는 기본적으로 루트 인스턴스로 동작합니다. 환경 변수 `SB_INSTANCE=<코드>`를 주면 그 인스턴스의 권한으로 동작하고, `SB_PASSWORD`로 그 인스턴스(또는 루트)의 비밀번호를 넘기면 필요할 때 자동으로 로그인합니다.
+MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩니다. 그래서 디스플레이 플립과 인스턴스·역할·session 모드 관리를 모두 할 수 있습니다.
+- 루트에 비밀번호가 있으면 환경 변수 `SB_PASSWORD`로 넘깁니다. 401을 받을 때 자동으로 로그인합니다. 비밀번호가 없거나 틀리면 도구 결과에 그 이유가 나옵니다.
+- 예전의 `SB_INSTANCE`는 더 이상 쓰지 않습니다. 설정돼 있어도 무시하고, 시작할 때 stderr에 안내합니다.
 
 | tool | 내용 |
 |---|---|
@@ -223,6 +225,9 @@ MCP 서버는 기본적으로 루트 인스턴스로 동작합니다. 환경 변
 | `sboard_segment` | delete / move / resize / duplicate / merge / subtract (`#n` 번호로도 지정 가능) |
 | `sboard_history` / `sboard_undo` | 히스토리 읽기, 커서 이동(분기 없음) |
 | `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내) |
+| `sboard_session` | session 모드 상태 보기(`status`)·켜기(`on`)·끄기(`off`). 결과에 인스턴스 트리(역할·실질적 상위 포함)가 나옴. 일반 모드에서는 인스턴스별 capability 목록 |
+| `sboard_instance` | 인스턴스 관리: `create`(`name`, session 모드면 `parent`·`role`), `rename`, `assign_role`(`role` 프리셋 id 또는 null), `delegate`(`parent` 코드 또는 null = 루트 바로 밑), `end`(루트 권한으로 강제 종료) |
+| `sboard_role` | 역할 프리셋: `list`(source role tag 목록), `preview`/`build`(`commits` = 태그 id 목록의 목록, `override` = `{add, remove}`; build는 `root_<name>`으로 저장), `delete`(`name` = 프리셋 id) |
 
 - 캔버스를 생략하면 디스플레이에 떠 있는 캔버스(없으면 최신)를 씁니다. 마이그레이션된 캔버스는 이어진 캔버스로 따라갑니다.
 - 사람이 패드에서 동시에 커밋해 버전이 어긋나면(409) 최신 상태를 다시 읽어 최대 3번 재시도합니다.

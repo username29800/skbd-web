@@ -5,8 +5,8 @@
  * It is a client of the sboard output server's HTTP API, so the pad, the display and the LLM share one history.
  *
  *   SB_URL=http://localhost:8080 node mcp/server.js
- *   SB_INSTANCE=mango4821  act as that pad instance (default: the root instance)
- *   SB_PASSWORD=...        password of that instance (or of the root instance) when it is protected
+ *   SB_PASSWORD=...        password of the root instance when it is protected
+ * The MCP client always acts as the root instance (it can flip the display and manage instances, roles and session mode).
  *   claude mcp add sboard -- node /path/to/sboardapp/mcp/server.js
  */
 'use strict';
@@ -17,7 +17,6 @@ const raster = require('../shared/raster.js');
 const math = require('./math.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
-const SB_INSTANCE = process.env.SB_INSTANCE || '';
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
 let sessionCookie = '';
 const SERVER_INFO = { name: 'sboard', version: '0.1.0' };
@@ -29,21 +28,21 @@ class ToolError extends Error {}
 /* ---------------- HTTP client for the output server ---------------- */
 async function login() {
   const res = await fetch(SB_URL + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ instance: SB_INSTANCE || null, password: SB_PASSWORD }) });
-  if (!res.ok) throw new ToolError(`login to ${SB_INSTANCE || 'the root instance'} failed: ${(await res.json().catch(() => ({}))).error || res.status}`);
+    body: JSON.stringify({ instance: null, password: SB_PASSWORD }) });
+  if (!res.ok) throw new ToolError(`login to the root instance failed: ${(await res.json().catch(() => ({}))).error || res.status}`);
   sessionCookie = (res.headers.get('set-cookie') || '').split(';')[0];
 }
 async function http(method, p, body, raw, retried) {
   let res;
   try {
     const headers = body ? { 'Content-Type': 'application/json' } : {};
-    if (SB_INSTANCE) headers['X-SB-Instance'] = SB_INSTANCE;
     if (sessionCookie) headers.Cookie = sessionCookie;
     res = await fetch(SB_URL + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
   } catch (e) {
     throw new ToolError(`cannot reach the sboard server at ${SB_URL} (${e.cause ? e.cause.code || e.cause.message : e.message}). Start it with "npm start".`);
   }
-  if (res.status === 401 && SB_PASSWORD && !retried) { await login(); return http(method, p, body, raw, true); }
+  if (res.status === 401 && !SB_PASSWORD) throw new ToolError('the root instance is password protected: set SB_PASSWORD for the MCP server');
+  if (res.status === 401 && !retried) { await login(); return http(method, p, body, raw, true); }
   if (raw && res.ok) return res;
   const text = await res.text();
   let data; try { data = JSON.parse(text); } catch (e) { data = { error: text }; }
@@ -180,6 +179,21 @@ const pointSchema = { type: 'array', items: { type: 'number' }, minItems: 2, max
 const polylineSchema = { type: 'array', items: pointSchema, minItems: 1 };
 const colorProp = { type: 'string', description: `Ink color: #rrggbb or one of ${Object.keys(raster.NAMED_COLORS).join(', ')}. Default #111111.` };
 const obj = (properties, required) => ({ type: 'object', properties, required: required || [], additionalProperties: false });
+
+const scopeText = s => !s || !s.length ? 'no canvases' : s.indexOf('*') >= 0 ? 'all canvases' : s.join(', ');
+const roleText = r => r ? `${r.preset ? r.preset + ': ' : ''}caps [${r.caps.join(', ')}] · ${scopeText(r.scope)}` : 'no role (nothing allowed)';
+const instText = i => `${i.code}${i.name ? ` "${i.name}"` : ''}${i.protected ? ' [password]' : ''}` +
+  (i.role !== undefined ? ` · ${roleText(i.role)}` : '') + (i.parent ? ` · parent ${i.parent}` : '');
+/** The instance tree under the root (normal mode: a flat list with each instance's capabilities). */
+function treeText(list, session) {
+  if (!list.length) return 'root (no other instances)';
+  if (!session) return 'root\n' + list.map(i => `  ${i.code}${i.name ? ` "${i.name}"` : ''} · caps [${i.caps.join(', ')}]`).join('\n');
+  const kids = p => list.filter(i => (i.parent || null) === p);
+  const out = ['root'];
+  const walk = (p, depth) => { for (const i of kids(p)) { out.push('  '.repeat(depth) + instText(i).replace(/ · parent \S+$/, '')); walk(i.code, depth + 1); } };
+  walk(null, 1);
+  return out.join('\n');
+}
 
 const TOOLS = [
   {
@@ -495,6 +509,81 @@ const TOOLS = [
       return text(`display now shows ${f.canvasId} at cursor ${f.cursor}`);
     },
   },
+  /* ---- session mode: instance management (the MCP client always acts as the root instance) ---- */
+  {
+    name: 'sboard_session',
+    description: 'Session mode (hierarchical operation) status and switch, plus the instance tree. ' +
+      'In session mode roles (capabilities + canvas scope) replace per-instance capabilities, instances form a tree under the root, ' +
+      'and snippets are stored per instance. You act as the root instance: parent of every instance, holding every capability.',
+    inputSchema: obj({ mode: { type: 'string', enum: ['status', 'on', 'off'], description: 'status (default) shows the tree; on / off switches session mode.' } }),
+    async run(a) {
+      const mode = a.mode || 'status';
+      if (mode !== 'status') await http('POST', '/api/settings', { sessionMode: mode === 'on' });
+      const [me, list] = await Promise.all([http('GET', '/api/whoami'), http('GET', '/api/instances')]);
+      return text(`session mode: ${me.sessionMode ? 'on' : 'off'}\n` + treeText(list, me.sessionMode));
+    },
+  },
+  {
+    name: 'sboard_instance',
+    description: 'Manage one pad instance as the root. create (optionally under a parent and with a role), rename, end, ' +
+      'and — session mode only — assign_role (a role preset id, or null to clear; masking never trims the root) and delegate (move it under another parent, or null = root only). ' +
+      'Instances are addressed by their code (e.g. mango4821); their pad is <server>/<code>.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['create', 'rename', 'assign_role', 'delegate', 'end'] },
+      code: { type: 'string', description: 'Instance code (all actions but create).' },
+      name: { type: 'string', description: 'create / rename: display name (also the prefix of role presets the instance builds).' },
+      parent: { type: ['string', 'null'], description: 'create / delegate (session mode): effective parent code; null = directly under the root.' },
+      role: { type: ['string', 'null'], description: 'create / assign_role (session mode): role preset id, e.g. root_editor; null clears it.' },
+    }, ['action']),
+    async run(a) {
+      const code = () => { if (!a.code) throw new ToolError(`${a.action} needs code`); return encodeURIComponent(a.code); };
+      let i;
+      switch (a.action) {
+        case 'create': i = await http('POST', '/api/instances', { name: a.name, parent: a.parent || undefined, role: a.role || undefined }); break;
+        case 'rename': i = await http('POST', `/api/instances/${code()}`, { name: a.name || '' }); break;
+        case 'assign_role': i = await http('POST', `/api/instances/${code()}/role`, { role: a.role == null ? null : a.role }); break;
+        case 'delegate': i = await http('POST', `/api/instances/${code()}/parent`, { parent: a.parent || null }); break;
+        case 'end': await http('POST', `/api/instances/${code()}/term`, { force: true }); return text(`ended ${a.code}; its role space and snippet store are gone, its children now sit under the root`);
+        default: throw new ToolError('unknown action: ' + a.action);
+      }
+      return text(`${a.action === 'create' ? 'created' : 'updated'} ${instText(i)}\npad: ${SB_URL}/${i.code}`);
+    },
+  },
+  {
+    name: 'sboard_role',
+    description: 'Session-mode role presets. list: source role tags (cap:<capability>, canvas:<id>, canvas:*, saved presets). ' +
+      'preview / build: start from an empty role space, merge commits of tags (add only), apply override {add, remove}; build saves it as root_<name>. ' +
+      'delete: remove a preset (roles already assigned from it stay).',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['list', 'preview', 'build', 'delete'] },
+      name: { type: 'string', description: 'build: role name (letters, digits, -); delete: preset id.' },
+      commits: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'preview / build: commits, each a list of tag ids, merged in order. E.g. [["cap:sync/read"], ["cap:sync/write", "canvas:c2612"]].' },
+      override: obj({
+        add: obj({ caps: { type: 'array', items: { type: 'string' } }, scope: { type: 'array', items: { type: 'string' } } }),
+        remove: obj({ caps: { type: 'array', items: { type: 'string' } }, scope: { type: 'array', items: { type: 'string' } } }),
+      }),
+    }, ['action']),
+    async run(a) {
+      const body = () => ({ commits: a.commits || [], override: a.override || {} });
+      switch (a.action) {
+        case 'list': {
+          const tags = await http('GET', '/api/roles');
+          return text(tags.map(t => `${t.id}${t.kind === 'preset' ? `   ${roleText(t)}   (by ${t.creator})` : ''}`).join('\n'));
+        }
+        case 'preview': { const r = await http('POST', '/api/roles/preview', body()); return text('role: ' + roleText(r.role)); }
+        case 'build': {
+          if (!a.name) throw new ToolError('build needs name');
+          const p = await http('POST', '/api/roles', Object.assign({ name: a.name }, body()));
+          return text(`saved role ${p.id}: ${roleText(p)}`);
+        }
+        case 'delete':
+          if (!a.name) throw new ToolError('delete needs name (the preset id)');
+          await http('DELETE', '/api/roles/' + encodeURIComponent(a.name));
+          return text(`deleted role ${a.name}`);
+        default: throw new ToolError('unknown action: ' + a.action);
+      }
+    },
+  },
 ];
 const TOOLS_BY_NAME = Object.fromEntries(TOOLS.map(t => [t.name, t]));
 
@@ -529,7 +618,8 @@ function text(s) { return { content: [{ type: 'text', text: s }] }; }
 const INSTRUCTIONS = 'sboard is a handwriting board. Coordinates are canvas pixels, origin top-left. ' +
   'Typical loop: sboard_render (grid on) to see the board, draw with sboard_draw / sboard_draw_lines / sboard_text / sboard_graph, ' +
   'then sboard_render again to check. sboard_calc evaluates math (and can write the result on the board). ' +
-  'Every change is committed to a shared history that a human may also be editing; use sboard_undo to step back.';
+  'Every change is committed to a shared history that a human may also be editing; use sboard_undo to step back. ' +
+  'You act as the root instance: sboard_session / sboard_instance / sboard_role manage pad instances, roles and session mode.';
 
 /* ---------------- MCP / JSON-RPC over stdio ---------------- */
 function reply(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -581,6 +671,7 @@ if (require.main === module) {
     chain = chain.then(() => Promise.all((Array.isArray(msg) ? msg : [msg]).map(handle)));
   });
   rl.on('close', () => chain.then(() => process.exit(0)));
+  if (process.env.SB_INSTANCE) log('SB_INSTANCE is ignored: the MCP server always acts as the root instance');
   log(`ready, sboard server ${SB_URL}`);
 }
 module.exports = { TOOLS, handle };
