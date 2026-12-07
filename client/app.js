@@ -455,13 +455,48 @@
   /* ---------------- keyboard (6-square two-tap) ---------------- */
   const KB_GROUPS = { a: 'abcdef', g: 'ghijkl', m: 'mnopqr', s: 'stuvwx' };
   const SYMS = '0123456789.,+-*/^()=!?:;\'"%|_@#&<>[]$~'.split('');
-  function openKeyboard(title, value, done, secret) { S.kb = { title, value: value || '', level: 'root', shift: false, scroll: 0, done, secret: !!secret }; schedule(); }
+  function openKeyboard(title, value, done, secret) { S.kb = { title, value: value || '', level: 'root', shift: false, scroll: 0, done, secret: !!secret }; updateKbInput(); schedule(); }
   function kbType(ch) {
     const k = S.kb; if (!k) return;
-    k.value += k.shift ? ch.toUpperCase() : ch; k.shift = false; k.level = 'root'; k.scroll = 0; schedule();
+    k.value += k.shift ? ch.toUpperCase() : ch; k.shift = false; k.level = 'root'; k.scroll = 0; kbSync(); schedule();
   }
   function kbBack() { const k = S.kb; if (k.level !== 'root') { k.level = 'root'; k.scroll = 0; } else S.kb = null; schedule(); }
-  function kbBackspace() { S.kb.value = S.kb.value.slice(0, -1); S.kb.level = 'root'; S.kb.scroll = 0; }
+  function kbBackspace() { S.kb.value = S.kb.value.slice(0, -1); S.kb.level = 'root'; S.kb.scroll = 0; kbSync(); }
+
+  /*
+   * Regular keyboard input: a text field opens together with the 6-key keyboard and mirrors its value both ways.
+   * It takes a physical keyboard, the system (on-screen) keyboard, IME composition (Hangul) and paste.
+   * On touch screens it starts with inputmode="none" so the system keyboard does not cover the pad; tapping the field
+   * brings it up. Either keyboard can be used at any time; the field closes with the 6-key keyboard.
+   */
+  const kbBar = document.getElementById('kbbar'), kbIn = document.getElementById('kbin'), kbLabel = document.getElementById('kblabel');
+  const coarsePointer = matchMedia('(pointer: coarse)').matches;
+  let kbFor = null; // the S.kb object the field currently shows
+  function kbSync() { if (S.kb && kbIn.value !== S.kb.value) kbIn.value = S.kb.value; }
+  function updateKbInput() {
+    const k = S.kb;
+    if (k === kbFor) return;
+    kbFor = k;
+    if (!k) { kbBar.hidden = true; kbIn.value = ''; if (document.activeElement === kbIn) kbIn.blur(); return; }
+    kbBar.hidden = false;
+    kbIn.type = k.secret ? 'password' : 'text';
+    kbLabel.textContent = k.title + (coarsePointer ? '  ·  tap the field for the system keyboard' : '  ·  type here or use the keys below');
+    kbIn.setAttribute('inputmode', coarsePointer ? 'none' : 'text');
+    kbIn.value = k.value;
+    kbIn.focus({ preventScroll: true });
+    kbIn.setSelectionRange(kbIn.value.length, kbIn.value.length);
+  }
+  kbIn.addEventListener('input', () => { if (S.kb) { S.kb.value = kbIn.value; S.kb.level = 'root'; schedule(); } });
+  kbIn.addEventListener('keydown', e => {
+    e.stopPropagation(); // the field handles its own keys
+    if (!S.kb || e.isComposing || e.keyCode === 229) return; // Enter that only finishes an IME composition
+    if (e.key === 'Enter') { e.preventDefault(); kbEnter(); }
+    else if (e.key === 'Escape') { e.preventDefault(); S.kb = null; schedule(); }
+  });
+  kbIn.addEventListener('pointerdown', () => {
+    // a tap on the field asks for the system keyboard (re-focus inside this tap so it opens)
+    if (kbIn.getAttribute('inputmode') === 'none') { kbIn.setAttribute('inputmode', 'text'); kbIn.blur(); }
+  });
   function kbEnter() { const k = S.kb; S.kb = null; k.done(k.value); schedule(); }
   function kbMenu() {
     const k = S.kb, it = (label, fn, x) => Object.assign({ label, fn }, x || {});
@@ -892,6 +927,7 @@
   let raf = 0;
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
   function render() {
+    updateKbInput(); // the text field follows the 6-key keyboard (opened / closed from many places)
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
@@ -1096,15 +1132,15 @@
   pad.addEventListener('pointerup', endStroke);
   pad.addEventListener('pointercancel', endStroke);
 
-  // physical keyboard helps when the on-screen two-tap keyboard is open
+  // physical keyboard while the text field is not focused (it normally is, see updateKbInput)
   addEventListener('keydown', e => {
-    if (!S.kb) return;
+    if (!S.kb || e.target === kbIn) return;
     if (e.key === 'Enter') kbEnter();
     else if (e.key === 'Escape') S.kb = null;
     else if (e.key === 'Backspace') kbBackspace();
     else if (e.key.length === 1) { S.kb.value += e.key; }
     else return;
-    e.preventDefault(); schedule();
+    e.preventDefault(); kbSync(); kbIn.focus({ preventScroll: true }); schedule();
   });
 
   /* system buttons: tap / long-press */

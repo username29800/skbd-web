@@ -33,11 +33,19 @@
     #bar { width: 100%; height: 96px; flex-direction: row; border-left: 0; border-top: 1px solid #2a2e37; }
     #status { flex: 1.4; }
   }
+  /* text field that opens with the 6-key keyboard: physical / system keyboard, IME (Hangul) composition, paste */
+  #kbbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 88vw); z-index: 5;
+    display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: #11151cee; border: 1px solid #3d6df2; }
+  #kbbar[hidden] { display: none; }
+  #kblabel { font-size: 12px; color: var(--mute); }
+  #kbin { font: 18px system-ui, -apple-system, "Segoe UI", sans-serif; padding: 6px 8px; border-radius: 8px; border: 1px solid #333a48;
+    background: #0b0e13; color: #fff; outline: none; width: 100%; -webkit-user-select: text; user-select: text; }
 </style>
 </head>
 <body>
 <canvas id="pad"></canvas>
 <canvas id="mscr"></canvas>
+<div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
 <div id="bar">
   <button id="b-menu">MENU<small>open / close</small></button>
   <button id="b-clear">CLEAR<small>hold: clear canvas</small></button>

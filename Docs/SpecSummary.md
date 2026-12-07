@@ -41,6 +41,8 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 - 오른쪽 버튼: **MENU**, **CLEAR**(탭: 커밋 전 변경/점 버퍼 폐기, 길게: 캔버스 전체 삭제 — 히스토리에 기록), **COMMIT**, **FLIP**(탭: 플립, 길게: 커밋 후 종료).
 - 메뉴는 정사각형/가로 직사각형 엔트리, 상·하단 여백 탭 = 스크롤(스크롤할 게 없으면 뒤로).
 - 키보드: `a g m s y 0` 6칸 → 두 번째 탭으로 글자 결정 (`y` 칸에 space/⌫/⏎/⇧, `0` 칸은 숫자·기호 메뉴).
+  - 같은 값을 공유하는 `<input id="kbin">` 입력 칸이 함께 열려 일반 키보드(물리·시스템 키보드, IME 조합, 붙여넣기)를 받습니다. Enter = 완료(IME 조합 중 Enter는 무시), Esc = 취소, 비밀번호는 `type=password`.
+  - `pointer: coarse` 기기에서는 `inputmode="none"`으로 열려 시스템 키보드가 패드를 가리지 않고, 입력 칸을 탭하면 `inputmode="text"`로 바꿔 시스템 키보드를 띄웁니다.
 - 패드 모드: settings → pad mode (아래 표). 이전 이름 separated/blind/async 설정은 local-cached/dedicated/synced로 자동 변환됩니다.
 - 출력 자동 플립 토글: settings 또는 디스플레이 우하단.
 
