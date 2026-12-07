@@ -6,32 +6,52 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>sboard pad</title>
 <style>
-  :root { --mscr-w: 300px; --mscr-h: 210px; color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; }
+  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; --line: #2a2e37; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
-  body { display: flex; flex-direction: row; }
-  #pad { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; touch-action: none; display: block; }
-  #bar { width: 112px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-left: 1px solid #2a2e37; }
-  #bar button { flex: 1; min-height: 56px; border: 0; border-radius: 12px; background: var(--btn); color: var(--fg);
-    font: 700 15px system-ui, sans-serif; letter-spacing: .04em; touch-action: none; cursor: pointer; }
-  #bar button small { display: block; font-weight: 500; font-size: 10px; color: var(--mute); margin-top: 3px; letter-spacing: 0; }
-  #bar button.down { background: #39404d; }
-  #bar button.hot { background: var(--btn-hi); }
-  #bar button.hot small { color: #dfe6ff; }
-  #status { flex: 1.6; overflow: hidden; font-size: 10.5px; line-height: 1.45; color: var(--mute); word-break: break-all; }
-  #status b { color: var(--fg); }
-  #status .pend { color: #ffb84d; }
-  #status .toast { margin-top: 6px; padding: 5px 6px; border-radius: 6px; background: #2b3242; color: #fff; }
-  /* separate small menu screen (local-cached / dedicated modes) */
-  #mscr { display: none; flex: none; width: var(--mscr-w); height: 100%; touch-action: none; border-left: 1px solid #2a2e37; }
-  body.menu-screen #mscr { display: block; }
+  /* layout: side panel (session info + honeycomb menu) | stage (canvas with the button drawer, drawer handle below) */
+  body { display: flex; flex-direction: row; gap: 10px; padding: 10px; }
+  #side { flex: none; width: clamp(200px, 24vw, 320px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  #info { flex: none; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
+  #info span { display: block; }
+  #info b { color: var(--fg); font-size: 12.5px; }
+  #info .sess { color: #9db4ff; }
+  #mscr { flex: 1 1 0; min-height: 0; width: 100%; display: block; touch-action: none; border: 1px solid var(--line); border-radius: 14px; }
+  #stage { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+  #padwrap { position: relative; flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  #pad { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  /* commit / clear / revision / FLIP drawer, over the bottom of the canvas */
+  #drawer { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 78px; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px; border-radius: 16px; background: #1c2029ee; border: 1px solid #353b48; transition: transform .18s ease, opacity .18s ease; }
+  body.drawer-closed #drawer { transform: translateY(calc(100% + 16px)); opacity: 0; pointer-events: none; }
+  #drawer button { border: 0; background: var(--btn); color: var(--fg); font: 700 14px system-ui, sans-serif; touch-action: none; cursor: pointer; flex: none; }
+  #drawer button small { display: block; font-weight: 500; font-size: 9.5px; color: var(--mute); margin-top: 2px; }
+  #drawer button.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid #4a5161; }
+  #drawer button.down { background: #39404d; }
+  #drawer button.hot { background: var(--btn-hi); border-color: #7b9bff; }
+  #drawer button.hot small { color: #dfe6ff; }
+  #b-flip { margin-left: auto; height: 50px; min-width: 104px; border-radius: 10px; border: 2px solid #4a5161 !important; letter-spacing: .06em; }
+  #rev { flex: 1; min-width: 0; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #rev b { color: var(--fg); }
+  #rev .pend { color: #ffb84d; }
+  #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 86%; padding: 6px 12px; border-radius: 8px;
+    background: #2b3242ee; color: #fff; font-size: 13px; pointer-events: none; }
+  #toast:empty { display: none; }
+  #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
+    font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
+  #b-drawer:hover { color: var(--fg); }
   @media (orientation: portrait) {
     body { flex-direction: column; }
-    #mscr { width: 100%; height: var(--mscr-h); border-left: 0; border-top: 1px solid #2a2e37; }
-    #pad { width: 100%; height: 0; flex: 1 1 0; }
-    #bar { width: 100%; height: 96px; flex-direction: row; border-left: 0; border-top: 1px solid #2a2e37; }
-    #status { flex: 1.4; }
+    #side { order: 2; width: 100%; height: 38vh; }
+    #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #info span { display: inline; }
+    #info span + span::before { content: ' · '; }
+    #drawer { left: 8px; right: 8px; bottom: 8px; height: 64px; gap: 8px; padding: 0 8px; }
+    #drawer button.round { width: 48px; height: 48px; font-size: 12px; }
+    #drawer button small { font-size: 8.5px; }
+    #b-flip { min-width: 64px; height: 44px; padding: 0 6px; }
+    #rev { font-size: 11px; white-space: normal; }
   }
   /* text field that opens with the 6-key keyboard: physical / system keyboard, IME (Hangul) composition, paste */
   #kbbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 88vw); z-index: 5;
@@ -43,16 +63,24 @@
 </style>
 </head>
 <body>
-<canvas id="pad"></canvas>
-<canvas id="mscr"></canvas>
+<aside id="side">
+  <div id="info"></div>
+  <canvas id="mscr"></canvas>
+</aside>
+<main id="stage">
+  <div id="padwrap">
+    <canvas id="pad"></canvas>
+    <div id="toast"></div>
+    <div id="drawer">
+      <button id="b-commit" class="round">commit<small>send</small></button>
+      <button id="b-clear" class="round">clear<small>hold: all</small></button>
+      <div id="rev"></div>
+      <button id="b-flip">FLIP<small>hold: commit + end</small></button>
+    </div>
+  </div>
+  <button id="b-drawer" title="commit · clear · FLIP"></button>
+</main>
 <div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
-<div id="bar">
-  <button id="b-menu">MENU<small>open / close</small></button>
-  <button id="b-clear">CLEAR<small>hold: clear canvas</small></button>
-  <button id="b-commit">COMMIT<small>send to output</small></button>
-  <button id="b-flip">FLIP<small>hold: commit + end</small></button>
-  <div id="status"></div>
-</div>
 <script src="../shared/core.js"></script>
 <script src="../shared/ui.js"></script>
 <script src="calc.js"></script>

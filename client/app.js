@@ -3,8 +3,9 @@
   'use strict';
   const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
-  const statusEl = document.getElementById('status');
-  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // separate small menu screen (local-cached, dedicated)
+  const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
+  const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
+  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the honeycomb menu, always on
 
   /* ---------------- config ---------------- */
   // instance: the last part of the URL (/mango4821); none = the root instance, the only one whose flips reach the display
@@ -16,7 +17,7 @@
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
     brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
-    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null,
+    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true,
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -24,11 +25,12 @@
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => lsSet(CFG_KEY, cfg);
+  document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
 
   /* ---------------- state ---------------- */
   const S = {
     model: null, canvasId: null, syncedLen: 0, syncedCursor: 0, online: false, pendingBlobs: new Map(),
-    tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
+    tool: 'draw', menu: [], rootScroll: 0, sel: [], points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
@@ -481,7 +483,7 @@
     if (!k) { kbBar.hidden = true; kbIn.value = ''; if (document.activeElement === kbIn) kbIn.blur(); return; }
     kbBar.hidden = false;
     kbIn.type = k.secret ? 'password' : 'text';
-    kbLabel.textContent = k.title + (coarsePointer ? '  ·  tap the field for the system keyboard' : '  ·  type here or use the keys below');
+    kbLabel.textContent = k.title + (coarsePointer ? '  ·  tap the field for the system keyboard' : '  ·  type here or use the keys in the menu panel');
     kbIn.setAttribute('inputmode', coarsePointer ? 'none' : 'text');
     kbIn.value = k.value;
     kbIn.focus({ preventScroll: true });
@@ -522,12 +524,12 @@
   function currentMenu() {
     if (S.kb) return kbMenu();
     if (S.explorer) return explorerMenu();
-    if (!S.menu.length) return null;
+    if (!S.menu.length) return Object.assign(rootMenu(), { scroll: S.rootScroll, root: true }); // the side panel always shows a menu
     const top = S.menu[S.menu.length - 1];
     return Object.assign(top.build(), { scroll: top.scroll });
   }
   function setScroll(v) {
-    if (S.kb) S.kb.scroll = v; else if (S.menu.length) S.menu[S.menu.length - 1].scroll = v;
+    if (S.kb) S.kb.scroll = v; else if (S.menu.length) S.menu[S.menu.length - 1].scroll = v; else S.rootScroll = v;
   }
   const toolItem = (label, t) => it(label, () => setTool(t), { active: S.tool === t });
   const pick = (title, values, get, set, f) => () => ({
@@ -539,7 +541,6 @@
 
   const rootMenu = () => ({
     title: 'menu', layout: 'square', items: [
-      it('✕\nclose', () => { S.menu.length = 0; }),
       it('✎\ndraw', () => openMenu(drawMenu)),
       it('╱\nline', () => openMenu(lineMenu)),
       it('▣\nsegment', () => openMenu(segMenu)),
@@ -1074,7 +1075,7 @@
 
   /* ---------------- ui snapshot (mirrored on the display after a flip) ---------------- */
   function uiSnapshot() {
-    const m = currentMenu();
+    const m = S.kb || S.explorer || S.menu.length ? currentMenu() : null; // the resting root menu is not mirrored
     return {
       menu: m ? { title: m.title, layout: m.layout, scroll: m.scroll || 0, items: m.items.map(i => ({ label: i.label, info: !!i.info, active: !!i.active })) } : null,
       tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
@@ -1095,7 +1096,8 @@
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
     ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
     const view = modeView();
-    if (view.menu === 'screen') renderMenuScreen(dpr);
+    renderMenuScreen(dpr);
+    renderStatus();
     if (!S.model) return;
     const st = curState();
     // the canvas size is part of the state: use the size of the state being shown (explorer / committed view included)
@@ -1112,7 +1114,7 @@
     if (S.vpPick && S.vpPick.prev && view.feedback !== 'none') outlineViewport(S.vpPick.prev, rect);
     // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
     if (view.feedback === 'live') {
-      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect, frame);
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null, badgeTop: true }), st, rect, frame);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
         drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
@@ -1128,28 +1130,24 @@
       for (const t of polys) drawPolys([t.pts], t.r, TRAIL_COLOR, rect);
     }
     ctx.restore(); // frame clip
-    if (view.menu === 'overlay') {
-      const menu = currentMenu();
-      if (menu) UI.drawMenu(ctx, menu, frame);
-      if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
-    }
-    renderStatus();
+    if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
   }
   /**
    * Pad modes (README "입력단 모드"):
    *   integrated    live preview + output functions — an ordinary whiteboard
    *   synced        no live preview; shows committed changes at once (as the output end does) plus the line reference
-   *                 points and segment geometry markers captured at the last flip; menus are a live overlay
+   *                 points and segment geometry markers captured at the last flip
    *   local-cached  minimal local preview: the pen's contact trail as dots/lines of the pen radius, cleared by CLEAR;
-   *                 the output content is synced but never shown; menus on a separate small screen
-   *   dedicated     no feedback on the pad at all (digitizer); menus on a separate small screen
-   * ink: live | committed | none   feedback: live | flip | trail | none   menu: overlay | screen
+   *                 the output content is synced but never shown
+   *   dedicated     no feedback on the pad at all (digitizer)
+   * ink: live | committed | none   feedback: live | flip | trail | none
+   * Every mode keeps the menus in the side panel, so the pad is always a pure input surface.
    */
   const MODE_VIEW = {
-    integrated: { ink: 'live', feedback: 'live', menu: 'overlay' },
-    synced: { ink: 'committed', feedback: 'flip', menu: 'overlay' },
-    'local-cached': { ink: 'none', feedback: 'trail', menu: 'screen' },
-    dedicated: { ink: 'none', feedback: 'none', menu: 'screen' },
+    integrated: { ink: 'live', feedback: 'live' },
+    synced: { ink: 'committed', feedback: 'flip' },
+    'local-cached': { ink: 'none', feedback: 'trail' },
+    dedicated: { ink: 'none', feedback: 'none' },
   };
   const TRAIL_COLOR = '#2b2f36';
   function modeView() {
@@ -1165,31 +1163,8 @@
     g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad`
       : S.authNeeded ? 'login required (password) — tap to sign in' : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
-  /* ---------------- separate menu screen ---------------- */
-  /**
-   * Switches the page layout for the current mode. Entering a menu-screen mode:
-   *   1. shrink the pad canvas (keeping its aspect ratio) by the room the menu screen needs, and render it at that size;
-   *   2. then switch the layout. Without step 1 the canvas keeps its old pixel size as its flex minimum, so on a phone the
-   *      menu screen and the buttons were pushed below the screen until a reload.
-   */
-  function applyModeLayout() {
-    const screen = modeView().menu === 'screen', body = document.body;
-    if (screen && !body.classList.contains('menu-screen')) {
-      const css = getComputedStyle(document.documentElement), portrait = matchMedia('(orientation: portrait)').matches;
-      const room = parseFloat(css.getPropertyValue(portrait ? '--mscr-h' : '--mscr-w')) || 0;
-      const cw = pad.clientWidth, ch = pad.clientHeight;
-      const k = Math.max(0.1, portrait ? (ch - room) / ch : (cw - room) / cw);
-      if (k < 1 && cw && ch) {
-        pad.style.width = `${cw * k}px`; pad.style.height = `${ch * k}px`;
-        const dpr = window.devicePixelRatio || 1;
-        pad.width = Math.round(cw * k * dpr); pad.height = Math.round(ch * k * dpr);
-        render();
-      }
-      body.classList.add('menu-screen');
-      pad.style.width = pad.style.height = ''; // back to the flex layout, now with room for the menu screen
-    } else if (!screen) body.classList.remove('menu-screen');
-    schedule();
-  }
+  /* ---------------- side panel: honeycomb menu ---------------- */
+  function applyModeLayout() { schedule(); } // the layout no longer depends on the pad mode
   function menuScreenRect() { return { x: 0, y: 0, w: mscr.width, h: mscr.height, s: 1 }; }
   function renderMenuScreen(dpr) {
     const W = Math.round(mscr.clientWidth * dpr), H = Math.round(mscr.clientHeight * dpr);
@@ -1197,15 +1172,10 @@
     if (mscr.width !== W || mscr.height !== H) { mscr.width = W; mscr.height = H; }
     const r = menuScreenRect(), menu = currentMenu();
     mctx.fillStyle = '#0f1115'; mctx.fillRect(0, 0, W, H);
-    if (menu) UI.drawMenu(mctx, menu, r);
-    else {
-      mctx.fillStyle = '#5d6678'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle'; mctx.font = `600 ${13 * dpr}px system-ui`;
-      mctx.fillText(`${TOOLS[S.tool]}  ·  ${cfg.mode}`, W / 2, H / 2 - 9 * dpr);
-      mctx.font = `500 ${11 * dpr}px system-ui`; mctx.fillText('MENU to open', W / 2, H / 2 + 9 * dpr);
-    }
+    UI.drawMenu(mctx, menu, r);
     if (S.ended || S.instGone || S.authNeeded) endedNotice(mctx, r, dpr);
   }
-  /** A tap on a menu (on the pad overlay or on the menu screen); p in that surface's pixels. */
+  /** A tap on the side-panel menu; p in its pixels. */
   function menuTap(menu, rect, p) {
     const lay = UI.layoutMenu(menu, rect), h = UI.hitMenu(lay, p[0], p[1]);
     if (!h) return;
@@ -1229,18 +1199,24 @@
     for (const pl of polys) tracePoly(ctx, pl, r);
     ctx.restore();
   }
+  /** Session info above the side panel, revision / pending changes in the drawer, toasts over the canvas. */
   function renderStatus() {
-    const m = S.model;
-    const parts = [
-      `<b>${S.online ? '●' : '○'} ${S.canvasId}</b>`,
-      isRoot ? '' : `inst: ${escapeHtml(instLabel())}`,
-      `v${m.version} · c${m.compressCount} · ${m.cursor}/${m.length}`,
-      pendingCount() || m.cursor !== S.syncedCursor ? `<span class="pend">${pendingCount()} pending</span>` : 'synced',
-      `tool: ${TOOLS[S.tool]}`, `mode: ${cfg.mode}`, S.busy ? '…' : '',
-    ];
-    const t = Date.now() - S.toastAt < 4000 ? `<div class="toast">${escapeHtml(S.toast)}</div>` : '';
-    statusEl.innerHTML = parts.filter(Boolean).join('<br>') + t;
+    const m = S.model; if (!m) return;
+    const me = S.me, sess = me && me.sessionMode;
+    infoEl.innerHTML = [ // one span per line (landscape) or per " · " item (portrait)
+      `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasId)}</b>${S.busy ? ' …' : ''}`,
+      `${isRoot ? 'root instance' : 'instance ' + escapeHtml(instLabel())}${sess ? ' · <span class="sess">session</span>' : ''}`,
+      sess && !isRoot ? `role: ${escapeHtml(me.role ? me.role.preset || 'custom' : 'none')}` : '',
+      `tool: ${TOOLS[S.tool]} · mode: ${cfg.mode}`,
+    ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+    const pend = pendingCount(), moved = m.cursor !== S.syncedCursor;
+    revEl.innerHTML = `<b>rev ${m.cursor}/${m.length}</b> · v${m.version} · c${m.compressCount}<br>` +
+      (pend || moved ? `<span class="pend">${pend} uncommitted change${pend === 1 ? '' : 's'}${moved && !pend ? ' (cursor moved)' : ''}</span>` : 'no uncommitted changes');
+    const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
+    if (toastEl.textContent !== t) toastEl.textContent = t;
     document.getElementById('b-commit').classList.toggle('hot', hasPending());
+    document.body.classList.toggle('drawer-closed', !cfg.drawer);
+    drawerBtn.textContent = cfg.drawer ? '﹀' : '︿';
   }
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -1255,8 +1231,6 @@
     if (S.authNeeded) { if (hasPending()) stash(); location.reload(); return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const p = devPt(e);
-    const menu = modeView().menu === 'overlay' ? currentMenu() : null; // with a menu screen the pad stays a pure input surface
-    if (menu) { menuTap(menu, S.rect, p); return; }
     if (activePointer != null) return;
     const c = toCanvas(p);
     if (CONTINUOUS[S.tool]) {
@@ -1315,10 +1289,7 @@
     const up = e => { if (!t0) return; clearTimeout(timer); b.classList.remove('down'); if (!fired && e.type === 'pointerup') onTap(); t0 = 0; };
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
   }
-  bindButton('b-menu', () => {
-    if (S.kb) S.kb = null; else if (S.explorer) toast('use "set here" or "leave unchanged"'); else if (S.menu.length) S.menu.length = 0; else openMenu(rootMenu);
-    schedule();
-  });
+  drawerBtn.addEventListener('click', () => { cfg.drawer = !cfg.drawer; saveCfg(); schedule(); });
   bindButton('b-clear', clearInput, () => { S.trail = []; S.flipMarks = null; if (!S.explorer) clearCanvas(); schedule(); });
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {

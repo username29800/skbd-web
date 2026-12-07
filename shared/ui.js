@@ -129,7 +129,14 @@
 
   /* ---------------- point-and-flip menus ---------------- */
   const MARGIN = 0.12;
-  /** menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll } */
+  const SQ3 = Math.sqrt(3);
+  /** Honeycomb rows alternate cols and cols-1 tiles (odd rows shifted by half a tile). */
+  const hexRowLen = (r, cols) => r % 2 ? cols - 1 : cols;
+  function hexRows(n, cols) { let rows = 0; for (let left = n; left > 0; rows++) left -= hexRowLen(rows, cols); return Math.max(rows, 1); }
+  /**
+   * menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll, root? }
+   *   square -> honeycomb of pointy-top hexagon tiles; wide -> list rows. root = the top-level menu (no "back").
+   */
   function layoutMenu(menu, rect) {
     const mh = rect.h * MARGIN;
     const top = { x: rect.x, y: rect.y, w: rect.w, h: mh };
@@ -149,21 +156,27 @@
         cells.push({ index: scroll + k, x: A.x, y: oy + k * rowH, w: A.w, h: rowH });
       }
     } else {
-      let best = { s: 0, cols: 1, rows: 1 };
-      for (let cols = 1; cols <= Math.max(n, 1); cols++) {
-        const rows = Math.ceil(n / cols), s = Math.min(A.w / cols, A.h / rows);
-        if (s > best.s) best = { s, cols, rows };
+      // honeycomb: pick the tile count per row (3+ across, as a 3-2-3 comb) that gives the largest tiles without scrolling;
+      let best = null;
+      for (let cols = Math.min(3, Math.max(2, n)); cols <= Math.max(2, n); cols++) {
+        const rows = hexRows(n, cols), R = Math.min(A.w / (cols * SQ3), A.h / (2 + 1.5 * (rows - 1)));
+        if (!best || R > best.R + 1e-9) best = { R, cols, rows };
       }
-      const minS = Math.min(A.w, A.h) / 3;
-      let { s, cols, rows } = best;
-      if (s < minS) { s = minS; cols = Math.max(1, Math.floor(A.w / s + 1e-6)); rows = Math.ceil(n / cols); }
-      const vis = Math.max(1, Math.min(rows, Math.floor(A.h / s + 1e-6)));
+      let { R, cols, rows } = best;
+      const minR = Math.min(A.w / (5 * SQ3), A.h / 6.5); // smaller than 5 across / 4 rows tall: scroll instead
+      if (R < minR) { R = minR; cols = Math.max(2, Math.floor(A.w / (R * SQ3) + 1e-6)); rows = hexRows(n, cols); }
+      const vis = Math.max(1, Math.min(rows, Math.floor((A.h - 2 * R) / (1.5 * R) + 1e-6) + 1));
       maxScroll = Math.max(0, rows - vis);
       scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
-      const ox = A.x + (A.w - cols * s) / 2, oy = A.y + (A.h - vis * s) / 2;
-      for (let r = 0; r < vis; r++) for (let c = 0; c < cols; c++) {
-        const idx = (scroll + r) * cols + c;
-        if (idx < n) cells.push({ index: idx, x: ox + c * s, y: oy + r * s, w: s, h: s });
+      let start = 0; for (let r = 0; r < scroll; r++) start += hexRowLen(r, cols);
+      const ox = A.x + (A.w - cols * SQ3 * R) / 2, oy = A.y + Math.min(R * 0.25, (A.h - (2 * R + 1.5 * R * (vis - 1))) / 2); // top-aligned
+      for (let v = 0; v < vis; v++) {
+        const r = scroll + v, len = hexRowLen(r, cols);
+        for (let c = 0; c < len && start + c < n; c++) {
+          const cx = ox + (c + 0.5 + (r % 2 ? 0.5 : 0)) * SQ3 * R, cy = oy + R + v * 1.5 * R;
+          cells.push({ index: start + c, hex: true, cx, cy, R, x: cx - SQ3 / 2 * R, y: cy - R, w: SQ3 * R, h: 2 * R });
+        }
+        start += len;
       }
     }
     return { cells, top, bottom, scroll, maxScroll };
@@ -172,7 +185,12 @@
     const inR = r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
     if (inR(lay.top)) return { type: 'top' };
     if (inR(lay.bottom)) return { type: 'bottom' };
-    for (const c of lay.cells) if (inR(c)) return { type: 'item', index: c.index };
+    for (const c of lay.cells) {
+      if (c.hex) {
+        const dx = Math.abs(x - c.cx), dy = Math.abs(y - c.cy);
+        if (dx <= SQ3 / 2 * c.R && dy <= c.R - dx / SQ3) return { type: 'item', index: c.index };
+      } else if (inR(c)) return { type: 'item', index: c.index };
+    }
     return null;
   }
   function roundRect(ctx, x, y, w, h, r) {
@@ -195,20 +213,38 @@
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
     ctx.fillRect(lay.top.x, lay.top.y, lay.top.w, lay.top.h);
     ctx.fillRect(lay.bottom.x, lay.bottom.y, lay.bottom.w, lay.bottom.h);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8ecf4';
-    const th = lay.top.h * 0.42;
-    fitText(ctx, menu.title || '', lay.top.w * 0.8, th, 600);
-    ctx.fillText(menu.title || '', lay.top.x + lay.top.w / 2, lay.top.y + lay.top.h / 2);
-    ctx.fillStyle = '#8b95a8';
+    ctx.textBaseline = 'middle';
+    const th = lay.top.h * 0.42, edge = Math.min(lay.top.w * 0.04, lay.top.h * 0.4), cy = lay.top.y + lay.top.h / 2;
+    // corner hint (scroll up / back), shortened to its arrow when the menu is narrow (side panel)
     ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
-    if (lay.scroll > 0) ctx.fillText('▲ scroll', lay.top.x + lay.top.w - lay.top.w * 0.08, lay.top.y + lay.top.h / 2);
-    else ctx.fillText('◀ back', lay.top.x + lay.top.w * 0.07, lay.top.y + lay.top.h / 2);
-    ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
+    let hint = lay.scroll > 0 ? '▲ scroll' : menu.root ? '' : '◀ back';
+    if (hint && ctx.measureText(hint).width > lay.top.w * 0.2) hint = hint.slice(0, 1);
+    const hintW = hint ? ctx.measureText(hint).width : 0;
+    ctx.fillStyle = '#e8ecf4'; ctx.textAlign = 'center';
+    fitText(ctx, menu.title || '', hint ? lay.top.w - 2 * (hintW + 2 * edge) : lay.top.w * 0.8, th, 600);
+    ctx.fillText(menu.title || '', lay.top.x + lay.top.w / 2, cy);
+    ctx.fillStyle = '#8b95a8'; ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
+    if (hint) {
+      const right = lay.scroll > 0;
+      ctx.textAlign = right ? 'right' : 'left';
+      ctx.fillText(hint, right ? lay.top.x + lay.top.w - edge : lay.top.x + edge, cy);
+    }
+    ctx.textAlign = 'center';
+    if (lay.scroll < lay.maxScroll || !menu.root) ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
     for (const c of lay.cells) {
       const it = menu.items[c.index];
-      const pad = Math.min(c.w, c.h) * 0.05;
-      const x = c.x + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad;
-      roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12);
+      let x, y, w, h;
+      if (c.hex) {
+        const r = c.R * 0.94; // gap between tiles
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k - Math.PI / 2; ctx.lineTo(c.cx + r * Math.cos(a), c.cy + r * Math.sin(a)); }
+        ctx.closePath();
+        x = c.cx - 0.74 * c.R; w = 1.48 * c.R; y = c.cy - 0.72 * c.R; h = 1.44 * c.R; // label box inside the hexagon
+      } else {
+        const pad = Math.min(c.w, c.h) * 0.05;
+        x = c.x + pad; y = c.y + pad; w = c.w - 2 * pad; h = c.h - 2 * pad;
+        roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12);
+      }
       ctx.fillStyle = it.info ? 'rgba(255,255,255,0.04)' : it.active ? '#3d6df2' : 'rgba(255,255,255,0.13)';
       ctx.fill();
       if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke(); ctx.setLineDash([]); }
@@ -268,9 +304,10 @@
       ctx.font = `600 ${fs}px system-ui, sans-serif`;
       const w = ctx.measureText(txt).width + fs * 1.4;
       ctx.fillStyle = 'rgba(20,24,32,0.75)';
-      roundRect(ctx, F.x + 8 * u, F.y + F.h - fs * 2.4 - 8 * u, w, fs * 2.2, fs * 0.5); ctx.fill();
+      const by = ui.badgeTop ? F.y + 8 * u : F.y + F.h - fs * 2.4 - 8 * u; // badgeTop: clear of the pad's button drawer
+      roundRect(ctx, F.x + 8 * u, by, w, fs * 2.2, fs * 0.5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-      ctx.fillText(txt, F.x + 8 * u + fs * 0.7, F.y + F.h - fs * 1.3 - 8 * u);
+      ctx.fillText(txt, F.x + 8 * u + fs * 0.7, by + fs * 1.1);
     }
     ctx.restore();
   }

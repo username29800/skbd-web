@@ -6,32 +6,52 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>sboard pad</title>
 <style>
-  :root { --mscr-w: 300px; --mscr-h: 210px; color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; }
+  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; --line: #2a2e37; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
-  body { display: flex; flex-direction: row; }
-  #pad { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; touch-action: none; display: block; }
-  #bar { width: 112px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-left: 1px solid #2a2e37; }
-  #bar button { flex: 1; min-height: 56px; border: 0; border-radius: 12px; background: var(--btn); color: var(--fg);
-    font: 700 15px system-ui, sans-serif; letter-spacing: .04em; touch-action: none; cursor: pointer; }
-  #bar button small { display: block; font-weight: 500; font-size: 10px; color: var(--mute); margin-top: 3px; letter-spacing: 0; }
-  #bar button.down { background: #39404d; }
-  #bar button.hot { background: var(--btn-hi); }
-  #bar button.hot small { color: #dfe6ff; }
-  #status { flex: 1.6; overflow: hidden; font-size: 10.5px; line-height: 1.45; color: var(--mute); word-break: break-all; }
-  #status b { color: var(--fg); }
-  #status .pend { color: #ffb84d; }
-  #status .toast { margin-top: 6px; padding: 5px 6px; border-radius: 6px; background: #2b3242; color: #fff; }
-  /* separate small menu screen (local-cached / dedicated modes) */
-  #mscr { display: none; flex: none; width: var(--mscr-w); height: 100%; touch-action: none; border-left: 1px solid #2a2e37; }
-  body.menu-screen #mscr { display: block; }
+  /* layout: side panel (session info + honeycomb menu) | stage (canvas with the button drawer, drawer handle below) */
+  body { display: flex; flex-direction: row; gap: 10px; padding: 10px; }
+  #side { flex: none; width: clamp(200px, 24vw, 320px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  #info { flex: none; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
+  #info span { display: block; }
+  #info b { color: var(--fg); font-size: 12.5px; }
+  #info .sess { color: #9db4ff; }
+  #mscr { flex: 1 1 0; min-height: 0; width: 100%; display: block; touch-action: none; border: 1px solid var(--line); border-radius: 14px; }
+  #stage { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+  #padwrap { position: relative; flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  #pad { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  /* commit / clear / revision / FLIP drawer, over the bottom of the canvas */
+  #drawer { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 78px; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px; border-radius: 16px; background: #1c2029ee; border: 1px solid #353b48; transition: transform .18s ease, opacity .18s ease; }
+  body.drawer-closed #drawer { transform: translateY(calc(100% + 16px)); opacity: 0; pointer-events: none; }
+  #drawer button { border: 0; background: var(--btn); color: var(--fg); font: 700 14px system-ui, sans-serif; touch-action: none; cursor: pointer; flex: none; }
+  #drawer button small { display: block; font-weight: 500; font-size: 9.5px; color: var(--mute); margin-top: 2px; }
+  #drawer button.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid #4a5161; }
+  #drawer button.down { background: #39404d; }
+  #drawer button.hot { background: var(--btn-hi); border-color: #7b9bff; }
+  #drawer button.hot small { color: #dfe6ff; }
+  #b-flip { margin-left: auto; height: 50px; min-width: 104px; border-radius: 10px; border: 2px solid #4a5161 !important; letter-spacing: .06em; }
+  #rev { flex: 1; min-width: 0; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #rev b { color: var(--fg); }
+  #rev .pend { color: #ffb84d; }
+  #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 86%; padding: 6px 12px; border-radius: 8px;
+    background: #2b3242ee; color: #fff; font-size: 13px; pointer-events: none; }
+  #toast:empty { display: none; }
+  #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
+    font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
+  #b-drawer:hover { color: var(--fg); }
   @media (orientation: portrait) {
     body { flex-direction: column; }
-    #mscr { width: 100%; height: var(--mscr-h); border-left: 0; border-top: 1px solid #2a2e37; }
-    #pad { width: 100%; height: 0; flex: 1 1 0; }
-    #bar { width: 100%; height: 96px; flex-direction: row; border-left: 0; border-top: 1px solid #2a2e37; }
-    #status { flex: 1.4; }
+    #side { order: 2; width: 100%; height: 38vh; }
+    #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #info span { display: inline; }
+    #info span + span::before { content: ' · '; }
+    #drawer { left: 8px; right: 8px; bottom: 8px; height: 64px; gap: 8px; padding: 0 8px; }
+    #drawer button.round { width: 48px; height: 48px; font-size: 12px; }
+    #drawer button small { font-size: 8.5px; }
+    #b-flip { min-width: 64px; height: 44px; padding: 0 6px; }
+    #rev { font-size: 11px; white-space: normal; }
   }
   /* text field that opens with the 6-key keyboard: physical / system keyboard, IME (Hangul) composition, paste */
   #kbbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 88vw); z-index: 5;
@@ -43,16 +63,24 @@
 </style>
 </head>
 <body>
-<canvas id="pad"></canvas>
-<canvas id="mscr"></canvas>
+<aside id="side">
+  <div id="info"></div>
+  <canvas id="mscr"></canvas>
+</aside>
+<main id="stage">
+  <div id="padwrap">
+    <canvas id="pad"></canvas>
+    <div id="toast"></div>
+    <div id="drawer">
+      <button id="b-commit" class="round">commit<small>send</small></button>
+      <button id="b-clear" class="round">clear<small>hold: all</small></button>
+      <div id="rev"></div>
+      <button id="b-flip">FLIP<small>hold: commit + end</small></button>
+    </div>
+  </div>
+  <button id="b-drawer" title="commit · clear · FLIP"></button>
+</main>
 <div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
-<div id="bar">
-  <button id="b-menu">MENU<small>open / close</small></button>
-  <button id="b-clear">CLEAR<small>hold: clear canvas</small></button>
-  <button id="b-commit">COMMIT<small>send to output</small></button>
-  <button id="b-flip">FLIP<small>hold: commit + end</small></button>
-  <div id="status"></div>
-</div>
 <script>/* ../shared/core.js */
 /*
  * sboard core — shared by the output server (node.js) and the input client (browser).
@@ -593,7 +621,14 @@
 
   /* ---------------- point-and-flip menus ---------------- */
   const MARGIN = 0.12;
-  /** menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll } */
+  const SQ3 = Math.sqrt(3);
+  /** Honeycomb rows alternate cols and cols-1 tiles (odd rows shifted by half a tile). */
+  const hexRowLen = (r, cols) => r % 2 ? cols - 1 : cols;
+  function hexRows(n, cols) { let rows = 0; for (let left = n; left > 0; rows++) left -= hexRowLen(rows, cols); return Math.max(rows, 1); }
+  /**
+   * menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll, root? }
+   *   square -> honeycomb of pointy-top hexagon tiles; wide -> list rows. root = the top-level menu (no "back").
+   */
   function layoutMenu(menu, rect) {
     const mh = rect.h * MARGIN;
     const top = { x: rect.x, y: rect.y, w: rect.w, h: mh };
@@ -613,21 +648,27 @@
         cells.push({ index: scroll + k, x: A.x, y: oy + k * rowH, w: A.w, h: rowH });
       }
     } else {
-      let best = { s: 0, cols: 1, rows: 1 };
-      for (let cols = 1; cols <= Math.max(n, 1); cols++) {
-        const rows = Math.ceil(n / cols), s = Math.min(A.w / cols, A.h / rows);
-        if (s > best.s) best = { s, cols, rows };
+      // honeycomb: pick the tile count per row (3+ across, as a 3-2-3 comb) that gives the largest tiles without scrolling;
+      let best = null;
+      for (let cols = Math.min(3, Math.max(2, n)); cols <= Math.max(2, n); cols++) {
+        const rows = hexRows(n, cols), R = Math.min(A.w / (cols * SQ3), A.h / (2 + 1.5 * (rows - 1)));
+        if (!best || R > best.R + 1e-9) best = { R, cols, rows };
       }
-      const minS = Math.min(A.w, A.h) / 3;
-      let { s, cols, rows } = best;
-      if (s < minS) { s = minS; cols = Math.max(1, Math.floor(A.w / s + 1e-6)); rows = Math.ceil(n / cols); }
-      const vis = Math.max(1, Math.min(rows, Math.floor(A.h / s + 1e-6)));
+      let { R, cols, rows } = best;
+      const minR = Math.min(A.w / (5 * SQ3), A.h / 6.5); // smaller than 5 across / 4 rows tall: scroll instead
+      if (R < minR) { R = minR; cols = Math.max(2, Math.floor(A.w / (R * SQ3) + 1e-6)); rows = hexRows(n, cols); }
+      const vis = Math.max(1, Math.min(rows, Math.floor((A.h - 2 * R) / (1.5 * R) + 1e-6) + 1));
       maxScroll = Math.max(0, rows - vis);
       scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
-      const ox = A.x + (A.w - cols * s) / 2, oy = A.y + (A.h - vis * s) / 2;
-      for (let r = 0; r < vis; r++) for (let c = 0; c < cols; c++) {
-        const idx = (scroll + r) * cols + c;
-        if (idx < n) cells.push({ index: idx, x: ox + c * s, y: oy + r * s, w: s, h: s });
+      let start = 0; for (let r = 0; r < scroll; r++) start += hexRowLen(r, cols);
+      const ox = A.x + (A.w - cols * SQ3 * R) / 2, oy = A.y + Math.min(R * 0.25, (A.h - (2 * R + 1.5 * R * (vis - 1))) / 2); // top-aligned
+      for (let v = 0; v < vis; v++) {
+        const r = scroll + v, len = hexRowLen(r, cols);
+        for (let c = 0; c < len && start + c < n; c++) {
+          const cx = ox + (c + 0.5 + (r % 2 ? 0.5 : 0)) * SQ3 * R, cy = oy + R + v * 1.5 * R;
+          cells.push({ index: start + c, hex: true, cx, cy, R, x: cx - SQ3 / 2 * R, y: cy - R, w: SQ3 * R, h: 2 * R });
+        }
+        start += len;
       }
     }
     return { cells, top, bottom, scroll, maxScroll };
@@ -636,7 +677,12 @@
     const inR = r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
     if (inR(lay.top)) return { type: 'top' };
     if (inR(lay.bottom)) return { type: 'bottom' };
-    for (const c of lay.cells) if (inR(c)) return { type: 'item', index: c.index };
+    for (const c of lay.cells) {
+      if (c.hex) {
+        const dx = Math.abs(x - c.cx), dy = Math.abs(y - c.cy);
+        if (dx <= SQ3 / 2 * c.R && dy <= c.R - dx / SQ3) return { type: 'item', index: c.index };
+      } else if (inR(c)) return { type: 'item', index: c.index };
+    }
     return null;
   }
   function roundRect(ctx, x, y, w, h, r) {
@@ -659,20 +705,38 @@
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
     ctx.fillRect(lay.top.x, lay.top.y, lay.top.w, lay.top.h);
     ctx.fillRect(lay.bottom.x, lay.bottom.y, lay.bottom.w, lay.bottom.h);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8ecf4';
-    const th = lay.top.h * 0.42;
-    fitText(ctx, menu.title || '', lay.top.w * 0.8, th, 600);
-    ctx.fillText(menu.title || '', lay.top.x + lay.top.w / 2, lay.top.y + lay.top.h / 2);
-    ctx.fillStyle = '#8b95a8';
+    ctx.textBaseline = 'middle';
+    const th = lay.top.h * 0.42, edge = Math.min(lay.top.w * 0.04, lay.top.h * 0.4), cy = lay.top.y + lay.top.h / 2;
+    // corner hint (scroll up / back), shortened to its arrow when the menu is narrow (side panel)
     ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
-    if (lay.scroll > 0) ctx.fillText('▲ scroll', lay.top.x + lay.top.w - lay.top.w * 0.08, lay.top.y + lay.top.h / 2);
-    else ctx.fillText('◀ back', lay.top.x + lay.top.w * 0.07, lay.top.y + lay.top.h / 2);
-    ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
+    let hint = lay.scroll > 0 ? '▲ scroll' : menu.root ? '' : '◀ back';
+    if (hint && ctx.measureText(hint).width > lay.top.w * 0.2) hint = hint.slice(0, 1);
+    const hintW = hint ? ctx.measureText(hint).width : 0;
+    ctx.fillStyle = '#e8ecf4'; ctx.textAlign = 'center';
+    fitText(ctx, menu.title || '', hint ? lay.top.w - 2 * (hintW + 2 * edge) : lay.top.w * 0.8, th, 600);
+    ctx.fillText(menu.title || '', lay.top.x + lay.top.w / 2, cy);
+    ctx.fillStyle = '#8b95a8'; ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
+    if (hint) {
+      const right = lay.scroll > 0;
+      ctx.textAlign = right ? 'right' : 'left';
+      ctx.fillText(hint, right ? lay.top.x + lay.top.w - edge : lay.top.x + edge, cy);
+    }
+    ctx.textAlign = 'center';
+    if (lay.scroll < lay.maxScroll || !menu.root) ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
     for (const c of lay.cells) {
       const it = menu.items[c.index];
-      const pad = Math.min(c.w, c.h) * 0.05;
-      const x = c.x + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad;
-      roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12);
+      let x, y, w, h;
+      if (c.hex) {
+        const r = c.R * 0.94; // gap between tiles
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k - Math.PI / 2; ctx.lineTo(c.cx + r * Math.cos(a), c.cy + r * Math.sin(a)); }
+        ctx.closePath();
+        x = c.cx - 0.74 * c.R; w = 1.48 * c.R; y = c.cy - 0.72 * c.R; h = 1.44 * c.R; // label box inside the hexagon
+      } else {
+        const pad = Math.min(c.w, c.h) * 0.05;
+        x = c.x + pad; y = c.y + pad; w = c.w - 2 * pad; h = c.h - 2 * pad;
+        roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12);
+      }
       ctx.fillStyle = it.info ? 'rgba(255,255,255,0.04)' : it.active ? '#3d6df2' : 'rgba(255,255,255,0.13)';
       ctx.fill();
       if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke(); ctx.setLineDash([]); }
@@ -732,9 +796,10 @@
       ctx.font = `600 ${fs}px system-ui, sans-serif`;
       const w = ctx.measureText(txt).width + fs * 1.4;
       ctx.fillStyle = 'rgba(20,24,32,0.75)';
-      roundRect(ctx, F.x + 8 * u, F.y + F.h - fs * 2.4 - 8 * u, w, fs * 2.2, fs * 0.5); ctx.fill();
+      const by = ui.badgeTop ? F.y + 8 * u : F.y + F.h - fs * 2.4 - 8 * u; // badgeTop: clear of the pad's button drawer
+      roundRect(ctx, F.x + 8 * u, by, w, fs * 2.2, fs * 0.5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-      ctx.fillText(txt, F.x + 8 * u + fs * 0.7, F.y + F.h - fs * 1.3 - 8 * u);
+      ctx.fillText(txt, F.x + 8 * u + fs * 0.7, by + fs * 1.1);
     }
     ctx.restore();
   }
@@ -976,8 +1041,9 @@
   'use strict';
   const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
-  const statusEl = document.getElementById('status');
-  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // separate small menu screen (local-cached, dedicated)
+  const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
+  const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
+  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the honeycomb menu, always on
 
   /* ---------------- config ---------------- */
   // instance: the last part of the URL (/mango4821); none = the root instance, the only one whose flips reach the display
@@ -989,7 +1055,7 @@
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
     brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
-    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null,
+    lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true,
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -997,11 +1063,12 @@
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => lsSet(CFG_KEY, cfg);
+  document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
 
   /* ---------------- state ---------------- */
   const S = {
     model: null, canvasId: null, syncedLen: 0, syncedCursor: 0, online: false, pendingBlobs: new Map(),
-    tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
+    tool: 'draw', menu: [], rootScroll: 0, sel: [], points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
@@ -1454,7 +1521,7 @@
     if (!k) { kbBar.hidden = true; kbIn.value = ''; if (document.activeElement === kbIn) kbIn.blur(); return; }
     kbBar.hidden = false;
     kbIn.type = k.secret ? 'password' : 'text';
-    kbLabel.textContent = k.title + (coarsePointer ? '  ·  tap the field for the system keyboard' : '  ·  type here or use the keys below');
+    kbLabel.textContent = k.title + (coarsePointer ? '  ·  tap the field for the system keyboard' : '  ·  type here or use the keys in the menu panel');
     kbIn.setAttribute('inputmode', coarsePointer ? 'none' : 'text');
     kbIn.value = k.value;
     kbIn.focus({ preventScroll: true });
@@ -1495,12 +1562,12 @@
   function currentMenu() {
     if (S.kb) return kbMenu();
     if (S.explorer) return explorerMenu();
-    if (!S.menu.length) return null;
+    if (!S.menu.length) return Object.assign(rootMenu(), { scroll: S.rootScroll, root: true }); // the side panel always shows a menu
     const top = S.menu[S.menu.length - 1];
     return Object.assign(top.build(), { scroll: top.scroll });
   }
   function setScroll(v) {
-    if (S.kb) S.kb.scroll = v; else if (S.menu.length) S.menu[S.menu.length - 1].scroll = v;
+    if (S.kb) S.kb.scroll = v; else if (S.menu.length) S.menu[S.menu.length - 1].scroll = v; else S.rootScroll = v;
   }
   const toolItem = (label, t) => it(label, () => setTool(t), { active: S.tool === t });
   const pick = (title, values, get, set, f) => () => ({
@@ -1512,7 +1579,6 @@
 
   const rootMenu = () => ({
     title: 'menu', layout: 'square', items: [
-      it('✕\nclose', () => { S.menu.length = 0; }),
       it('✎\ndraw', () => openMenu(drawMenu)),
       it('╱\nline', () => openMenu(lineMenu)),
       it('▣\nsegment', () => openMenu(segMenu)),
@@ -2047,7 +2113,7 @@
 
   /* ---------------- ui snapshot (mirrored on the display after a flip) ---------------- */
   function uiSnapshot() {
-    const m = currentMenu();
+    const m = S.kb || S.explorer || S.menu.length ? currentMenu() : null; // the resting root menu is not mirrored
     return {
       menu: m ? { title: m.title, layout: m.layout, scroll: m.scroll || 0, items: m.items.map(i => ({ label: i.label, info: !!i.info, active: !!i.active })) } : null,
       tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
@@ -2068,7 +2134,8 @@
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
     ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
     const view = modeView();
-    if (view.menu === 'screen') renderMenuScreen(dpr);
+    renderMenuScreen(dpr);
+    renderStatus();
     if (!S.model) return;
     const st = curState();
     // the canvas size is part of the state: use the size of the state being shown (explorer / committed view included)
@@ -2085,7 +2152,7 @@
     if (S.vpPick && S.vpPick.prev && view.feedback !== 'none') outlineViewport(S.vpPick.prev, rect);
     // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
     if (view.feedback === 'live') {
-      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect, frame);
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null, badgeTop: true }), st, rect, frame);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
         drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
@@ -2101,28 +2168,24 @@
       for (const t of polys) drawPolys([t.pts], t.r, TRAIL_COLOR, rect);
     }
     ctx.restore(); // frame clip
-    if (view.menu === 'overlay') {
-      const menu = currentMenu();
-      if (menu) UI.drawMenu(ctx, menu, frame);
-      if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
-    }
-    renderStatus();
+    if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
   }
   /**
    * Pad modes (README "입력단 모드"):
    *   integrated    live preview + output functions — an ordinary whiteboard
    *   synced        no live preview; shows committed changes at once (as the output end does) plus the line reference
-   *                 points and segment geometry markers captured at the last flip; menus are a live overlay
+   *                 points and segment geometry markers captured at the last flip
    *   local-cached  minimal local preview: the pen's contact trail as dots/lines of the pen radius, cleared by CLEAR;
-   *                 the output content is synced but never shown; menus on a separate small screen
-   *   dedicated     no feedback on the pad at all (digitizer); menus on a separate small screen
-   * ink: live | committed | none   feedback: live | flip | trail | none   menu: overlay | screen
+   *                 the output content is synced but never shown
+   *   dedicated     no feedback on the pad at all (digitizer)
+   * ink: live | committed | none   feedback: live | flip | trail | none
+   * Every mode keeps the menus in the side panel, so the pad is always a pure input surface.
    */
   const MODE_VIEW = {
-    integrated: { ink: 'live', feedback: 'live', menu: 'overlay' },
-    synced: { ink: 'committed', feedback: 'flip', menu: 'overlay' },
-    'local-cached': { ink: 'none', feedback: 'trail', menu: 'screen' },
-    dedicated: { ink: 'none', feedback: 'none', menu: 'screen' },
+    integrated: { ink: 'live', feedback: 'live' },
+    synced: { ink: 'committed', feedback: 'flip' },
+    'local-cached': { ink: 'none', feedback: 'trail' },
+    dedicated: { ink: 'none', feedback: 'none' },
   };
   const TRAIL_COLOR = '#2b2f36';
   function modeView() {
@@ -2138,31 +2201,8 @@
     g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad`
       : S.authNeeded ? 'login required (password) — tap to sign in' : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
-  /* ---------------- separate menu screen ---------------- */
-  /**
-   * Switches the page layout for the current mode. Entering a menu-screen mode:
-   *   1. shrink the pad canvas (keeping its aspect ratio) by the room the menu screen needs, and render it at that size;
-   *   2. then switch the layout. Without step 1 the canvas keeps its old pixel size as its flex minimum, so on a phone the
-   *      menu screen and the buttons were pushed below the screen until a reload.
-   */
-  function applyModeLayout() {
-    const screen = modeView().menu === 'screen', body = document.body;
-    if (screen && !body.classList.contains('menu-screen')) {
-      const css = getComputedStyle(document.documentElement), portrait = matchMedia('(orientation: portrait)').matches;
-      const room = parseFloat(css.getPropertyValue(portrait ? '--mscr-h' : '--mscr-w')) || 0;
-      const cw = pad.clientWidth, ch = pad.clientHeight;
-      const k = Math.max(0.1, portrait ? (ch - room) / ch : (cw - room) / cw);
-      if (k < 1 && cw && ch) {
-        pad.style.width = `${cw * k}px`; pad.style.height = `${ch * k}px`;
-        const dpr = window.devicePixelRatio || 1;
-        pad.width = Math.round(cw * k * dpr); pad.height = Math.round(ch * k * dpr);
-        render();
-      }
-      body.classList.add('menu-screen');
-      pad.style.width = pad.style.height = ''; // back to the flex layout, now with room for the menu screen
-    } else if (!screen) body.classList.remove('menu-screen');
-    schedule();
-  }
+  /* ---------------- side panel: honeycomb menu ---------------- */
+  function applyModeLayout() { schedule(); } // the layout no longer depends on the pad mode
   function menuScreenRect() { return { x: 0, y: 0, w: mscr.width, h: mscr.height, s: 1 }; }
   function renderMenuScreen(dpr) {
     const W = Math.round(mscr.clientWidth * dpr), H = Math.round(mscr.clientHeight * dpr);
@@ -2170,15 +2210,10 @@
     if (mscr.width !== W || mscr.height !== H) { mscr.width = W; mscr.height = H; }
     const r = menuScreenRect(), menu = currentMenu();
     mctx.fillStyle = '#0f1115'; mctx.fillRect(0, 0, W, H);
-    if (menu) UI.drawMenu(mctx, menu, r);
-    else {
-      mctx.fillStyle = '#5d6678'; mctx.textAlign = 'center'; mctx.textBaseline = 'middle'; mctx.font = `600 ${13 * dpr}px system-ui`;
-      mctx.fillText(`${TOOLS[S.tool]}  ·  ${cfg.mode}`, W / 2, H / 2 - 9 * dpr);
-      mctx.font = `500 ${11 * dpr}px system-ui`; mctx.fillText('MENU to open', W / 2, H / 2 + 9 * dpr);
-    }
+    UI.drawMenu(mctx, menu, r);
     if (S.ended || S.instGone || S.authNeeded) endedNotice(mctx, r, dpr);
   }
-  /** A tap on a menu (on the pad overlay or on the menu screen); p in that surface's pixels. */
+  /** A tap on the side-panel menu; p in its pixels. */
   function menuTap(menu, rect, p) {
     const lay = UI.layoutMenu(menu, rect), h = UI.hitMenu(lay, p[0], p[1]);
     if (!h) return;
@@ -2202,18 +2237,24 @@
     for (const pl of polys) tracePoly(ctx, pl, r);
     ctx.restore();
   }
+  /** Session info above the side panel, revision / pending changes in the drawer, toasts over the canvas. */
   function renderStatus() {
-    const m = S.model;
-    const parts = [
-      `<b>${S.online ? '●' : '○'} ${S.canvasId}</b>`,
-      isRoot ? '' : `inst: ${escapeHtml(instLabel())}`,
-      `v${m.version} · c${m.compressCount} · ${m.cursor}/${m.length}`,
-      pendingCount() || m.cursor !== S.syncedCursor ? `<span class="pend">${pendingCount()} pending</span>` : 'synced',
-      `tool: ${TOOLS[S.tool]}`, `mode: ${cfg.mode}`, S.busy ? '…' : '',
-    ];
-    const t = Date.now() - S.toastAt < 4000 ? `<div class="toast">${escapeHtml(S.toast)}</div>` : '';
-    statusEl.innerHTML = parts.filter(Boolean).join('<br>') + t;
+    const m = S.model; if (!m) return;
+    const me = S.me, sess = me && me.sessionMode;
+    infoEl.innerHTML = [ // one span per line (landscape) or per " · " item (portrait)
+      `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasId)}</b>${S.busy ? ' …' : ''}`,
+      `${isRoot ? 'root instance' : 'instance ' + escapeHtml(instLabel())}${sess ? ' · <span class="sess">session</span>' : ''}`,
+      sess && !isRoot ? `role: ${escapeHtml(me.role ? me.role.preset || 'custom' : 'none')}` : '',
+      `tool: ${TOOLS[S.tool]} · mode: ${cfg.mode}`,
+    ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+    const pend = pendingCount(), moved = m.cursor !== S.syncedCursor;
+    revEl.innerHTML = `<b>rev ${m.cursor}/${m.length}</b> · v${m.version} · c${m.compressCount}<br>` +
+      (pend || moved ? `<span class="pend">${pend} uncommitted change${pend === 1 ? '' : 's'}${moved && !pend ? ' (cursor moved)' : ''}</span>` : 'no uncommitted changes');
+    const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
+    if (toastEl.textContent !== t) toastEl.textContent = t;
     document.getElementById('b-commit').classList.toggle('hot', hasPending());
+    document.body.classList.toggle('drawer-closed', !cfg.drawer);
+    drawerBtn.textContent = cfg.drawer ? '﹀' : '︿';
   }
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -2228,8 +2269,6 @@
     if (S.authNeeded) { if (hasPending()) stash(); location.reload(); return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const p = devPt(e);
-    const menu = modeView().menu === 'overlay' ? currentMenu() : null; // with a menu screen the pad stays a pure input surface
-    if (menu) { menuTap(menu, S.rect, p); return; }
     if (activePointer != null) return;
     const c = toCanvas(p);
     if (CONTINUOUS[S.tool]) {
@@ -2288,10 +2327,7 @@
     const up = e => { if (!t0) return; clearTimeout(timer); b.classList.remove('down'); if (!fired && e.type === 'pointerup') onTap(); t0 = 0; };
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
   }
-  bindButton('b-menu', () => {
-    if (S.kb) S.kb = null; else if (S.explorer) toast('use "set here" or "leave unchanged"'); else if (S.menu.length) S.menu.length = 0; else openMenu(rootMenu);
-    schedule();
-  });
+  drawerBtn.addEventListener('click', () => { cfg.drawer = !cfg.drawer; saveCfg(); schedule(); });
   bindButton('b-clear', clearInput, () => { S.trail = []; S.flipMarks = null; if (!S.explorer) clearCanvas(); schedule(); });
   bindButton('b-commit', () => enqueue(() => commit()));
   bindButton('b-flip', () => enqueue(() => flip()), () => enqueue(async () => {
