@@ -25,7 +25,8 @@
   const S = {
     model: null, canvasId: null, syncedLen: 0, syncedCursor: 0, online: false, pendingBlobs: new Map(),
     tool: 'draw', menu: [], sel: [], points: { src: [], dst: [], cont: [], pick: [] },
-    explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null,
+    explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
+    viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -67,7 +68,7 @@
   const hasPending = () => S.model && (S.model.length !== S.syncedLen || S.model.cursor !== S.syncedCursor);
   const pendingCount = () => S.model ? S.model.length - S.syncedLen : 0;
   function loadPayload(p) {
-    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; }
+    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; }
     S.model = new core.CanvasModel(p);
     S.model.allSources();
     S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor;
@@ -293,11 +294,12 @@
     draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
     select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
     position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
-    graph: 'place graph (2 corners)', snippet: 'place snippet (tap top-left)',
+    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)',
   };
   const CONTINUOUS = { draw: 1, erase: 1, modify: 1 };
   function setTool(t) {
     if (S.tool === 'cont' && t !== 'cont') finishCont();
+    if (S.tool === 'vpos' && t !== 'vpos' && S.vpPick) { S.viewport = S.vpPick.prev; S.vpPick = null; toast('viewport placement cancelled'); }
     S.tool = t; S.points.pick = []; S.menu.length = 0; schedule();
   }
   function finishCont() {
@@ -318,6 +320,7 @@
     const st = curState();
     const P = clampPt([x, y]);
     switch (S.tool) {
+      case 'vpos': placeViewport(P); break;
       case 'src': S.points.src.push(P); break;
       case 'dst': S.points.dst.push(P); break;
       case 'cont': S.points.cont.push(P); break;
@@ -483,6 +486,7 @@
       it('T\ntext', () => setTool('text'), { active: S.tool === 'text' }),
       it('⟲\nhistory', enterExplorer),
       it('▤\ncanvas', () => openMenu(canvasMenu)),
+      it('⛶\nviewport', () => openMenu(viewportMenu), { active: !!S.viewport }),
       it('⚙\nsettings', () => openMenu(settingsMenu)),
     ],
   });
@@ -602,14 +606,15 @@
   const SIZE_STEPS = [10, 50, 100, 500];
   function sizeEditor(o) {
     const ed = { w: o.w, h: o.h, step: 100 };
-    const MAX = core.LIMITS.MAX_DIM, clamp = v => Math.max(64, Math.min(MAX, Math.round(v)));
-    const typeIn = (key, label) => () => openKeyboard(`${label} (64-${MAX})`, String(ed[key]), v => {
+    const MIN = o.min || core.LIMITS.MIN_CANVAS, MAX = { w: o.maxW || core.LIMITS.MAX_DIM, h: o.maxH || core.LIMITS.MAX_DIM };
+    const clamp = (key, v) => Math.max(MIN, Math.min(MAX[key], Math.round(v)));
+    const typeIn = (key, label) => () => openKeyboard(`${label} (${MIN}-${MAX[key]})`, String(ed[key]), v => {
       const n = parseInt(v, 10);
       if (!isFinite(n)) return toast('enter a whole number');
-      if (n < 64 || n > MAX) toast(`${label} clamped to 64-${MAX}`);
-      ed[key] = clamp(n);
+      if (n < MIN || n > MAX[key]) toast(`${label} clamped to ${MIN}-${MAX[key]}`);
+      ed[key] = clamp(key, n);
     });
-    const bump = (key, d) => () => { ed[key] = clamp(ed[key] + d); };
+    const bump = (key, d) => () => { ed[key] = clamp(key, ed[key] + d); };
     return () => ({
       title: `${o.title}  ·  ${ed.w} × ${ed.h}`, layout: 'square', items: [
         it('◀', back),
@@ -652,6 +657,45 @@
       });
     });
   }
+  /* ---------------- viewport (zoom into part of the canvas) ---------------- */
+  /** The viewport in effect now: none while a new top-left is being placed (the whole canvas is shown for pointing). */
+  function activeViewport() { return S.vpPick ? null : S.viewport; }
+  function clampViewport(v) {
+    const sz = S.model.size, w = Math.min(v.w, sz.w), h = Math.min(v.h, sz.h);
+    return { x: Math.max(0, Math.min(Math.round(v.x), sz.w - w)), y: Math.max(0, Math.min(Math.round(v.y), sz.h - h)), w, h };
+  }
+  /** Start placing a w x h viewport: the viewport is suspended until the top-left marker is pointed at. */
+  function pickViewport(w, h) {
+    S.menu.length = 0;
+    const prev = S.vpPick ? S.vpPick.prev : S.viewport, tool = S.vpPick ? S.vpPick.tool : S.tool;
+    S.tool = 'vpos'; S.vpPick = { w, h, prev, tool };
+    toast(`tap the top-left corner of the ${w}×${h} viewport`); schedule();
+  }
+  function placeViewport(P) {
+    const pk = S.vpPick; if (!pk) return;
+    S.viewport = clampViewport({ x: P[0], y: P[1], w: pk.w, h: pk.h });
+    S.vpPick = null; S.tool = pk.tool;
+    toast(`viewport ${S.viewport.w}×${S.viewport.h} at ${S.viewport.x},${S.viewport.y}`);
+  }
+  function outlineViewport(v, rect) {
+    ctx.save(); ctx.strokeStyle = 'rgba(61,109,242,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+    ctx.strokeRect(rect.x + v.x * rect.s, rect.y + v.y * rect.s, v.w * rect.s, v.h * rect.s); ctx.restore();
+  }
+  const viewportMenu = () => {
+    const v = S.viewport, sz = S.model.size;
+    const sizeOf = (w, h, apply, done) => sizeEditor({ title: 'viewport size', w, h, min: 16, maxW: sz.w, maxH: sz.h, apply, done });
+    return {
+      title: v ? `viewport  ·  ${v.w}×${v.h} at ${v.x},${v.y}` : 'viewport  ·  off', layout: 'wide', items: [it('◀  back', back)].concat(v ? [
+        it('resize viewport ▸', () => openMenu(sizeOf(v.w, v.h, '✔\nresize', (w, h) => {
+          S.viewport = clampViewport({ x: v.x, y: v.y, w, h }); S.menu.length = 0; schedule(); // keeps the top-left
+        }))),
+        it('set viewport position  (tap new top-left)', () => pickViewport(v.w, v.h)),
+        it('disable viewport  (back to the whole canvas)', () => { S.viewport = null; S.vpPick = null; S.menu.length = 0; toast('viewport off'); }),
+      ] : [
+        it('enable viewport ▸', () => openMenu(sizeOf(Math.round(sz.w / 2), Math.round(sz.h / 2), '⌖\nplace', (w, h) => pickViewport(w, h)))),
+      ]),
+    };
+  };
   const canvasMenu = () => ({
     title: 'canvas', layout: 'wide', items: [
       it('◀  back', back),
@@ -727,6 +771,7 @@
       tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
       points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
       explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
+      viewport: activeViewport(),
       hint: pendingCount() ? `${pendingCount()} uncommitted` : '',
     };
   }
@@ -745,14 +790,19 @@
     const st = curState();
     // the canvas size is part of the state: use the size of the state being shown (explorer / committed view included)
     const size = view.ink === 'live' ? st.size : view.ink === 'committed' ? (S.explorer ? st : committedState()).size : S.model.size;
-    const rect = S.rect = UI.fitRect(W, H, size.w, size.h, 6 * dpr);
+    // viewport: frame = visible box on screen (menus), rect = canvas-to-screen mapping (content, overlays, input)
+    const vr = UI.viewRects(W, H, size, activeViewport(), 6 * dpr);
+    const frame = S.rect = vr.frame, rect = S.view = vr.view;
+    UI.clipTo(ctx, frame);
     // canvas surface + content
-    if (view.ink === 'live') { UI.drawCheck(ctx, rect); UI.renderState(ctx, st, cache, rect); }
-    else if (view.ink === 'committed') { UI.drawCheck(ctx, rect); UI.renderState(ctx, S.explorer ? st : committedState(), cache, rect); }
-    else paper(rect);
+    if (view.ink === 'live') { UI.drawCheck(ctx, frame); UI.renderState(ctx, st, cache, rect); }
+    else if (view.ink === 'committed') { UI.drawCheck(ctx, frame); UI.renderState(ctx, S.explorer ? st : committedState(), cache, rect); }
+    else paper(frame);
+    // placing a viewport: the whole canvas is shown, with the previous viewport outlined
+    if (S.vpPick && S.vpPick.prev && view.feedback !== 'none') outlineViewport(S.vpPick.prev, rect);
     // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
     if (view.feedback === 'live') {
-      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect);
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { menu: null }), st, rect, frame);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
         drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
@@ -760,16 +810,17 @@
     }
     // synced: line reference points + segment geometry markers as of the last flip
     if (view.feedback === 'flip' && S.flipMarks && S.flipMarks.canvasId === S.canvasId) {
-      UI.drawOverlay(ctx, { sel: S.flipMarks.sel, points: S.flipMarks.points }, S.explorer ? st : committedState(), rect);
+      UI.drawOverlay(ctx, { sel: S.flipMarks.sel, points: S.flipMarks.points }, S.explorer ? st : committedState(), rect, frame);
     }
     // local-cached: pen contact trail only — dots and lines at the pen radius, updated live
     if (view.feedback === 'trail') {
       const polys = S.trail.slice(); if (S.stroke && S.stroke.pts.length) polys.push({ pts: S.stroke.pts, r: strokeRadius(S.stroke.tool) });
       for (const t of polys) drawPolys([t.pts], t.r, TRAIL_COLOR, rect);
     }
+    ctx.restore(); // frame clip
     if (view.menu === 'overlay') {
       const menu = currentMenu();
-      if (menu) UI.drawMenu(ctx, menu, rect);
+      if (menu) UI.drawMenu(ctx, menu, frame);
       if (S.ended) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
     }
     renderStatus();
@@ -881,7 +932,7 @@
 
   /* ---------------- input ---------------- */
   function devPt(e) { const r = pad.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr]; }
-  function toCanvas(p) { const R = S.rect; return [(p[0] - R.x) / R.s, (p[1] - R.y) / R.s]; }
+  function toCanvas(p) { const R = S.view || S.rect; return [(p[0] - R.x) / R.s, (p[1] - R.y) / R.s]; }
   let activePointer = null;
   pad.addEventListener('pointerdown', e => {
     if (!S.model || !S.rect) return;

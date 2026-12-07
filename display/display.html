@@ -59,14 +59,16 @@ function render() {
     ctx.fillText('waiting for a flip from the input pad…', W / 2, H / 2);
     return;
   }
-  const rect = SBUI.fitRect(W, H, front.width, front.height, 16 * dpr);
-  SBUI.drawCheck(ctx, rect);
-  const missing = SBUI.renderState(ctx, front.state, cacheFor(front.canvasId), rect);
   const ui = front.ui;
-  if (showOverlay && ui) {
-    SBUI.drawOverlay(ctx, ui, front.state, rect);
-    if (ui.menu) SBUI.drawMenu(ctx, ui.menu, rect, { alpha: 0.72 });
-  }
+  // the pad's viewport (if any) composes the screen from a zoomed part of the canvas
+  const vr = SBUI.viewRects(W, H, { w: front.width, h: front.height }, ui && ui.viewport, 16 * dpr);
+  const rect = vr.frame, view = vr.view;
+  SBUI.clipTo(ctx, rect);
+  SBUI.drawCheck(ctx, rect);
+  const missing = SBUI.renderState(ctx, front.state, cacheFor(front.canvasId), view);
+  if (showOverlay && ui) SBUI.drawOverlay(ctx, ui, front.state, view, rect);
+  ctx.restore();
+  if (showOverlay && ui && ui.menu) SBUI.drawMenu(ctx, ui.menu, rect, { alpha: 0.72 });
   if (front.preview) {
     ctx.fillStyle = 'rgba(255,190,0,0.9)'; ctx.font = `700 ${14 * dpr}px system-ui`; ctx.textAlign = 'right';
     ctx.fillText(`HISTORY PREVIEW ${front.cursor}/${front.length}`, rect.x + rect.w - 10 * dpr, rect.y + 22 * dpr);
@@ -76,7 +78,7 @@ function render() {
     ctx.fillStyle = '#fff'; ctx.font = `600 ${22 * dpr}px system-ui`; ctx.textAlign = 'center';
     ctx.fillText('input session ended (committed)', rect.x + rect.w / 2, rect.y + rect.h / 2);
   }
-  msg.textContent = `${front.canvasId} · v${front.version} · ${front.cursor}/${front.length} · flip #${front.seq}` + (missing ? ` · loading ${missing}` : '');
+  msg.textContent = `${front.canvasId} · v${front.version} · ${front.cursor}/${front.length} · flip #${front.seq}` + (vr.vp ? ` · viewport ${vr.vp.w}×${vr.vp.h} @${vr.vp.x},${vr.vp.y}` : '') + (missing ? ` · loading ${missing}` : '');
 }
 
 async function load() {

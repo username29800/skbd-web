@@ -91,6 +91,22 @@
     return { x: (availW - w) / 2, y: (availH - h) / 2, w, h, s };
   }
 
+  /**
+   * Screen layout with an optional viewport (a zoomed part of the canvas, canvas coordinates { x, y, w, h }).
+   * Returns frame = the on-screen box that is shown (menus and backgrounds use it) and view = the canvas-to-screen
+   * mapping { x, y, w, h, s } (content, overlays and pointer input use it; with a viewport it extends past the frame).
+   * The viewport is clamped to the canvas; vp is the clamped viewport or null.
+   */
+  function viewRects(availW, availH, size, viewport, pad) {
+    if (!viewport) { const r = fitRect(availW, availH, size.w, size.h, pad); return { frame: r, view: r, vp: null }; }
+    const w = Math.max(1, Math.min(viewport.w, size.w)), h = Math.max(1, Math.min(viewport.h, size.h));
+    const x = Math.max(0, Math.min(viewport.x, size.w - w)), y = Math.max(0, Math.min(viewport.y, size.h - h));
+    const f = fitRect(availW, availH, w, h, pad);
+    return { frame: f, view: { x: f.x - x * f.s, y: f.y - y * f.s, w: size.w * f.s, h: size.h * f.s, s: f.s }, vp: { x, y, w, h } };
+  }
+  /** Clip the context to a frame (call ctx.restore() when done). */
+  function clipTo(ctx, r) { ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip(); }
+
   /* ---------------- state rendering ---------------- */
   function drawCheck(ctx, r) {
     ctx.fillStyle = '#ffffff'; ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -210,10 +226,12 @@
   }
 
   /* ---------------- overlays (selection, point buffers, tool info) ---------------- */
-  function drawOverlay(ctx, ui, state, rect) {
+  /** rect = canvas-to-screen mapping; frame = visible box (defaults to rect) for marker sizes and the info badge. */
+  function drawOverlay(ctx, ui, state, rect, frame) {
     if (!ui) return;
+    const F = frame || rect;
     const X = x => rect.x + x * rect.s, Y = y => rect.y + y * rect.s;
-    const u = Math.max(1, rect.w / 800);
+    const u = Math.max(1, F.w / 800);
     ctx.save();
     if (state && ui.sel) ui.sel.forEach((id, k) => {
       const g = state.segs[id]; if (!g) return;
@@ -250,13 +268,13 @@
       ctx.font = `600 ${fs}px system-ui, sans-serif`;
       const w = ctx.measureText(txt).width + fs * 1.4;
       ctx.fillStyle = 'rgba(20,24,32,0.75)';
-      roundRect(ctx, rect.x + 8 * u, rect.y + rect.h - fs * 2.4 - 8 * u, w, fs * 2.2, fs * 0.5); ctx.fill();
+      roundRect(ctx, F.x + 8 * u, F.y + F.h - fs * 2.4 - 8 * u, w, fs * 2.2, fs * 0.5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-      ctx.fillText(txt, rect.x + 8 * u + fs * 0.7, rect.y + rect.h - fs * 1.3 - 8 * u);
+      ctx.fillText(txt, F.x + 8 * u + fs * 0.7, F.y + F.h - fs * 1.3 - 8 * u);
     }
     ctx.restore();
   }
 
-  root.SBUI = { encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, renderState, drawCheck,
+  root.SBUI = { encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText };
 })(typeof self !== 'undefined' ? self : globalThis);
