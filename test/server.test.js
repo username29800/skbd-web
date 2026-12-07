@@ -183,6 +183,83 @@ async function main() {
     const left = (await api('GET', '/api/instances')).data;
     assert.ok(!left.find(i => i.code === code) && left.length === 30);
 
+    // permissions: capabilities per instance, passwords (salted hash in data/cred/), sessions
+    const call = async (method, url, o = {}) => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (o.inst) headers['X-SB-Instance'] = o.inst;
+      if (o.cookie) headers.Cookie = o.cookie;
+      const res = await fetch(BASE + url, { method, headers, body: o.body ? JSON.stringify(o.body) : undefined, redirect: 'manual' });
+      const ct = res.headers.get('content-type') || '';
+      return { status: res.status, cookie: (res.headers.get('set-cookie') || '').split(';')[0], data: ct.includes('json') ? await res.json() : await res.text() };
+    };
+    const newInst = async () => (await fetch(BASE + '/inst', { redirect: 'manual' })).headers.get('location').slice(1);
+    const A = await newInst(), B = await newInst();
+    let w = await call('GET', '/api/whoami', { inst: A });
+    assert.deepStrictEqual(w.data.caps, ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas'], 'default caps: all but destructive');
+    assert.strictEqual((await call('DELETE', '/api/canvases/t1', { inst: A })).status, 403, 'canvas delete needs sys/destructive');
+    assert.strictEqual((await call('POST', `/api/instances/${B}/caps`, { inst: A, body: { caps: [] } })).status, 403, 'only root sets caps');
+    r = await call('POST', `/api/instances/${A}/caps`, { body: { caps: ['sync/read', 'sync/write'] } });
+    assert.deepStrictEqual(r.data.caps, ['sync/read', 'sync/write']);
+    let pv = (await call('GET', '/api/canvases/t1~1', { inst: A })).data;
+    const end1 = pv.backup.length + pv.history.length, segId = new core.CanvasModel(pv).current().order[0];
+    r = await call('POST', '/api/canvases/t1~1/commit', { inst: A, body: { version: pv.version, keep: end1, cursor: end1 + 1, entries: [L('pz', 'NEW', [0, 0, 2, 2, 'b64:' + red])] } });
+    assert.strictEqual(r.status, 403, 'NEW needs sys/segment'); assert.ok(/sys\/segment/.test(r.data.error));
+    r = await call('POST', '/api/canvases/t1~1/resize', { inst: A, body: { version: pv.version, width: 400, height: 200 } });
+    assert.strictEqual(r.status, 403, 'canvas resize needs sys/canvas');
+    assert.ok(segId, 'a segment to move'); {
+      r = await call('POST', '/api/canvases/t1~1/commit', { inst: A, body: { version: pv.version, keep: end1, cursor: end1 + 1, entries: [L(segId, 'POS', [3, 4])] } });
+      assert.strictEqual(r.status, 200, 'moving a segment needs only sync/write: ' + JSON.stringify(r.data));
+      r = await call('POST', '/api/canvases/t1~1/commit', { inst: A, body: { version: r.data.version, keep: end1 + 1, entries: [], cursor: end1 } });
+      assert.strictEqual(r.status, 200, 'undoing a move needs only sync/write');
+      r = await call('POST', '/api/canvases/t1~1/commit', { inst: A, body: { version: r.data.version, keep: end1 + 1, entries: [], cursor: end1 - 3 } });
+      assert.strictEqual(r.status, 403, 'undoing past NEW / CSZ entries needs sys/segment / sys/canvas');
+    }
+    await call('POST', `/api/instances/${A}/caps`, { body: { caps: ['sync/write'] } });
+    assert.strictEqual((await call('GET', '/api/canvases', { inst: A })).status, 403, 'listing needs sync/read');
+    assert.strictEqual((await call('POST', '/api/canvases', { inst: A, body: { width: 100, height: 100 } })).status, 403, 'create needs sys/canvas');
+
+    // password of an instance: set by itself, stored salted+hashed, needed to enter and to end
+    r = await call('POST', `/api/instances/${A}/password`, { inst: A, body: { password: 'pa ss' } });
+    assert.strictEqual(r.status, 200); assert.ok(r.data.protected); const cookA = r.cookie;
+    assert.ok(/^sb_[a-z]+\d{4}=[0-9a-f]+$/.test(cookA), 'setting it keeps the setter logged in');
+    const cred = JSON.parse(fs.readFileSync(path.join(DATA, 'cred', A + '.json'), 'utf8'));
+    assert.ok(cred.salt && cred.hash && !JSON.stringify(cred).includes('pa ss'), 'only salt + hash stored');
+    assert.strictEqual((await call('GET', '/api/whoami', { inst: A })).status, 401, 'no session -> 401');
+    assert.strictEqual((await call('GET', '/' + A)).status, 401, 'entering shows the login page');
+    assert.strictEqual((await call('GET', '/' + A, { cookie: cookA })).status, 200);
+    assert.strictEqual((await call('POST', '/api/login', { body: { instance: A, password: 'nope' } })).status, 401);
+    r = await call('POST', '/api/login', { body: { instance: A, password: 'pa ss' } });
+    assert.strictEqual(r.status, 200); assert.ok(r.cookie.startsWith('sb_' + A + '='));
+    assert.strictEqual((await call('GET', '/api/whoami', { inst: A, cookie: r.cookie })).status, 200);
+    assert.strictEqual((await call('GET', `/${A}/term`)).status, 401, 'ending a protected instance asks for its password');
+    assert.strictEqual((await call('POST', `/api/instances/${A}/term`, { body: { password: 'nope' } })).status, 401);
+    assert.strictEqual((await call('POST', `/api/instances/${A}/term`, { inst: B, body: { force: true } })).status, 401, 'force needs sys/destructive');
+    assert.strictEqual((await call('POST', `/api/instances/${A}/term`, { body: { password: 'pa ss' } })).status, 200);
+    assert.ok(!fs.existsSync(path.join(DATA, 'cred', A + '.json')), 'cred file removed with the instance');
+    // force end by root (sys/destructive) without the password
+    await call('POST', `/api/instances/${B}/password`, { body: { password: 'x' } });
+    assert.strictEqual((await call('POST', `/api/instances/${B}/term`, { body: { force: true } })).status, 200, 'root forces the end');
+
+    // default caps for new instances, set from root
+    r = await call('POST', '/api/settings', { body: { instanceCaps: ['sync/read'] } });
+    assert.deepStrictEqual(r.data.instanceCaps, ['sync/read']);
+    const C = await newInst();
+    assert.deepStrictEqual((await call('GET', '/api/whoami', { inst: C })).data.caps, ['sync/read']);
+    assert.strictEqual((await call('POST', '/api/settings', { inst: C, body: { autoFlip: true } })).status, 403, 'settings are root only');
+    await call('POST', '/api/settings', { body: { instanceCaps: ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas'] } });
+
+    // root password: everything without an instance needs the root session; the display endpoints stay open
+    r = await call('POST', '/api/instances/root/password', { body: { password: 'rootpw' } });
+    const cookR = r.cookie; assert.ok(cookR.startsWith('sb_root='));
+    assert.strictEqual((await call('GET', '/api/canvases')).status, 401);
+    assert.strictEqual((await call('GET', '/')).status, 401);
+    assert.strictEqual((await call('GET', '/api/display')).status, 200, 'display stays readable');
+    assert.strictEqual((await call('GET', '/api/canvases', { cookie: cookR })).status, 200);
+    assert.strictEqual((await call('POST', '/api/instances/root/password', { inst: C, body: { password: null } })).status, 403);
+    r = await call('POST', '/api/instances/root/password', { cookie: cookR, body: { password: null } });
+    assert.strictEqual(r.status, 200); assert.ok(!fs.existsSync(path.join(DATA, 'cred', 'root.json')));
+    assert.strictEqual((await call('GET', '/api/canvases')).status, 200);
+
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');
     fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');

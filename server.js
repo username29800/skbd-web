@@ -12,6 +12,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('crypto');
 const core = require('./shared/core.js');
 const raster = require('./shared/raster.js');
 const { SBError, STATUS, COMPACT_STEPS } = core;
@@ -62,7 +63,10 @@ function decodeBlob(bytes) {
 /* ---------------- settings / front buffer ---------------- */
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const FRONT_FILE = path.join(DATA, 'front.json');
-const settings = Object.assign({ autoFlip: true }, readJSON(SETTINGS_FILE, {}));
+const CAPS = ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destructive'];
+// instanceCaps = capabilities a new instance starts with (set from the root instance)
+const settings = Object.assign({ autoFlip: true, instanceCaps: CAPS.filter(c => c !== 'sys/destructive') }, readJSON(SETTINGS_FILE, {}));
+const saveSettings = () => writeAtomic(SETTINGS_FILE, JSON.stringify(settings));
 
 /* ---------------- input-end instances ----------------
  * The pad can run as several instances. Each non-root instance has a code (a food word + 4 digits) that is the last
@@ -78,13 +82,14 @@ const FOODS = ['apple', 'apricot', 'bagel', 'banana', 'barley', 'basil', 'bean',
   'olive', 'onion', 'orange', 'papaya', 'pancake', 'pasta', 'peach', 'peanut', 'pear', 'pepper', 'pickle', 'pie',
   'plum', 'popcorn', 'potato', 'pretzel', 'pudding', 'pumpkin', 'radish', 'raisin', 'ramen', 'rice', 'salmon', 'sesame',
   'soup', 'spinach', 'sushi', 'taco', 'tea', 'toast', 'tofu', 'tomato', 'truffle', 'tuna', 'waffle', 'walnut', 'yam', 'yogurt'];
-const instances = readJSON(INST_FILE, {}); // code -> { name, created }
+const instances = readJSON(INST_FILE, {}); // code -> { name, created, caps }
+for (const code in instances) if (!Array.isArray(instances[code].caps)) instances[code].caps = settings.instanceCaps.slice();
 const saveInstances = () => writeAtomic(INST_FILE, JSON.stringify(instances));
 function createInstance() {
   for (let i = 0; i < 1000; i++) {
     const code = FOODS[Math.floor(Math.random() * FOODS.length)] + String(Math.floor(Math.random() * 10000)).padStart(4, '0');
     if (instances[code]) continue; // unique among active instances
-    instances[code] = { name: '', created: Date.now() };
+    instances[code] = { name: '', created: Date.now(), caps: settings.instanceCaps.slice() };
     saveInstances();
     return code;
   }
@@ -96,6 +101,95 @@ function instanceOf(body) {
   if (code == null || code === '') return null;
   if (typeof code !== 'string' || !instances[code]) throw new SBError('instance ' + code + ' has ended', 'gone');
   return code;
+}
+const instInfo = code => ({ code, name: instances[code].name, created: instances[code].created, caps: instances[code].caps.slice(), protected: hasPassword(code) });
+
+/* ---------------- passwords + sessions ----------------
+ * An instance (the root one included, as "root") may have a password. Only a random salt and the scrypt hash of
+ * salt+password are stored, one file per instance in data/cred/. Entering the pad (or any API call for it) then needs a
+ * session cookie sb_<instance>, issued by POST /api/login. Sessions live in memory: a server restart asks again. */
+const CRED_DIR = path.join(DATA, 'cred');
+fs.mkdirSync(CRED_DIR, { recursive: true });
+const credFile = who => path.join(CRED_DIR, who + '.json');
+const hasPassword = who => fs.existsSync(credFile(who));
+const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+function setPassword(who, pw) {
+  dropSessions(who);
+  if (pw == null || pw === '') return unlinkQuiet(credFile(who));
+  if (typeof pw !== 'string' || pw.length > 200) throw new SBError('bad password');
+  const salt = crypto.randomBytes(16).toString('hex');
+  writeAtomic(credFile(who), JSON.stringify({ algo: 'scrypt', salt, hash: hashPw(pw, salt) }));
+}
+function checkPassword(who, pw) {
+  const c = readJSON(credFile(who), null);
+  if (!c) return true;
+  if (typeof pw !== 'string') return false;
+  const a = Buffer.from(hashPw(pw, c.salt), 'hex'), b = Buffer.from(c.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const sessions = new Map(); // token -> instance ("root" or a code)
+function dropSessions(who) { for (const [t, w] of sessions) if (w === who) sessions.delete(t); }
+function cookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+const loggedIn = (req, who) => sessions.get(cookies(req)['sb_' + who]) === who;
+function issueSession(res, who) {
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, who);
+  res.setHeader('Set-Cookie', `sb_${who}=${token}; Path=/; HttpOnly; SameSite=Strict`);
+}
+/** May this browser enter the instance (null = root)? */
+const mayEnter = (req, code) => !hasPassword(code || 'root') || loggedIn(req, code || 'root');
+
+/* ---------------- capabilities ----------------
+ *   sync/read        fetch canvases (list, state, rendered PNG, snippets)
+ *   sync/write       commit to the output end (plus gc, snippets)
+ *   sys/segment      segment create / delete / resize / merge (NEW DUP DEL RSZ MRG SUB entries)
+ *   sys/canvas       canvas create / resize (POST /api/canvases, CSZ, migrate)
+ *   sys/destructive  canvas delete, ending another instance without its password
+ * The root instance has every capability; only it can change instance capabilities, flip the display or change
+ * server settings. The caller is named by the X-SB-Instance header (or "instance" in the JSON body); none = root. */
+function actorOf(req, body) {
+  const code = req.headers['x-sb-instance'] || (body && body.instance) || null;
+  if (!code) {
+    if (!mayEnter(req, null)) throw new SBError('root instance: login required', 'auth');
+    return { inst: null, caps: CAPS };
+  }
+  const inst = instanceOf({ instance: code });
+  if (!mayEnter(req, inst)) throw new SBError(`instance ${inst}: login required`, 'auth');
+  return { inst, caps: instances[inst].caps };
+}
+function need(actor, ...caps) {
+  for (const cap of caps) if (actor.caps.indexOf(cap) < 0) throw new SBError(`instance ${actor.inst} lacks the ${cap} capability`, 'forbidden');
+  return actor;
+}
+const needRoot = (actor, what) => { if (actor.inst) throw new SBError(`only the root instance can ${what}`, 'forbidden'); return actor; };
+const SEG_OPS = new Set(['NEW', 'DUP', 'DEL', 'RSZ', 'MRG', 'SUB']);
+/**
+ * Capabilities a commit needs: sync/write, plus the ones for every entry it applies or un-applies — new entries and
+ * the existing ones the cursor move crosses (undoing a NEW deletes a segment, so it needs sys/segment as well).
+ * A canvas resize (the temporary 1x1 segment: NEW + CSZ + DEL on one id) counts as sys/canvas only.
+ */
+function commitCaps(m, body) {
+  const lines = Array.isArray(body.entries) ? body.entries : [];
+  const keep = lines.length ? body.keep : m.length;
+  const fresh = lines.map(core.parseEntry);
+  const after = Math.min(Number.isInteger(body.cursor) ? body.cursor : m.cursor, keep);
+  const crossed = [];
+  for (let t = Math.min(m.cursor, after); t < Math.max(m.cursor, after) && t < m.length; t++) crossed.push(m.entryAt(t));
+  const caps = new Set(['sync/write']);
+  for (const list of [fresh, crossed]) {
+    const resizeSegs = new Set(list.filter(e => e.op === 'CSZ').map(e => e.seg));
+    for (const e of list) {
+      if (e.op === 'CSZ') caps.add('sys/canvas');
+      else if (SEG_OPS.has(e.op) && !resizeSegs.has(e.seg)) caps.add('sys/segment');
+    }
+  }
+  return [...caps];
 }
 let front = readJSON(FRONT_FILE, null) || { seq: 0, canvasId: null };
 const sseClients = new Set();
@@ -442,34 +536,115 @@ function instancePage(msg, clearCode) {
     `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
     `<div style="text-align:center"><p>${esc(msg)}</p><p><a style="color:#8fb3ff" href="/">root pad</a> · <a style="color:#8fb3ff" href="/inst">new instance</a></p></div>${clear}`;
 }
-route('GET', /^\/$/, (req, res) => serveFile(res, padFile(), 'text/html; charset=utf-8'));
+function loginPage(code, msg) {
+  const label = code ? `instance ${code}` : 'root instance';
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sboard · login</title>` +
+    `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
+    `<form id="f" style="text-align:center"><p>${msg || label + ' is password protected.'}</p>` +
+    `<p><input id="pw" type="password" autocomplete="current-password" autofocus style="font:inherit;padding:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee"> ` +
+    `<button style="font:inherit;padding:8px 14px;border-radius:8px;border:0;background:#3b5bdb;color:#fff">enter</button></p><p id="e" style="color:#ff8787"></p></form>` +
+    `<script>f.onsubmit=async ev=>{ev.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},` +
+    `body:JSON.stringify({instance:${JSON.stringify(code)},password:pw.value})});if(r.ok)location.reload();else{e.textContent=(await r.json()).error;pw.value=''}}</script>`;
+}
+function termPage(code) {
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sboard · end instance</title>` +
+    `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
+    `<form id="f" style="text-align:center"><p>end instance ${code}? enter its password.</p>` +
+    `<p><input id="pw" type="password" autocomplete="current-password" autofocus style="font:inherit;padding:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee"> ` +
+    `<button style="font:inherit;padding:8px 14px;border-radius:8px;border:0;background:#c92a2a;color:#fff">end</button></p><p id="e" style="color:#ff8787"></p></form>` +
+    `<script>f.onsubmit=async ev=>{ev.preventDefault();const r=await fetch('/api/instances/${code}/term',{method:'POST',headers:{'Content-Type':'application/json'},` +
+    `body:JSON.stringify({password:pw.value})});if(r.ok)location.reload();else{e.textContent=(await r.json()).error;pw.value=''}}</script>`;
+}
+const html = (res, code, body) => send(res, code, body, 'text/html; charset=utf-8');
+function endInstance(code) {
+  delete instances[code]; saveInstances();
+  setPassword(code, null); // drops the cred file and its sessions
+  broadcast('instances', { ended: code });
+}
+route('GET', /^\/$/, (req, res) => mayEnter(req, null) ? serveFile(res, padFile(), 'text/html; charset=utf-8') : html(res, 401, loginPage(null)));
 route('GET', /^\/inst\/?$/, (req, res) => {
   const code = createInstance();
   res.writeHead(302, { Location: '/' + code, 'Cache-Control': 'no-store' }); res.end();
 });
 route('GET', /^\/([a-z]+\d{4})\/?$/, (req, res, m) => {
-  if (!instances[m[1]]) return send(res, 404, instancePage(`instance ${m[1]} does not exist or has ended.`), 'text/html; charset=utf-8');
+  if (!instances[m[1]]) return html(res, 404, instancePage(`instance ${m[1]} does not exist or has ended.`));
+  if (!mayEnter(req, m[1])) return html(res, 401, loginPage(m[1]));
   serveFile(res, padFile(), 'text/html; charset=utf-8');
 });
 route('GET', /^\/([a-z]+\d{4})\/term\/?$/, (req, res, m) => {
-  const code = m[1], was = !!instances[code];
-  if (was) { delete instances[code]; saveInstances(); broadcast('instances', { ended: code }); }
+  const code = m[1];
+  if (!instances[code]) return html(res, 404, instancePage(`instance ${code} does not exist or has already ended.`, code));
+  if (hasPassword(code)) return html(res, 401, termPage(code)); // ending a protected instance needs its password
+  endInstance(code);
   // the page also drops the ended instance's pad state (config + stash) from this browser
-  send(res, was ? 200 : 404, instancePage(was ? `instance ${code} ended.` : `instance ${code} does not exist or has already ended.`, code), 'text/html; charset=utf-8');
+  html(res, 200, instancePage(`instance ${code} ended.`, code));
 });
-route('GET', /^\/term\/?$/, (req, res) => send(res, 400, instancePage('the root instance cannot be ended.'), 'text/html; charset=utf-8'));
-route('GET', /^\/api\/instances$/, (req, res) => send(res, 200, Object.keys(instances).map(code => Object.assign({ code }, instances[code]))));
+route('GET', /^\/term\/?$/, (req, res) => html(res, 400, instancePage('the root instance cannot be ended.')));
+
+route('POST', /^\/api\/login$/, async (req, res) => {
+  const b = await readJSONBody(req), code = b.instance || null;
+  if (code && !instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  const who = code || 'root';
+  if (!checkPassword(who, b.password)) { await new Promise(r => setTimeout(r, 400)); throw new SBError('wrong password', 'auth'); }
+  if (hasPassword(who)) issueSession(res, who);
+  send(res, 200, { ok: true, instance: code });
+});
+route('GET', /^\/api\/whoami$/, (req, res) => {
+  const a = actorOf(req, null);
+  send(res, 200, Object.assign({ caps: a.caps.slice(), allCaps: CAPS, instanceCaps: settings.instanceCaps, rootProtected: hasPassword('root') },
+    a.inst ? instInfo(a.inst) : { code: null, protected: hasPassword('root') }));
+});
+route('GET', /^\/api\/instances$/, (req, res) => { actorOf(req, null); send(res, 200, Object.keys(instances).map(instInfo)); });
 route('GET', /^\/api\/instances\/([^/]+)$/, (req, res, m) => {
   const code = m[1];
   if (!INST_RE.test(code) || !instances[code]) throw new SBError('no such instance: ' + code, 'gone');
-  send(res, 200, Object.assign({ code }, instances[code]));
+  actorOf(req, null);
+  send(res, 200, instInfo(code));
 });
-route('POST', /^\/api\/instances\/([^/]+)$/, async (req, res, m) => {
-  const code = m[1], b = await readJSONBody(req);
+/** rename (the instance itself or root) */
+route('POST', /^\/api\/instances\/([a-z]+\d{4})$/, async (req, res, m) => {
+  const code = m[1], b = await readJSONBody(req), a = actorOf(req, null);
   if (!instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  if (a.inst && a.inst !== code) throw new SBError('an instance can only rename itself', 'forbidden');
   if (typeof b.name === 'string') instances[code].name = b.name.trim().slice(0, 40);
   saveInstances();
-  send(res, 200, Object.assign({ code }, instances[code]));
+  send(res, 200, instInfo(code));
+});
+/** capabilities: root only. body { caps: [...] } */
+route('POST', /^\/api\/instances\/([a-z]+\d{4})\/caps$/, async (req, res, m) => {
+  const code = m[1], b = await readJSONBody(req);
+  needRoot(actorOf(req, null), 'change capabilities');
+  if (!instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  if (!Array.isArray(b.caps) || b.caps.some(c => CAPS.indexOf(c) < 0)) throw new SBError('caps must be a subset of ' + CAPS.join(', '));
+  instances[code].caps = CAPS.filter(c => b.caps.indexOf(c) >= 0);
+  saveInstances();
+  send(res, 200, instInfo(code));
+});
+/** password: set (string) or clear (null / ""). For an instance: itself or root; "root": root only. */
+route('POST', /^\/api\/instances\/([a-z]+\d{4}|root)\/password$/, async (req, res, m) => {
+  const who = m[1], b = await readJSONBody(req), a = actorOf(req, null);
+  if (who === 'root') needRoot(a, 'set the root password');
+  else {
+    if (!instances[who]) throw new SBError('no such instance: ' + who, 'gone');
+    if (a.inst && a.inst !== who) throw new SBError('an instance can only set its own password', 'forbidden');
+  }
+  setPassword(who, b.password);
+  // the caller keeps its way in when it protected itself
+  if (hasPassword(who) && (a.inst || 'root') === who) issueSession(res, who);
+  send(res, 200, who === 'root' ? { code: null, protected: hasPassword('root') } : instInfo(who));
+});
+/** end an instance: its password, or a caller with sys/destructive (force), or no password set. */
+route('POST', /^\/api\/instances\/([a-z]+\d{4})\/term$/, async (req, res, m) => {
+  const code = m[1], b = await readJSONBody(req);
+  if (!instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  let ok = !hasPassword(code) || (typeof b.password === 'string' && checkPassword(code, b.password));
+  if (!ok && b.force === true) { // force: only for a caller holding sys/destructive (the term page never forces)
+    let a = null; try { a = actorOf(req, null); } catch (e) { /* not a usable caller */ }
+    ok = !!a && a.caps.indexOf('sys/destructive') >= 0;
+  }
+  if (!ok) { await new Promise(r => setTimeout(r, 400)); throw new SBError('wrong password (forcing it needs sys/destructive)', 'auth'); }
+  endInstance(code);
+  send(res, 200, { ok: true, ended: code });
 });
 route('GET', /^\/display\/?$/, (req, res) => serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8'));
 route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
@@ -478,20 +653,27 @@ route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', lim
 route('GET', /^\/api\/settings$/, (req, res) => send(res, 200, settings));
 route('POST', /^\/api\/settings$/, async (req, res) => {
   const b = await readJSONBody(req);
+  needRoot(actorOf(req, null), 'change server settings');
   if (typeof b.autoFlip === 'boolean') settings.autoFlip = b.autoFlip;
-  writeAtomic(SETTINGS_FILE, JSON.stringify(settings));
+  if (Array.isArray(b.instanceCaps)) {
+    if (b.instanceCaps.some(c => CAPS.indexOf(c) < 0)) throw new SBError('instanceCaps must be a subset of ' + CAPS.join(', '));
+    settings.instanceCaps = CAPS.filter(c => b.instanceCaps.indexOf(c) >= 0);
+  }
+  saveSettings();
   broadcast('settings', settings);
   send(res, 200, settings);
 });
 
-route('GET', /^\/api\/canvases$/, (req, res) => send(res, 200, listCanvases()));
+route('GET', /^\/api\/canvases$/, (req, res) => { need(actorOf(req, null), 'sync/read'); send(res, 200, listCanvases()); });
 route('POST', /^\/api\/canvases$/, async (req, res) => {
   const b = await readJSONBody(req);
+  need(actorOf(req, b), 'sys/canvas');
   const id = b.id || ('c' + new Date().toISOString().replace(/\D/g, '').slice(2, 14));
   send(res, 201, modelPayload(createCanvas(id, b.width, b.height)));
 });
-route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => send(res, 200, modelPayload(getCanvas(decodeURIComponent(m[1])))));
+route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => { need(actorOf(req, null), 'sync/read'); send(res, 200, modelPayload(getCanvas(decodeURIComponent(m[1])))); });
 route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
+  need(actorOf(req, null), 'sys/destructive');
   const c = getCanvas(decodeURIComponent(m[1]));
   canvases.delete(c.id);
   fs.rmSync(c.dir, { recursive: true, force: true });
@@ -500,19 +682,24 @@ route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
   const b = await readJSONBody(req);
-  const c = commit(getCanvas(decodeURIComponent(m[1])), b);
+  const a = actorOf(req, b), c0 = getCanvas(decodeURIComponent(m[1]));
+  need(a, ...commitCaps(c0.model, b));
+  const c = commit(c0, Object.assign({}, b, { instance: a.inst }));
   send(res, 200, modelPayload(c));
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/resize$/, async (req, res, m) => {
   const b = await readJSONBody(req);
-  send(res, 200, modelPayload(resizeCanvas(getCanvas(decodeURIComponent(m[1])), b)));
+  const a = need(actorOf(req, b), 'sync/write', 'sys/canvas');
+  send(res, 200, modelPayload(resizeCanvas(getCanvas(decodeURIComponent(m[1])), Object.assign({}, b, { instance: a.inst }))));
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/gc$/, (req, res, m) => {
+  need(actorOf(req, null), 'sync/write');
   const c = getCanvas(decodeURIComponent(m[1]));
   send(res, 200, { removed: c.gc() });
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/migrate$/, (req, res, m) => {
   // manual "continue on a new canvas" from the latest state
+  need(actorOf(req, null), 'sys/canvas');
   const c = getCanvas(decodeURIComponent(m[1]));
   send(res, 200, modelPayload(c.migrate(c.model.cursor)));
 });
@@ -521,6 +708,7 @@ route('POST', /^\/api\/canvases\/([^/]+)\/migrate$/, (req, res, m) => {
  *   ?cursor=N (default: current)  &max=1568 (longest edge, px)  &grid=100 (canvas px, 0 = off)  &boxes=1 (numbered segment boxes)
  */
 route('GET', /^\/api\/canvases\/([^/]+)\/render\.png$/, (req, res, m) => {
+  need(actorOf(req, null), 'sync/read');
   const c = getCanvas(decodeURIComponent(m[1])), mm = c.model;
   const q = new URL(req.url, 'http://x').searchParams;
   const cursor = q.has('cursor') ? Math.max(0, Math.min(mm.length, parseInt(q.get('cursor'), 10) || 0)) : mm.cursor;
@@ -548,8 +736,8 @@ route('GET', /^\/api\/canvases\/([^/]+)\/src\/([^/]+)$/, (req, res, m) => {
 
 route('POST', /^\/api\/flip$/, async (req, res) => {
   const b = await readJSONBody(req);
-  if (b.ended && !b.canvasId && !b.instance) { front = Object.assign({}, front, { seq: front.seq + 1, ui: Object.assign({}, front.ui, { ended: true }) }); broadcast('flip', { seq: front.seq }); return send(res, 200, front); }
-  if (instanceOf(b)) throw new SBError('only the root instance flips the display', 'forbidden');
+  needRoot(actorOf(req, b), 'flip the display');
+  if (b.ended && !b.canvasId) { front = Object.assign({}, front, { seq: front.seq + 1, ui: Object.assign({}, front.ui, { ended: true }) }); broadcast('flip', { seq: front.seq }); return send(res, 200, front); }
   const id = b.canvasId || front.canvasId;
   if (!id) throw new SBError('no canvas to flip');
   const c = getCanvas(id);
@@ -565,6 +753,7 @@ route('GET', /^\/api\/events$/, (req, res) => {
 });
 
 route('GET', /^\/api\/snippets$/, (req, res) => {
+  need(actorOf(req, null), 'sync/read');
   const list = fs.readdirSync(SNIP_DIR).filter(n => n.endsWith('.bin')).map(n => {
     const b = fs.readFileSync(path.join(SNIP_DIR, n));
     const hd = core.blobHeader(new Uint8Array(b.buffer, b.byteOffset, b.length));
@@ -575,6 +764,7 @@ route('GET', /^\/api\/snippets$/, (req, res) => {
 route('GET', /^\/api\/snippets\/([^/]+)$/, (req, res, m) => {
   const name = decodeURIComponent(m[1]);
   if (!SNIP_RE.test(name)) throw new SBError('bad snippet name', 'not-found');
+  need(actorOf(req, null), 'sync/read');
   const f = path.join(SNIP_DIR, name + '.bin');
   if (!fs.existsSync(f)) throw new SBError('no such snippet', 'not-found');
   send(res, 200, fs.readFileSync(f));
@@ -583,6 +773,7 @@ route('POST', /^\/api\/snippets\/([^/]+)$/, async (req, res, m) => {
   const name = decodeURIComponent(m[1]);
   if (!SNIP_RE.test(name)) throw new SBError('bad snippet name');
   const b = await readJSONBody(req);
+  need(actorOf(req, b), 'sync/write');
   let bytes;
   if (b.b64) { bytes = core.b64decode(b.b64); core.blobHeader(bytes); }
   else if (b.canvasId && b.seg) {
@@ -598,6 +789,7 @@ route('POST', /^\/api\/snippets\/([^/]+)$/, async (req, res, m) => {
 route('DELETE', /^\/api\/snippets\/([^/]+)$/, (req, res, m) => {
   const name = decodeURIComponent(m[1]);
   if (!SNIP_RE.test(name)) throw new SBError('bad snippet name');
+  need(actorOf(req, null), 'sync/write');
   unlinkQuiet(path.join(SNIP_DIR, name + '.bin'));
   send(res, 200, { ok: true });
 });
@@ -605,7 +797,7 @@ route('DELETE', /^\/api\/snippets\/([^/]+)$/, (req, res, m) => {
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-SB-Instance');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const pathname = decodeURI(new URL(req.url, 'http://x').pathname);
   for (const r of routes) {
@@ -614,7 +806,7 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
       if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
     }
@@ -630,4 +822,4 @@ if (require.main === module) {
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
   });
 }
-module.exports = { server, commit, flip, getCanvas, createCanvas, settings, instances, createInstance };
+module.exports = { server, commit, flip, getCanvas, createCanvas, settings, instances, createInstance, CAPS };

@@ -94,6 +94,43 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 - 메뉴의 instance 항목에서 이름 변경, 새 인스턴스 열기, 인스턴스 목록 이동, 현재 인스턴스 종료를 할 수 있습니다.
 - API: `GET /api/instances`, `GET /api/instances/<코드>`, `POST /api/instances/<코드>` `{name}`.
 
+### 권한 (비밀번호 + capability)
+
+**비밀번호**
+- 인스턴스(루트 포함)에는 비밀번호를 걸 수 있습니다 (MENU → settings → instance → password).
+  - 인스턴스는 자기 비밀번호를, 루트는 모든 인스턴스와 루트 자신의 비밀번호를 설정·해제할 수 있습니다.
+- 서버에는 평문이 저장되지 않습니다. `data/cred/<코드>.json`(루트는 `root.json`)에 무작위 솔트와 scrypt 해시만 들어갑니다.
+- 비밀번호가 있으면:
+  - **진입**: `/<코드>`(또는 `/`)가 로그인 페이지를 띄웁니다. 맞게 입력하면 세션 쿠키 `sb_<코드>`가 발급됩니다. 세션은 서버 메모리에만 있어서 서버를 재시작하면 다시 로그인해야 합니다.
+  - **종료**: `/<코드>/term`이 비밀번호를 묻습니다. 패드 메뉴로 종료할 때도 마찬가지입니다.
+- 패드 키보드로 비밀번호를 입력할 때는 `•`로 가려집니다.
+
+**capability** — 인스턴스마다 켜고 끄며, 루트에서만 바꿀 수 있습니다 (MENU → settings → instance → instances → <코드> → capabilities).
+
+| capability | 허용 범위 |
+|---|---|
+| `sync/read` | 출력단 내용 fetch: 캔버스 목록·상태·렌더 PNG, 스니펫 읽기 |
+| `sync/write` | 출력단에 commit (gc, 스니펫 저장·삭제 포함). 세그먼트 이동(POS)과 그만큼의 undo/redo는 이것만 있으면 됨 |
+| `sys/segment` | 세그먼트 생성/삭제/크기 조정/병합 — NEW·DUP·DEL·RSZ·MRG·SUB 엔트리 |
+| `sys/canvas` | 캔버스 생성/크기 조정 — 새 캔버스, CSZ(크기 조정용 임시 세그먼트 NEW/DEL 포함), 새 캔버스에서 계속하기 |
+| `sys/destructive` | 캔버스 삭제, 다른 인스턴스를 비밀번호 없이 강제 종료 |
+
+- 커밋에 필요한 권한은 새 엔트리와, 커서 이동으로 적용되거나 취소되는 기존 엔트리를 모두 따져서 정합니다. 예를 들어 NEW를 undo하면 세그먼트가 지워지므로 `sys/segment`가 필요합니다.
+- 루트는 모든 권한을 가집니다. 디스플레이 플립, 서버 설정, 권한 변경은 루트만 할 수 있습니다.
+- 새 인스턴스가 처음 받는 권한은 루트에서 정합니다 (new-instance capabilities). 기본값은 `sys/destructive`를 뺀 나머지입니다.
+- 요청은 `X-SB-Instance` 헤더(또는 JSON 본문의 `instance`)로 인스턴스를 밝히고, 헤더가 없으면 루트로 취급합니다.
+  - 그래서 **권한 제한이 실제로 효과가 있으려면 루트에 비밀번호를 걸어야 합니다.** 그렇지 않으면 누구나 헤더를 빼고 루트로 요청할 수 있습니다.
+  - 같은 이유로 새 인스턴스 기본 권한도 함께 낮춰 두는 것이 좋습니다.
+- 디스플레이용 엔드포인트(`/api/display`, `/api/events`, 세그먼트 원본 `/src/<id>`)는 출력단 화면에 쓰이므로 비밀번호 없이 열려 있습니다.
+  - 루트에 비밀번호를 걸면, 디스플레이 페이지의 flip·auto-flip 버튼은 그 브라우저에서 루트로 한 번 로그인(`/` 접속)해야 동작합니다.
+- API:
+  - `POST /api/login` `{instance|null, password}`
+  - `GET /api/whoami`
+  - `POST /api/instances/<코드>/caps` `{caps}`
+  - `POST /api/instances/<코드|root>/password` `{password|null}`
+  - `POST /api/instances/<코드>/term` `{password}` 또는 `{force: true}`
+  - `POST /api/settings` `{instanceCaps}`
+
 ## 스펙 해석 메모
 
 - **di-radial 브러시**: 경로까지의 거리가 `[내부 r, 외부 r]` 인 픽셀 → 속이 빈(외곽선) 획. 내부 r=0 이면 mono-radial.
@@ -113,6 +150,8 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js   # Claude Code
 ```
 
 Claude Desktop 등 다른 MCP 클라이언트는 설정 파일에 `{"command": "node", "args": ["<경로>/mcp/server.js"], "env": {"SB_URL": "http://localhost:8080"}}` 형태로 등록합니다.
+
+MCP 서버는 기본적으로 루트 인스턴스로 동작합니다. 환경 변수 `SB_INSTANCE=<코드>`를 주면 그 인스턴스의 권한으로 동작하고, `SB_PASSWORD`로 그 인스턴스(또는 루트)의 비밀번호를 넘기면 필요할 때 자동으로 로그인합니다.
 
 | tool | 내용 |
 |---|---|

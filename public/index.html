@@ -997,7 +997,7 @@
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
-    instName: '', instGone: false,
+    instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
@@ -1010,18 +1010,20 @@
   }
 
   /* ---------------- server api ---------------- */
+  // every request names its instance; the server checks it against the session cookie and the instance's capabilities
+  const instHeaders = h => INST ? Object.assign({ 'X-SB-Instance': INST }, h) : h;
   async function api(method, p, body) {
-    if (INST && body && method === 'POST') body = Object.assign({ instance: INST }, body);
     const r = await fetch(cfg.server.replace(/\/$/, '') + p, {
-      method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+      method, headers: instHeaders(body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined,
     });
     const d = await r.json().catch(() => ({}));
     if (r.status === 410 && INST) instanceGone();
+    if (r.status === 401 && !/\/(term|password)$/.test(p)) { S.authNeeded = true; schedule(); }
     if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
     return d;
   }
   async function apiBin(p) {
-    const r = await fetch(cfg.server.replace(/\/$/, '') + p);
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p, { headers: instHeaders({}) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return new Uint8Array(await r.arrayBuffer());
   }
@@ -1060,10 +1062,13 @@
     lsSet(CFG_KEY, null); lsSet(STASH_KEY, null);
     schedule();
   }
+  const can = cap => !S.me || S.me.caps.indexOf(cap) >= 0;
   async function connect() {
     if (S.instGone) return;
     try {
-      if (INST) S.instName = (await api('GET', `/api/instances/${INST}`)).name || '';
+      S.me = await api('GET', '/api/whoami'); S.authNeeded = false;
+      if (INST) S.instName = S.me.name || '';
+      if (!can('sync/read')) throw new Error('this instance lacks sync/read');
       const list = await api('GET', '/api/canvases');
       S.online = true;
       const live = list.filter(c => !c.migratedTo);
@@ -1150,7 +1155,7 @@
   }
   async function sync(manual) {
     if (!S.online || S.canvasId === 'local') { await connect(); return; }
-    if (INST) await api('GET', `/api/instances/${INST}`); // 410 once the instance was ended elsewhere
+    S.me = await api('GET', '/api/whoami'); // 410 once the instance was ended elsewhere, 401 when its login lapsed; also picks up new capabilities
     let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     S.lastSync = Date.now();
@@ -1415,7 +1420,7 @@
   /* ---------------- keyboard (6-square two-tap) ---------------- */
   const KB_GROUPS = { a: 'abcdef', g: 'ghijkl', m: 'mnopqr', s: 'stuvwx' };
   const SYMS = '0123456789.,+-*/^()=!?:;\'"%|_@#&<>[]$~'.split('');
-  function openKeyboard(title, value, done) { S.kb = { title, value: value || '', level: 'root', shift: false, scroll: 0, done }; schedule(); }
+  function openKeyboard(title, value, done, secret) { S.kb = { title, value: value || '', level: 'root', shift: false, scroll: 0, done, secret: !!secret }; schedule(); }
   function kbType(ch) {
     const k = S.kb; if (!k) return;
     k.value += k.shift ? ch.toUpperCase() : ch; k.shift = false; k.level = 'root'; k.scroll = 0; schedule();
@@ -1432,7 +1437,7 @@
       it('⌫\nbackspace', kbBackspace), it('⏎\nenter', kbEnter), it('⇧\nshift', () => { k.shift = !k.shift; k.level = 'root'; }, { active: k.shift })];
     else if (k.level === 'sym') items = [it('abc', lv('root')), it('⌫', kbBackspace), it('⏎', kbEnter), it('esc', () => { S.kb = null; })].concat(SYMS.map(c => it(c, () => kbType(c))));
     else items = KB_GROUPS[k.level].split('').map(c => it(k.shift ? c.toUpperCase() : c, () => kbType(c)));
-    return { title: `${k.title}: ${k.value}▏`, layout: 'square', items, scroll: k.scroll };
+    return { title: `${k.title}: ${k.secret ? '•'.repeat(k.value.length) : k.value}▏`, layout: 'square', items, scroll: k.scroll };
   }
 
   /* ---------------- menus ---------------- */
@@ -1749,25 +1754,85 @@
     ],
   });
   const instLabel = () => isRoot ? 'root' : INST + (S.instName ? ` · ${S.instName}` : '');
+  const capsLabel = caps => caps.length ? caps.join(' · ') : 'no capabilities';
   const instanceMenu = () => ({
     title: 'instance', layout: 'wide', items: [
       it('◀  back', back),
-      it(isRoot ? 'root instance — flips reach the display' : `instance ${instLabel()} — flips stay on this pad`, null, { info: true }),
+      it(isRoot ? 'root instance — flips reach the display, holds every capability' : `instance ${instLabel()} — flips stay on this pad`, null, { info: true }),
+      !isRoot && S.me && it(`capabilities:  ${capsLabel(S.me.caps)}`, null, { info: true }),
       !isRoot && it('rename ▸', () => openKeyboard('instance name', S.instName, v => enqueue(async () => {
         S.instName = (await api('POST', `/api/instances/${INST}`, { name: v || '' })).name;
       }))),
+      it(`password ▸   (${S.me && S.me.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(INST || 'root', isRoot ? 'root instance' : 'this instance', () => S.me && S.me.protected, v => { if (S.me) S.me.protected = v; }))),
       it('new instance  (opens it here)', () => leavePad('/inst')),
-      it('instances ▸', () => enqueue(async () => {
-        const list = await api('GET', '/api/instances');
-        openMenu(() => ({ title: 'instances', layout: 'wide', items: [it('◀  back', back), it('root', () => leavePad('/'), { active: isRoot })]
-          .concat(list.map(i => it(`${i.code}${i.name ? '   ' + i.name : ''}`, () => leavePad('/' + i.code), { active: i.code === INST }))) }));
-      })),
+      it('instances ▸', () => enqueue(async () => openMenu(instanceList(await api('GET', '/api/instances'))))),
+      isRoot && S.me && it('new-instance capabilities ▸', () => openMenu(capsMenu('new instances start with', () => S.me.instanceCaps, async caps => {
+        S.me.instanceCaps = (await api('POST', '/api/settings', { instanceCaps: caps })).instanceCaps;
+      }))),
       !isRoot && it('end this instance ▸', () => openMenu(() => ({
         title: `end ${INST}? its settings and uncommitted changes are dropped`, layout: 'square', items: [
           it('✕\nkeep', back),
-          it('⏻\nend', () => enqueue(async () => { if (hasPending()) await commit(true); S.instGone = true; location.href = `/${INST}/term`; })),
+          it('⏻\nend', () => {
+            const end = pw => enqueue(async () => {
+              if (hasPending()) await commit(true);
+              await api('POST', `/api/instances/${INST}/term`, { password: pw });
+              instanceGone(); location.href = '/';
+            });
+            if (S.me && S.me.protected) openKeyboard(`password of ${INST}`, '', end, true); else end();
+          }),
         ],
       }))),
+    ].filter(Boolean),
+  });
+  /** Instance list: anyone can switch; the root instance also manages each one (capabilities, password, force end). */
+  const instanceList = list => () => ({
+    title: 'instances', layout: 'wide', items: [it('◀  back', back), it('root', () => leavePad('/'), { active: isRoot })].concat(list.map(i => {
+      const label = `${i.code}${i.name ? '   ' + i.name : ''}${i.protected ? '   🔒' : ''}`;
+      if (!isRoot) return it(label, () => leavePad('/' + i.code), { active: i.code === INST });
+      return it(label + ' ▸', () => openMenu(() => ({
+        title: `instance ${i.code}`, layout: 'wide', items: [
+          it('◀  back', back),
+          it(`capabilities:  ${capsLabel(i.caps)}`, null, { info: true }),
+          it('open', () => leavePad('/' + i.code)),
+          it('capabilities ▸', () => openMenu(capsMenu(`capabilities of ${i.code}`, () => i.caps, async caps => {
+            i.caps = (await api('POST', `/api/instances/${i.code}/caps`, { caps })).caps;
+          }))),
+          it(`password ▸   (${i.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(i.code, i.code, () => i.protected, v => { i.protected = v; }))),
+          it('force end  (no password, sys/destructive) ▸', () => openMenu(() => ({
+            title: `end ${i.code} now? its open pads stop`, layout: 'square', items: [
+              it('✕\nkeep', back),
+              it('⏻\nend', () => enqueue(async () => {
+                await api('POST', `/api/instances/${i.code}/term`, { force: true });
+                toast(`ended ${i.code}`); list.splice(list.indexOf(i), 1); back(); back();
+              })),
+            ],
+          }))),
+        ],
+      })));
+    })),
+  });
+  /** Toggle list of the five capabilities; each tap saves at once. */
+  const capsMenu = (title, get, save) => () => ({
+    title, layout: 'wide', items: [it('◀  back', back)].concat(((S.me && S.me.allCaps) || []).map(c => it(c, () => enqueue(async () => {
+      const cur = get(), next = cur.indexOf(c) >= 0 ? cur.filter(x => x !== c) : cur.concat([c]);
+      await save(next);
+    }), { active: get().indexOf(c) >= 0 }))),
+  });
+  /** Set / clear a password (who = instance code or "root"); typed on the masked pad keyboard. */
+  const passwordMenu = (who, label, isSet, setFlag) => () => ({
+    title: `password of ${label}`, layout: 'wide', items: [
+      it('◀  back', back),
+      it(isSet() ? 'protected — entering and ending need the password' : 'not protected', null, { info: true }),
+      it(isSet() ? 'change password ▸' : 'set password ▸', () => openKeyboard(`new password for ${label}`, '', v => {
+        if (!v) return toast('empty password — nothing changed');
+        openKeyboard('repeat the password', '', v2 => {
+          if (v2 !== v) return toast('passwords differ — nothing changed');
+          enqueue(async () => { await api('POST', `/api/instances/${who}/password`, { password: v }); setFlag(true); toast(`password set for ${label}`); });
+        }, true);
+      }, true)),
+      isSet() && it('remove password', () => enqueue(async () => {
+        await api('POST', `/api/instances/${who}/password`, { password: null }); setFlag(false); toast(`password removed from ${label}`);
+      })),
     ].filter(Boolean),
   });
   /** Navigates to another instance URL, committing first so nothing is left behind. */
@@ -1833,7 +1898,7 @@
     if (view.menu === 'overlay') {
       const menu = currentMenu();
       if (menu) UI.drawMenu(ctx, menu, frame);
-      if (S.ended || S.instGone) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
+      if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
     }
     renderStatus();
   }
@@ -1864,7 +1929,8 @@
   function endedNotice(g, r, dpr) {
     g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.min(20, r.w / 18) * dpr}px system-ui`;
-    g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad` : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
+    g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad`
+      : S.authNeeded ? 'login required (password) — tap to sign in' : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
   /* ---------------- separate menu screen ---------------- */
   /**
@@ -1904,7 +1970,7 @@
       mctx.fillText(`${TOOLS[S.tool]}  ·  ${cfg.mode}`, W / 2, H / 2 - 9 * dpr);
       mctx.font = `500 ${11 * dpr}px system-ui`; mctx.fillText('MENU to open', W / 2, H / 2 + 9 * dpr);
     }
-    if (S.ended || S.instGone) endedNotice(mctx, r, dpr);
+    if (S.ended || S.instGone || S.authNeeded) endedNotice(mctx, r, dpr);
   }
   /** A tap on a menu (on the pad overlay or on the menu screen); p in that surface's pixels. */
   function menuTap(menu, rect, p) {
@@ -1918,6 +1984,7 @@
   mscr.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (S.instGone) { location.href = '/'; return; }
+    if (S.authNeeded) { if (hasPending()) stash(); location.reload(); return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const menu = currentMenu(); if (!menu) return;
     const b = mscr.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -1952,6 +2019,7 @@
     if (!S.model || !S.rect) return;
     e.preventDefault();
     if (S.instGone) { location.href = '/'; return; }
+    if (S.authNeeded) { if (hasPending()) stash(); location.reload(); return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const p = devPt(e);
     const menu = modeView().menu === 'overlay' ? currentMenu() : null; // with a menu screen the pad stays a pure input surface
@@ -2032,7 +2100,7 @@
   addEventListener('beforeunload', () => { if (hasPending()) stash(); });
   if (INST) document.title = `sboard pad · ${INST}`;
   setInterval(() => {
-    if (cfg.syncSec && !S.instGone && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
+    if (cfg.syncSec && !S.instGone && !S.authNeeded && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
       S.lastSync = Date.now();
       enqueue(() => sync(false).catch(e => { S.online = false; toast('sync failed: ' + e.message); }));
     }

@@ -5,6 +5,8 @@
  * It is a client of the sboard output server's HTTP API, so the pad, the display and the LLM share one history.
  *
  *   SB_URL=http://localhost:8080 node mcp/server.js
+ *   SB_INSTANCE=mango4821  act as that pad instance (default: the root instance)
+ *   SB_PASSWORD=...        password of that instance (or of the root instance) when it is protected
  *   claude mcp add sboard -- node /path/to/sboardapp/mcp/server.js
  */
 'use strict';
@@ -15,6 +17,9 @@ const raster = require('../shared/raster.js');
 const math = require('./math.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
+const SB_INSTANCE = process.env.SB_INSTANCE || '';
+const SB_PASSWORD = process.env.SB_PASSWORD || '';
+let sessionCookie = '';
 const SERVER_INFO = { name: 'sboard', version: '0.1.0' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const log = (...a) => process.stderr.write('[sboard-mcp] ' + a.join(' ') + '\n');
@@ -22,15 +27,23 @@ const log = (...a) => process.stderr.write('[sboard-mcp] ' + a.join(' ') + '\n')
 class ToolError extends Error {}
 
 /* ---------------- HTTP client for the output server ---------------- */
-async function http(method, p, body, raw) {
+async function login() {
+  const res = await fetch(SB_URL + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ instance: SB_INSTANCE || null, password: SB_PASSWORD }) });
+  if (!res.ok) throw new ToolError(`login to ${SB_INSTANCE || 'the root instance'} failed: ${(await res.json().catch(() => ({}))).error || res.status}`);
+  sessionCookie = (res.headers.get('set-cookie') || '').split(';')[0];
+}
+async function http(method, p, body, raw, retried) {
   let res;
   try {
-    res = await fetch(SB_URL + p, {
-      method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
-    });
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (SB_INSTANCE) headers['X-SB-Instance'] = SB_INSTANCE;
+    if (sessionCookie) headers.Cookie = sessionCookie;
+    res = await fetch(SB_URL + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
   } catch (e) {
     throw new ToolError(`cannot reach the sboard server at ${SB_URL} (${e.cause ? e.cause.code || e.cause.message : e.message}). Start it with "npm start".`);
   }
+  if (res.status === 401 && SB_PASSWORD && !retried) { await login(); return http(method, p, body, raw, true); }
   if (raw && res.ok) return res;
   const text = await res.text();
   let data; try { data = JSON.parse(text); } catch (e) { data = { error: text }; }
