@@ -65,7 +65,7 @@ const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const FRONT_FILE = path.join(DATA, 'front.json');
 const CAPS = ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destructive'];
 // instanceCaps = capabilities a new instance starts with (set from the root instance)
-const settings = Object.assign({ autoFlip: true, instanceCaps: CAPS.filter(c => c !== 'sys/destructive') }, readJSON(SETTINGS_FILE, {}));
+const settings = Object.assign({ autoFlip: true, sessionMode: false, instanceCaps: CAPS.filter(c => c !== 'sys/destructive') }, readJSON(SETTINGS_FILE, {}));
 const saveSettings = () => writeAtomic(SETTINGS_FILE, JSON.stringify(settings));
 
 /* ---------------- input-end instances ----------------
@@ -82,14 +82,14 @@ const FOODS = ['apple', 'apricot', 'bagel', 'banana', 'barley', 'basil', 'bean',
   'olive', 'onion', 'orange', 'papaya', 'pancake', 'pasta', 'peach', 'peanut', 'pear', 'pepper', 'pickle', 'pie',
   'plum', 'popcorn', 'potato', 'pretzel', 'pudding', 'pumpkin', 'radish', 'raisin', 'ramen', 'rice', 'salmon', 'sesame',
   'soup', 'spinach', 'sushi', 'taco', 'tea', 'toast', 'tofu', 'tomato', 'truffle', 'tuna', 'waffle', 'walnut', 'yam', 'yogurt'];
-const instances = readJSON(INST_FILE, {}); // code -> { name, created, caps }
+const instances = readJSON(INST_FILE, {}); // code -> { name, created, caps, parent }
 for (const code in instances) if (!Array.isArray(instances[code].caps)) instances[code].caps = settings.instanceCaps.slice();
 const saveInstances = () => writeAtomic(INST_FILE, JSON.stringify(instances));
-function createInstance() {
+function createInstance(parent) {
   for (let i = 0; i < 1000; i++) {
     const code = FOODS[Math.floor(Math.random() * FOODS.length)] + String(Math.floor(Math.random() * 10000)).padStart(4, '0');
     if (instances[code]) continue; // unique among active instances
-    instances[code] = { name: '', created: Date.now(), caps: settings.instanceCaps.slice() };
+    instances[code] = { name: '', created: Date.now(), caps: settings.instanceCaps.slice(), parent: parent || null };
     saveInstances();
     return code;
   }
@@ -102,7 +102,8 @@ function instanceOf(body) {
   if (typeof code !== 'string' || !instances[code]) throw new SBError('instance ' + code + ' has ended', 'gone');
   return code;
 }
-const instInfo = code => ({ code, name: instances[code].name, created: instances[code].created, caps: instances[code].caps.slice(), protected: hasPassword(code) });
+const instInfo = code => ({ code, name: instances[code].name, created: instances[code].created, caps: instances[code].caps.slice(),
+  protected: hasPassword(code), parent: parentOf(code), role: roleSpace(code) });
 
 /* ---------------- passwords + sessions ----------------
  * An instance (the root one included, as "root") may have a password. Only a random salt and the scrypt hash of
@@ -152,16 +153,18 @@ const mayEnter = (req, code) => !hasPassword(code || 'root') || loggedIn(req, co
  *   sys/canvas       canvas create / resize (POST /api/canvases, CSZ, migrate)
  *   sys/destructive  canvas delete, ending another instance without its password
  * The root instance has every capability; only it can change instance capabilities, flip the display or change
- * server settings. The caller is named by the X-SB-Instance header (or "instance" in the JSON body); none = root. */
+ * server settings. The caller is named by the X-SB-Instance header (or "instance" in the JSON body); none = root.
+ * In session mode an instance's role (capabilities + canvas scope) replaces these capabilities — see below. */
 function actorOf(req, body) {
   const code = req.headers['x-sb-instance'] || (body && body.instance) || null;
   if (!code) {
     if (!mayEnter(req, null)) throw new SBError('root instance: login required', 'auth');
-    return { inst: null, caps: CAPS };
+    return { inst: null, caps: CAPS, scope: [ALL] };
   }
   const inst = instanceOf({ instance: code });
   if (!mayEnter(req, inst)) throw new SBError(`instance ${inst}: login required`, 'auth');
-  return { inst, caps: instances[inst].caps };
+  if (sessionOn()) { const r = roleOf(inst); return { inst, caps: r.caps, scope: r.scope }; } // session mode: the role decides
+  return { inst, caps: instances[inst].caps, scope: [ALL] };
 }
 function need(actor, ...caps) {
   for (const cap of caps) if (actor.caps.indexOf(cap) < 0) throw new SBError(`instance ${actor.inst} lacks the ${cap} capability`, 'forbidden');
@@ -191,7 +194,144 @@ function commitCaps(m, body) {
   }
   return [...caps];
 }
-let front = readJSON(FRONT_FILE, null) || { seq: 0, canvasId: null };
+
+/* ---------------- session mode (skbd-session) ----------------
+ * A hierarchical extension the root instance switches on and off (settings.sessionMode). While it is on:
+ *  - Role tags replace the capability model. A role is { caps, scope }: capabilities plus the canvases it may touch
+ *    ("*" = every canvas; a migrated canvas id~k counts as id). An instance's role lives in its role space
+ *    data/cred/role/<code>.json, written when a role is assigned and deleted when the instance ends. No role space
+ *    = no capabilities and no canvases. The root instance always holds every capability on every canvas.
+ *  - A role is built from source role tags (built-in cap:<capability> / canvas:<id> tags and every saved preset):
+ *    commits merge tags into an empty temporary role space (add only), a per-instance override then adds or removes
+ *    anything, and the result is masked by the builder's own role before it is saved as
+ *    data/cred/role/presets/<builder name>_<role name>.json.
+ *  - Hierarchy: the root is every instance's direct parent; an instance may have one more, its effective parent
+ *    (instances[code].parent). Only a direct parent assigns a role (masked again by the assigner's role), delegates
+ *    a child to another parent, and — holding sys/destructive — creates or ends a child.
+ *  - Snippets: each instance has its own store data/snippets/<code|root>/ and sees its own and its direct
+ *    children's. The public store is data/snippets/ itself (the normal-mode store); an instance snippet becomes
+ *    public by being published with a comment.
+ */
+const ROLE_DIR = path.join(CRED_DIR, 'role');
+const PRESET_DIR = path.join(ROLE_DIR, 'presets');
+fs.mkdirSync(PRESET_DIR, { recursive: true });
+const ALL = '*';
+const sessionOn = () => settings.sessionMode === true;
+const canvasKey = id => String(id).replace(/~\d+$/, '');
+const emptyRole = () => ({ caps: [], scope: [] });
+const ROOT_ROLE = Object.freeze({ caps: CAPS, scope: [ALL] });
+function normRole(r) {
+  r = r || {};
+  const caps = CAPS.filter(c => Array.isArray(r.caps) && r.caps.indexOf(c) >= 0);
+  const sc = (Array.isArray(r.scope) ? r.scope : []).filter(s => s === ALL || (typeof s === 'string' && ID_RE.test(s))).map(canvasKey);
+  return { caps, scope: sc.indexOf(ALL) >= 0 ? [ALL] : [...new Set(sc)].sort() };
+}
+const mergeRole = (a, b) => normRole({ caps: a.caps.concat(b.caps), scope: a.scope.concat(b.scope) });
+/** Permission masking: drop every capability and canvas the masking role (the builder / assigner) does not hold. */
+function maskRole(r, by) {
+  const caps = r.caps.filter(c => by.caps.indexOf(c) >= 0);
+  let scope;
+  if (by.scope.indexOf(ALL) >= 0) scope = r.scope.slice();
+  else if (r.scope.indexOf(ALL) >= 0) scope = by.scope.slice();
+  else scope = r.scope.filter(s => by.scope.indexOf(s) >= 0);
+  return { caps, scope };
+}
+const inScope = (scope, id) => scope.indexOf(ALL) >= 0 || scope.indexOf(canvasKey(id)) >= 0;
+const roleFile = code => path.join(ROLE_DIR, code + '.json');
+const roleSpace = code => readJSON(roleFile(code), null);
+const roleOf = code => { if (!code) return ROOT_ROLE; const s = roleSpace(code); return s ? normRole(s) : emptyRole(); };
+
+/* role presets + source tags */
+const slug = s => String(s || '').normalize('NFC').replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+const PRESET_RE = /^[\p{L}\p{N}-]{1,40}_[\p{L}\p{N}-]{1,40}$/u;
+const presetFile = id => path.join(PRESET_DIR, id + '.json');
+const readPreset = id => (typeof id === 'string' && PRESET_RE.test(id)) ? readJSON(presetFile(id), null) : null;
+const listPresets = () => fs.readdirSync(PRESET_DIR).filter(n => n.endsWith('.json'))
+  .map(n => readJSON(path.join(PRESET_DIR, n), null)).filter(Boolean).sort((a, b) => a.id < b.id ? -1 : 1);
+function tagOf(id) {
+  if (typeof id !== 'string') return null;
+  if (id.startsWith('cap:')) return CAPS.indexOf(id.slice(4)) >= 0 ? { caps: [id.slice(4)], scope: [] } : null;
+  if (id.startsWith('canvas:')) {
+    const k = id.slice(7);
+    return k === ALL || (ID_RE.test(k) && fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json'))) ? { caps: [], scope: [k] } : null;
+  }
+  const p = readPreset(id);
+  return p && normRole(p);
+}
+/** Source role tags an actor can pick from (canvas tags only for canvases in its own scope). */
+function sourceTags(a) {
+  const tags = CAPS.map(c => ({ id: 'cap:' + c, kind: 'capability', caps: [c], scope: [] }));
+  tags.push({ id: 'canvas:' + ALL, kind: 'canvas', caps: [], scope: [ALL] });
+  const seen = new Set();
+  for (const c of listCanvases()) {
+    const k = canvasKey(c.id);
+    if (!seen.has(k) && inScope(a.scope, k)) { seen.add(k); tags.push({ id: 'canvas:' + k, kind: 'canvas', caps: [], scope: [k] }); }
+  }
+  for (const p of listPresets()) tags.push(Object.assign({ id: p.id, kind: 'preset', creator: p.creator }, normRole(p)));
+  return tags;
+}
+/**
+ * body: { commits: [[tagId, ...], ...], override: { add: {caps, scope}, remove: {caps, scope} } }
+ * -> { draft (before masking), role (masked by the builder), dropped (what the masking removed) }
+ */
+function buildRole(a, body) {
+  let r = emptyRole();
+  for (const commit of Array.isArray(body.commits) ? body.commits : []) {
+    for (const id of Array.isArray(commit) ? commit : [commit]) {
+      const t = tagOf(id);
+      if (!t) throw new SBError('no such role tag: ' + id, 'not-found');
+      r = mergeRole(r, t); // add only: a commit never takes anything away
+    }
+  }
+  const o = body.override || {}, rm = o.remove || {};
+  r = mergeRole(r, normRole(o.add));
+  const rmCaps = Array.isArray(rm.caps) ? rm.caps : [], rmScope = (Array.isArray(rm.scope) ? rm.scope : []).map(canvasKey);
+  const draft = { caps: r.caps.filter(c => rmCaps.indexOf(c) < 0), scope: r.scope.filter(s => rmScope.indexOf(s) < 0) };
+  const role = maskRole(draft, roleOf(a.inst));
+  return { draft, role, dropped: { caps: draft.caps.filter(c => role.caps.indexOf(c) < 0), scope: draft.scope.filter(s => role.scope.indexOf(s) < 0) } };
+}
+
+/* hierarchy */
+const parentOf = code => (instances[code] && instances[code].parent) || null;
+const isDirectParent = (who, code) => !!instances[code] && (!who || parentOf(code) === who); // root parents everyone
+const childrenOf = who => Object.keys(instances).filter(c => isDirectParent(who, c));
+function isAncestor(who, code) {
+  for (let p = parentOf(code), n = 0; p && n < 10000; p = parentOf(p), n++) if (p === who) return true;
+  return false;
+}
+function needSession() { if (!sessionOn()) throw new SBError('session mode is off', 'forbidden'); }
+function needParent(a, code, what) {
+  if (!instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  if (!isDirectParent(a.inst, code)) throw new SBError(`only a direct parent of ${code} can ${what}`, 'forbidden');
+}
+function needCanvas(a, id) {
+  if (!inScope(a.scope, id)) throw new SBError(`canvas ${id} is outside the scope of instance ${a.inst}`, 'forbidden');
+  return a;
+}
+function assignRole(a, code, presetId) {
+  needParent(a, code, 'assign its role');
+  if (presetId == null || presetId === '') return unlinkQuiet(roleFile(code));
+  const p = readPreset(presetId);
+  if (!p) throw new SBError('no such role: ' + presetId, 'not-found');
+  const role = maskRole(normRole(p), roleOf(a.inst));
+  writeAtomic(roleFile(code), JSON.stringify(Object.assign({ preset: p.id }, role, { by: a.inst || 'root', at: Date.now() })));
+}
+/** A scoped instance that creates a canvas gets it in its own scope and in its ancestors' (role spaces only). */
+function grantCanvas(code, id) {
+  for (let c = code, n = 0; c && n < 10000; c = parentOf(c), n++) {
+    const s = roleSpace(c);
+    if (s && !inScope(normRole(s).scope, id)) { s.scope = normRole({ scope: s.scope.concat([canvasKey(id)]) }).scope; writeAtomic(roleFile(c), JSON.stringify(s)); }
+  }
+}
+/** A deleted canvas leaves every role space and preset scope. */
+function revokeCanvas(id) {
+  const k = canvasKey(id);
+  for (const dir of [ROLE_DIR, PRESET_DIR]) for (const n of fs.readdirSync(dir).filter(n => n.endsWith('.json'))) {
+    const f = path.join(dir, n), r = readJSON(f, null);
+    if (r && Array.isArray(r.scope) && r.scope.indexOf(k) >= 0) { r.scope = r.scope.filter(s => s !== k); writeAtomic(f, JSON.stringify(r)); }
+  }
+}
+let front =readJSON(FRONT_FILE, null) || { seq: 0, canvasId: null };
 const sseClients = new Set();
 function broadcast(type, data) {
   const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -557,12 +697,18 @@ function termPage(code) {
 }
 const html = (res, code, body) => send(res, code, body, 'text/html; charset=utf-8');
 function endInstance(code) {
-  delete instances[code]; saveInstances();
+  delete instances[code];
+  for (const c in instances) if (instances[c].parent === code) instances[c].parent = null; // orphans fall back to the root
+  saveInstances();
   setPassword(code, null); // drops the cred file and its sessions
+  unlinkQuiet(roleFile(code)); // role space is released with the instance
+  fs.rmSync(path.join(SNIP_DIR, code), { recursive: true, force: true }); // so is its snippet store
   broadcast('instances', { ended: code });
 }
 route('GET', /^\/$/, (req, res) => mayEnter(req, null) ? serveFile(res, padFile(), 'text/html; charset=utf-8') : html(res, 401, loginPage(null)));
 route('GET', /^\/inst\/?$/, (req, res) => {
+  // session mode: creating is a root action here (a page request names no other instance)
+  if (sessionOn() && !mayEnter(req, null)) return html(res, 401, loginPage(null, 'session mode: creating an instance here needs the root password.'));
   const code = createInstance();
   res.writeHead(302, { Location: '/' + code, 'Cache-Control': 'no-store' }); res.end();
 });
@@ -574,7 +720,9 @@ route('GET', /^\/([a-z]+\d{4})\/?$/, (req, res, m) => {
 route('GET', /^\/([a-z]+\d{4})\/term\/?$/, (req, res, m) => {
   const code = m[1];
   if (!instances[code]) return html(res, 404, instancePage(`instance ${code} does not exist or has already ended.`, code));
-  if (hasPassword(code)) return html(res, 401, termPage(code)); // ending a protected instance needs its password
+  if (sessionOn()) { // only a direct parent with sys/destructive ends an instance; a page request acts as the root
+    if (!mayEnter(req, null)) return html(res, 403, instancePage(`session mode: only a direct parent of ${code} holding sys/destructive can end it.`));
+  } else if (hasPassword(code)) return html(res, 401, termPage(code)); // ending a protected instance needs its password
   endInstance(code);
   // the page also drops the ended instance's pad state (config + stash) from this browser
   html(res, 200, instancePage(`instance ${code} ended.`, code));
@@ -591,15 +739,37 @@ route('POST', /^\/api\/login$/, async (req, res) => {
 });
 route('GET', /^\/api\/whoami$/, (req, res) => {
   const a = actorOf(req, null);
-  send(res, 200, Object.assign({ caps: a.caps.slice(), allCaps: CAPS, instanceCaps: settings.instanceCaps, rootProtected: hasPassword('root') },
-    a.inst ? instInfo(a.inst) : { code: null, protected: hasPassword('root') }));
+  send(res, 200, Object.assign({ allCaps: CAPS, instanceCaps: settings.instanceCaps, rootProtected: hasPassword('root') },
+    a.inst ? instInfo(a.inst) : { code: null, protected: hasPassword('root'), parent: null, role: null },
+    { caps: a.caps.slice(), scope: a.scope.slice(), sessionMode: sessionOn(), children: sessionOn() ? childrenOf(a.inst) : [] }));
 });
-route('GET', /^\/api\/instances$/, (req, res) => { actorOf(req, null); send(res, 200, Object.keys(instances).map(instInfo)); });
+/** Session mode: full details only for the caller and its direct children; the rest is code / name / parent. */
+const listInfo = a => code => !sessionOn() || code === a.inst || isDirectParent(a.inst, code) ? instInfo(code)
+  : { code, name: instances[code].name, parent: parentOf(code) };
+route('GET', /^\/api\/instances$/, (req, res) => { const a = actorOf(req, null); send(res, 200, Object.keys(instances).map(listInfo(a))); });
+/** create an instance: body { parent?, role?, name? }. Session mode: an instance needs sys/destructive and creates its own child. */
+route('POST', /^\/api\/instances$/, async (req, res) => {
+  const b = await readJSONBody(req), a = actorOf(req, b);
+  let parent = null;
+  if (sessionOn()) {
+    if (a.inst) {
+      need(a, 'sys/destructive');
+      if (b.parent && b.parent !== a.inst) throw new SBError('an instance can only create its own direct children', 'forbidden');
+      parent = a.inst;
+    } else if (b.parent) {
+      if (!instances[b.parent]) throw new SBError('no such instance: ' + b.parent, 'gone');
+      parent = b.parent;
+    }
+  } else needRoot(a, 'create instances through the API (use /inst)');
+  const code = createInstance(parent);
+  if (typeof b.name === 'string') { instances[code].name = b.name.trim().slice(0, 40); saveInstances(); }
+  if (b.role && sessionOn()) assignRole(a, code, b.role);
+  send(res, 201, instInfo(code));
+});
 route('GET', /^\/api\/instances\/([^/]+)$/, (req, res, m) => {
   const code = m[1];
   if (!INST_RE.test(code) || !instances[code]) throw new SBError('no such instance: ' + code, 'gone');
-  actorOf(req, null);
-  send(res, 200, instInfo(code));
+  send(res, 200, listInfo(actorOf(req, null))(code));
 });
 /** rename (the instance itself or root) */
 route('POST', /^\/api\/instances\/([a-z]+\d{4})$/, async (req, res, m) => {
@@ -637,6 +807,13 @@ route('POST', /^\/api\/instances\/([a-z]+\d{4}|root)\/password$/, async (req, re
 route('POST', /^\/api\/instances\/([a-z]+\d{4})\/term$/, async (req, res, m) => {
   const code = m[1], b = await readJSONBody(req);
   if (!instances[code]) throw new SBError('no such instance: ' + code, 'gone');
+  if (sessionOn()) { // session mode: a direct parent holding sys/destructive, nobody else (passwords do not count)
+    const a = actorOf(req, null);
+    needParent(a, code, 'end it');
+    need(a, 'sys/destructive');
+    endInstance(code);
+    return send(res, 200, { ok: true, ended: code });
+  }
   let ok = !hasPassword(code) || (typeof b.password === 'string' && checkPassword(code, b.password));
   if (!ok && b.force === true) { // force: only for a caller holding sys/destructive (the term page never forces)
     let a = null; try { a = actorOf(req, null); } catch (e) { /* not a usable caller */ }
@@ -645,6 +822,49 @@ route('POST', /^\/api\/instances\/([a-z]+\d{4})\/term$/, async (req, res, m) => 
   if (!ok) { await new Promise(r => setTimeout(r, 400)); throw new SBError('wrong password (forcing it needs sys/destructive)', 'auth'); }
   endInstance(code);
   send(res, 200, { ok: true, ended: code });
+});
+/** session mode: assign a role preset (masked by the assigner's role) or clear it. body { role: presetId | null } */
+route('POST', /^\/api\/instances\/([a-z]+\d{4})\/role$/, async (req, res, m) => {
+  const b = await readJSONBody(req); needSession();
+  assignRole(actorOf(req, null), m[1], b.role);
+  send(res, 200, instInfo(m[1]));
+});
+/** session mode: delegate a direct child to another effective parent. body { parent: code | null (the root alone) } */
+route('POST', /^\/api\/instances\/([a-z]+\d{4})\/parent$/, async (req, res, m) => {
+  const code = m[1], b = await readJSONBody(req); needSession();
+  needParent(actorOf(req, null), code, 'delegate it');
+  const to = b.parent || null;
+  if (to && !instances[to]) throw new SBError('no such instance: ' + to, 'gone');
+  if (to === code || (to && isAncestor(code, to))) throw new SBError('an instance cannot be placed under itself or its own descendant');
+  instances[code].parent = to; saveInstances();
+  send(res, 200, instInfo(code));
+});
+route('GET', /^\/api\/roles$/, (req, res) => { needSession(); send(res, 200, sourceTags(actorOf(req, null))); });
+route('POST', /^\/api\/roles\/preview$/, async (req, res) => {
+  const b = await readJSONBody(req); needSession();
+  send(res, 200, buildRole(actorOf(req, b), b));
+});
+/** build + save a role preset: body { name, commits, override } -> data/cred/role/presets/<builder name>_<name>.json */
+route('POST', /^\/api\/roles$/, async (req, res) => {
+  const b = await readJSONBody(req); needSession();
+  const a = actorOf(req, b), name = slug(b.name);
+  if (!name) throw new SBError('role name needed (letters, digits, -)');
+  const creator = a.inst || 'root', id = slug(a.inst ? instances[a.inst].name || a.inst : 'root') + '_' + name;
+  const old = readPreset(id);
+  if (old && old.creator !== creator && a.inst) throw new SBError(`role ${id} belongs to ${old.creator}`, 'conflict');
+  const built = buildRole(a, b);
+  const preset = Object.assign({ id, name, creator }, built.role, { created: Date.now() });
+  writeAtomic(presetFile(id), JSON.stringify(preset));
+  send(res, 201, Object.assign({ dropped: built.dropped }, preset));
+});
+/** delete a preset (its creator or the root). Roles already assigned from it stay as they are. */
+route('DELETE', /^\/api\/roles\/([^/]+)$/, (req, res, m) => {
+  needSession();
+  const a = actorOf(req, null), id = decodeURIComponent(m[1]), p = readPreset(id);
+  if (!p) throw new SBError('no such role: ' + id, 'not-found');
+  if (a.inst && p.creator !== a.inst) throw new SBError('only its creator or the root can delete ' + id, 'forbidden');
+  unlinkQuiet(presetFile(id));
+  send(res, 200, { ok: true });
 });
 route('GET', /^\/display\/?$/, (req, res) => serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8'));
 route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
@@ -655,6 +875,7 @@ route('POST', /^\/api\/settings$/, async (req, res) => {
   const b = await readJSONBody(req);
   needRoot(actorOf(req, null), 'change server settings');
   if (typeof b.autoFlip === 'boolean') settings.autoFlip = b.autoFlip;
+  if (typeof b.sessionMode === 'boolean') settings.sessionMode = b.sessionMode;
   if (Array.isArray(b.instanceCaps)) {
     if (b.instanceCaps.some(c => CAPS.indexOf(c) < 0)) throw new SBError('instanceCaps must be a subset of ' + CAPS.join(', '));
     settings.instanceCaps = CAPS.filter(c => b.instanceCaps.indexOf(c) >= 0);
@@ -664,25 +885,31 @@ route('POST', /^\/api\/settings$/, async (req, res) => {
   send(res, 200, settings);
 });
 
-route('GET', /^\/api\/canvases$/, (req, res) => { need(actorOf(req, null), 'sync/read'); send(res, 200, listCanvases()); });
+route('GET', /^\/api\/canvases$/, (req, res) => {
+  const a = need(actorOf(req, null), 'sync/read');
+  send(res, 200, listCanvases().filter(c => inScope(a.scope, c.id)));
+});
 route('POST', /^\/api\/canvases$/, async (req, res) => {
   const b = await readJSONBody(req);
-  need(actorOf(req, b), 'sys/canvas');
+  const a = need(actorOf(req, b), 'sys/canvas');
   const id = b.id || ('c' + new Date().toISOString().replace(/\D/g, '').slice(2, 14));
-  send(res, 201, modelPayload(createCanvas(id, b.width, b.height)));
+  const c = createCanvas(id, b.width, b.height);
+  if (sessionOn() && a.inst) grantCanvas(a.inst, c.id);
+  send(res, 201, modelPayload(c));
 });
-route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => { need(actorOf(req, null), 'sync/read'); send(res, 200, modelPayload(getCanvas(decodeURIComponent(m[1])))); });
+const canvasFor = (a, m) => { const id = decodeURIComponent(m[1]); needCanvas(a, id); return getCanvas(id); };
+route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => send(res, 200, modelPayload(canvasFor(need(actorOf(req, null), 'sync/read'), m))));
 route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
-  need(actorOf(req, null), 'sys/destructive');
-  const c = getCanvas(decodeURIComponent(m[1]));
+  const c = canvasFor(need(actorOf(req, null), 'sys/destructive'), m);
   canvases.delete(c.id);
   fs.rmSync(c.dir, { recursive: true, force: true });
+  if (!listCanvases().some(x => canvasKey(x.id) === canvasKey(c.id))) revokeCanvas(c.id);
   if (front.canvasId === c.id) { front = { seq: (front.seq || 0) + 1, canvasId: null }; writeAtomic(FRONT_FILE, JSON.stringify(front)); broadcast('flip', { seq: front.seq }); }
   send(res, 200, { ok: true });
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
   const b = await readJSONBody(req);
-  const a = actorOf(req, b), c0 = getCanvas(decodeURIComponent(m[1]));
+  const a = actorOf(req, b), c0 = canvasFor(a, m);
   need(a, ...commitCaps(c0.model, b));
   const c = commit(c0, Object.assign({}, b, { instance: a.inst }));
   send(res, 200, modelPayload(c));
@@ -690,17 +917,15 @@ route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
 route('POST', /^\/api\/canvases\/([^/]+)\/resize$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const a = need(actorOf(req, b), 'sync/write', 'sys/canvas');
-  send(res, 200, modelPayload(resizeCanvas(getCanvas(decodeURIComponent(m[1])), Object.assign({}, b, { instance: a.inst }))));
+  send(res, 200, modelPayload(resizeCanvas(canvasFor(a, m), Object.assign({}, b, { instance: a.inst }))));
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/gc$/, (req, res, m) => {
-  need(actorOf(req, null), 'sync/write');
-  const c = getCanvas(decodeURIComponent(m[1]));
+  const c = canvasFor(need(actorOf(req, null), 'sync/write'), m);
   send(res, 200, { removed: c.gc() });
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/migrate$/, (req, res, m) => {
   // manual "continue on a new canvas" from the latest state
-  need(actorOf(req, null), 'sys/canvas');
-  const c = getCanvas(decodeURIComponent(m[1]));
+  const c = canvasFor(need(actorOf(req, null), 'sys/canvas'), m);
   send(res, 200, modelPayload(c.migrate(c.model.cursor)));
 });
 /**
@@ -708,8 +933,7 @@ route('POST', /^\/api\/canvases\/([^/]+)\/migrate$/, (req, res, m) => {
  *   ?cursor=N (default: current)  &max=1568 (longest edge, px)  &grid=100 (canvas px, 0 = off)  &boxes=1 (numbered segment boxes)
  */
 route('GET', /^\/api\/canvases\/([^/]+)\/render\.png$/, (req, res, m) => {
-  need(actorOf(req, null), 'sync/read');
-  const c = getCanvas(decodeURIComponent(m[1])), mm = c.model;
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), mm = c.model;
   const q = new URL(req.url, 'http://x').searchParams;
   const cursor = q.has('cursor') ? Math.max(0, Math.min(mm.length, parseInt(q.get('cursor'), 10) || 0)) : mm.cursor;
   const state = mm.stateAt(cursor);
@@ -752,45 +976,90 @@ route('GET', /^\/api\/events$/, (req, res) => {
   req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
 });
 
-route('GET', /^\/api\/snippets$/, (req, res) => {
-  need(actorOf(req, null), 'sync/read');
-  const list = fs.readdirSync(SNIP_DIR).filter(n => n.endsWith('.bin')).map(n => {
-    const b = fs.readFileSync(path.join(SNIP_DIR, n));
+/* ---------------- snippets ----------------
+ * Normal mode: one store, data/snippets/. Session mode: every instance has data/snippets/<code|root>/ and sees its own
+ * store and its direct children's; data/snippets/ itself is the public store (shared with normal mode), filled by
+ * publishing an instance snippet together with a comment (<name>.json next to <name>.bin).
+ * Stores are named by ?store= (GET / DELETE) or "store" (POST body): an instance code, "root" or "public".
+ */
+const PUBLIC = 'public';
+const ownStore = a => a.inst || 'root';
+const storeDir = st => st === PUBLIC ? SNIP_DIR : path.join(SNIP_DIR, st);
+const visibleStores = a => sessionOn() ? [ownStore(a)].concat(childrenOf(a.inst), [PUBLIC]) : [PUBLIC];
+function storeFor(a, st) {
+  st = st || (sessionOn() ? ownStore(a) : PUBLIC);
+  if (visibleStores(a).indexOf(st) < 0) throw new SBError(`snippet store ${st} is not visible to this instance`, 'forbidden');
+  return st;
+}
+const snipName = m => { const name = decodeURIComponent(m[1]); if (!SNIP_RE.test(name)) throw new SBError('bad snippet name', 'not-found'); return name; };
+function listStore(st) {
+  const dir = storeDir(st);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(n => n.endsWith('.bin')).map(n => {
+    const b = fs.readFileSync(path.join(dir, n));
     const hd = core.blobHeader(new Uint8Array(b.buffer, b.byteOffset, b.length));
-    return { name: n.slice(0, -4), w: hd.w, h: hd.h };
+    const item = { name: n.slice(0, -4), w: hd.w, h: hd.h, store: st };
+    const meta = st === PUBLIC ? readJSON(path.join(dir, n.slice(0, -4) + '.json'), null) : null;
+    return meta ? Object.assign(item, { comment: meta.comment || '', by: meta.by || null }) : item;
   });
-  send(res, 200, list);
+}
+const query = req => new URL(req.url, 'http://x').searchParams;
+route('GET', /^\/api\/snippets$/, (req, res) => {
+  const a = need(actorOf(req, null), 'sync/read');
+  send(res, 200, [].concat(...visibleStores(a).map(listStore)));
 });
 route('GET', /^\/api\/snippets\/([^/]+)$/, (req, res, m) => {
-  const name = decodeURIComponent(m[1]);
-  if (!SNIP_RE.test(name)) throw new SBError('bad snippet name', 'not-found');
-  need(actorOf(req, null), 'sync/read');
-  const f = path.join(SNIP_DIR, name + '.bin');
+  const name = snipName(m), a = need(actorOf(req, null), 'sync/read');
+  const f = path.join(storeDir(storeFor(a, query(req).get('store'))), name + '.bin');
   if (!fs.existsSync(f)) throw new SBError('no such snippet', 'not-found');
   send(res, 200, fs.readFileSync(f));
 });
+/** save into the caller's own store (session mode) or the single store (normal mode) */
 route('POST', /^\/api\/snippets\/([^/]+)$/, async (req, res, m) => {
-  const name = decodeURIComponent(m[1]);
-  if (!SNIP_RE.test(name)) throw new SBError('bad snippet name');
-  const b = await readJSONBody(req);
-  need(actorOf(req, b), 'sync/write');
+  const name = snipName(m), b = await readJSONBody(req);
+  const a = need(actorOf(req, b), 'sync/write');
+  const st = storeFor(a, b.store);
+  if (sessionOn() && st !== ownStore(a)) throw new SBError(st === PUBLIC ? 'public snippets are made by publishing an instance snippet' : 'an instance saves only into its own snippet store', 'forbidden');
   let bytes;
   if (b.b64) { bytes = core.b64decode(b.b64); core.blobHeader(bytes); }
   else if (b.canvasId && b.seg) {
+    needCanvas(a, b.canvasId);
     const c = getCanvas(b.canvasId);
     const g = c.model.current().segs[b.seg];
     if (!g) throw new SBError('segment not found in committed state: ' + b.seg);
     c.ensureSource(g.src);
     bytes = fs.readFileSync(c.srcFile(g.src));
   } else throw new SBError('need b64 or canvasId+seg');
-  writeAtomic(path.join(SNIP_DIR, name + '.bin'), bytes);
-  send(res, 201, { ok: true, name });
+  fs.mkdirSync(storeDir(st), { recursive: true });
+  writeAtomic(path.join(storeDir(st), name + '.bin'), bytes);
+  send(res, 201, { ok: true, name, store: st });
 });
+/** session mode: publish a snippet of the caller's store or a direct child's. body { store?, comment?, as? } */
+route('POST', /^\/api\/snippets\/([^/]+)\/publish$/, async (req, res, m) => {
+  const name = snipName(m), b = await readJSONBody(req); needSession();
+  const a = need(actorOf(req, b), 'sync/write');
+  const st = storeFor(a, b.store);
+  if (st === PUBLIC) throw new SBError('that snippet is public already');
+  const as = b.as == null || b.as === '' ? name : String(b.as);
+  if (!SNIP_RE.test(as)) throw new SBError('bad public snippet name');
+  const src = path.join(storeDir(st), name + '.bin');
+  if (!fs.existsSync(src)) throw new SBError('no such snippet', 'not-found');
+  const old = readJSON(path.join(SNIP_DIR, as + '.json'), null), by = ownStore(a);
+  if (fs.existsSync(path.join(SNIP_DIR, as + '.bin')) && a.inst && (!old || old.by !== by)) throw new SBError(`public snippet ${as} exists (published by ${old ? old.by : 'normal mode'})`, 'conflict');
+  writeAtomic(path.join(SNIP_DIR, as + '.bin'), fs.readFileSync(src));
+  writeAtomic(path.join(SNIP_DIR, as + '.json'), JSON.stringify({ comment: String(b.comment || '').slice(0, 500), by, from: st, at: Date.now() }));
+  send(res, 201, { ok: true, name: as, store: PUBLIC });
+});
+/** delete: normal mode any (sync/write); session mode the own store, or a public snippet the caller published (root: any) */
 route('DELETE', /^\/api\/snippets\/([^/]+)$/, (req, res, m) => {
-  const name = decodeURIComponent(m[1]);
-  if (!SNIP_RE.test(name)) throw new SBError('bad snippet name');
-  need(actorOf(req, null), 'sync/write');
-  unlinkQuiet(path.join(SNIP_DIR, name + '.bin'));
+  const name = snipName(m), a = need(actorOf(req, null), 'sync/write');
+  const st = storeFor(a, query(req).get('store'));
+  if (sessionOn() && st !== ownStore(a)) {
+    const meta = readJSON(path.join(SNIP_DIR, name + '.json'), null);
+    if (st !== PUBLIC || (a.inst && (!meta || meta.by !== a.inst))) throw new SBError('this snippet is not yours to delete', 'forbidden');
+  }
+  unlinkQuiet(path.join(storeDir(st), name + '.bin'));
+  if (st === PUBLIC) unlinkQuiet(path.join(SNIP_DIR, name + '.json'));
   send(res, 200, { ok: true });
 });
 

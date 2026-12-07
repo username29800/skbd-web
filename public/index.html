@@ -1080,6 +1080,7 @@
       const list = await api('GET', '/api/canvases');
       S.online = true;
       const live = list.filter(c => !c.migratedTo);
+      if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? 'no canvas in this instance\'s role scope' : 'no canvas, and this instance lacks sys/canvas');
       let id = live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
       // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
@@ -1576,6 +1577,7 @@
   }
   async function snippetMenu() {
     const list = await api('GET', '/api/snippets');
+    if (sess()) return openMenu(sessionSnippetMenu(list));
     openMenu(() => ({
       title: 'load snippet', layout: 'wide', items: [it('◀  back', back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})`, () => enqueue(async () => {
         S.snippet = { name: s.name, bytes: await apiBin(`/api/snippets/${encodeURIComponent(s.name)}`) };
@@ -1583,6 +1585,30 @@
       })))).concat(list.length ? [] : [it('no snippets yet', null, { info: true })]),
     }));
   }
+  /** Session mode: own store, direct children's stores and the public one; publish / delete per snippet. */
+  const sessionSnippetMenu = list => () => {
+    const me = INST || 'root', where = s => s.store === me ? 'mine' : s.store === 'public' ? 'public' + (s.comment ? ' — ' + s.comment : '') : s.store;
+    const use = s => enqueue(async () => {
+      S.snippet = { name: s.name, bytes: await apiBin(`/api/snippets/${encodeURIComponent(s.name)}?store=${encodeURIComponent(s.store)}`) };
+      setTool('snippet');
+    });
+    return {
+      title: 'snippets · mine, my children\'s, public', layout: 'wide', items: [it('◀  back', back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})   ${where(s)}`, () => openMenu(() => ({
+        title: `snippet ${s.name} · ${where(s)}`, layout: 'wide', items: [
+          it('◀  back', back),
+          it('use  (tap the top-left on the canvas)', () => { S.menu.length = 0; use(s); }),
+          s.store !== 'public' && it('publish ▸  (with a comment)', () => openKeyboard('comment for the public snippet', '', comment => enqueue(async () => {
+            const r = await api('POST', `/api/snippets/${encodeURIComponent(s.name)}/publish`, { store: s.store, comment });
+            list.push({ name: r.name, w: s.w, h: s.h, store: 'public', comment, by: me }); toast(`published ${r.name}`);
+          }))),
+          (s.store === me || (s.store === 'public' && (isRoot || s.by === me))) && it('delete', () => enqueue(async () => {
+            await api('DELETE', `/api/snippets/${encodeURIComponent(s.name)}?store=${encodeURIComponent(s.store)}`);
+            list.splice(list.indexOf(s), 1); toast(`deleted ${s.name}`); back();
+          })),
+        ].filter(Boolean),
+      }))))).concat(list.length ? [] : [it('no snippets yet', null, { info: true })]),
+    };
+  };
   function calcEval() {
     const c = S.calc;
     try { const v = Calc.evaluate(Calc.parse(c.expr || '0'), { angle: c.angle, vars: { ans: parseFloat(c.result) || 0 } }); c.result = Calc.fmt(v); }
@@ -1802,17 +1828,25 @@
     title: 'instance', layout: 'wide', items: [
       it('◀  back', back),
       it(isRoot ? 'root instance — flips reach the display, holds every capability' : `instance ${instLabel()} — flips stay on this pad`, null, { info: true }),
-      !isRoot && S.me && it(`capabilities:  ${capsLabel(S.me.caps)}`, null, { info: true }),
+      !isRoot && S.me && !sess() && it(`capabilities:  ${capsLabel(S.me.caps)}`, null, { info: true }),
+      !isRoot && sess() && it(`role:  ${roleLabel(S.me.role)}`, null, { info: true }),
+      !isRoot && sess() && it(`effective parent:  ${S.me.parent || 'none (root only)'}`, null, { info: true }),
+      isRoot && S.me && it(`session mode:  ${sess() ? 'on — roles, hierarchy, per-instance snippets' : 'off'}`, () => enqueue(async () => {
+        await api('POST', '/api/settings', { sessionMode: !sess() });
+        S.me = await api('GET', '/api/whoami'); toast(`session mode ${sess() ? 'on' : 'off'}`);
+      }), { active: sess() }),
+      sess() && it('roles ▸', () => enqueue(async () => openMenu(rolesMenu(await api('GET', '/api/roles'))))),
       !isRoot && it('rename ▸', () => openKeyboard('instance name', S.instName, v => enqueue(async () => {
         S.instName = (await api('POST', `/api/instances/${INST}`, { name: v || '' })).name;
       }))),
       it(`password ▸   (${S.me && S.me.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(INST || 'root', isRoot ? 'root instance' : 'this instance', () => S.me && S.me.protected, v => { if (S.me) S.me.protected = v; }))),
-      it('new instance  (opens it here)', () => leavePad('/inst')),
+      (isRoot || !sess()) && it('new instance  (opens it here)', () => leavePad('/inst')),
+      !isRoot && sess() && can('sys/destructive') && it(`new child instance of ${INST} ▸`, newChild),
       it('instances ▸', () => enqueue(async () => openMenu(instanceList(await api('GET', '/api/instances'))))),
-      isRoot && S.me && it('new-instance capabilities ▸', () => openMenu(capsMenu('new instances start with', () => S.me.instanceCaps, async caps => {
+      isRoot && S.me && !sess() && it('new-instance capabilities ▸', () => openMenu(capsMenu('new instances start with', () => S.me.instanceCaps, async caps => {
         S.me.instanceCaps = (await api('POST', '/api/settings', { instanceCaps: caps })).instanceCaps;
       }))),
-      !isRoot && it('end this instance ▸', () => openMenu(() => ({
+      !isRoot && !sess() && it('end this instance ▸', () => openMenu(() => ({
         title: `end ${INST}? its settings and uncommitted changes are dropped`, layout: 'square', items: [
           it('✕\nkeep', back),
           it('⏻\nend', () => {
@@ -1831,6 +1865,8 @@
   const instanceList = list => () => ({
     title: 'instances', layout: 'wide', items: [it('◀  back', back), it('root', () => leavePad('/'), { active: isRoot })].concat(list.map(i => {
       const label = `${i.code}${i.name ? '   ' + i.name : ''}${i.protected ? '   🔒' : ''}`;
+      if (sess()) return isMyChild(i) ? it(label + ' ▸', () => openMenu(sessionChildMenu(i, list)))
+        : it(label + (i.parent ? `   (under ${i.parent})` : ''), () => leavePad('/' + i.code), { active: i.code === INST });
       if (!isRoot) return it(label, () => leavePad('/' + i.code), { active: i.code === INST });
       return it(label + ' ▸', () => openMenu(() => ({
         title: `instance ${i.code}`, layout: 'wide', items: [
@@ -1878,6 +1914,132 @@
       })),
     ].filter(Boolean),
   });
+  /* ---------------- session mode (skbd-session) ----------------
+   * Roles (capabilities + canvas scope) replace capabilities; instances form a tree (the root + one effective parent);
+   * snippets live in per-instance stores plus a public one. The server enforces all of it; these menus drive it. */
+  const sess = () => !!(S.me && S.me.sessionMode);
+  const scopeLabel = s => !s || !s.length ? 'no canvases' : s.indexOf('*') >= 0 ? 'all canvases' : s.join(', ');
+  const roleLabel = r => r ? `${r.preset ? r.preset + ' · ' : ''}${capsLabel(r.caps)} · ${scopeLabel(r.scope)}` : 'no role (nothing allowed)';
+  const isMyChild = i => isRoot || i.parent === INST;
+  /** Descendants of code within a listing (for delegation targets: never under itself or below). */
+  function descendants(list, code) {
+    const out = new Set([code]);
+    for (let grew = true; grew;) { grew = false; for (const i of list) if (i.parent && out.has(i.parent) && !out.has(i.code)) { out.add(i.code); grew = true; } }
+    return out;
+  }
+  const sessionChildMenu = (i, list) => () => ({
+    title: `instance ${i.code}${i.name ? ' · ' + i.name : ''}`, layout: 'wide', items: [
+      it('◀  back', back),
+      it(`role:  ${roleLabel(i.role)}`, null, { info: true }),
+      it(`effective parent:  ${i.parent || 'none (root only)'}`, null, { info: true }),
+      it('open', () => leavePad('/' + i.code)),
+      it('assign role ▸', () => enqueue(async () => {
+        const presets = (await api('GET', '/api/roles')).filter(t => t.kind === 'preset');
+        openMenu(() => ({
+          title: `role for ${i.code} (masked by your own role)`, layout: 'wide', items: [it('◀  back', back),
+            it('no role', () => enqueue(async () => { Object.assign(i, await api('POST', `/api/instances/${i.code}/role`, { role: null })); back(); }), { active: !i.role })]
+            .concat(presets.map(p => it(`${p.id}   ${capsLabel(p.caps)} · ${scopeLabel(p.scope)}`, () => enqueue(async () => {
+              Object.assign(i, await api('POST', `/api/instances/${i.code}/role`, { role: p.id }));
+              toast(`${i.code}: ${roleLabel(i.role)}`); back();
+            }), { active: !!i.role && i.role.preset === p.id }))),
+        }));
+      })),
+      it('delegate to another parent ▸', () => {
+        const no = descendants(list, i.code);
+        openMenu(() => ({
+          title: `new effective parent of ${i.code}`, layout: 'wide', items: [it('◀  back', back),
+            it('none (root only)', () => enqueue(async () => { Object.assign(i, await api('POST', `/api/instances/${i.code}/parent`, { parent: null })); back(); }), { active: !i.parent })]
+            .concat(list.filter(x => !no.has(x.code)).map(x => it(`${x.code}${x.name ? '   ' + x.name : ''}`, () => enqueue(async () => {
+              Object.assign(i, await api('POST', `/api/instances/${i.code}/parent`, { parent: x.code }));
+              toast(`${i.code} now belongs to ${x.code}`); back(); back();
+            }), { active: i.parent === x.code }))),
+        }));
+      }),
+      isRoot && it(`password ▸   (${i.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(i.code, i.code, () => i.protected, v => { i.protected = v; }))),
+      can('sys/destructive') && it('end  (sys/destructive) ▸', () => openMenu(() => ({
+        title: `end ${i.code} now? its open pads stop`, layout: 'square', items: [
+          it('✕\nkeep', back),
+          it('⏻\nend', () => enqueue(async () => {
+            await api('POST', `/api/instances/${i.code}/term`, {});
+            toast(`ended ${i.code}`); list.splice(list.indexOf(i), 1); back(); back();
+          })),
+        ],
+      }))),
+    ].filter(Boolean),
+  });
+  function newChild() {
+    enqueue(async () => {
+      const i = await api('POST', '/api/instances', {});
+      toast(`created ${i.code} under ${INST || 'root'}`);
+      openMenu(sessionChildMenu(i, (await api('GET', '/api/instances'))));
+    });
+  }
+  /** Saved role presets; each can be deleted by its creator (or the root). */
+  const rolesMenu = tags => () => ({
+    title: 'roles', layout: 'wide', items: [
+      it('◀  back', back),
+      it('build a role ▸', () => openRoleBuilder()),
+    ].concat(tags.filter(t => t.kind === 'preset').map(p => it(`${p.id}   ${capsLabel(p.caps)} · ${scopeLabel(p.scope)}`, () => openMenu(() => ({
+      title: `role ${p.id}`, layout: 'wide', items: [
+        it('◀  back', back),
+        it(`${capsLabel(p.caps)} · ${scopeLabel(p.scope)} · made by ${p.creator}`, null, { info: true }),
+        (isRoot || p.creator === INST) && it('delete (assigned copies stay)', () => enqueue(async () => {
+          await api('DELETE', `/api/roles/${encodeURIComponent(p.id)}`);
+          tags.splice(tags.indexOf(p), 1); toast(`deleted ${p.id}`); back();
+        })),
+      ].filter(Boolean),
+    }))))),
+  });
+  /**
+   * Role builder: an empty temporary role space; pick one source tag at a time and commit it (merging only adds);
+   * then the override adds or removes anything; build masks the result by this instance's role and saves it.
+   */
+  function openRoleBuilder() {
+    enqueue(async () => {
+      const rb = { tags: await api('GET', '/api/roles'), commits: [], sel: null, add: { caps: [], scope: [] }, rm: { caps: [], scope: [] }, view: null };
+      const body = () => ({ commits: rb.commits, override: { add: rb.add, remove: rb.rm } });
+      const refresh = () => enqueue(async () => { rb.view = await api('POST', '/api/roles/preview', body()); });
+      const cycle = (kind, v) => { // none -> add -> remove -> none
+        const a = rb.add[kind], r = rb.rm[kind];
+        if (a.indexOf(v) >= 0) { a.splice(a.indexOf(v), 1); r.push(v); } else if (r.indexOf(v) >= 0) r.splice(r.indexOf(v), 1); else a.push(v);
+        refresh();
+      };
+      const mark = (kind, v) => rb.add[kind].indexOf(v) >= 0 ? '+ ' : rb.rm[kind].indexOf(v) >= 0 ? '− ' : '   ';
+      const overrideMenu = () => ({
+        title: 'override: tap = add (+) → remove (−) → none', layout: 'wide', items: [it('◀  back', back)]
+          .concat(S.me.allCaps.map(c => it(mark('caps', c) + c, () => cycle('caps', c))))
+          .concat(rb.tags.filter(t => t.kind === 'canvas').map(t => it(mark('scope', t.scope[0]) + 'canvas ' + (t.scope[0] === '*' ? '* (all)' : t.scope[0]), () => cycle('scope', t.scope[0])))),
+      });
+      const tagMenu = () => ({
+        title: 'pick one source role tag', layout: 'wide', items: [it('◀  back', back)].concat(rb.tags.map(t => it(
+          `${t.id}${t.kind === 'preset' ? '   ' + capsLabel(t.caps) + ' · ' + scopeLabel(t.scope) : ''}`,
+          () => { rb.sel = t.id; back(); }, { active: rb.sel === t.id }))),
+      });
+      const v = () => rb.view || { draft: { caps: [], scope: [] }, role: { caps: [], scope: [] }, dropped: { caps: [], scope: [] } };
+      openMenu(() => ({
+        title: 'build a role', layout: 'wide', items: [
+          it('◀  back', back),
+          it(`role space:  ${capsLabel(v().draft.caps)} · ${scopeLabel(v().draft.scope)}`, null, { info: true }),
+          it(`after masking:  ${capsLabel(v().role.caps)} · ${scopeLabel(v().role.scope)}`, null, { info: true }),
+          (v().dropped.caps.length || v().dropped.scope.length) && it(`masked out (you lack it):  ${v().dropped.caps.concat(v().dropped.scope).join(', ')}`, null, { info: true }),
+          it(`source tag:  ${rb.sel || 'none'} ▸`, () => openMenu(tagMenu)),
+          it(rb.sel ? `commit ${rb.sel}` : 'commit  (pick a tag first)', () => { if (!rb.sel) return; rb.commits.push([rb.sel]); rb.sel = null; refresh(); }),
+          it(`commits:  ${rb.commits.length ? rb.commits.map(c => c.join('+')).join(' → ') : 'none'}`, null, { info: true }),
+          it(`override ▸   (+${rb.add.caps.length + rb.add.scope.length} / −${rb.rm.caps.length + rb.rm.scope.length})`, () => openMenu(overrideMenu)),
+          it('reset', () => { rb.commits = []; rb.sel = null; rb.add = { caps: [], scope: [] }; rb.rm = { caps: [], scope: [] }; rb.view = null; }),
+          it('build + save ▸', () => openKeyboard('role name', '', name => {
+            if (!name) return;
+            enqueue(async () => {
+              const p = await api('POST', '/api/roles', Object.assign({ name }, body()));
+              const lost = p.dropped.caps.concat(p.dropped.scope);
+              toast(`saved role ${p.id}${lost.length ? ' (masked out: ' + lost.join(', ') + ')' : ''}`);
+              rb.tags = await api('GET', '/api/roles');
+            });
+          })),
+        ].filter(Boolean),
+      }));
+    });
+  }
   /** Navigates to another instance URL, committing first so nothing is left behind. */
   function leavePad(url) {
     enqueue(async () => { if (hasPending() && S.online && S.canvasId !== 'local') await commit(true); else if (hasPending()) stash(); location.href = url; });

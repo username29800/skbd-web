@@ -260,6 +260,84 @@ async function main() {
     assert.strictEqual(r.status, 200); assert.ok(!fs.existsSync(path.join(DATA, 'cred', 'root.json')));
     assert.strictEqual((await call('GET', '/api/canvases')).status, 200);
 
+    // ---- session mode (skbd-session) ----
+    const other = (await call('POST', '/api/canvases', { body: { id: 'other', width: 100, height: 100 } })).data.id;
+    assert.strictEqual((await call('POST', '/api/settings', { inst: await newInst(), body: { sessionMode: true } })).status, 403, 'only root switches modes');
+    assert.strictEqual((await call('POST', '/api/roles', { body: { name: 'x' } })).status, 403, 'roles need session mode');
+    assert.strictEqual((await call('POST', '/api/settings', { body: { sessionMode: true } })).data.sessionMode, true);
+    const P = (await call('POST', '/api/instances', { body: { name: 'lead' } })).data.code;
+    const K = (await call('POST', '/api/instances', { body: { parent: P } })).data.code;
+    assert.strictEqual((await call('GET', '/api/instances/' + K)).data.parent, P);
+    r = await call('GET', '/api/whoami', { inst: P });
+    assert.deepStrictEqual([r.data.caps, r.data.scope, r.data.sessionMode], [[], [], true], 'no role = nothing');
+    assert.strictEqual((await call('GET', '/api/canvases', { inst: P })).status, 403);
+    // build: commits merge add-only, the override adds / removes, root masks nothing
+    let tags = (await call('GET', '/api/roles')).data;
+    assert.ok(tags.some(t => t.id === 'cap:sync/read') && tags.some(t => t.id === 'canvas:t1'));
+    r = await call('POST', '/api/roles/preview', { body: { commits: [['cap:sync/read'], ['cap:sync/write', 'canvas:t1']], override: { add: { caps: ['sys/destructive', 'sys/segment'] }, remove: { caps: ['sync/write'] } } } });
+    assert.deepStrictEqual(r.data.role, { caps: ['sync/read', 'sys/segment', 'sys/destructive'], scope: ['t1'] });
+    r = await call('POST', '/api/roles', { body: { name: 'editor', commits: [['cap:sync/read', 'cap:sync/write', 'cap:sys/destructive', 'canvas:t1']] } });
+    assert.strictEqual(r.status, 201); assert.strictEqual(r.data.id, 'root_editor');
+    assert.ok(fs.existsSync(path.join(DATA, 'cred', 'role', 'presets', 'root_editor.json')));
+    // only a direct parent assigns: root -> P, P -> K; K cannot assign to P
+    assert.strictEqual((await call('POST', `/api/instances/${P}/role`, { inst: K, body: { role: 'root_editor' } })).status, 403);
+    r = await call('POST', `/api/instances/${P}/role`, { body: { role: 'root_editor' } });
+    assert.strictEqual(r.status, 200); assert.ok(fs.existsSync(path.join(DATA, 'cred', 'role', P + '.json')));
+    r = await call('GET', '/api/canvases', { inst: P });
+    assert.deepStrictEqual(r.data.map(c => c.id).sort(), ['t1', 't1~1'], 'scope filters the canvas list (t1~1 counts as t1)');
+    assert.strictEqual((await call('GET', '/api/canvases/' + other, { inst: P })).status, 403, 'outside the scope');
+    // P's own preset is masked by P's role: sys/canvas and canvas:* are dropped
+    r = await call('POST', '/api/roles', { inst: P, body: { name: 'helper', commits: [['cap:sync/read', 'cap:sys/canvas', 'canvas:*']] } });
+    assert.strictEqual(r.data.id, 'lead_helper');
+    assert.deepStrictEqual([r.data.caps, r.data.scope, r.data.dropped.caps], [['sync/read'], ['t1'], ['sys/canvas']]);
+    // assignment masks again: root_editor given by P stays within P's role
+    r = await call('POST', `/api/instances/${K}/role`, { inst: P, body: { role: 'lead_helper' } });
+    assert.deepStrictEqual([r.data.role.caps, r.data.role.scope, r.data.role.by], [['sync/read'], ['t1'], P]);
+    // sys/destructive: create / end direct children only
+    const K2 = (await call('POST', '/api/instances', { inst: P })).data.code;
+    assert.strictEqual((await call('GET', '/api/instances/' + K2)).data.parent, P);
+    assert.strictEqual((await call('POST', '/api/instances', { inst: K })).status, 403, 'K lacks sys/destructive');
+    assert.strictEqual((await call('POST', `/api/instances/${P}/term`, { inst: P })).status, 403, 'not its own parent');
+    assert.strictEqual((await call('POST', `/api/instances/${K2}/term`, { inst: K, body: { force: true } })).status, 403);
+    // visibility: K sees P only by name; P sees K in full
+    r = await call('GET', '/api/instances', { inst: K });
+    assert.ok(!('role' in r.data.find(i => i.code === P)) && 'role' in r.data.find(i => i.code === K));
+    // delegation: P hands K2 to K; cycles refused; root sees everything
+    assert.strictEqual((await call('POST', `/api/instances/${P}/parent`, { body: { parent: K } })).status, 400, 'no cycles');
+    assert.strictEqual((await call('POST', `/api/instances/${K2}/parent`, { inst: P, body: { parent: K } })).data.parent, K);
+    assert.strictEqual((await call('POST', `/api/instances/${K2}/parent`, { inst: P, body: { parent: P } })).status, 403, 'no longer P\'s child');
+    // snippets: own store, children's visible, publish with comment, public = normal-mode store
+    assert.strictEqual((await call('POST', '/api/snippets/kdot', { inst: K, body: { b64: blobB64(raster(2, 2, [1, 2, 3, 255])) } })).status, 403, 'K lacks sync/write');
+    r = await call('POST', '/api/snippets/pdot', { inst: P, body: { b64: blobB64(raster(2, 2, [1, 2, 3, 255])) } });
+    assert.deepStrictEqual([r.status, r.data.store], [201, P]);
+    assert.ok(fs.existsSync(path.join(DATA, 'snippets', P, 'pdot.bin')));
+    assert.ok(!(await call('GET', '/api/snippets', { inst: K })).data.some(s => s.name === 'pdot'), 'a child does not see its parent\'s store');
+    assert.ok((await call('GET', '/api/snippets')).data.some(s => s.name === 'pdot' && s.store === P), 'root sees every direct child');
+    assert.strictEqual((await call('POST', '/api/snippets/pdot', { inst: P, body: { store: 'public', b64: blobB64(raster(1, 1, [0, 0, 0, 255])) } })).status, 403);
+    r = await call('POST', '/api/snippets/pdot/publish', { inst: P, body: { comment: 'blue dot', as: 'dot' } });
+    assert.strictEqual(r.status, 201);
+    r = await call('GET', '/api/snippets', { inst: K });
+    assert.deepStrictEqual(r.data.filter(s => s.name === 'dot').map(s => [s.store, s.comment, s.by]), [['public', 'blue dot', P]]);
+    assert.strictEqual((await call('GET', '/api/snippets/dot?store=public', { inst: K })).status, 200);
+    assert.strictEqual((await call('GET', `/api/snippets/pdot?store=${P}`, { inst: K })).status, 403);
+    // end: K's role space and store go, its child falls back to the root
+    assert.strictEqual((await call('POST', `/api/instances/${K}/term`, { inst: P })).status, 200);
+    assert.ok(!fs.existsSync(path.join(DATA, 'cred', 'role', K + '.json')), 'role space released');
+    assert.strictEqual((await call('GET', '/api/instances/' + K2)).data.parent, null, 'orphan falls back to the root');
+    // a scoped instance that creates a canvas gets it in scope
+    r = await call('POST', `/api/instances/${P}/role`, { body: { role: 'root_editor' } });
+    await call('POST', '/api/roles', { body: { name: 'maker', commits: [['root_editor', 'cap:sys/canvas']] } });
+    await call('POST', `/api/instances/${P}/role`, { body: { role: 'root_maker' } });
+    const made = (await call('POST', '/api/canvases', { inst: P, body: { id: 'pmade', width: 100, height: 100 } })).data.id;
+    assert.deepStrictEqual((await call('GET', '/api/whoami', { inst: P })).data.scope, ['pmade', 't1']);
+    assert.strictEqual((await call('DELETE', '/api/canvases/' + made, { inst: P })).status, 200);
+    assert.deepStrictEqual((await call('GET', '/api/whoami', { inst: P })).data.scope, ['t1'], 'deleted canvas leaves the scope');
+    // back to normal mode: capabilities again, the public store is the plain store
+    await call('POST', '/api/settings', { body: { sessionMode: false } });
+    assert.strictEqual((await call('GET', '/api/canvases', { inst: K2 })).status, 200, 'normal-mode caps apply again');
+    assert.ok((await call('GET', '/api/snippets', { inst: K2 })).data.some(s => s.name === 'dot'));
+    assert.strictEqual((await call('DELETE', '/api/roles/root_maker')).status, 403);
+
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');
     fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');

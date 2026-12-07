@@ -135,6 +135,59 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
   - `POST /api/instances/<코드>/term` `{password}` 또는 `{force: true}`
   - `POST /api/settings` `{instanceCaps}`
 
+### session 모드 (skbd-session)
+
+계층형 협업을 위한 확장입니다. 루트만 켜고 끕니다 (MENU → settings → instance → session mode, `POST /api/settings {sessionMode}`). 켜져 있는 동안 아래 규칙이 위 capability 모델을 대신하고, 끄면 일반 모드의 capability가 그대로 다시 적용됩니다.
+
+**역할 태그 기반 접근 관리**
+- 역할 = `{caps, scope}`. `scope`는 접근 가능한 캔버스 id 목록이며 `*`는 모든 캔버스입니다. 마이그레이션된 캔버스 `id~k`는 `id`와 같은 범위로 봅니다.
+- **role space**: 인스턴스의 역할은 `data/cred/role/<코드>.json` `{preset, caps, scope, by, at}`에 저장됩니다.
+  - 역할을 할당할 때 생기고, 인스턴스가 종료되면 지워집니다.
+  - role space가 없는 인스턴스는 권한도 캔버스도 없습니다. 루트는 항상 모든 권한·모든 캔버스입니다.
+- **역할 빌드** (`POST /api/roles` `{name, commits, override}`, 미리보기는 `POST /api/roles/preview`)
+  1. 빈 임시 role space에서 시작합니다.
+  2. `commits`: source role tag를 커밋 단위로 병합합니다. 병합은 합집합이라 이미 들어간 항목은 빠지지 않습니다.
+     - source tag: `cap:<capability>`, `canvas:*`, `canvas:<id>`(빌더 범위 안의 캔버스만 목록에 나옴), 저장된 프리셋 id. 목록은 `GET /api/roles`.
+  3. `override` `{add:{caps,scope}, remove:{caps,scope}}`: 임의로 더하고 뺍니다. `*`는 통째로만 뺄 수 있습니다 ("모든 캔버스 중 X만 제외"는 표현하지 않음).
+  4. **권한 마스킹**: 빌더 인스턴스가 가지지 않은 capability와 캔버스를 모두 제거합니다. 빌더 범위가 `*`가 아니면 역할의 `*`는 빌더 범위로 바뀝니다. 응답의 `dropped`에 제거된 항목이 나옵니다.
+  5. `data/cred/role/presets/<빌더 이름>_<역할 이름>.json`으로 저장합니다. 빌더 이름은 인스턴스 이름(없으면 코드, 루트는 `root`)이고, 이름들은 문자·숫자·`-`만 남깁니다.
+     - 같은 id가 있으면 만든 인스턴스(또는 루트)만 덮어쓸 수 있습니다 (그 밖에는 409).
+- **할당**: `POST /api/instances/<코드>/role` `{role: 프리셋 id | null}`.
+  - 직계 하위 인스턴스에만 할 수 있습니다.
+  - 서버에 등록된 어떤 프리셋이든 고를 수 있고, 할당하는 인스턴스의 역할로 다시 마스킹한 결과가 role space에 복사됩니다.
+  - 프리셋을 지워도(`DELETE /api/roles/<id>`, 만든 인스턴스 또는 루트) 이미 할당된 역할은 그대로입니다.
+- 캔버스 범위는 캔버스를 다루는 모든 API(목록, 상태, 커밋, 크기 조정, gc, migrate, 렌더, 삭제, 캔버스에서 스니펫 저장)에 적용됩니다.
+  - 범위가 정해진 인스턴스가 캔버스를 만들면 그 캔버스가 자기와 상위 인스턴스들의 role space 범위에 추가됩니다.
+  - 캔버스를 지우면 모든 role space와 프리셋의 범위에서 빠집니다.
+
+**인스턴스 계층 구조**
+- 루트는 모든 인스턴스의 직계 상위입니다. 그 밖에 인스턴스마다 실질적 직계 상위(`instances.json`의 `parent`)가 최대 하나 있습니다. 그래서 직계 상위는 최대 2개입니다.
+- 생성: `POST /api/instances` `{parent?, role?, name?}`.
+  - 루트는 `parent`로 아무 인스턴스 밑에나 만들 수 있습니다.
+  - 인스턴스는 `sys/destructive`가 있을 때 자기 직계 하위만 만들 수 있습니다.
+  - `/inst`는 루트의 생성으로 취급되며, session 모드에서는 루트 로그인이 필요합니다.
+- 위임: `POST /api/instances/<코드>/parent` `{parent: 코드 | null}`.
+  - 직계 상위(루트 또는 실질적 상위)가 하위 인스턴스의 실질적 상위를 바꿉니다.
+  - 자기 자신이나 자기 하위 밑으로는 옮길 수 없습니다 (순환 방지).
+- 종료: `POST /api/instances/<코드>/term`, 또는 `/<코드>/term` 페이지(루트로 취급).
+  - `sys/destructive`를 가진 **직계 상위**만 할 수 있습니다. 비밀번호를 넣거나 `force`를 써도 이 규칙은 그대로입니다.
+  - 그 밖의 요청은 403으로 거절됩니다 (명세의 "무시"). 자기 자신을 끝내는 것도 범위 밖으로 봅니다.
+  - 종료되면 role space와 개인 스니펫 보관함이 지워지고, 그 직계 하위는 실질적 상위가 없어져 루트 바로 밑으로 갑니다. 종료된 인스턴스가 만든 프리셋은 남습니다.
+- `GET /api/instances`는 모두를 나열하지만, 역할·비밀번호 여부 같은 세부는 자기 자신과 직계 하위에만 붙습니다 (나머지는 code, name, parent).
+- `GET /api/whoami`에 `sessionMode`, `scope`, `parent`, `role`, `children`이 추가됩니다.
+
+**스니펫 저장소**
+- 인스턴스별 보관함은 `data/snippets/<코드>/`이고, 루트는 `data/snippets/root/`입니다.
+  - 자기 보관함과 직계 하위 인스턴스들의 보관함을 볼 수 있습니다. 루트는 모든 보관함을 봅니다.
+  - 저장은 자기 보관함에만 할 수 있습니다.
+- **공용 보관함**은 `data/snippets/` 자체로, 일반 모드의 스니펫 저장소와 같은 곳입니다.
+  - `POST /api/snippets/<이름>/publish` `{store?, comment?, as?}`로 자기 것이나 직계 하위의 스니펫을 복사해 공개합니다.
+  - 코멘트는 `<이름>.json` `{comment, by, from, at}`에 따로 저장되므로 일반 모드 목록과 충돌하지 않습니다.
+  - 같은 이름이 있으면 공개한 인스턴스(또는 루트)만 덮어쓰고 지울 수 있습니다.
+- 보관함 지정: `GET /api/snippets/<이름>?store=<코드|root|public>`, DELETE도 같은 쿼리. 지정하지 않으면 session 모드에서는 자기 보관함, 일반 모드에서는 공용 보관함입니다.
+- `GET /api/snippets` 항목에는 `store`가 붙고, 공용 항목에는 `comment`, `by`가 붙습니다.
+- 접근 제어가 필요한 내용은 공용 보관함이 아니라 범위가 정해진 캔버스에 둡니다.
+
 ## 스펙 해석 메모
 
 - **di-radial 브러시**: 경로까지의 거리가 `[내부 r, 외부 r]` 인 픽셀 → 속이 빈(외곽선) 획. 내부 r=0 이면 mono-radial.
