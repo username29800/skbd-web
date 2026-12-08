@@ -1,7 +1,7 @@
 /* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
 (function () {
   'use strict';
-  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc;
+  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
@@ -19,10 +19,12 @@
     mode: 'integrated', syncSec: 15, color: '#111111',
     brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
     lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true, menuOpen: true,
+    shape: { kind: 'circle', angle: 60, unit: 'deg' }, // shape tool: current shape; angle (and its unit) for the angle tool
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
   const cfg = Object.assign({}, DEFAULT_CFG, lsGet(CFG_KEY) || {});
+  cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => lsSet(CFG_KEY, cfg);
@@ -368,8 +370,16 @@
     draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
     select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
     position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
-    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)',
+    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape',
   };
+  /** Status label of the current tool; the shape tool names its shape and the point it waits for. */
+  function toolLabel(short) {
+    if (S.tool !== 'shape') return TOOLS[S.tool];
+    const K = Shapes.KINDS[cfg.shape.kind], n = S.points.pick.length;
+    if (short) return `shape: ${K.label}`;
+    return `shape: ${K.label}${cfg.shape.kind === 'angle' ? ' ' + fmtAngle() : ''} · point ${n + 1}/${K.steps.length}: ${K.steps[n]}`;
+  }
+  const fmtAngle = () => { const v = +cfg.shape.angle.toFixed(4); return cfg.shape.unit === 'rad' ? `${v} rad` : `${v}°`; };
   const CONTINUOUS = { draw: 1, erase: 1, modify: 1 };
   function setTool(t) {
     if (S.tool === 'cont' && t !== 'cont') finishCont();
@@ -398,6 +408,16 @@
       case 'src': S.points.src.push(P); break;
       case 'dst': S.points.dst.push(P); break;
       case 'cont': S.points.cont.push(P); break;
+      case 'shape': {
+        S.points.pick.push(P);
+        const kind = cfg.shape.kind;
+        if (S.points.pick.length < Shapes.KINDS[kind].steps.length) break;
+        const pts = S.points.pick; S.points.pick = [];
+        let polys;
+        try { polys = Shapes.build(kind, pts, cfg.shape); } catch (e) { toast(e.message); break; }
+        enqueue(() => inkAdd(polys, cfg.lineR, 0, cfg.color));
+        break;
+      }
       case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; break; }
       case 'selectAdd': {
         const id = hitSegment(st, x, y); if (!id) break;
@@ -591,6 +611,7 @@
       it('╱\nline', () => openMenu(lineMenu)),
       it('▣\nsegment', () => openMenu(segMenu)),
       it('∑\ncalc', () => openMenu(calcMenu)),
+      it('△\nshape', () => openMenu(shapeMenu), { active: S.tool === 'shape' }),
       it('T\ntext', () => setTool('text'), { active: S.tool === 'text' }),
       it('⟲\nhistory', enterExplorer),
       it('▤\ncanvas', () => openMenu(canvasMenu)),
@@ -623,6 +644,28 @@
       it(`line\nr ${cfg.lineR}`, () => openMenu(pick('line radius', RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
     ],
   });
+  /** Shape tool: pick a shape (selects the tool), then tap its points; the angle tool takes its angle from here. */
+  const shapeMenu = () => {
+    const sh = cfg.shape, n = S.points.pick.length;
+    const kind = k => it(`${Shapes.KINDS[k].icon}\n${Shapes.KINDS[k].label}`, () => { sh.kind = k; saveCfg(); setTool('shape'); },
+      { active: S.tool === 'shape' && sh.kind === k });
+    return {
+      title: `shape · ${Shapes.KINDS[sh.kind].label}${S.tool === 'shape' && n ? ` · ${n} point${n === 1 ? '' : 's'}` : ''}`, layout: 'square', items: [
+        it('◀', back),
+      ].concat(Object.keys(Shapes.KINDS).map(kind), [
+        it(`angle\n${fmtAngle()}`, () => openKeyboard(`angle (${sh.unit === 'rad' ? 'radians' : 'degrees'})`, Calc.fmt(sh.angle), v => {
+          try {
+            const a = Calc.evaluate(Calc.parse(v), { angle: 'rad', vars: {} }); // expressions allowed: pi/3, 180-35
+            if (!(a > 0 && Shapes.toRadians(a, sh.unit) < 2 * Math.PI)) throw new Error(`angle must be between 0 and ${sh.unit === 'rad' ? '2π' : '360°'}`);
+            sh.angle = a; saveCfg();
+          } catch (e) { toast(e.message); }
+        })),
+        it(`unit\n${sh.unit === 'rad' ? 'radian' : 'degree'}`, () => { sh.unit = sh.unit === 'rad' ? 'deg' : 'rad'; saveCfg(); }),
+        it('∅\nclear points', () => { S.points.pick = []; toast('shape points cleared'); }),
+        it(`line\nr ${cfg.lineR}`, () => openMenu(pick('line radius', RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
+      ]),
+    };
+  };
   const segMenu = () => ({
     title: `segment · ${S.sel.length ? S.sel.join(', ') : 'none selected'}`, layout: 'square', items: [
       it('◀', back),
@@ -1128,7 +1171,7 @@
    * always open, so mirroring it would cover the output screen). */
   function uiSnapshot() {
     return {
-      tool: S.tool, toolLabel: TOOLS[S.tool], sel: S.sel.slice(),
+      tool: S.tool, toolLabel: toolLabel(), sel: S.sel.slice(),
       points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
       explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
       viewport: activeViewport(),
@@ -1258,7 +1301,7 @@
       `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasId)}</b>${S.busy ? ' …' : ''}`,
       `${isRoot ? 'root instance' : 'instance ' + escapeHtml(instLabel())}${sess ? ' · <span class="sess">session</span>' : ''}`,
       sess && !isRoot ? `role: ${escapeHtml(me.role ? me.role.preset || 'custom' : 'none')}` : '',
-      `tool: ${TOOLS[S.tool]} · mode: ${cfg.mode}`,
+      `tool: ${escapeHtml(toolLabel(true))} · mode: ${cfg.mode}`,
     ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
     const pend = pendingCount(), moved = m.cursor !== S.syncedCursor;
     revEl.innerHTML = `<b>rev ${m.cursor}/${m.length}</b> · v${m.version} · c${m.compressCount}<br>` +
