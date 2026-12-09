@@ -268,6 +268,21 @@ async function main() {
     r = await call('GET', '/api/info');
     assert.deepStrictEqual([r.data.displayLocked, r.data.front], [true, null], 'info hides the front buffer');
     assert.strictEqual((await call('GET', '/display', { cookie: cookR })).status, 200, 'root session opens the display');
+    // about pages: public even with a root password, links rewritten to the clean paths, file names redirect
+    const aboutFiles = { '/about': 'index.html', '/about/manual': 'user-manual.html', '/about/recommend': 'use-cases.html' };
+    for (const [url, file] of Object.entries(aboutFiles)) {
+      for (const u of [url, url + '/']) {
+        r = await call('GET', u);
+        assert.strictEqual(r.status, 200, u);
+        const title = /<title>[^<]*/.exec(fs.readFileSync(path.join(__dirname, '..', 'about', file), 'utf8'))[0];
+        assert.ok(r.data.includes(title), `${u} serves ${file}`);
+        assert.ok(!/href="(index|user-manual|use-cases)\.html/.test(r.data), `${u}: links point at clean paths`);
+      }
+      r = await call('GET', '/about/' + file);
+      assert.deepStrictEqual([r.status, (await fetch(BASE + '/about/' + file, { redirect: 'manual' })).headers.get('location')], [301, url]);
+    }
+    assert.ok((await call('GET', '/about/recommend')).data.includes('href="/about/manual"'));
+    assert.strictEqual((await call('GET', '/about/other')).status, 404);
     assert.strictEqual((await call('GET', '/api/display', { cookie: cookR })).status, 200);
     assert.strictEqual((await call('GET', '/api/canvases', { cookie: cookR })).status, 200);
     assert.strictEqual((await call('POST', '/api/instances/root/password', { inst: C, body: { password: null } })).status, 403);

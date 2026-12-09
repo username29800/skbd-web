@@ -905,6 +905,21 @@ route('DELETE', /^\/api\/roles\/([^/]+)$/, (req, res, m) => {
   unlinkQuiet(presetFile(id));
   send(res, 200, { ok: true });
 });
+/* ---------------- about pages (public, no login) ----------------
+ * about/*.html served at clean paths. Their links between each other use the file names (so the files also work when
+ * opened straight from disk); they are rewritten to the clean paths here. The file-name URLs redirect to them.
+ */
+const ABOUT = { '': 'index.html', manual: 'user-manual.html', recommend: 'use-cases.html' };
+const ABOUT_PATH = Object.fromEntries(Object.entries(ABOUT).map(([k, f]) => [f, '/about' + (k ? '/' + k : '')]));
+route('GET', /^\/about(?:\/(manual|recommend))?\/?$/, (req, res, m) => {
+  fs.readFile(path.join(ROOT, 'about', ABOUT[m[1] || '']), 'utf8', (err, page) => {
+    if (err) return send(res, 404, 'not found');
+    html(res, 200, page.replace(/(href=")(index\.html|user-manual\.html|use-cases\.html)(#[^"]*)?"/g, (x, h, f, hash) => `${h}${ABOUT_PATH[f]}${hash || ''}"`));
+  });
+});
+route('GET', /^\/about\/(index\.html|user-manual\.html|use-cases\.html)$/, (req, res, m) => {
+  res.writeHead(301, { Location: ABOUT_PATH[m[1]] }); res.end();
+});
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
 route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));

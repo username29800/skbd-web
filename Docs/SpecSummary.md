@@ -7,6 +7,7 @@
 | 입력단 (single-file client) | `public/index.html` (`node build.js`로 `client/` + `shared/` 를 인라인) | 브라우저에서 열기 (`file://` 도 가능, settings → server 에 주소 입력) |
 | 출력단 (node.js 서버, 의존성 없음) | `server.js` | `npm start` → `http://localhost:8080` |
 | 출력 화면 (software output end) | `display/display.html` | `http://localhost:8080/display` |
+| 소개 페이지 | `about/index.html`, `about/user-manual.html`, `about/use-cases.html` | `/about`, `/about/manual`, `/about/recommend` (공개, 로그인 불필요). 페이지끼리의 `*.html` 링크는 서버가 보낼 때 이 경로로 바꾸고, 파일 이름 주소(`/about/index.html` 등)는 301로 이 경로에 보냄 |
 | LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
 | 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
 

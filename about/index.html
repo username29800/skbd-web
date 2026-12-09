@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="sboard — 작성은 자유롭게, 공유는 원하는 순간에. 입력과 출력 화면을 분리한 웹 기반 디지털 판서 도구.">
+<title>sboard — 작성은 자유롭게, 공유는 원하는 순간에</title><style>
+:root{--ink:#172033;--muted:#64748b;--line:#e5eaf1;--paper:#fff;--soft:#f5f8fc;--blue:#356ae6;--green:#0f9f79;--violet:#7657d5}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;color:var(--ink);background:var(--paper);line-height:1.7}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1120px;margin:auto;padding:0 24px}
+header{position:sticky;top:0;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);z-index:5}
+.nav{height:68px;display:flex;align-items:center;justify-content:space-between;gap:18px}.brand{font-weight:850;font-size:1.2rem;letter-spacing:-.04em;color:var(--ink)}.navlinks{display:flex;gap:20px;flex-wrap:wrap;font-size:.92rem}
+.hero{padding:88px 0 76px;background:radial-gradient(circle at 80% 10%,#e9f0ff 0,transparent 34%),linear-gradient(135deg,#f8fbff,#fff 65%)}
+.eyebrow{color:var(--blue);font-weight:750;text-transform:uppercase;letter-spacing:.12em;font-size:.78rem}.hero h1{font-size:clamp(2.5rem,6vw,4.8rem);line-height:1.08;letter-spacing:-.055em;margin:16px 0 22px;max-width:850px}.lead{font-size:1.2rem;color:#43516a;max-width:760px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}.btn{display:inline-flex;padding:12px 18px;border-radius:12px;background:var(--blue);color:#fff;font-weight:700}.btn.secondary{background:#fff;color:var(--ink);border:1px solid var(--line)}
+section{padding:68px 0;border-bottom:1px solid var(--line)}h2{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.2;letter-spacing:-.04em;margin:0 0 14px}h3{margin:0 0 8px;font-size:1.15rem}p{margin:8px 0 16px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}.grid.two{grid-template-columns:repeat(2,1fr)}.card{border:1px solid var(--line);border-radius:18px;padding:22px;background:#fff}.icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:#edf3ff;color:var(--blue);font-size:1.3rem;margin-bottom:14px}.pill{display:inline-block;padding:4px 10px;border-radius:99px;background:#edf3ff;color:#2855bb;font-size:.78rem;font-weight:750;margin:3px 4px 3px 0}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:28px}.step{background:var(--soft);border:1px solid var(--line);padding:20px;border-radius:16px}.num{font-weight:850;color:var(--blue);font-size:.85rem}.step strong{display:block;margin:7px 0}
+.callout{border-left:4px solid var(--blue);background:#f4f7ff;padding:18px 20px;border-radius:0 14px 14px 0;margin:22px 0}.dark{background:#111a2c;color:#fff}.dark .muted{color:#c3ccdc}.dark .card{background:#1a2740;border-color:#34425b;color:#fff}.dark .icon{background:#263b60;color:#bcd0ff}
+table{width:100%;border-collapse:collapse;margin:18px 0;font-size:.95rem}th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--soft)}code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}code{background:#f0f3f8;padding:2px 6px;border-radius:5px}pre{background:#111a2c;color:#e7edfa;padding:18px;border-radius:14px;overflow:auto}
+footer{padding:32px 0;color:var(--muted);font-size:.9rem}.small{font-size:.88rem}.notice{background:#fff8e8;border:1px solid #f2dfb5;border-radius:14px;padding:16px 18px;color:#6c511b}
+@media(max-width:800px){.grid{grid-template-columns:1fr 1fr}.flow{grid-template-columns:1fr 1fr}.nav{height:auto;padding:14px 0;align-items:flex-start}.navlinks{gap:10px}.hero{padding:60px 0}.grid.two{grid-template-columns:1fr}}
+@media(max-width:540px){.grid,.flow{grid-template-columns:1fr}.wrap{padding:0 18px}.nav{display:block}.navlinks{margin-top:8px}}
+</style></head><body>
+<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#features">주요 기능</a><a href="#workflow">사용 흐름</a><a href="#scenarios">활용 사례</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a></nav></div></header>
+<main>
+<section class="hero"><div class="wrap"><div class="eyebrow">A revision-based web sketchboard</div>
+<h1>작성은 자유롭게,<br>공유는 원하는 순간에.</h1>
+<p class="lead">sboard는 태블릿과 노트북에서 손글씨와 도식을 작성하고, 완성한 결과를 프로젝터나 별도 모니터에 전달하는 웹 기반 디지털 판서 도구입니다. 작성 화면과 발표 화면을 분리해 공개 시점을 직접 제어할 수 있습니다.</p>
+<div class="actions"><a class="btn" href="user-manual.html">사용자 매뉴얼 보기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">GitHub 저장소</a></div>
+<p class="small muted">핵심 개념: Draw → Commit → Flip</p></div></section>
+<section id="concept"><div class="wrap"><div class="eyebrow">Why sboard</div><h2>판서 화면과 발표 화면을 분리합니다.</h2><p class="muted">작업 중인 내용이 곧바로 청중에게 보이지 않도록, 작성·저장·공개 단계를 나누어 운영합니다.</p>
+<div class="grid two">
+<div class="card"><div class="icon">✍️</div><h3>입력 패드</h3><p>태블릿이나 노트북에서 글씨, 선, 도형, 텍스트 등을 작성하고 편집하는 작업 공간입니다.</p></div>
+<div class="card"><div class="icon">▣</div><h3>출력 화면</h3><p>프로젝터나 대형 모니터에 연결해 청중에게 보여 주는 화면입니다. 저장된 내용을 원하는 시점에 갱신합니다.</p></div></div>
+<div class="callout"><strong>Commit과 Flip은 다릅니다.</strong><br>Commit은 변경 내용을 서버에 저장하는 작업이고, Flip은 저장된 내용을 출력 화면에 반영하는 작업입니다.</div></div></section>
+<section id="workflow"><div class="wrap"><div class="eyebrow">Simple workflow</div><h2>네 단계로 진행하는 판서</h2><div class="flow">
+<div class="step"><span class="num">01 / CONNECT</span><strong>입력 패드 접속</strong><span class="muted">운영자가 제공한 주소로 접속합니다.</span></div>
+<div class="step"><span class="num">02 / DRAW</span><strong>작성 및 편집</strong><span class="muted">펜, 도형, 선, 텍스트 등으로 내용을 만듭니다.</span></div>
+<div class="step"><span class="num">03 / COMMIT</span><strong>변경 내용 저장</strong><span class="muted">작업 결과를 서버에 저장합니다.</span></div>
+<div class="step"><span class="num">04 / FLIP</span><strong>출력 화면 갱신</strong><span class="muted">완성한 내용을 발표 화면에 보여 줍니다.</span></div></div></div></section>
+<section id="features"><div class="wrap"><div class="eyebrow">Features</div><h2>판서부터 협업까지</h2><div class="grid">
+<div class="card"><div class="icon">✏️</div><h3>자유 필기와 도형</h3><p>펜, 지우개, 직선, 원, 타원, 사각형, 삼각형 등으로 설명 자료를 작성합니다.</p></div>
+<div class="card"><div class="icon">◫</div><h3>세그먼트 편집</h3><p>판서 요소를 객체 단위로 이동, 크기 조정, 복제, 삭제하거나 순서를 조정합니다.</p></div>
+<div class="card"><div class="icon">↶</div><h3>Revision History</h3><p>변경 이력을 기반으로 이전 작업 상태를 확인하고 편집 흐름을 관리합니다.</p></div>
+<div class="card"><div class="icon">▤</div><h3>여러 캔버스</h3><p>주제나 팀별로 작업 공간을 나누어 결과를 정리할 수 있습니다.</p></div>
+<div class="card"><div class="icon">♙</div><h3>인스턴스와 권한</h3><p>사용자별 인스턴스와 Capability, Session Mode를 이용해 협업 역할을 구분합니다.</p></div>
+<div class="card"><div class="icon">✧</div><h3>MCP 연동</h3><p>MCP를 지원하는 AI 클라이언트와 연결해 캔버스 기반 작업을 확장할 수 있습니다.</p></div></div></div></section>
+<section id="scenarios"><div class="wrap"><div class="eyebrow">Use cases</div><h2>이런 환경에 잘 맞습니다.</h2><div class="grid">
+<div class="card"><h3>교육과 강의</h3><p>풀이를 미리 작성하고 정리한 뒤 학생에게 공개합니다. 설명 흐름을 유지하면서 다음 내용을 준비할 수 있습니다.</p><span class="pill">강사</span><span class="pill">교사</span><span class="pill">튜터</span></div>
+<div class="card"><h3>스터디와 회의</h3><p>참여자는 각자 작업하고 진행자는 제출된 결과를 확인해 발표 화면에 전달합니다.</p><span class="pill">소규모 팀</span><span class="pill">스터디</span></div>
+<div class="card"><h3>워크숍</h3><p>조별 캔버스와 역할을 구성해 결과물을 분리하고, 진행자가 결과를 취합해 공유합니다.</p><span class="pill">조별 활동</span><span class="pill">세미나</span></div></div></div></section>
+<section id="tech"><div class="wrap"><div class="eyebrow">Deployment & technology</div><h2>자체 서버 기반으로 운영</h2><p class="muted">프로젝트는 Node.js 서버, 브라우저 클라이언트, 출력 화면, 공용 코어 및 MCP 구성요소로 이루어집니다.</p>
+<table><thead><tr><th>구성 요소</th><th>역할</th></tr></thead><tbody>
+<tr><td>Node.js 서버</td><td>클라이언트 제공, API, 데이터 및 권한 관리</td></tr>
+<tr><td>Client</td><td>입력 패드와 판서 편집 인터페이스</td></tr>
+<tr><td>Display</td><td>별도 모니터·프로젝터용 출력 화면</td></tr>
+<tr><td>Shared</td><td>히스토리, 렌더링, 래스터 처리 등 공용 로직</td></tr>
+<tr><td>MCP</td><td>호환 AI 클라이언트와의 연동</td></tr></tbody></table>
+<div class="callout"><strong>시작하기</strong><pre>git clone https://github.com/username29800/skbd-web.git
+cd skbd-web
+npm start</pre><p class="small">기본 안내 주소는 <code>http://localhost:8080/</code> (입력 패드), <code>http://localhost:8080/display</code> (출력 화면)입니다. 실제 실행 환경과 저장소의 최신 README를 확인하세요.</p></div>
+<div class="notice"><strong>운영상 유의사항</strong><br>저장소는 비상용 프로젝트로 소개되어 있습니다. 기본 서버는 HTTPS를 직접 제공하지 않으며, 인터넷에 그대로 공개하는 운영 방식은 권장되지 않습니다. 실제 수업·회의에 적용하기 전 백업, 접근 통제, 네트워크 보안을 점검하고 테스트 환경에서 충분히 검증하세요.</div>
+<p style="margin-top:26px"><a class="btn" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">소스 코드와 문서 확인</a> <a class="btn secondary" href="user-manual.html">사용자 매뉴얼</a></p></div></section>
+</main><footer><div class="wrap">sboard · Revision-based web sketchboard · <a href="https://github.com/username29800/skbd-web">GitHub</a><br><span class="small">이 페이지는 프로젝트 소개용으로 작성된 안내 자료이며, 저장소의 기능·운영 조건은 버전에 따라 달라질 수 있습니다.</span></div></footer></body></html>

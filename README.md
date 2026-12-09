@@ -51,6 +51,7 @@ npm start
 |---|---|
 | `http://localhost:8080/` | 입력 패드 (루트 인스턴스) |
 | `http://localhost:8080/display` | 출력 화면 |
+| `http://localhost:8080/about` | 프로젝트 소개 (`/about/manual` 사용자 매뉴얼, `/about/recommend` 활용 사례). 로그인 없이 열림 |
 
 포트를 바꾸려면 `PORT`를, 데이터 폴더를 바꾸려면 `SB_DATA`를 지정합니다.
 
