@@ -28,6 +28,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 | `DUP` | 새 세그먼트 | `원본세그먼트,x,y` (같은 원본 공유) |
 | `MRG` | 대상 | `다른세그먼트,...` (대상에 합성, 인자 참조는 삭제) |
 | `SUB` | 대상 | `다른세그먼트,...` (교차 영역 제거, 인자 참조는 삭제) |
+| `CAP` | 새 세그먼트 | `마스크,원본1,원본2,...` (capture: 원본들을 z-순서로 합성하고 마스크에 잉크가 있는 곳만 남김(알파 × 마스크 알파). 마스크의 상자 위치·크기로 맨 위에 추가. 마스크와 원본은 그대로) |
 | `CSZ` | 임시 세그먼트 | `w,h` (캔버스 크기 변경. 빈 1×1 임시 세그먼트를 `NEW`로 만들어 이 줄의 세그먼트 ID로 쓰고 바로 `DEL`) |
 
 - **세그먼트 참조 버퍼** = 상태 `{segs, order}` (+ 캔버스 크기 `size`, `CSZ`로 변경); **세그먼트 소스 버퍼** = `data/canvases/<id>/sources/*.bin` (불변, `n…`=내용 해시, `d…`=파생 연산 해시 → 양쪽이 같은 ID를 계산).
@@ -58,7 +59,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
     - 데스크톱 레이아웃에서는 버튼이 숨겨지고 접힘 설정은 무시됩니다.
     - 접힘 상태는 렌더 시작 시(`applyPanels`) 먼저 적용한 뒤 두 캔버스의 크기를 잽니다.
   - 안내 메시지는 캔버스 위 가운데 `#toast`, 도구 배지는 캔버스 왼쪽 위(드로어에 가리지 않도록 `badgeTop`)에 표시합니다.
-- 메뉴는 사이드 패널에 **늘 열려 있습니다**(MENU 버튼 없음). 메뉴 스택이 비면 루트 메뉴(draw, line, segment, calc, shape, text, history, canvas, viewport, exchange, settings; `root: true`라 뒤로 안내 없음)를 보여 줍니다.
+- 메뉴는 사이드 패널에 **늘 열려 있습니다**(MENU 버튼 없음). 메뉴 스택이 비면 루트 메뉴(draw, line, segment, calc, shape, text, history, canvas, viewport, exchange, dynamics(켜져 있을 때), settings; `root: true`라 뒤로 안내 없음)를 보여 줍니다.
   - 모든 메뉴 엔트리는 **슬릿형**입니다: 윗변·아랫변이 수평이고 옆변이 오른쪽으로 기운 평행사변형(윗변이 높이의 25%만큼 오른쪽으로 밀림). 칸은 `{x, y, w, h, sl}`이고 한 줄의 칸들은 빈틈없이 맞물리며, 탭 판정도 기운 옆변을 따릅니다.
   - `square` 레이아웃: 슬릿 격자(칸 비율 가로:세로 = 1.25:1). 스크롤 없이 가장 크게 들어가는 열 수를 고르고, 4칸 폭 / 6줄 높이보다 작아지면 대신 스크롤합니다. 위쪽 정렬.
   - `wide` 레이아웃: 한 줄에 슬릿 하나(목록).
@@ -96,6 +97,32 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 | resize canvas ▸ | 같은 크기 편집기로 현재 캔버스 크기 변경. 히스토리에 `tmp+NEW:0,0,1,1,…` → `tmp+CSZ:w,h` → `tmp+DEL` 세 줄로 기록되어 다른 편집처럼 커밋 전까지 대기하고, 실행 취소·탐색기 미리보기·압축·마이그레이션을 그대로 따릅니다. 세그먼트 좌표는 그대로라 줄여서 가려진 잉크는 다시 키우면 돌아옵니다. 같은 기록을 서버에서 바로 커밋하는 `POST /api/canvases/<id>/resize`도 있습니다 |
 | continue on a new canvas (snapshot) | 현재 상태를 압축 스냅샷으로 새 캔버스(`<id>~n`)에 이어서 작업 |
 | canvas → snippet | 모든 세그먼트를 z-순서대로 임시 합성(히스토리에는 기록 안 함)하고 잉크 영역(캔버스 안)으로 잘라 스니펫으로 저장 |
+
+### segment dynamics (메뉴 패널 → dynamics, 또는 segment → dynamics ▸)
+
+- 세그먼트의 기능을 넓히는 확장입니다. 인스턴스별 설정 `cfg.dynamics`(기본 켜짐)로 켜고 끕니다. 끄는 곳은 segment 메뉴의 `disable dynamics`이고, 같은 자리의 `enable dynamics`로 다시 켭니다. 꺼지면 dynamics 메뉴와 자동 선택이 사라집니다.
+- **default segment**: id가 `default`인, 캔버스 크기의 빈 세그먼트입니다.
+  - dynamics와 `cfg.defaultSeg`(기본 켜짐)가 켜져 있고 아무 세그먼트도 선택하지 않았으면 `primary()`가 `default`를 돌려줍니다. 그래서 잉크·글자(`ink: into selected`일 때)는 거기에 `MRG`되고, 지우개는 그것만 지우며, resize/position/duplicate, to snippet, export segment도 그것을 대상으로 합니다.
+  - 아직 없으면 처음 잉크를 넣을 때 같은 묶음 안에서 `NEW default`(빈 캔버스 크기 래스터)로 만듭니다.
+  - 도구 배지에 `→ default segment`가 붙습니다. 선택 상자는 그리지 않습니다.
+- 메뉴 항목:
+
+  | 항목 | 엔트리 |
+  |---|---|
+  | default segment: enabled/disabled | 설정만 (`cfg.defaultSeg`) |
+  | clear default segment | `default+DEL` → `default+NEW`(현재 캔버스 크기, 맨 위) |
+  | merge all into default segment | (없으면 `NEW default`) → `default+MRG:<다른 모든 세그먼트>` |
+  | merge small segments into default | 긴 변이 `cfg.smallSeg`(기본 64px; 8–512 목록 또는 직접 입력) 이하인 세그먼트만 `MRG` |
+  | capture into a new segment | 선택: 첫 번째 = 영역(마스크), 나머지 = 내용 → `c…+CAP:마스크,내용…`. 기존 세그먼트는 변하지 않고, 새 세그먼트가 선택됨 |
+  | extract segment | 도구 `extract`: 왼쪽 위·오른쪽 아래를 탭 → 아래 순서 |
+
+- extract 순서: 대상은 선택한 세그먼트, 선택이 없으면 그 영역과 겹치는 모든 세그먼트입니다.
+  1. `f+NEW`: 영역을 꽉 채운 불투명 세그먼트를 만듭니다.
+  2. `x+CAP:f,대상…`: 영역 안 내용을 새 세그먼트로 떼어 냅니다.
+  3. 대상마다 `fK+DUP:f,x,y`와 `대상+SUB:fK`를 둡니다. `SUB`는 인자 세그먼트를 지우기 때문에 대상마다 f의 복제를 씁니다.
+  4. `f+DEL`
+  - 결과로 새 세그먼트 `x…`가 선택됩니다. 모두 한 번의 변경 묶음이라 되돌리기로 함께 취소됩니다.
+- 캔버스 크기 세그먼트는 획마다 캔버스 크기의 파생 래스터를 만듭니다. 그래서 브라우저의 소스 캐시는 개수(160)와 함께 픽셀 용량(약 256 MB)으로도 오래된 것부터 비웁니다.
 
 ### 내보내기 / 가져오기 (메뉴 패널 → exchange, `shared/exchange.js`)
 
@@ -188,7 +215,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 |---|---|
 | `sync/read` | 출력단 내용 fetch: 캔버스 목록·상태·렌더 PNG, 스니펫 읽기 |
 | `sync/write` | 출력단에 commit (gc, 스니펫 저장·삭제 포함). 세그먼트 이동(POS)과 그만큼의 undo/redo는 이것만 있으면 됨 |
-| `sys/segment` | 세그먼트 생성/삭제/크기 조정/병합 — NEW·DUP·DEL·RSZ·MRG·SUB 엔트리 |
+| `sys/segment` | 세그먼트 생성/삭제/크기 조정/병합 — NEW·DUP·DEL·RSZ·MRG·SUB·CAP 엔트리 |
 | `sys/canvas` | 캔버스 생성/크기 조정 — 새 캔버스, CSZ(크기 조정용 임시 세그먼트 NEW/DEL 포함), 새 캔버스에서 계속하기 |
 | `sys/destructive` | 캔버스 삭제, 다른 인스턴스를 비밀번호 없이 강제 종료 |
 

@@ -45,7 +45,11 @@
     putBytes(id, b) { this.bytes.set(id, b); }
     putRaster(id, r) { this.rasters.set(id, r); this.images.delete(id); this.trim(); }
     trim() {
-      while (this.rasters.size > 160) { const k = this.rasters.keys().next().value; this.rasters.delete(k); this.images.delete(k); }
+      // at most 160 rasters and ~256 MB of pixels (canvas-sized segments are 6+ MB each); the newest always stays
+      let bytes = 0; for (const r of this.rasters.values()) bytes += r.data.length;
+      while (this.rasters.size > 160 || (this.rasters.size > 1 && bytes > 256e6)) {
+        const k = this.rasters.keys().next().value; bytes -= this.rasters.get(k).data.length; this.rasters.delete(k); this.images.delete(k);
+      }
       while (this.images.size > 160) this.images.delete(this.images.keys().next().value);
     }
     async raster(id) {

@@ -172,7 +172,7 @@ function need(actor, ...caps) {
   return actor;
 }
 const needRoot = (actor, what) => { if (actor.inst) throw new SBError(`only the root instance can ${what}`, 'forbidden'); return actor; };
-const SEG_OPS = new Set(['NEW', 'DUP', 'DEL', 'RSZ', 'MRG', 'SUB']);
+const SEG_OPS = new Set(['NEW', 'DUP', 'DEL', 'RSZ', 'MRG', 'SUB', 'CAP']);
 /**
  * Capabilities a commit needs: sync/write, plus the ones for every entry it applies or un-applies — new entries and
  * the existing ones the cursor move crosses (undoing a NEW deletes a segment, so it needs sys/segment as well).

@@ -11,6 +11,9 @@
  *   DUP  seg = new segment id     fromSeg,x,y         shares the source of fromSeg
  *   MRG  seg = target             other1,other2,...   others are composited into target and their refs removed
  *   SUB  seg = target             other1,other2,...   others' alpha is cut out of target, their refs removed
+ *   CAP  seg = new segment id     mask,src1,src2,...  capture: the sources composited (z-order) and kept only where the
+ *                                                    mask has ink (alpha x mask alpha), as a new segment on the mask's
+ *                                                    box, on top; mask and sources stay unchanged
  *
  * Raster blob: [u32le width][u32le height][zlib-deflate(RGBA bytes)]
  *
@@ -33,7 +36,7 @@
   });
   const COMPACT_STEPS = ['-', 'backup-created', 'recent-history-saved', 'base-snapshot-saved',
     'history-created', 'reference-moved', 'old-buffers-deleted'];
-  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ'];
+  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ', 'CAP'];
 
   class SBError extends Error {
     constructor(msg, code) { super(msg); this.code = code || 'invalid'; }
@@ -99,6 +102,7 @@
       case 'DUP': return `duplicate ${p[0]} -> ${e.seg}`;
       case 'MRG': return `merge ${p.join('+')} into ${e.seg}`;
       case 'SUB': return `subtract ${p.join('+')} from ${e.seg}`;
+      case 'CAP': return `capture ${p.slice(1).join('+')} inside ${p[0]} -> ${e.seg}`;
     }
     return e.op;
   }
@@ -229,6 +233,19 @@
         drop(os);
         break;
       }
+      case 'CAP': {
+        if (S.segs[id]) throw new SBError('segment exists: ' + id);
+        if (p.length < 2) throw new SBError('CAP needs mask,src1,...');
+        const seen = new Set();
+        for (const o of p) { if (seen.has(o)) throw new SBError('bad argument segment ' + o); seen.add(o); need(o); }
+        const m = S.segs[p[0]];
+        const srcs = p.slice(1).sort((a, b) => S.order.indexOf(a) - S.order.indexOf(b));
+        const layers = srcs.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - m.x, dy: g.y - m.y }; });
+        const did = 'd' + hashStr(`CAP|${m.src}|${m.w}x${m.h}|` + layers.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
+        ctx.recipes.set(did, { op: 'CAP', mask: m.src, w: m.w, h: m.h, layers });
+        S.segs[id] = { src: did, x: m.x, y: m.y, w: m.w, h: m.h }; S.order.push(id);
+        break;
+      }
       default: throw new SBError('unknown op ' + e.op);
     }
     return S;
@@ -279,12 +296,19 @@
       case 'RSZ': { const out = blankRaster(r.w, r.h); blitCopy(out, get(r.src), 0, 0); return out; }
       case 'MRG': { const out = blankRaster(r.w, r.h); for (const l of r.layers) blitOver(out, get(l.src), l.dx, l.dy); return out; }
       case 'SUB': { const out = copyRaster(get(r.src)); for (const c of r.cutters) cutOut(out, get(c.src), c.dx, c.dy); return out; }
+      case 'CAP': {
+        const out = blankRaster(r.w, r.h), m = get(r.mask).data, d = out.data;
+        for (const l of r.layers) blitOver(out, get(l.src), l.dx, l.dy);
+        for (let i = 3; i < d.length; i += 4) d[i] = d[i] * m[i] / 255;
+        return out;
+      }
     }
     throw new SBError('bad recipe');
   }
   function recipeInputs(r) {
     if (r.op === 'MRG') return r.layers.map(l => l.src);
     if (r.op === 'SUB') return [r.src].concat(r.cutters.map(c => c.src));
+    if (r.op === 'CAP') return [r.mask].concat(r.layers.map(l => l.src));
     return [r.src];
   }
 

@@ -310,7 +310,7 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
 
 ### 메뉴 다루기
 
-- 메뉴 패널은 늘 열려 있고, 첫 화면에 11개의 슬릿형 칸이 있습니다: draw, line, segment, calc, shape, text, history, canvas, viewport, exchange, settings. 메뉴를 쓰는 동안에도 캔버스에 계속 쓸 수 있습니다.
+- 메뉴 패널은 늘 열려 있고, 첫 화면에 12개의 슬릿형 칸이 있습니다: draw, line, segment, calc, shape, text, history, canvas, viewport, exchange, dynamics, settings(dynamics는 segment dynamics를 끄면 사라집니다). 메뉴를 쓰는 동안에도 캔버스에 계속 쓸 수 있습니다.
 - `▸`가 붙은 항목은 하위 메뉴를 엽니다. 패널 위·아래 여백의 `◀` / `◀ back`으로 돌아갑니다. 도구를 고르거나 작업을 마치면 첫 화면으로 돌아옵니다.
 - 모든 메뉴 칸이 같은 슬릿 모양입니다. 아이콘 칸이 모인 메뉴(draw, segment, 키보드 등)는 슬릿이 격자로, 이름이 긴 항목이 모인 메뉴(history, canvas, viewport, calc, settings, 인스턴스 등)는 한 줄에 하나씩 놓입니다.
 - 항목이 많으면 패널 위·아래 여백(`▲` / `▼ scroll`)을 탭해 넘깁니다. 넘길 것이 없으면 그 여백은 "뒤로"입니다.
@@ -444,9 +444,33 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
 | subtract | 겹친 부분 오려 내기 | 처음 고른 것에서 나머지와 겹치는 부분을 지움 |
 | to snippet / from snippet | 스니펫으로 저장 / 불러와 붙이기 | 이름을 입력해 저장. 불러온 뒤 붙일 위치를 탭 |
 | ink | 새 획을 선택한 세그먼트에 넣을지(into selected), 항상 새로 만들지(always new) | 누를 때마다 바뀜 |
+| dynamics ▸ / disable dynamics | segment dynamics 메뉴 열기 / segment dynamics 끄기(다시 누르면 켜짐) | 누르기 |
 
 - **용도:** 판서 일부 옮기기·복사하기, 여러 획을 한 덩어리로 묶기, 자주 쓰는 그림(도형, 회로 기호)을 스니펫으로 저장해 재사용.
 - **이런 상황에서:** "이 그림을 오른쪽으로 옮기고 싶다", "같은 도형을 세 번 그려야 한다", "이 부분만 지우고 나머지는 두고 싶다"(그 세그먼트를 선택한 뒤 지우개).
+
+### dynamics — 세그먼트 더 잘 다루기 (segment dynamics)
+
+- **무엇:** 세그먼트를 더 편하게 쓰도록 돕는 확장 기능입니다. 기본으로 켜져 있고, segment 메뉴의 `disable dynamics`로 끌 수 있습니다.
+- **default segment (기본 세그먼트):** 캔버스 전체 크기의 빈 세그먼트입니다.
+  - 아무것도 선택하지 않으면 기본 세그먼트가 자동으로 선택된 것처럼 동작합니다. 새 획과 글자는 그 안으로 모이고, 지우개는 그 안만 지웁니다. 캔버스 왼쪽 위 배지에 `→ default segment`가 보입니다.
+  - 글자, 그래프, 첨부처럼 따로 둔 세그먼트는 지우개에 지워지지 않습니다. 지우려면 그 세그먼트를 선택하세요.
+  - 처음 그릴 때 자동으로 만들어집니다.
+- **메뉴 (메뉴 패널 → ◫ dynamics):**
+
+  | 항목 | 하는 일 |
+  |---|---|
+  | default segment: enabled / disabled | 기본 세그먼트 자동 선택을 켜고 끄기 |
+  | clear default segment | 기본 세그먼트를 지우고 빈 것으로 새로 만들기 (그 안의 획이 모두 지워짐) |
+  | merge all into default segment | 모든 세그먼트를 기본 세그먼트에 합치기 |
+  | merge small segments into default | 작은 세그먼트(긴 변이 정한 크기 이하)만 합치기. 크기는 `small segment size`에서 고르거나 직접 입력 |
+  | capture into a new segment | 처음 고른 세그먼트(영역) 안에 있는, 나머지 고른 세그먼트들의 내용을 새 세그먼트로 복사. 원래 세그먼트는 그대로 |
+  | extract segment | 왼쪽 위와 오른쪽 아래를 탭한 사각형 영역을 새 세그먼트로 떼어 내고, 원래 세그먼트에서는 지움 |
+
+- **사용법 (extract):** dynamics → `extract segment` → 영역의 왼쪽 위, 오른쪽 아래를 차례로 탭합니다. 고른 세그먼트가 있으면 그것에서만, 없으면 영역에 걸친 모든 세그먼트에서 떼어 냅니다. 떼어 낸 조각이 선택되니 바로 position으로 옮길 수 있습니다.
+- **사용법 (capture):** segment → select로 영역이 될 세그먼트를 먼저 고르고, select add로 내용을 가져올 세그먼트를 더 고른 뒤 dynamics → `capture into a new segment`.
+- **이런 상황에서:** 판서 한 부분만 오려서 옮길 때(extract), 흩어진 작은 획 조각을 정리할 때(merge small), 한 판의 일부를 복사해 다른 곳에 쓰고 싶을 때(capture 후 position).
+- 되돌리기(history)로 모두 취소할 수 있습니다.
 
 ### canvas — 캔버스 관리
 

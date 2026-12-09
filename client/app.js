@@ -19,6 +19,7 @@
     mode: 'integrated', syncSec: 15, color: '#111111',
     brush: { outer: 3, inner: 0 }, erase: { outer: 14, inner: 0 }, modify: { erase: 8, draw: 3 },
     lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true, menuOpen: true,
+    dynamics: true, defaultSeg: true, smallSeg: 64, // segment dynamics: on; default segment auto-selected; "small" = longest side <= smallSeg px
     shape: { kind: 'circle', angle: 60, unit: 'deg' }, // shape tool: current shape; angle (and its unit) for the angle tool
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -287,7 +288,25 @@
   /* ---------------- helpers ---------------- */
   const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : S.model.current();
   function pruneSel() { if (!S.model) return; const s = curState(); S.sel = S.sel.filter(id => s.segs[id]); }
-  const primary = () => { const s = curState(); return S.sel.find(id => s.segs[id]) || null; };
+  /* segment dynamics: with nothing selected, the default segment (a blank, canvas-sized segment) counts as selected */
+  const DEFAULT_SEG = 'default';
+  const dynOn = () => cfg.dynamics !== false;
+  const autoDefault = () => dynOn() && cfg.defaultSeg !== false;
+  const explicitSel = () => { const s = curState(); return S.sel.filter(id => s.segs[id]); };
+  const primary = () => { const s = curState(); return S.sel.find(id => s.segs[id]) || (autoDefault() && s.segs[DEFAULT_SEG] ? DEFAULT_SEG : null); };
+  /** Entries that create the default segment when this canvas has none yet. */
+  async function defaultEntries() {
+    if (curState().segs[DEFAULT_SEG]) return [];
+    return [await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
+  }
+  /** Where new ink goes: the selected segment, the default segment (created on first use), or nowhere (a free segment). */
+  async function inkInto() {
+    if (cfg.inkTarget !== 'auto') return { id: null, pre: [] };
+    const p = primary();
+    if (p) return { id: p, pre: [] };
+    if (autoDefault() && !explicitSel().length) return { id: DEFAULT_SEG, pre: await defaultEntries() };
+    return { id: null, pre: [] };
+  }
   const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
   /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
   function hitSegment(st, x, y) {
@@ -345,10 +364,9 @@
   async function inkAdd(polys, rOut, rIn, color) {
     const bb = bboxOf(polys, rOut); if (!bb) return;
     const r = makeRaster(bb, g => shape(g, polys, rOut, rIn, color));
-    const nid = core.randomId('s');
-    const es = [await newEntry(nid, bb.x, bb.y, r)];
-    const t = cfg.inkTarget === 'auto' ? primary() : null;
-    if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
+    const nid = core.randomId('s'), into = await inkInto();
+    const es = into.pre.concat([await newEntry(nid, bb.x, bb.y, r)]);
+    if (into.id) es.push(core.makeEntry(into.id, 'MRG', [nid]));
     applyLocal(es);
   }
   async function inkErase(polys, rOut, rIn) {
@@ -372,10 +390,15 @@
     draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
     select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
     position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
-    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape', attach: 'place attachment (tap top-left)',
+    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape', attach: 'place attachment (tap top-left)', extract: 'extract segment (2 corners)',
   };
   /** Status label of the current tool; the shape tool names its shape and the point it waits for. */
+  const INKING = { draw: 1, erase: 1, modify: 1, src: 1, dst: 1, cont: 1, shape: 1, text: 1 };
   function toolLabel(short) {
+    const into = INKING[S.tool] && !explicitSel().length && autoDefault() && (S.tool === 'erase' ? curState().segs[DEFAULT_SEG] : cfg.inkTarget === 'auto') ? ' → default segment' : '';
+    return baseToolLabel(short) + into;
+  }
+  function baseToolLabel(short) {
     if (S.tool !== 'shape') return TOOLS[S.tool];
     const K = Shapes.KINDS[cfg.shape.kind], n = S.points.pick.length;
     if (short) return `shape: ${K.label}`;
@@ -425,12 +448,13 @@
         const id = hitSegment(st, x, y); if (!id) break;
         const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); break;
       }
-      case 'create': case 'graph': {
+      case 'create': case 'graph': case 'extract': {
         S.points.pick.push(P);
         if (S.points.pick.length < 2) break;
         const [a, b] = S.points.pick; S.points.pick = [];
         const x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]), w = Math.max(1, Math.abs(a[0] - b[0])), h = Math.max(1, Math.abs(a[1] - b[1]));
         if (S.tool === 'create') enqueue(() => addFreeSegment(x0, y0, core.blankRaster(w, h), true));
+        else if (S.tool === 'extract') enqueue(() => extractArea(x0, y0, w, h));
         else enqueue(() => placeGraph(x0, y0, w, h));
         break;
       }
@@ -462,10 +486,9 @@
     const m = document.createElement('canvas').getContext('2d'); m.font = font;
     const w = Math.ceil(m.measureText(text).width) + 6, h = Math.ceil(size * 1.35);
     const r = makeRaster({ x: 0, y: 0, w, h }, g => { g.font = font; g.fillStyle = cfg.color; g.textBaseline = 'top'; g.fillText(text, 3, size * 0.12); });
-    const nid = core.randomId('t');
-    const es = [await newEntry(nid, x, y, r)];
-    const t = cfg.inkTarget === 'auto' ? primary() : null;
-    if (t) es.push(core.makeEntry(t, 'MRG', [nid]));
+    const nid = core.randomId('t'), into = await inkInto();
+    const es = into.pre.concat([await newEntry(nid, x, y, r)]);
+    if (into.id) es.push(core.makeEntry(into.id, 'MRG', [nid]));
     applyLocal(es);
   }
   async function placeGraph(x, y, w, h) {
@@ -789,8 +812,9 @@
       it('▤\ncanvas', () => openMenu(canvasMenu)),
       it('⛶\nviewport', () => openMenu(viewportMenu), { active: !!S.viewport }),
       it('⇄\nexchange', () => openMenu(exchangeMenu)),
+      dynOn() && it('◫\ndynamics', () => openMenu(dynamicsMenu)),
       it('⚙\nsettings', () => openMenu(settingsMenu)),
-    ],
+    ].filter(Boolean),
   });
   const drawMenu = () => ({
     title: 'draw', layout: 'square', items: [
@@ -850,8 +874,78 @@
       it('⊕\nmerge', () => segOp('MRG')), it('⊖\nsubtract', () => segOp('SUB')),
       it('→✂\nto snippet', saveSnippet), it('✂→\nfrom snippet', () => enqueue(snippetMenu)),
       it(`ink\n${cfg.inkTarget === 'auto' ? 'into selected' : 'always new'}`, () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
-    ],
+      dynOn() && it('◫\ndynamics ▸', () => openMenu(dynamicsMenu)),
+      it(dynOn() ? '◫✕\ndisable dynamics' : '◫\nenable dynamics', () => {
+        cfg.dynamics = !dynOn(); saveCfg();
+        toast(dynOn() ? 'segment dynamics on' : 'segment dynamics off: nothing is selected automatically');
+      }, { active: dynOn() }),
+    ].filter(Boolean),
   });
+
+  /* ---------------- segment dynamics ----------------
+   * Default segment: a blank, canvas-sized segment with the fixed id "default". While dynamics and the default segment
+   * are on and nothing is selected, it counts as the selection: ink and text merge into it (it is created on first
+   * use), the eraser erases it, and segment tools act on it. Extended operations: capture (core op CAP) and extract.
+   */
+  async function clearDefault() {
+    const es = curState().segs[DEFAULT_SEG] ? [core.makeEntry(DEFAULT_SEG, 'DEL', [])] : [];
+    es.push(await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height)));
+    if (applyLocal(es)) toast(`default segment cleared (${S.model.width}×${S.model.height})`);
+  }
+  async function mergeIntoDefault(small) {
+    const st = curState(), n = cfg.smallSeg;
+    const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || Math.max(st.segs[id].w, st.segs[id].h) <= n));
+    if (!ids.length) return toast(small ? `no segment of ${n}px or less` : 'no other segment to merge');
+    const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', ids)]);
+    if (applyLocal(es)) { S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(`merged ${ids.length} segment(s) into the default segment`); }
+  }
+  /** Capture: the first selected segment is the region, the other selected segments give the content. */
+  function captureSelected() {
+    const sel = explicitSel();
+    if (sel.length < 2) return toast('select the region first, then (select +) the segments to capture from');
+    const nid = core.randomId('c');
+    if (applyLocal([core.makeEntry(nid, 'CAP', sel)])) { S.sel = [nid]; toast(`captured ${sel.length - 1} segment(s) inside ${sel[0]} into ${nid}`); }
+  }
+  /**
+   * Extract: a fully filled segment f over the area, CAP of the targets inside f into a new segment, then f cut out of
+   * every target (a DUP of f per SUB, since SUB consumes its arguments) and f deleted. Targets: the selected segments,
+   * or (nothing selected) every segment overlapping the area.
+   */
+  async function extractArea(x, y, w, h) {
+    const st = curState(), sel = explicitSel();
+    const hit = id => { const g = st.segs[id]; return g.x < x + w && g.y < y + h && x < g.x + g.w && y < g.y + g.h; };
+    const targets = (sel.length ? sel : st.order).filter(hit);
+    if (!targets.length) return toast('no segment in that area');
+    const full = core.blankRaster(w, h); full.data.fill(255);
+    const f = core.randomId('f'), nid = core.randomId('x');
+    const es = [await newEntry(f, x, y, full), core.makeEntry(nid, 'CAP', [f].concat(targets))];
+    for (const t of targets) { const k = core.randomId('f'); es.push(core.makeEntry(k, 'DUP', [f, x, y]), core.makeEntry(t, 'SUB', [k])); }
+    es.push(core.makeEntry(f, 'DEL', []));
+    if (applyLocal(es)) { S.sel = [nid]; toast(`extracted ${w}×${h} from ${targets.length} segment(s) into ${nid}`); }
+  }
+  const dynamicsMenu = () => {
+    const st = curState(), d = st.segs[DEFAULT_SEG], sel = explicitSel();
+    return {
+      title: 'segment dynamics', layout: 'wide', items: [
+        it('◀  back', back),
+        it(`default segment: ${d ? `${d.w}×${d.h}` : 'not created yet'} · ${autoDefault() ? (sel.length ? 'not in use (something is selected)' : 'selected automatically') : 'off'}`, null, { info: true }),
+        it(`default segment:  ${cfg.defaultSeg !== false ? 'enabled' : 'disabled'}`, () => { cfg.defaultSeg = cfg.defaultSeg === false; saveCfg(); }, { active: cfg.defaultSeg !== false }),
+        it('clear default segment  (delete + recreate)', () => enqueue(clearDefault)),
+        it('merge all into default segment', () => enqueue(() => mergeIntoDefault(false))),
+        it(`merge small segments into default  (≤ ${cfg.smallSeg}px)`, () => enqueue(() => mergeIntoDefault(true))),
+        it(`small segment size:  ≤ ${cfg.smallSeg}px  (longest side) ▸`, () => openMenu(() => ({
+          title: 'small segment: longest side up to', layout: 'square', items: [it('◀', back)].concat([8, 16, 32, 64, 96, 128, 192, 256, 512].map(v => it(`${v}px`, () => { cfg.smallSeg = v; saveCfg(); back(); }, { active: cfg.smallSeg === v })),
+            [it('✎\nother…', () => openKeyboard('small segment size (px)', String(cfg.smallSeg), v => {
+              const n = Math.round(Number(v));
+              if (!(n >= 1 && n <= core.LIMITS.MAX_DIM)) return toast(`enter 1–${core.LIMITS.MAX_DIM}`);
+              cfg.smallSeg = n; saveCfg(); back();
+            }))]),
+        }))),
+        it(sel.length >= 2 ? `capture into a new segment  (inside ${sel[0]}: ${sel.slice(1).join(', ')})` : 'capture into a new segment  (select region, then select + content)', captureSelected),
+        it('extract segment  (tap top-left, then bottom-right)', () => setTool('extract'), { active: S.tool === 'extract' }),
+      ],
+    };
+  };
   function saveSnippet() {
     const p = primary(); if (!p) return toast('select a segment first');
     if (!S.online) return toast('snippets are stored on the output server');
