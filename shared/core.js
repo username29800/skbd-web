@@ -14,6 +14,7 @@
  *   CAP  seg = new segment id     mask,src1,src2,...  capture: the sources composited (z-order) and kept only where the
  *                                                    mask has ink (alpha x mask alpha), as a new segment on the mask's
  *                                                    box, on top; mask and sources stay unchanged
+ *   ORD  seg = target             top | bottom | below,<other>   z-order move (content and position unchanged)
  *
  * Raster blob: [u32le width][u32le height][zlib-deflate(RGBA bytes)]
  *
@@ -36,7 +37,7 @@
   });
   const COMPACT_STEPS = ['-', 'backup-created', 'recent-history-saved', 'base-snapshot-saved',
     'history-created', 'reference-moved', 'old-buffers-deleted'];
-  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ', 'CAP'];
+  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ', 'CAP', 'ORD'];
 
   class SBError extends Error {
     constructor(msg, code) { super(msg); this.code = code || 'invalid'; }
@@ -103,6 +104,7 @@
       case 'MRG': return `merge ${p.join('+')} into ${e.seg}`;
       case 'SUB': return `subtract ${p.join('+')} from ${e.seg}`;
       case 'CAP': return `capture ${p.slice(1).join('+')} inside ${p[0]} -> ${e.seg}`;
+      case 'ORD': return p[0] === 'below' ? `put ${e.seg} below ${p[1]}` : `put ${e.seg} on ${p[0]}`;
     }
     return e.op;
   }
@@ -244,6 +246,19 @@
         const did = 'd' + hashStr(`CAP|${m.src}|${m.w}x${m.h}|` + layers.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
         ctx.recipes.set(did, { op: 'CAP', mask: m.src, w: m.w, h: m.h, layers });
         S.segs[id] = { src: did, x: m.x, y: m.y, w: m.w, h: m.h }; S.order.push(id);
+        break;
+      }
+      case 'ORD': {
+        need(id);
+        const rest = S.order.filter(o => o !== id);
+        if (p.length === 1 && p[0] === 'top') S.order = rest.concat([id]);
+        else if (p.length === 1 && p[0] === 'bottom') S.order = [id].concat(rest);
+        else if (p.length === 2 && p[0] === 'below') {
+          if (p[1] === id) throw new SBError('ORD below itself');
+          need(p[1]);
+          const k = rest.indexOf(p[1]);
+          S.order = rest.slice(0, k).concat([id], rest.slice(k));
+        } else throw new SBError('ORD needs top, bottom or below,<segment>');
         break;
       }
       default: throw new SBError('unknown op ' + e.op);

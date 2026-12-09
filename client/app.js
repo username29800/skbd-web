@@ -923,6 +923,23 @@
     es.push(core.makeEntry(f, 'DEL', []));
     if (applyLocal(es)) { S.sel = [nid]; toast(`extracted ${w}×${h} from ${targets.length} segment(s) into ${nid}`); }
   }
+  /** Detach: the default segment becomes a common segment in its place (DUP + ORD below + DEL), and a new blank default is made. */
+  async function detachDefault() {
+    const d = curState().segs[DEFAULT_SEG];
+    if (!d) return toast('there is no default segment yet');
+    const nid = core.randomId('g');
+    const es = [core.makeEntry(nid, 'DUP', [DEFAULT_SEG, d.x, d.y]), core.makeEntry(nid, 'ORD', ['below', DEFAULT_SEG]), core.makeEntry(DEFAULT_SEG, 'DEL', []),
+      await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
+    if (applyLocal(es)) { S.sel = [nid]; toast(`default segment detached as ${nid}; a new blank default segment is in use`); }
+  }
+  /** Z-order of the selected segments (or the default segment when nothing is selected), keeping their relative order. */
+  function restack(where) {
+    const st = curState(), sel = explicitSel(), ids = sel.length ? sel : primary() ? [primary()] : [];
+    if (!ids.length) return toast('select a segment first');
+    const z = ids.slice().sort((a, b) => st.order.indexOf(a) - st.order.indexOf(b));
+    if (where === 'bottom') z.reverse();
+    if (applyLocal(z.map(id => core.makeEntry(id, 'ORD', [where])))) toast(`${ids.join(', ')} → ${where}`);
+  }
   const dynamicsMenu = () => {
     const st = curState(), d = st.segs[DEFAULT_SEG], sel = explicitSel();
     return {
@@ -931,6 +948,7 @@
         it(`default segment: ${d ? `${d.w}×${d.h}` : 'not created yet'} · ${autoDefault() ? (sel.length ? 'not in use (something is selected)' : 'selected automatically') : 'off'}`, null, { info: true }),
         it(`default segment:  ${cfg.defaultSeg !== false ? 'enabled' : 'disabled'}`, () => { cfg.defaultSeg = cfg.defaultSeg === false; saveCfg(); }, { active: cfg.defaultSeg !== false }),
         it('clear default segment  (delete + recreate)', () => enqueue(clearDefault)),
+        it('detach default segment  (keep it as a common segment, start a new default)', () => enqueue(detachDefault)),
         it('merge all into default segment', () => enqueue(() => mergeIntoDefault(false))),
         it(`merge small segments into default  (≤ ${cfg.smallSeg}px)`, () => enqueue(() => mergeIntoDefault(true))),
         it(`small segment size:  ≤ ${cfg.smallSeg}px  (longest side) ▸`, () => openMenu(() => ({
@@ -943,6 +961,8 @@
         }))),
         it(sel.length >= 2 ? `capture into a new segment  (inside ${sel[0]}: ${sel.slice(1).join(', ')})` : 'capture into a new segment  (select region, then select + content)', captureSelected),
         it('extract segment  (tap top-left, then bottom-right)', () => setTool('extract'), { active: S.tool === 'extract' }),
+        it(`put segment on top  (${sel.length ? sel.join(', ') : d && autoDefault() ? DEFAULT_SEG : 'select one'})`, () => restack('top')),
+        it(`put segment on bottom  (${sel.length ? sel.join(', ') : d && autoDefault() ? DEFAULT_SEG : 'select one'})`, () => restack('bottom')),
       ],
     };
   };

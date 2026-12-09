@@ -50,4 +50,26 @@ assert.deepStrictEqual(px(x, 4, 4), [0, 0, 255, 255], 'extracted: blue part');
 // undo restores the originals
 const before = m.stateAt(2);
 assert.strictEqual(get(m, before.segs.a.src).data[(13 * 20 + 13) * 4 + 3], 255);
+// ORD: z-order moves
+const dot = c => rasterOf(2, 2, c);
+m = model([newLine('a', 0, 0, dot([1, 0, 0, 255])), newLine('b', 0, 0, dot([2, 0, 0, 255])), newLine('c', 0, 0, dot([3, 0, 0, 255])),
+  L('a', 'ORD', ['top'])]);
+assert.deepStrictEqual(m.current().order, ['b', 'c', 'a'], 'top');
+assert.deepStrictEqual(m.stateAt(3).order, ['a', 'b', 'c'], 'undo restores the order');
+m = model([newLine('a', 0, 0, dot([1, 0, 0, 255])), newLine('b', 0, 0, dot([2, 0, 0, 255])), newLine('c', 0, 0, dot([3, 0, 0, 255])),
+  L('c', 'ORD', ['bottom']), L('a', 'ORD', ['below', 'b'])]);
+assert.deepStrictEqual(m.current().order, ['c', 'a', 'b'], 'bottom, then below');
+assert.strictEqual(core.describeEntry(m.history[4]), 'put a below b');
+for (const bad of [['middle'], ['below'], ['below', 'a'], ['below', 'zz'], ['top', 'x']]) {
+  assert.throws(() => model([newLine('a', 0, 0, red), newLine('b', 0, 0, blue), L('a', 'ORD', bad)]).current(), /ORD|not found/, bad.join(','));
+}
+
+// detach the default segment: DUP in its place (ORD below), DEL, NEW blank default on top
+const ink = rasterOf(4, 4, [9, 9, 9, 255]), blank = core.blankRaster(4, 4);
+m = model([newLine('t', 0, 0, red), newLine('default', 0, 0, ink), newLine('u', 0, 0, blue),
+  L('g1', 'DUP', ['default', 0, 0]), L('g1', 'ORD', ['below', 'default']), L('default', 'DEL', []), newLine('default', 0, 0, blank)]);
+st = m.current();
+assert.deepStrictEqual(st.order, ['t', 'g1', 'u', 'default'], 'detached segment keeps the old z position; new default on top');
+assert.strictEqual(get(m, st.segs.g1.src).data[3], 255, 'detached keeps the ink');
+assert.strictEqual(get(m, st.segs.default.src).data[3], 0, 'new default is blank');
 console.log('dynamics: ok');

@@ -466,14 +466,16 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
   |---|---|
   | default segment: enabled / disabled | 기본 세그먼트 자동 선택을 켜고 끄기 |
   | clear default segment | 기본 세그먼트를 지우고 빈 것으로 새로 만들기 (그 안의 획이 모두 지워짐) |
+  | detach default segment | 지금 기본 세그먼트를 보통 세그먼트로 떼어 두고(같은 위치·겹침 순서, 선택됨), 빈 기본 세그먼트를 새로 만들기 |
   | merge all into default segment | 모든 세그먼트를 기본 세그먼트에 합치기 |
   | merge small segments into default | 작은 세그먼트(긴 변이 정한 크기 이하)만 합치기. 크기는 `small segment size`에서 고르거나 직접 입력 |
   | capture into a new segment | 처음 고른 세그먼트(영역) 안에 있는, 나머지 고른 세그먼트들의 내용을 새 세그먼트로 복사. 원래 세그먼트는 그대로 |
   | extract segment | 왼쪽 위와 오른쪽 아래를 탭한 사각형 영역을 새 세그먼트로 떼어 내고, 원래 세그먼트에서는 지움 |
+  | put segment on top / on bottom | 선택한 세그먼트를 맨 위 / 맨 아래로(겹칠 때 보이는 순서). 아무것도 선택하지 않으면 기본 세그먼트를 옮김 |
 
 - **사용법 (extract):** dynamics → `extract segment` → 영역의 왼쪽 위, 오른쪽 아래를 차례로 탭합니다. 고른 세그먼트가 있으면 그것에서만, 없으면 영역에 걸친 모든 세그먼트에서 떼어 냅니다. 떼어 낸 조각이 선택되니 바로 position으로 옮길 수 있습니다.
 - **사용법 (capture):** segment → select로 영역이 될 세그먼트를 먼저 고르고, select add로 내용을 가져올 세그먼트를 더 고른 뒤 dynamics → `capture into a new segment`.
-- **이런 상황에서:** 판서 한 부분만 오려서 옮길 때(extract), 흩어진 작은 획 조각을 정리할 때(merge small), 한 판의 일부를 복사해 다른 곳에 쓰고 싶을 때(capture 후 position).
+- **이런 상황에서:** 한 판을 다 쓴 뒤 그 판을 덩어리로 남겨 두고 새로 쓰고 싶을 때(detach), 그림이 글자를 가릴 때(put on bottom), 판서 한 부분만 오려서 옮길 때(extract), 흩어진 작은 획 조각을 정리할 때(merge small), 한 판의 일부를 복사해 다른 곳에 쓰고 싶을 때(capture 후 position).
 - 되돌리기(history)로 모두 취소할 수 있습니다.
 
 ### canvas — 캔버스 관리

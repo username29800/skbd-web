@@ -29,6 +29,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 | `MRG` | 대상 | `다른세그먼트,...` (대상에 합성, 인자 참조는 삭제) |
 | `SUB` | 대상 | `다른세그먼트,...` (교차 영역 제거, 인자 참조는 삭제) |
 | `CAP` | 새 세그먼트 | `마스크,원본1,원본2,...` (capture: 원본들을 z-순서로 합성하고 마스크에 잉크가 있는 곳만 남김(알파 × 마스크 알파). 마스크의 상자 위치·크기로 맨 위에 추가. 마스크와 원본은 그대로) |
+| `ORD` | 대상 | `top` / `bottom` / `below,다른세그먼트` (z-순서만 이동; 내용·위치는 그대로) |
 | `CSZ` | 임시 세그먼트 | `w,h` (캔버스 크기 변경. 빈 1×1 임시 세그먼트를 `NEW`로 만들어 이 줄의 세그먼트 ID로 쓰고 바로 `DEL`) |
 
 - **세그먼트 참조 버퍼** = 상태 `{segs, order}` (+ 캔버스 크기 `size`, `CSZ`로 변경); **세그먼트 소스 버퍼** = `data/canvases/<id>/sources/*.bin` (불변, `n…`=내용 해시, `d…`=파생 연산 해시 → 양쪽이 같은 ID를 계산).
@@ -113,6 +114,8 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
   | clear default segment | `default+DEL` → `default+NEW`(현재 캔버스 크기, 맨 위) |
   | merge all into default segment | (없으면 `NEW default`) → `default+MRG:<다른 모든 세그먼트>` |
   | merge small segments into default | 긴 변이 `cfg.smallSeg`(기본 64px; 8–512 목록 또는 직접 입력) 이하인 세그먼트만 `MRG` |
+  | detach default segment | `g…+DUP:default,x,y` → `g…+ORD:below,default` → `default+DEL` → `default+NEW`(빈 것, 맨 위). 기존 default가 같은 z-위치의 보통 세그먼트 `g…`가 되어 선택되고, 새 빈 default가 쓰임 |
+  | put segment on top / bottom | 선택한 세그먼트들(없으면 default)에 `ORD:top` / `ORD:bottom`. 여러 개면 서로의 순서를 유지 |
   | capture into a new segment | 선택: 첫 번째 = 영역(마스크), 나머지 = 내용 → `c…+CAP:마스크,내용…`. 기존 세그먼트는 변하지 않고, 새 세그먼트가 선택됨 |
   | extract segment | 도구 `extract`: 왼쪽 위·오른쪽 아래를 탭 → 아래 순서 |
 
@@ -220,6 +223,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 | `sys/destructive` | 캔버스 삭제, 다른 인스턴스를 비밀번호 없이 강제 종료 |
 
 - 커밋에 필요한 권한은 새 엔트리와, 커서 이동으로 적용되거나 취소되는 기존 엔트리를 모두 따져서 정합니다. 예를 들어 NEW를 undo하면 세그먼트가 지워지므로 `sys/segment`가 필요합니다.
+- `ORD`(z-순서)는 `POS`처럼 `sync/write`만 필요합니다.
 - 루트는 모든 권한을 가집니다. 디스플레이 플립, 서버 설정, 권한 변경은 루트만 할 수 있습니다.
 - 새 인스턴스가 처음 받는 권한은 루트에서 정합니다 (new-instance capabilities). 기본값은 `sys/destructive`를 뺀 나머지입니다.
 - 요청은 `X-SB-Instance` 헤더(또는 JSON 본문의 `instance`)로 인스턴스를 밝히고, 헤더가 없으면 루트로 취급합니다.
