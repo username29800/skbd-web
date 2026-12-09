@@ -248,12 +248,27 @@ async function main() {
     assert.strictEqual((await call('POST', '/api/settings', { inst: C, body: { autoFlip: true } })).status, 403, 'settings are root only');
     await call('POST', '/api/settings', { body: { instanceCaps: ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas'] } });
 
-    // root password: everything without an instance needs the root session; the display endpoints stay open
+    // display lock off without a root password
+    assert.strictEqual((await call('GET', '/display')).status, 200);
+    assert.strictEqual((await call('GET', '/api/info')).data.displayLocked, false);
+    // root password: everything without an instance needs the root session, the display included (forced lock)
     r = await call('POST', '/api/instances/root/password', { body: { password: 'rootpw' } });
     const cookR = r.cookie; assert.ok(cookR.startsWith('sb_root='));
     assert.strictEqual((await call('GET', '/api/canvases')).status, 401);
     assert.strictEqual((await call('GET', '/')).status, 401);
-    assert.strictEqual((await call('GET', '/api/display')).status, 200, 'display stays readable');
+    r = await call('GET', '/display');
+    assert.strictEqual(r.status, 401, 'display page locked');
+    assert.ok(String(r.data).includes('display is locked'), 'login page instead of the display');
+    assert.strictEqual((await call('GET', '/api/display')).status, 401, 'front buffer locked');
+    assert.strictEqual((await call('GET', '/api/events')).status, 401, 'event stream locked');
+    const shownSrc = Object.values((await call('GET', '/api/display', { cookie: cookR })).data.state.segs)[0].src;
+    const frontId = (await call('GET', '/api/display', { cookie: cookR })).data.canvasId;
+    assert.strictEqual((await call('GET', `/api/canvases/${encodeURIComponent(frontId)}/src/${shownSrc}`)).status, 401, 'sources locked');
+    assert.strictEqual((await call('GET', `/api/canvases/${encodeURIComponent(frontId)}/src/${shownSrc}`, { inst: C })).status, 200, 'an instance with sync/read still reads sources');
+    r = await call('GET', '/api/info');
+    assert.deepStrictEqual([r.data.displayLocked, r.data.front], [true, null], 'info hides the front buffer');
+    assert.strictEqual((await call('GET', '/display', { cookie: cookR })).status, 200, 'root session opens the display');
+    assert.strictEqual((await call('GET', '/api/display', { cookie: cookR })).status, 200);
     assert.strictEqual((await call('GET', '/api/canvases', { cookie: cookR })).status, 200);
     assert.strictEqual((await call('POST', '/api/instances/root/password', { inst: C, body: { password: null } })).status, 403);
     r = await call('POST', '/api/instances/root/password', { cookie: cookR, body: { password: null } });

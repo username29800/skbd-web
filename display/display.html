@@ -38,6 +38,7 @@ function cacheFor(id) {
     cache = new SBUI.SourceCache({
       fetchBytes: async sid => {
         const r = await fetch(`/api/canvases/${encodeURIComponent(id)}/src/${sid}`);
+        if (r.status === 401) locked();
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return new Uint8Array(await r.arrayBuffer());
       },
@@ -81,9 +82,13 @@ function render() {
   msg.textContent = `${front.canvasId} · v${front.version} · ${front.cursor}/${front.length} · flip #${front.seq}` + (vr.vp ? ` · viewport ${vr.vp.w}×${vr.vp.h} @${vr.vp.x},${vr.vp.y}` : '') + (missing ? ` · loading ${missing}` : '');
 }
 
+/** Display lock: the root session lapsed (server restart, root password set or changed) -> back to the login page. */
+let relocking = false;
+function locked() { if (!relocking) { relocking = true; location.reload(); } }
 async function load() {
   try {
     const r = await fetch('/api/display');
+    if (r.status === 401) return locked();
     front = await r.json();
     schedule();
   } catch (e) { msg.textContent = 'offline: ' + e.message; }
@@ -112,7 +117,11 @@ function connect() {
   es.addEventListener('hello', e => { const d = JSON.parse(e.data); settings = d.settings; syncButtons(); load(); });
   es.addEventListener('flip', load);
   es.addEventListener('settings', e => { settings = JSON.parse(e.data); syncButtons(); });
-  es.onerror = () => { msg.textContent = 'reconnecting…'; };
+  es.onerror = async () => {
+    msg.textContent = 'reconnecting…';
+    // an EventSource does not report the status: ask once whether the display got locked meanwhile
+    try { if ((await fetch('/api/display')).status === 401) { es.close(); locked(); } } catch (e) { /* offline: keep retrying */ }
+  };
 }
 syncButtons(); connect(); load();
 </script>

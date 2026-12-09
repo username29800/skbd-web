@@ -146,6 +146,13 @@ function issueSession(res, who) {
 }
 /** May this browser enter the instance (null = root)? */
 const mayEnter = (req, code) => !hasPassword(code || 'root') || loggedIn(req, code || 'root');
+/**
+ * Display lock: the output end (/display, the front buffer, the event stream) shows what the root instance flipped,
+ * so it takes the root password. It is on whenever the root instance has a password and cannot be turned off then;
+ * without one there is nothing to check. The display shares the root session cookie (sb_root) with the root pad.
+ */
+const displayLocked = () => hasPassword('root');
+function needDisplay(req) { if (!mayEnter(req, null)) throw new SBError('the display is locked: root instance login required', 'auth'); }
 
 /* ---------------- capabilities ----------------
  *   sync/read        fetch canvases (list, state, rendered PNG, snippets)
@@ -334,6 +341,7 @@ function revokeCanvas(id) {
 }
 let front =readJSON(FRONT_FILE, null) || { seq: 0, canvasId: null };
 const sseClients = new Set();
+function closeStreams() { for (const res of sseClients) { try { res.end(); } catch (e) { /* gone */ } } sseClients.clear(); }
 function broadcast(type, data) {
   const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of sseClients) { try { res.write(msg); } catch (e) { sseClients.delete(res); } }
@@ -829,6 +837,7 @@ route('POST', /^\/api\/instances\/([a-z]+\d{4}|root)\/password$/, async (req, re
     if (a.inst && a.inst !== who) throw new SBError('an instance can only set its own password', 'forbidden');
   }
   setPassword(who, b.password);
+  if (who === 'root') closeStreams(); // open displays reconnect and meet the (new) lock
   // the caller keeps its way in when it protected itself
   if (hasPassword(who) && (a.inst || 'root') === who) issueSession(res, who);
   send(res, 200, who === 'root' ? { code: null, protected: hasPassword('root') } : instInfo(who));
@@ -896,10 +905,12 @@ route('DELETE', /^\/api\/roles\/([^/]+)$/, (req, res, m) => {
   unlinkQuiet(presetFile(id));
   send(res, 200, { ok: true });
 });
-route('GET', /^\/display\/?$/, (req, res) => serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8'));
+route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
+  : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
 route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
-route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, front: { seq: front.seq, canvasId: front.canvasId } }));
+route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(),
+  front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));
 route('GET', /^\/api\/settings$/, (req, res) => send(res, 200, settings));
 route('POST', /^\/api\/settings$/, async (req, res) => {
   const b = await readJSONBody(req);
@@ -989,7 +1000,7 @@ route('GET', /^\/api\/canvases\/([^/]+)\/render\.png$/, (req, res, m) => {
   send(res, 200, raster.encodePNG(img, b => zlib.deflateSync(b, { level: 6 })), 'image/png');
 });
 route('GET', /^\/api\/canvases\/([^/]+)\/src\/([^/]+)$/, (req, res, m) => {
-  const c = getCanvas(decodeURIComponent(m[1]));
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m);
   const id = m[2];
   if (!SRC_RE.test(id)) throw new SBError('bad source id', 'not-found');
   c.ensureSource(id);
@@ -1005,8 +1016,9 @@ route('POST', /^\/api\/flip$/, async (req, res) => {
   const c = getCanvas(id);
   send(res, 200, flip(c, b.ui || null, b.previewCursor));
 });
-route('GET', /^\/api\/display$/, (req, res) => send(res, 200, front));
+route('GET', /^\/api\/display$/, (req, res) => { needDisplay(req); send(res, 200, front); });
 route('GET', /^\/api\/events$/, (req, res) => {
+  needDisplay(req);
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   res.write(`event: hello\ndata: ${JSON.stringify({ seq: front.seq, settings })}\n\n`);
   sseClients.add(res);
