@@ -15,6 +15,7 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const core = require('./shared/core.js');
 const raster = require('./shared/raster.js');
+const exchange = require('./shared/exchange.js');
 const { SBError, STATUS, COMPACT_STEPS } = core;
 
 const ROOT = __dirname;
@@ -346,6 +347,7 @@ class Canvas {
     this.id = id;
     this.dir = path.join(CANVAS_DIR, id);
     this.srcDir = path.join(this.dir, 'sources');
+    this.attDir = path.join(this.dir, 'attachments'); // originals of attachment segments, keyed by their preview source
     this.rasterCache = new Map(); // LRU of decoded rasters
     this.pinned = new Set();      // sources uploaded by an in-flight commit (protected from gc)
   }
@@ -354,6 +356,24 @@ class Canvas {
   backupFile(g) { return this.f(`backup.${g}.log`); }
   historyFile(g) { return this.f(`history.${g}.log`); }
   srcFile(id) { return path.join(this.srcDir, id + '.bin'); }
+  attFile(src) { return path.join(this.attDir, src + '.bin'); }
+  attMeta(src) { return readJSON(path.join(this.attDir, src + '.json'), null); }
+  /** { previewSourceId: { name, mime, size } } for every stored attachment */
+  attachments() {
+    const out = {};
+    if (!fs.existsSync(this.attDir)) return out;
+    for (const n of fs.readdirSync(this.attDir)) {
+      if (!n.endsWith('.json')) continue;
+      const meta = readJSON(path.join(this.attDir, n), null);
+      if (meta) out[n.slice(0, -5)] = { name: meta.name, mime: meta.mime, size: meta.size };
+    }
+    return out;
+  }
+  putAttachment(src, meta, bytes) {
+    fs.mkdirSync(this.attDir, { recursive: true });
+    writeAtomic(this.attFile(src), bytes);
+    writeAtomic(path.join(this.attDir, src + '.json'), JSON.stringify({ name: meta.name, mime: meta.mime, size: bytes.length, at: Date.now() }));
+  }
 
   load() {
     this.meta = readJSON(this.f('meta.json'), null);
@@ -433,6 +453,12 @@ class Canvas {
       const id = name.replace(/\.bin(\.tmp)?$/, '');
       if ((!keep.has(id) && !this.pinned.has(id)) || name.endsWith('.tmp')) { unlinkQuiet(path.join(this.srcDir, name)); removed++; this.rasterCache.delete(id); }
     }
+    for (const src of Object.keys(this.attachments())) {
+      const meta = this.attMeta(src);
+      if (!keep.has(src) && !this.pinned.has(src) && Date.now() - ((meta && meta.at) || 0) > 864e5) {
+        unlinkQuiet(this.attFile(src)); unlinkQuiet(path.join(this.attDir, src + '.json')); removed++;
+      }
+    }
     return removed;
   }
 
@@ -483,6 +509,8 @@ class Canvas {
     const tmpModel = new core.CanvasModel({ id: nc.id, limits: LIM, base: plan.base, backup: plan.backup });
     for (const sid of tmpModel.allSources()) {
       if (this.hasSource(sid)) fs.copyFileSync(this.srcFile(sid), nc.srcFile(sid));
+      const am = this.attMeta(sid);
+      if (am && fs.existsSync(this.attFile(sid))) nc.putAttachment(sid, am, fs.readFileSync(this.attFile(sid)));
     }
     writeAtomic(nc.historyFile(0), '');                            // 4. new history buffer
     nc.meta = { id: nc.id, width: this.meta.width, height: this.meta.height, gen: 0, compressCount: 0, // 5. count = 0
@@ -533,7 +561,7 @@ function listCanvases() {
 function modelPayload(c) {
   return Object.assign(c.model.toJSON(), {
     status: c.temp.status, migratedTo: c.meta.migratedTo || null, migratedFrom: c.meta.migratedFrom || null,
-    limits: LIM, autoFlip: settings.autoFlip,
+    limits: LIM, autoFlip: settings.autoFlip, attachments: c.attachments(),
   });
 }
 
@@ -1071,6 +1099,188 @@ route('DELETE', /^\/api\/snippets\/([^/]+)$/, (req, res, m) => {
   unlinkQuiet(path.join(storeDir(st), name + '.bin'));
   if (st === PUBLIC) unlinkQuiet(path.join(SNIP_DIR, name + '.json'));
   send(res, 200, { ok: true });
+});
+
+/* ---------------- exchange: export / import (.skbd JSON, .sbml XML) and attachments ----------------
+ * Export: canvases, segments (committed state) and snippets, as .skbd or .sbml (shared/exchange.js). The image
+ * formats (png, jpeg, webp, pdf) are rendered by the pad from the same data.
+ * Import: only the sboard formats — a canvas document becomes a new canvas; a snippet or segment document becomes a
+ * snippet. Images and PDF come in only as attachment segments: the pad posts the original file together with the
+ * preview raster it drew (POST .../attachments), then commits that raster as an ordinary NEW segment. The original is
+ * kept per canvas under the preview's source id, so it follows the segment through POS / DUP / undo; MRG / SUB / RSZ
+ * give the segment a derived source, i.e. turn it into plain ink.
+ */
+const ATT_MAX = 32 * 1024 * 1024;
+const exportName = (base, fmt) => String(base).replace(/[^\w.~-]+/g, '_').slice(0, 60) + '.' + fmt;
+function sendFile(res, name, bytes, type) {
+  res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+  send(res, 200, typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes, type);
+}
+const docFormat = req => { const f = query(req).get('format') || 'skbd'; if (exchange.DOC_FORMATS.indexOf(f) < 0) throw new SBError('format must be skbd or sbml (images are rendered by the pad)'); return f; };
+const b64file = f => core.b64encode(new Uint8Array(fs.readFileSync(f)));
+const docHead = kind => ({ format: 'skbd', version: exchange.VERSION, kind, app: 'sboard', exportedAt: new Date().toISOString() });
+function attachmentOf(c, src) {
+  const meta = c.attMeta(src);
+  return meta && fs.existsSync(c.attFile(src)) ? { name: meta.name, mime: meta.mime, size: meta.size, data: b64file(c.attFile(src)) } : null;
+}
+
+function canvasDoc(c) {
+  const m = c.model, sources = {}, attachments = {};
+  for (const sid of m.allSources()) {
+    // derived sources are recomputed from the history on import, unless nothing in it can (base snapshot)
+    if (sid[0] === 'n' || !m.recipes.has(sid)) {
+      if (!c.hasSource(sid)) throw new SBError('source missing on disk: ' + sid);
+      sources[sid] = b64file(c.srcFile(sid));
+    }
+    const att = attachmentOf(c, sid); if (att) attachments[sid] = att;
+  }
+  const j = m.toJSON();
+  return Object.assign(docHead('canvas'), {
+    canvas: { id: c.id, width: j.width, height: j.height, compressCount: j.compressCount, version: j.version, cursor: j.cursor,
+      created: c.meta.created, migratedFrom: c.meta.migratedFrom || undefined,
+      base: { size: m.base.size, order: m.base.order.slice(), segs: m.base.segs }, backup: j.backup, history: j.history },
+    sources, attachments,
+  });
+}
+function segmentDoc(c, segId) {
+  const g = c.model.current().segs[segId];
+  if (!g) throw new SBError(`segment ${segId} is not in the committed state of ${c.id} (commit first)`, 'not-found');
+  c.ensureSource(g.src);
+  const doc = Object.assign(docHead('segment'), { segment: { id: segId, canvas: c.id, x: g.x, y: g.y, w: g.w, h: g.h, src: g.src }, raster: b64file(c.srcFile(g.src)) });
+  const att = attachmentOf(c, g.src); if (att) doc.attachments = { [g.src]: att };
+  return doc;
+}
+
+/** A decoded raster blob, or a 400 that names what was wrong. */
+function checkBlob(b64, what) {
+  let bytes;
+  try { bytes = core.b64decode(b64); decodeBlob(bytes); } catch (e) { throw new SBError(`${what}: not a valid raster (${e.message})`); }
+  return bytes;
+}
+function freeCanvasId(want) {
+  const base = canvasKey(want).slice(0, 34);
+  if (!ID_RE.test(base)) throw new SBError('bad canvas id: ' + want);
+  let id = base, k = 2;
+  while (fs.existsSync(path.join(CANVAS_DIR, id))) id = `${base}_${k++}`;
+  return id;
+}
+function importCanvas(doc, a, wantId) {
+  const d = doc.canvas, blobs = new Map();
+  for (const sid in doc.sources) {
+    if (!SRC_RE.test(sid)) throw new SBError('bad source id: ' + sid);
+    const bytes = checkBlob(doc.sources[sid], 'source ' + sid);
+    if (sid[0] === 'n' && core.sourceIdForBlob(bytes) !== sid) throw new SBError(`source ${sid} does not match its content`);
+    blobs.set(sid, bytes);
+  }
+  const size = d.base.size || {};
+  const width = clampDim(size.w || d.width, 1600), height = clampDim(size.h || d.height, 1000);
+  const base = { segs: d.base.segs, order: d.base.order, size: { w: width, h: height } };
+  if (d.history.length > LIM.HIST_SIZE) throw new SBError('history longer than this server keeps');
+  let model;
+  try {
+    model = new core.CanvasModel({ id: 'import', compressCount: d.compressCount | 0, limits: LIM, base, backup: d.backup, history: d.history, cursor: d.cursor });
+    const seen = new Set(), int = v => Number.isInteger(v) && Math.abs(v) <= 1e7, dim = v => Number.isInteger(v) && v >= 1 && v <= core.LIMITS.MAX_DIM;
+    for (const id of base.order) {
+      const g = base.segs[id];
+      if (seen.has(id) || !/^[A-Za-z0-9_-]{1,32}$/.test(id) || !g || !SRC_RE.test(g.src) || !int(g.x) || !int(g.y) || !dim(g.w) || !dim(g.h)) throw new SBError('bad base segment ' + id);
+      seen.add(id);
+    }
+    if (Object.keys(base.segs).length !== seen.size) throw new SBError('base segments and their order do not match');
+    for (const sid of model.allSources()) if (!blobs.has(sid) && !model.recipes.has(sid)) throw new SBError('the file lacks source ' + sid);
+  } catch (e) { throw e instanceof SBError ? e : new SBError('bad canvas data: ' + e.message); }
+  const c = new Canvas(freeCanvasId(wantId || d.id));
+  fs.mkdirSync(c.srcDir, { recursive: true });
+  try {
+    for (const [sid, bytes] of blobs) writeAtomic(c.srcFile(sid), bytes);
+    for (const src in doc.attachments || {}) {
+      const at = doc.attachments[src], bytes = core.b64decode(at.data);
+      if (!SRC_RE.test(src) || exchange.sniff(bytes) !== at.mime) throw new SBError('attachment does not match its type: ' + (at.name || src));
+      c.putAttachment(src, { name: String(at.name || 'attachment.' + exchange.EXT[at.mime]).slice(0, 200), mime: at.mime }, bytes);
+    }
+    writeAtomic(c.baseFile(0), JSON.stringify(model.base));
+    writeAtomic(c.backupFile(0), model.backup.map(e => core.formatEntry(e) + '\n').join(''));
+    writeAtomic(c.historyFile(0), model.history.map(e => core.formatEntry(e) + '\n').join(''));
+    writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
+    c.meta = { id: c.id, width, height, gen: 0, compressCount: model.compressCount, cursor: model.cursor, version: 0, created: Date.now(),
+      importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format } };
+    c.writeMeta();
+    c.load();
+    c.materializeState(c.model.current());
+  } catch (e) {
+    fs.rmSync(c.dir, { recursive: true, force: true });
+    throw e instanceof SBError ? e : new SBError('bad canvas data: ' + e.message);
+  }
+  canvases.set(c.id, c);
+  if (sessionOn() && a.inst) grantCanvas(a.inst, c.id);
+  return c;
+}
+function importSnippet(doc, a, wantName, store) {
+  const bytes = checkBlob(doc.raster, doc.kind);
+  const st = storeFor(a, store);
+  if (sessionOn() && st !== ownStore(a)) throw new SBError('an instance imports snippets only into its own store', 'forbidden');
+  const from = doc.kind === 'snippet' ? doc.snippet.name : doc.segment.id;
+  let base = String(wantName || from || 'imported').replace(/[^A-Za-z0-9 _.-]+/g, '_').slice(0, 34) || 'imported';
+  let name = base, k = 2;
+  while (fs.existsSync(path.join(storeDir(st), name + '.bin'))) name = `${base}_${k++}`;
+  fs.mkdirSync(storeDir(st), { recursive: true });
+  writeAtomic(path.join(storeDir(st), name + '.bin'), bytes);
+  return { name, store: st };
+}
+
+route('GET', /^\/api\/canvases\/([^/]+)\/export$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), f = docFormat(req);
+  sendFile(res, exportName(c.id, f), exchange.encode(canvasDoc(c), f), exchange.MIME[f] + '; charset=utf-8');
+});
+route('GET', /^\/api\/canvases\/([^/]+)\/segments\/([^/]+)\/export$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), seg = decodeURIComponent(m[2]), f = docFormat(req);
+  sendFile(res, exportName(`${c.id}_${seg}`, f), exchange.encode(segmentDoc(c, seg), f), exchange.MIME[f] + '; charset=utf-8');
+});
+route('GET', /^\/api\/snippets\/([^/]+)\/export$/, (req, res, m) => {
+  const name = snipName(m), a = need(actorOf(req, null), 'sync/read'), f = docFormat(req);
+  const st = storeFor(a, query(req).get('store')), file = path.join(storeDir(st), name + '.bin');
+  if (!fs.existsSync(file)) throw new SBError('no such snippet', 'not-found');
+  const meta = st === PUBLIC ? readJSON(path.join(SNIP_DIR, name + '.json'), null) : null;
+  const doc = Object.assign(docHead('snippet'), { snippet: { name, store: st, comment: meta ? meta.comment : undefined, by: meta ? meta.by : undefined }, raster: b64file(file) });
+  sendFile(res, exportName(name, f), exchange.encode(doc, f), exchange.MIME[f] + '; charset=utf-8');
+});
+/**
+ * Import an .skbd / .sbml file. body { data: file text, target?: 'canvas' | 'snippet', id?: new canvas id, name?: snippet name, store? }
+ * target defaults to the document kind (segment documents always become snippets).
+ */
+route('POST', /^\/api\/import$/, async (req, res) => {
+  const b = await readJSONBody(req);
+  let doc;
+  try { doc = exchange.decode(b.data); } catch (e) { throw new SBError(e.message); }
+  const target = b.target || (doc.kind === 'canvas' ? 'canvas' : 'snippet');
+  if (target === 'canvas') {
+    if (doc.kind !== 'canvas') throw new SBError(`a ${doc.kind} file imports as a snippet, not a canvas`);
+    const a = need(actorOf(req, b), 'sys/canvas');
+    const c = importCanvas(doc, a, b.id);
+    return send(res, 201, { kind: 'canvas', id: c.id, from: doc.canvas.id, format: doc.format, segments: Object.keys(c.model.current().segs).length });
+  }
+  if (target !== 'snippet') throw new SBError('target must be canvas or snippet');
+  if (doc.kind === 'canvas') throw new SBError('a canvas file imports as a canvas (export a segment or snippet to import it as a snippet)');
+  const a = need(actorOf(req, b), 'sync/write');
+  send(res, 201, Object.assign({ kind: 'snippet', from: doc.kind, format: doc.format }, importSnippet(doc, a, b.name, b.store)));
+});
+/** Attachment original for a preview raster the pad is about to commit. body { src, name, mime, b64 } */
+route('POST', /^\/api\/canvases\/([^/]+)\/attachments$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  const c = canvasFor(need(actorOf(req, b), 'sync/write'), m);
+  if (!SRC_RE.test(b.src || '') || b.src[0] !== 'n') throw new SBError('src must be the source id of the preview raster');
+  if (exchange.ATTACH_MIMES.indexOf(b.mime) < 0) throw new SBError('attachments are png, jpeg, webp or pdf');
+  const bytes = core.b64decode(String(b.b64 || ''));
+  if (!bytes.length || bytes.length > ATT_MAX) throw new SBError(`attachment must be 1 byte to ${ATT_MAX >> 20} MiB`);
+  if (exchange.sniff(bytes) !== b.mime) throw new SBError('file content is not ' + b.mime);
+  const name = String(b.name || '').replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200) || 'attachment.' + exchange.EXT[b.mime];
+  c.putAttachment(b.src, { name, mime: b.mime }, Buffer.from(bytes));
+  send(res, 201, { src: b.src, name, mime: b.mime, size: bytes.length });
+});
+route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), src = m[2], meta = SRC_RE.test(src) ? c.attMeta(src) : null;
+  if (!meta || !fs.existsSync(c.attFile(src))) throw new SBError('no such attachment', 'not-found');
+  sendFile(res, meta.name, fs.readFileSync(c.attFile(src)), meta.mime);
 });
 
 const server = http.createServer(async (req, res) => {

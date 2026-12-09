@@ -1,7 +1,7 @@
 /* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
 (function () {
   'use strict';
-  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes;
+  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
@@ -40,6 +40,7 @@
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
     instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
+    attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
@@ -89,13 +90,14 @@
     S.model.allSources();
     S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
+    S.attachments = Object.assign({}, p.attachments);
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
     cfg.lastCanvas = p.id; saveCfg();
     pruneSel(); schedule();
   }
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
-    S.canvasId = 'local'; S.syncedLen = 0; S.syncedCursor = 0; newCache('local');
+    S.canvasId = 'local'; S.syncedLen = 0; S.syncedCursor = 0; newCache('local'); S.attachments = {};
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -370,7 +372,7 @@
     draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
     select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
     position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
-    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape',
+    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape', attach: 'place attachment (tap top-left)',
   };
   /** Status label of the current tool; the shape tool names its shape and the point it waits for. */
   function toolLabel(short) {
@@ -445,6 +447,7 @@
         openKeyboard('text', preset || '', v => { if (v) enqueue(() => placeText(P[0], P[1], v)); });
         break;
       }
+      case 'attach': enqueue(() => placeAttachment(P)); break;
       case 'snippet': {
         if (!S.snippet) { toast('choose a snippet first'); break; }
         const sn = S.snippet;
@@ -494,6 +497,175 @@
     lsSet(STASH_KEY, null);
     schedule();
   }
+
+  /* ---------------- exchange: export / import ----------------
+   * Export (canvas, segment, snippet): .skbd / .sbml come from the server; png / jpeg / webp / pdf are rendered here
+   * from the same committed data (canvas: the server's render.png; segment / snippet: its raster). Uncommitted
+   * changes are not included. Import takes .skbd / .sbml only (canvas file -> new canvas, segment or snippet file ->
+   * snippet); png / jpeg / webp / pdf come in only as an attachment segment: a preview raster (the image, or a card for
+   * a PDF) placed like a snippet, with the original kept on the server (see server.js "exchange").
+   */
+  const FORMATS = ['skbd', 'sbml', 'png', 'jpeg', 'webp', 'pdf'];
+  const FMT_LABEL = { skbd: '.skbd   sboard file (JSON) — re-importable', sbml: '.sbml   sboard file (XML) — re-importable', png: '.png   image', jpeg: '.jpg   image', webp: '.webp   image', pdf: '.pdf   document' };
+  const fileExt = f => f === 'jpeg' ? 'jpg' : f;
+  const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
+  function needServer() { if (!S.online || S.canvasId === 'local') throw new Error('export / import need the server (this pad is offline)'); }
+  function saveFile(name, blob) {
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  async function fetchFile(p) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p, { headers: instHeaders({}) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'HTTP ' + r.status); }
+    return r.blob();
+  }
+  /** Opens the file chooser (must run inside the tap); resolves only when a file was chosen. */
+  function chooseFile(accept, then) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept;
+    inp.onchange = () => { const f = inp.files[0]; if (f) enqueue(() => then(f)); };
+    inp.click();
+  }
+  async function canvasFromImage(blob) {
+    const bmp = await createImageBitmap(blob), cv = document.createElement('canvas');
+    cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0);
+    return cv;
+  }
+  /** A canvas element as an image file; jpeg and pdf get white under transparent pixels. pdf = one page at 96 dpi. */
+  async function encodeImage(cv, fmt) {
+    if (fmt === 'jpeg' || fmt === 'pdf') {
+      const w = document.createElement('canvas'); w.width = cv.width; w.height = cv.height;
+      const g = w.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, w.width, w.height); g.drawImage(cv, 0, 0); cv = w;
+    }
+    if (fmt === 'pdf') {
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, rgb = new Uint8Array(cv.width * cv.height * 3);
+      for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
+      const deflated = new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+      return new Blob([X.pdfFromRGB(cv.width, cv.height, deflated)], { type: X.MIME.pdf });
+    }
+    const blob = await new Promise(res => cv.toBlob(res, X.MIME[fmt], 0.92));
+    if (!blob || blob.type !== X.MIME[fmt]) throw new Error(`this browser cannot write ${fmt} images`);
+    return blob;
+  }
+  const rasterImage = async (b64, fmt) => encodeImage(UI.canvasFromRaster(await UI.decodeBlob(core.b64decode(b64))), fmt);
+  const pendingNote = () => hasPending() ? ' (uncommitted changes not included)' : '';
+  function exportCanvas(fmt) {
+    enqueue(async () => {
+      needServer();
+      const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`;
+      const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${base}/export?format=${fmt}`)
+        : fmt === 'png' ? await fetchFile(`${base}/render.png?max=${core.LIMITS.MAX_DIM}`)
+          : await encodeImage(await canvasFromImage(await fetchFile(`${base}/render.png?max=${core.LIMITS.MAX_DIM}`)), fmt);
+      saveFile(`${id}.${fileExt(fmt)}`, blob); toast(`exported ${id}.${fileExt(fmt)}${pendingNote()}`);
+    });
+  }
+  function exportSegment(seg, fmt) {
+    enqueue(async () => {
+      needServer();
+      const base = `/api/canvases/${encodeURIComponent(S.canvasId)}`;
+      if (fmt === 'original') {
+        const a = attachmentOf(seg); if (!a) throw new Error(`${seg} is not an attachment`);
+        saveFile(a.name, await fetchFile(`${base}/attachments/${a.src}`)); return toast(`saved ${a.name}`);
+      }
+      const url = `${base}/segments/${encodeURIComponent(seg)}/export`;
+      const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${url}?format=${fmt}`)
+        : await rasterImage(JSON.parse(await (await fetchFile(`${url}?format=skbd`)).text()).raster, fmt);
+      const name = `${S.canvasId}_${seg}.${fileExt(fmt)}`;
+      saveFile(name, blob); toast(`exported ${name}${pendingNote()}`);
+    });
+  }
+  function exportSnippet(sn, fmt) {
+    enqueue(async () => {
+      needServer();
+      const q = sess() ? `store=${encodeURIComponent(sn.store)}` : '', enc = encodeURIComponent(sn.name);
+      const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`/api/snippets/${enc}/export?format=${fmt}${q ? '&' + q : ''}`)
+        : await rasterImage(core.b64encode(await apiBin(`/api/snippets/${enc}${q ? '?' + q : ''}`)), fmt);
+      saveFile(`${sn.name}.${fileExt(fmt)}`, blob); toast(`exported ${sn.name}.${fileExt(fmt)}`);
+    });
+  }
+  /** The attachment a segment shows (committed or not): only while it still has the original's preview source. */
+  function attachmentOf(seg) {
+    const g = curState().segs[seg], a = g && S.attachments[g.src];
+    return a ? Object.assign({ src: g.src }, a) : null;
+  }
+  /** One chooser for everything: sboard files are imported, images and PDF become attachments (decided by content). */
+  function importFile(accept) {
+    if (!S.online || S.canvasId === 'local') return toast('import needs the server (this pad is offline)');
+    chooseFile(accept, async file => {
+      const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
+      if (mime) return prepareAttachment(file.name, mime, bytes);
+      const r = await api('POST', '/api/import', { data: new TextDecoder().decode(bytes) });
+      if (r.kind !== 'canvas') return toast(`imported ${r.from} as snippet "${r.name}" — segment → from snippet to place it`);
+      toast(`imported ${r.from} as canvas ${r.id}`);
+      if (hasPending() && !(await commit(true))) return; // refused: stay here; the new canvas is under canvas → load
+      loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(r.id)}`)); S.menu.length = 0;
+    });
+  }
+  /** Preview raster for an attachment: the image fitted into 60% of the canvas, or a card for a PDF. */
+  async function prepareAttachment(name, mime, bytes) {
+    let r;
+    if (mime === X.MIME.pdf) r = pdfCard(name, bytes.length);
+    else {
+      let bmp;
+      try { bmp = await createImageBitmap(new Blob([bytes], { type: mime })); } catch (e) { throw new Error(`cannot read ${name} as ${mime}`); }
+      const sz = S.model.size, k = Math.min(1, sz.w * 0.6 / bmp.width, sz.h * 0.6 / bmp.height);
+      const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+      r = makeRaster({ x: 0, y: 0, w, h }, g => { g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); });
+    }
+    S.attach = { name, mime, bytes, raster: r };
+    setTool('attach'); toast(`tap the top-left corner for ${name} (${r.w}×${r.h})`);
+  }
+  function pdfCard(name, size) {
+    const w = 320, h = 96;
+    return makeRaster({ x: 0, y: 0, w, h }, g => {
+      g.fillStyle = '#ffffff'; g.fillRect(1, 1, w - 2, h - 2);
+      g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2);
+      g.fillStyle = '#e03131'; g.fillRect(14, 14, 52, 68);
+      g.fillStyle = '#ffffff'; g.font = '700 17px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PDF', 40, 48);
+      g.textAlign = 'left'; g.fillStyle = '#111111'; g.font = '600 16px system-ui, sans-serif';
+      let t = name; while (t.length > 2 && g.measureText(t).width > w - 96) t = t.slice(0, -2) + '…';
+      g.fillText(t, 80, 38);
+      g.fillStyle = '#495057'; g.font = '14px system-ui, sans-serif'; g.fillText(`${fmtSize(size)} · attachment`, 80, 62);
+    });
+  }
+  /** Upload the original (linked to the preview's source id), then add the preview as a new, unmerged segment. */
+  async function placeAttachment(P) {
+    const at = S.attach; if (!at) return toast('choose a file first (exchange → attach file)');
+    needServer();
+    const bytes = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(bytes);
+    const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/attachments`, { src, name: at.name, mime: at.mime, b64: core.b64encode(at.bytes) });
+    S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size };
+    const nid = core.randomId('a');
+    if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, bytes)])) { S.sel = [nid]; toast(`attached ${meta.name} as ${nid} (commit to keep it)`); }
+    S.attach = null; S.tool = 'select';
+  }
+  const formatMenu = (title, go, extra) => () => ({
+    title, layout: 'wide', items: [it('◀  back', back)].concat(extra || [], FORMATS.map(f => it(FMT_LABEL[f], () => go(f)))),
+  });
+  const exchangeMenu = () => {
+    const p = primary(), att = p && attachmentOf(p);
+    return {
+      title: 'export / import', layout: 'wide', items: [
+        it('◀  back', back),
+        it(`export canvas ${S.canvasId} ▸`, () => openMenu(formatMenu(`export canvas ${S.canvasId}`, exportCanvas))),
+        it(p ? `export segment ${p}${att ? '  (attachment)' : ''} ▸` : 'export segment ▸   (select one first)', () => {
+          if (!p) return toast('select a segment first (segment → select)');
+          openMenu(formatMenu(`export segment ${p}`, f => exportSegment(p, f), att ? [it(`original file   ${att.name}`, () => exportSegment(p, 'original'))] : []));
+        }),
+        it('export snippet ▸', () => enqueue(async () => {
+          const list = await api('GET', '/api/snippets');
+          openMenu(() => ({
+            title: 'export which snippet', layout: 'wide', items: [it('◀  back', back)].concat(
+              list.map(sn => it(`${sn.name}   (${sn.w}×${sn.h})${sess() ? '   ' + sn.store : ''}`, () => openMenu(formatMenu(`export snippet ${sn.name}`, f => exportSnippet(sn, f))))),
+              list.length ? [] : [it('no snippets yet', null, { info: true })]),
+          }));
+        })),
+        it('import file…   .skbd / .sbml → canvas or snippet', () => importFile('.skbd,.sbml,application/json,application/xml,text/xml')),
+        it('attach file…   png / jpeg / webp / pdf → attachment', () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
+        att && it(`open original   ${att.name}  (${fmtSize(att.size)})`, () => exportSegment(p, 'original')),
+      ].filter(Boolean),
+    };
+  };
 
   /* ---------------- history explorer ---------------- */
   function enterExplorer() {
@@ -616,6 +788,7 @@
       it('⟲\nhistory', enterExplorer),
       it('▤\ncanvas', () => openMenu(canvasMenu)),
       it('⛶\nviewport', () => openMenu(viewportMenu), { active: !!S.viewport }),
+      it('⇄\nexchange', () => openMenu(exchangeMenu)),
       it('⚙\nsettings', () => openMenu(settingsMenu)),
     ],
   });

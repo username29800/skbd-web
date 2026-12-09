@@ -58,7 +58,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
     - 데스크톱 레이아웃에서는 버튼이 숨겨지고 접힘 설정은 무시됩니다.
     - 접힘 상태는 렌더 시작 시(`applyPanels`) 먼저 적용한 뒤 두 캔버스의 크기를 잽니다.
   - 안내 메시지는 캔버스 위 가운데 `#toast`, 도구 배지는 캔버스 왼쪽 위(드로어에 가리지 않도록 `badgeTop`)에 표시합니다.
-- 메뉴는 사이드 패널에 **늘 열려 있습니다**(MENU 버튼 없음). 메뉴 스택이 비면 루트 메뉴(draw, line, segment, calc, shape, text, history, canvas, viewport, settings; `root: true`라 뒤로 안내 없음)를 보여 줍니다.
+- 메뉴는 사이드 패널에 **늘 열려 있습니다**(MENU 버튼 없음). 메뉴 스택이 비면 루트 메뉴(draw, line, segment, calc, shape, text, history, canvas, viewport, exchange, settings; `root: true`라 뒤로 안내 없음)를 보여 줍니다.
   - 모든 메뉴 엔트리는 **슬릿형**입니다: 윗변·아랫변이 수평이고 옆변이 오른쪽으로 기운 평행사변형(윗변이 높이의 25%만큼 오른쪽으로 밀림). 칸은 `{x, y, w, h, sl}`이고 한 줄의 칸들은 빈틈없이 맞물리며, 탭 판정도 기운 옆변을 따릅니다.
   - `square` 레이아웃: 슬릿 격자(칸 비율 가로:세로 = 1.25:1). 스크롤 없이 가장 크게 들어가는 열 수를 고르고, 4칸 폭 / 6줄 높이보다 작아지면 대신 스크롤합니다. 위쪽 정렬.
   - `wide` 레이아웃: 한 줄에 슬릿 하나(목록).
@@ -96,6 +96,37 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 | resize canvas ▸ | 같은 크기 편집기로 현재 캔버스 크기 변경. 히스토리에 `tmp+NEW:0,0,1,1,…` → `tmp+CSZ:w,h` → `tmp+DEL` 세 줄로 기록되어 다른 편집처럼 커밋 전까지 대기하고, 실행 취소·탐색기 미리보기·압축·마이그레이션을 그대로 따릅니다. 세그먼트 좌표는 그대로라 줄여서 가려진 잉크는 다시 키우면 돌아옵니다. 같은 기록을 서버에서 바로 커밋하는 `POST /api/canvases/<id>/resize`도 있습니다 |
 | continue on a new canvas (snapshot) | 현재 상태를 압축 스냅샷으로 새 캔버스(`<id>~n`)에 이어서 작업 |
 | canvas → snippet | 모든 세그먼트를 z-순서대로 임시 합성(히스토리에는 기록 안 함)하고 잉크 영역(캔버스 안)으로 잘라 스니펫으로 저장 |
+
+### 내보내기 / 가져오기 (메뉴 패널 → exchange, `shared/exchange.js`)
+
+- 형식: sboard 자체 포맷 `.skbd`(JSON)와 `.sbml`(XML), 그리고 png, jpeg, webp, pdf.
+  - **내보내기**는 모든 형식으로, 대상은 캔버스, 세그먼트, 스니펫입니다.
+  - **가져오기**는 자체 포맷만 받습니다. 캔버스 파일은 새 캔버스가 되고, 스니펫 파일과 세그먼트 파일은 스니펫이 됩니다(세그먼트는 스니펫으로 변환). png/jpeg/webp/pdf는 **attachment 세그먼트**로만 들어옵니다.
+- 문서 모델(두 인코딩이 같은 데이터를 담음): `{format, version: 1, kind, app: 'sboard', exportedAt, …}`.
+  - `kind: 'canvas'`: `canvas {id, width, height, compressCount, version, cursor, created, migratedFrom, base {size, order, segs}, backup [줄], history [줄]}`, `sources {소스 id: base64 래스터 블롭}`, `attachments {미리보기 소스 id: {name, mime, size, data}}`.
+    - 소스는 타임라인에 필요한 것 전부입니다. 파생 소스(`d…`)는 히스토리의 레시피로 다시 계산할 수 없는 것(압축된 기본 스냅샷이 가리키는 것)만 넣습니다.
+  - `kind: 'segment'`: `segment {id, canvas, x, y, w, h, src}`, `raster`, 첨부이면 `attachments`.
+  - `kind: 'snippet'`: `snippet {name, store, comment, by}`, `raster`.
+  - `.sbml`: `<sbml format version kind app exportedAt>` 아래 `<canvas …><base width height><seg id src x y w h/>…</base><backup><e>줄</e>…</backup><history>…</history></canvas>`, `<segment …/>`, `<snippet …/>`, `<raster encoding="base64">`, `<sources><source id>`, `<attachments><attachment src name mime size>`. 읽기는 자체 소형 파서이며 DOCTYPE/엔티티 선언은 거부합니다.
+- 서버 API (`.skbd`/`.sbml`만 만들고 읽습니다; 커밋된 상태 기준).
+  - `GET /api/canvases/<id>/export?format=skbd|sbml` (sync/read)
+  - `GET /api/canvases/<id>/segments/<seg>/export?format=…` (커밋된 상태에 없는 세그먼트는 404)
+  - `GET /api/snippets/<name>/export?format=…&store=…`
+  - 응답은 `Content-Disposition: attachment`입니다.
+  - `POST /api/import {data, target?, id?, name?, store?}`: `target` 기본값은 문서 종류를 따릅니다(세그먼트 문서는 항상 스니펫).
+    - 캔버스는 sys/canvas가 필요합니다. id는 요청한 id 또는 원래 id(`~k` 제거)이고, 겹치면 `_2`, `_3`…을 붙입니다. `version`은 0으로 새로 시작하고 `meta.importedFrom {id, exportedAt, format}`을 남깁니다. session 모드에서 범위가 제한된 인스턴스는 새 캔버스를 범위에 받습니다.
+    - 검증: `n…` 소스는 내용 해시가 id와 같아야 합니다. 모든 래스터를 디코드해 보고, 기본 스냅샷 세그먼트의 모양, 타임라인 재적용, 필요한 소스의 존재, 첨부 내용과 MIME의 일치를 확인합니다. 실패하면 400이고 만들던 캔버스는 지웁니다.
+    - 스니펫은 sync/write가 필요하고 내 저장소(일반 모드에서는 공용)에 저장합니다. 이름이 겹치면 `_2`…을 붙입니다.
+- 그림 형식은 패드가 만듭니다.
+  - 캔버스: 서버의 `render.png?max=8192`(흰 바탕)를 그대로 쓰거나(png), 브라우저 캔버스의 `toBlob`으로 jpeg/webp로 바꿉니다.
+  - 세그먼트·스니펫: 래스터(투명 유지)를 같은 방식으로 바꿉니다.
+  - jpeg와 pdf는 투명 부분을 흰색으로 채웁니다. `toBlob`이 요청한 형식을 내지 못하면(webp 미지원) 오류를 냅니다.
+  - pdf: `pdfFromRGB`가 RGB를 FlateDecode 이미지로 담은 한 페이지 PDF를 만듭니다(1px = 0.75pt, 96dpi).
+- **attachment 세그먼트**: 원본 파일과 미리보기 래스터로 이루어집니다.
+  - 미리보기는 이미지를 캔버스의 60% 안에 맞춘 것(확대하지 않음)이거나, PDF의 경우 파일 이름 카드입니다. 패드가 그 래스터를 인코딩해 소스 id(`n…`)를 구하고 `POST /api/canvases/<id>/attachments {src, name, mime, b64}`(sync/write, 최대 32 MiB, 내용 스니핑이 MIME과 일치해야 함)로 원본을 올립니다. 그다음 미리보기를 `a…` 세그먼트의 NEW 엔트리로 추가합니다(선택된 세그먼트에 합치지 않음, 커밋 대기).
+  - 원본은 캔버스의 `attachments/<src>.bin` + `<src>.json {name, mime, size, at}`에 미리보기 소스 id로 저장합니다. 그래서 POS/DUP/되돌리기를 따라가고, MRG/SUB/RSZ로 소스가 파생되면 보통 잉크가 됩니다.
+  - `modelPayload.attachments`로 패드에 알립니다. `GET /api/canvases/<id>/attachments/<src>`로 원본을 내려받습니다.
+  - gc는 도달할 수 없는 소스의 첨부를 지웁니다. 단, 아직 커밋 전일 수 있으므로 올린 지 하루가 지난 것만 지웁니다. 마이그레이션은 필요한 첨부를 새 캔버스로 복사합니다.
 
 ### 뷰포트 (메뉴 패널 → viewport)
 
