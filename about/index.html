@@ -16,13 +16,61 @@ table{width:100%;border-collapse:collapse;margin:18px 0;font-size:.95rem}th,td{t
 footer{padding:32px 0;color:var(--muted);font-size:.9rem}.small{font-size:.88rem}.notice{background:#fff8e8;border:1px solid #f2dfb5;border-radius:14px;padding:16px 18px;color:#6c511b}
 @media(max-width:800px){.grid{grid-template-columns:1fr 1fr}.flow{grid-template-columns:1fr 1fr}.nav{height:auto;padding:14px 0;align-items:flex-start}.navlinks{gap:10px}.hero{padding:60px 0}.grid.two{grid-template-columns:1fr}}
 @media(max-width:540px){.grid,.flow{grid-template-columns:1fr}.wrap{padding:0 18px}.nav{display:block}.navlinks{margin-top:8px}}
+/* ---- layout tuning shared by the three about pages (phones and tablets) ---- */
+body{word-break:keep-all;overflow-wrap:break-word;-webkit-text-size-adjust:100%}
+h1,h2,h3{text-wrap:balance}
+section[id],[id]{scroll-margin-top:84px}
+code{overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.pagelinks{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:10px}
+.pagelinks a[aria-current]{color:var(--ink);font-weight:700}
+@media(max-width:800px){
+  header{background:rgba(255,255,255,.97)}
+  .nav{height:auto;min-height:0;padding:10px 0 0;display:block}
+  .brand{display:block;font-size:1.08rem;line-height:1.4}
+  .navlinks{flex-wrap:nowrap;overflow-x:auto;gap:4px;margin:6px -24px 0;padding:0 24px 8px;scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent)}
+  .navlinks::-webkit-scrollbar{display:none}
+  .navlinks a{flex:none;padding:5px 11px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:#2b3a55;font-size:.86rem;white-space:nowrap}
+  .navlinks a:hover{text-decoration:none}
+  section[id],[id]{scroll-margin-top:104px}
+  .hero{padding:48px 0 44px}
+  .hero h1{font-size:clamp(2rem,8.4vw,2.9rem);margin:12px 0 16px}
+  .lead{font-size:1.06rem}
+  section{padding:48px 0}
+  h2{font-size:clamp(1.5rem,6vw,2rem)}
+  .grid,.flow{gap:12px;margin-top:20px}
+  .card,.scenario{padding:18px;border-radius:16px}
+  .step{padding:16px}
+}
+@media(max-width:540px){
+  .wrap{padding:0 18px}
+  .navlinks{margin:6px -18px 0;padding:0 18px 8px}
+  .actions{flex-direction:column;align-items:stretch}
+  .btn{justify-content:center;padding:13px 18px}
+  .grid,.grid.two,.flow{grid-template-columns:1fr}
+  .lead{font-size:1rem}
+  table{font-size:.9rem}
+  th,td{padding:10px 8px}
+  .callout,.notice{padding:14px 16px}
+  pre{font-size:.82rem;padding:14px}
+  /* tables of three or more columns become one card per row */
+  table.stack thead{display:none}
+  table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+  table.stack tr{border:1px solid var(--line);border-radius:14px;padding:6px 14px;margin:0 0 12px;background:#fff}
+  table.stack td{border:0;padding:7px 0}
+  table.stack td+td{border-top:1px dashed var(--line)}
+  table.stack td::before{content:attr(data-label);display:block;font-size:.74rem;font-weight:750;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+  table.stack td:first-child{font-weight:750;font-size:1rem}
+  table.stack td:first-child::before{display:none}
+}
 </style></head><body>
-<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#features">주요 기능</a><a href="#workflow">사용 흐름</a><a href="#scenarios">활용 사례</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#features">주요 기능</a><a href="#workflow">사용 흐름</a><a href="#scenarios">활용 사례</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">A revision-based web sketchboard</div>
 <h1>작성은 자유롭게,<br>공유는 원하는 순간에.</h1>
 <p class="lead">sboard는 태블릿과 노트북에서 손글씨와 도식을 작성하고, 완성한 결과를 프로젝터나 별도 모니터에 전달하는 웹 기반 디지털 판서 도구입니다. 작성 화면과 발표 화면을 분리해 공개 시점을 직접 제어할 수 있습니다.</p>
-<div class="actions"><a class="btn" href="user-manual.html">사용자 매뉴얼 보기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">GitHub 저장소</a></div>
+<div class="actions"><a class="btn" href="user-manual.html">사용자 매뉴얼 보기</a><a class="btn secondary" href="use-cases.html">활용 사례 보기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">GitHub 저장소</a></div>
 <p class="small muted">핵심 개념: Draw → Commit → Flip</p></div></section>
 <section id="concept"><div class="wrap"><div class="eyebrow">Why sboard</div><h2>판서 화면과 발표 화면을 분리합니다.</h2><p class="muted">작업 중인 내용이 곧바로 청중에게 보이지 않도록, 작성·저장·공개 단계를 나누어 운영합니다.</p>
 <div class="grid two">
@@ -44,7 +92,7 @@ footer{padding:32px 0;color:var(--muted);font-size:.9rem}.small{font-size:.88rem
 <section id="scenarios"><div class="wrap"><div class="eyebrow">Use cases</div><h2>이런 환경에 잘 맞습니다.</h2><div class="grid">
 <div class="card"><h3>교육과 강의</h3><p>풀이를 미리 작성하고 정리한 뒤 학생에게 공개합니다. 설명 흐름을 유지하면서 다음 내용을 준비할 수 있습니다.</p><span class="pill">강사</span><span class="pill">교사</span><span class="pill">튜터</span></div>
 <div class="card"><h3>스터디와 회의</h3><p>참여자는 각자 작업하고 진행자는 제출된 결과를 확인해 발표 화면에 전달합니다.</p><span class="pill">소규모 팀</span><span class="pill">스터디</span></div>
-<div class="card"><h3>워크숍</h3><p>조별 캔버스와 역할을 구성해 결과물을 분리하고, 진행자가 결과를 취합해 공유합니다.</p><span class="pill">조별 활동</span><span class="pill">세미나</span></div></div></div></section>
+<div class="card"><h3>워크숍</h3><p>조별 캔버스와 역할을 구성해 결과물을 분리하고, 진행자가 결과를 취합해 공유합니다.</p><span class="pill">조별 활동</span><span class="pill">세미나</span></div></div><p style="margin-top:22px"><a href="use-cases.html">구체적인 활용 예시와 확장 아이디어 더 보기 →</a></p></div></section>
 <section id="tech"><div class="wrap"><div class="eyebrow">Deployment & technology</div><h2>자체 서버 기반으로 운영</h2><p class="muted">프로젝트는 Node.js 서버, 브라우저 클라이언트, 출력 화면, 공용 코어 및 MCP 구성요소로 이루어집니다.</p>
 <table><thead><tr><th>구성 요소</th><th>역할</th></tr></thead><tbody>
 <tr><td>Node.js 서버</td><td>클라이언트 제공, API, 데이터 및 권한 관리</td></tr>
@@ -57,4 +105,4 @@ cd skbd-web
 npm start</pre><p class="small">기본 안내 주소는 <code>http://localhost:8080/</code> (입력 패드), <code>http://localhost:8080/display</code> (출력 화면)입니다. 실제 실행 환경과 저장소의 최신 README를 확인하세요.</p></div>
 <div class="notice"><strong>운영상 유의사항</strong><br>저장소는 비상용 프로젝트로 소개되어 있습니다. 기본 서버는 HTTPS를 직접 제공하지 않으며, 인터넷에 그대로 공개하는 운영 방식은 권장되지 않습니다. 실제 수업·회의에 적용하기 전 백업, 접근 통제, 네트워크 보안을 점검하고 테스트 환경에서 충분히 검증하세요.</div>
 <p style="margin-top:26px"><a class="btn" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">소스 코드와 문서 확인</a> <a class="btn secondary" href="user-manual.html">사용자 매뉴얼</a></p></div></section>
-</main><footer><div class="wrap">sboard · Revision-based web sketchboard · <a href="https://github.com/username29800/skbd-web">GitHub</a><br><span class="small">이 페이지는 프로젝트 소개용으로 작성된 안내 자료이며, 저장소의 기능·운영 조건은 버전에 따라 달라질 수 있습니다.</span></div></footer></body></html>
+</main><footer><div class="wrap"><nav class="pagelinks" aria-label="sboard 소개 페이지"><a href="index.html" aria-current="page">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 및 아이디어</a></nav>sboard · Revision-based web sketchboard · <a href="https://github.com/username29800/skbd-web">GitHub</a><br><span class="small">이 페이지는 프로젝트 소개용으로 작성된 안내 자료이며, 저장소의 기능·운영 조건은 버전에 따라 달라질 수 있습니다.</span></div></footer></body></html>

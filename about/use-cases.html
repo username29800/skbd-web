@@ -18,6 +18,54 @@ table{width:100%;border-collapse:collapse;margin:18px 0;font-size:.94rem}th,td{t
 footer{padding:30px 0;color:var(--muted);font-size:.9rem}
 @media(max-width:800px){.grid{grid-template-columns:1fr 1fr}.flow{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;padding:14px 0}.navlinks{gap:10px}}
 @media(max-width:540px){.grid,.grid.two,.flow{grid-template-columns:1fr}.wrap{padding:0 18px}.nav{display:block}.navlinks{margin-top:8px}.hero{padding:58px 0}}
+/* ---- layout tuning shared by the three about pages (phones and tablets) ---- */
+body{word-break:keep-all;overflow-wrap:break-word;-webkit-text-size-adjust:100%}
+h1,h2,h3{text-wrap:balance}
+section[id],[id]{scroll-margin-top:84px}
+code{overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.pagelinks{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:10px}
+.pagelinks a[aria-current]{color:var(--ink);font-weight:700}
+@media(max-width:800px){
+  header{background:rgba(255,255,255,.97)}
+  .nav{height:auto;min-height:0;padding:10px 0 0;display:block}
+  .brand{display:block;font-size:1.08rem;line-height:1.4}
+  .navlinks{flex-wrap:nowrap;overflow-x:auto;gap:4px;margin:6px -24px 0;padding:0 24px 8px;scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent)}
+  .navlinks::-webkit-scrollbar{display:none}
+  .navlinks a{flex:none;padding:5px 11px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:#2b3a55;font-size:.86rem;white-space:nowrap}
+  .navlinks a:hover{text-decoration:none}
+  section[id],[id]{scroll-margin-top:104px}
+  .hero{padding:48px 0 44px}
+  .hero h1{font-size:clamp(2rem,8.4vw,2.9rem);margin:12px 0 16px}
+  .lead{font-size:1.06rem}
+  section{padding:48px 0}
+  h2{font-size:clamp(1.5rem,6vw,2rem)}
+  .grid,.flow{gap:12px;margin-top:20px}
+  .card,.scenario{padding:18px;border-radius:16px}
+  .step{padding:16px}
+}
+@media(max-width:540px){
+  .wrap{padding:0 18px}
+  .navlinks{margin:6px -18px 0;padding:0 18px 8px}
+  .actions{flex-direction:column;align-items:stretch}
+  .btn{justify-content:center;padding:13px 18px}
+  .grid,.grid.two,.flow{grid-template-columns:1fr}
+  .lead{font-size:1rem}
+  table{font-size:.9rem}
+  th,td{padding:10px 8px}
+  .callout,.notice{padding:14px 16px}
+  pre{font-size:.82rem;padding:14px}
+  /* tables of three or more columns become one card per row */
+  table.stack thead{display:none}
+  table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+  table.stack tr{border:1px solid var(--line);border-radius:14px;padding:6px 14px;margin:0 0 12px;background:#fff}
+  table.stack td{border:0;padding:7px 0}
+  table.stack td+td{border-top:1px dashed var(--line)}
+  table.stack td::before{content:attr(data-label);display:block;font-size:.74rem;font-weight:750;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+  table.stack td:first-child{font-weight:750;font-size:1rem}
+  table.stack td:first-child::before{display:none}
+}
 </style></head><body>
 <header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="#examples">활용 예시</a><a href="#ideas">확장 아이디어</a><a href="#patterns">운영 패턴</a></nav></div></header>
 <main>
@@ -89,11 +137,11 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem}
 </div></div></section>
 
 <section id="patterns"><div class="wrap"><div class="eyebrow">Operating patterns</div><h2>목적에 따라 운영 방식을 선택하세요.</h2>
-<table><thead><tr><th>운영 패턴</th><th>권장 구성</th><th>잘 맞는 상황</th><th>주의할 점</th></tr></thead><tbody>
-<tr><td>개인 판서</td><td>입력 패드 1개 + 출력 화면 선택</td><td>개인 강의 준비, 학습 노트</td><td>저장과 내보내기 상태 확인</td></tr>
-<tr><td>진행자 중심</td><td>진행자 인스턴스 + 참여자 인스턴스</td><td>회의, 스터디, 발표</td><td>Commit과 Flip 권한 구분</td></tr>
-<tr><td>조별 운영</td><td>팀별 캔버스 + 역할 설정</td><td>워크숍, 조별 수업</td><td>캔버스 접근 범위 사전 점검</td></tr>
-<tr><td>AI 보조</td><td>MCP 클라이언트 + 제한된 권한</td><td>도식 초안, 시각화 실험</td><td>AI 출력 검토 및 권한 최소화</td></tr>
+<table class="stack"><thead><tr><th>운영 패턴</th><th>권장 구성</th><th>잘 맞는 상황</th><th>주의할 점</th></tr></thead><tbody>
+<tr><td data-label="운영 패턴">개인 판서</td><td data-label="권장 구성">입력 패드 1개 + 출력 화면 선택</td><td data-label="잘 맞는 상황">개인 강의 준비, 학습 노트</td><td data-label="주의할 점">저장과 내보내기 상태 확인</td></tr>
+<tr><td data-label="운영 패턴">진행자 중심</td><td data-label="권장 구성">진행자 인스턴스 + 참여자 인스턴스</td><td data-label="잘 맞는 상황">회의, 스터디, 발표</td><td data-label="주의할 점">Commit과 Flip 권한 구분</td></tr>
+<tr><td data-label="운영 패턴">조별 운영</td><td data-label="권장 구성">팀별 캔버스 + 역할 설정</td><td data-label="잘 맞는 상황">워크숍, 조별 수업</td><td data-label="주의할 점">캔버스 접근 범위 사전 점검</td></tr>
+<tr><td data-label="운영 패턴">AI 보조</td><td data-label="권장 구성">MCP 클라이언트 + 제한된 권한</td><td data-label="잘 맞는 상황">도식 초안, 시각화 실험</td><td data-label="주의할 점">AI 출력 검토 및 권한 최소화</td></tr>
 </tbody></table>
 <div class="callout"><strong>동시 편집 관련 팁</strong><br>sboard는 실시간 공동 필기보다는 Commit 단위의 동기화 흐름에 가깝습니다. 여러 사용자가 같은 작업 상태를 동시에 바꾸는 운영보다, 사용자별 작업 공간을 나누고 진행자가 결과를 취합하는 방식이 이해하기 쉽습니다.</div></div></section>
 
@@ -102,4 +150,4 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem}
 <div class="card"><h3>운영과 권한</h3><ul><li>누가 캔버스를 관리하는가?</li><li>누가 Commit하고 Flip할 수 있는가?</li><li>팀별 작업 공간이 필요한가?</li><li>종료 후 누가 파일을 백업하는가?</li></ul></div></div>
 <div class="notice" style="margin-top:22px"><strong>중요한 제한과 보안</strong><br>저장소는 비상용 프로젝트로 안내되어 있습니다. 기본 서버의 HTTPS, 인증 정보 전달, 세션 및 백업 특성을 검토하지 않은 채 인터넷에 직접 공개하지 마세요. 인원과 동시 접속 규모도 프로젝트 문서의 권장 범위를 참고해 실제 환경에서 검증해야 합니다. 원격 운영이나 대규모 수업에 사용하려면 별도 보안·성능 설계가 필요합니다.</div>
 <div class="actions"><a class="btn" href="user-manual.html">사용 방법 자세히 보기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">프로젝트 문서 확인</a></div></div></section>
-</main><footer><div class="wrap">sboard · 활용 사례 및 아이디어<br><span class="small">현재 프로젝트의 공개 문서에 기반한 운영 예시와, 추가 검토가 필요한 확장 아이디어를 구분해 작성했습니다.</span></div></footer></body></html>
+</main><footer><div class="wrap"><nav class="pagelinks" aria-label="sboard 소개 페이지"><a href="index.html">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html" aria-current="page">활용 사례 및 아이디어</a></nav>sboard · 활용 사례 및 아이디어<br><span class="small">현재 프로젝트의 공개 문서에 기반한 운영 예시와, 추가 검토가 필요한 확장 아이디어를 구분해 작성했습니다.</span></div></footer></body></html>
