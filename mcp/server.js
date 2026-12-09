@@ -15,6 +15,11 @@ const readline = require('readline');
 const core = require('../shared/core.js');
 const raster = require('../shared/raster.js');
 const math = require('./math.js');
+const fs = require('fs');
+const path = require('path');
+const font = require('../shared/strokefont.js');
+const Shapes = require('../shared/shapes.js');
+const X = require('../shared/exchange.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
@@ -90,11 +95,22 @@ async function commitWith(canvasId, build) {
 }
 
 /* ---------------- raster -> NEW entry ---------------- */
-function newEntryFromRaster(id, x, y, r) {
+function blobOf(r) {
   const raw = Buffer.from(r.data.buffer, r.data.byteOffset, r.data.byteLength);
-  const bytes = core.blobPack(r.w, r.h, zlib.deflateSync(raw, { level: 6 }));
+  return core.blobPack(r.w, r.h, zlib.deflateSync(raw, { level: 6 }));
+}
+function newEntryFromRaster(id, x, y, r, bytes) {
+  bytes = bytes || blobOf(r);
   return core.makeEntry(id, 'NEW', [x, y, r.w, r.h, 'b64:' + core.b64encode(bytes)]);
 }
+function rasterOfBlob(bytes) {
+  const { w, h } = core.blobHeader(bytes);
+  const d = zlib.inflateSync(Buffer.from(bytes.buffer, bytes.byteOffset + 8, bytes.byteLength - 8));
+  return { w, h, data: new Uint8ClampedArray(d.buffer, d.byteOffset, d.length) };
+}
+/** segment dynamics: the default segment is a blank, canvas-sized segment with the fixed id "default" (as on the pad) */
+const DEFAULT_SEG = 'default';
+const defaultSegEntry = cv => newEntryFromRaster(DEFAULT_SEG, 0, 0, raster.blank(cv.model.width, cv.model.height));
 
 /**
  * Commit one new segment built from the latest state: make(cv) -> { x, y, raster } | null.
@@ -105,8 +121,10 @@ async function commitInk(canvas, make, mergeInto, prefix) {
   const r = await commitWith(canvas, cv => {
     const st = make(cv);
     if (!st) throw new ToolError('nothing lands inside the canvas (' + cv.model.width + 'x' + cv.model.height + ')');
-    const id = core.randomId(prefix || 's'), es = [newEntryFromRaster(id, st.x, st.y, st.raster)];
-    seg = mergeInto ? segRef(cv, mergeInto, 'merge_into') : id;
+    const id = core.randomId(prefix || 's'), es = [];
+    if (mergeInto === DEFAULT_SEG && !cv.state.segs[DEFAULT_SEG]) es.push(defaultSegEntry(cv)); // segment dynamics: made on first use
+    es.push(newEntryFromRaster(id, st.x, st.y, st.raster));
+    seg = mergeInto === DEFAULT_SEG ? DEFAULT_SEG : mergeInto ? segRef(cv, mergeInto, 'merge_into') : id;
     if (mergeInto) es.push(core.makeEntry(seg, 'MRG', [id]));
     box = { x: st.x, y: st.y, w: st.raster.w, h: st.raster.h };
     return { entries: es };
@@ -268,7 +286,7 @@ const TOOLS = [
       radius: { type: 'number', description: 'Pen radius in px (line width = 2 x radius). Default 2.' },
       inner_radius: { type: 'number', description: 'Hollow (di-radial) pen: pixels closer than this to the path stay empty, giving an outlined stroke. Default 0.' },
       color: colorProp,
-      merge_into: { type: 'string', description: 'Merge the new ink into this existing segment instead of keeping it separate.' },
+      merge_into: { type: 'string', description: 'Merge the new ink into this existing segment instead of keeping it separate. "default" = the default segment of segment dynamics (created when missing).' },
     }, ['strokes']),
     async run(a) {
       const polys = strokes(a.strokes);
@@ -509,6 +527,134 @@ const TOOLS = [
       return text(`display now shows ${f.canvasId} at cursor ${f.cursor}`);
     },
   },
+  {
+    name: 'sboard_shape',
+    description: 'The pad\'s shape tool: a predefined shape from 2-3 reference points, drawn as one new segment. Some points ' +
+      'only lend one component (x only / y only). Kinds and their points, in order: ' +
+      Object.keys(Shapes.KINDS).map(k => `${k} (${Shapes.KINDS[k].label}): ${Shapes.KINDS[k].steps.join('; ')}`).join(' | ') +
+      '. angle: the first side runs horizontally from the start point to the vertex; the second side turns by the angle, up when ' +
+      'the end point is above the start point, else down, and ends at the end point\'s x.',
+    inputSchema: obj({
+      canvas: canvasProp,
+      kind: { type: 'string', enum: Object.keys(Shapes.KINDS) },
+      points: { type: 'array', items: pointSchema, minItems: 2, maxItems: 3, description: 'The reference points in the order listed for the kind.' },
+      angle: { type: 'number', description: 'angle kind only: the angle between the sides (0 < angle < 360 deg / 2 pi).' },
+      angle_unit: { type: 'string', enum: ['deg', 'rad'], description: 'Unit of angle. Default deg.' },
+      radius: { type: 'number', description: 'Pen radius in px. Default 2 (the pad\'s line radius).' },
+      color: colorProp,
+      merge_into: { type: 'string', description: 'Merge the shape into this segment ("default" = the default segment).' },
+    }, ['kind', 'points']),
+    async run(a) {
+      const K = Shapes.KINDS[a.kind];
+      if (!K) throw new ToolError('kind must be one of ' + Object.keys(Shapes.KINDS).join(', '));
+      const pts = points(a.points, 'points');
+      if (pts.length !== K.steps.length) throw new ToolError(`${a.kind} needs ${K.steps.length} points: ${K.steps.join('; ')}`);
+      if (a.kind === 'angle' && a.angle === undefined) throw new ToolError('angle needs angle');
+      let polys;
+      try { polys = Shapes.build(a.kind, pts, { angle: a.angle, unit: a.angle_unit === 'rad' ? 'rad' : 'deg' }); } catch (e) { throw new ToolError(e.message); }
+      const res = await TOOLS_BY_NAME.sboard_draw.run({ canvas: a.canvas, strokes: polys, radius: a.radius, color: a.color, merge_into: a.merge_into });
+      res.content[0].text += `\n${K.label} drawn`;
+      return res;
+    },
+  },
+  {
+    name: 'sboard_dynamics',
+    description: 'Segment dynamics (the pad\'s dynamics menu). The default segment is a blank, canvas-sized segment with the ' +
+      'id "default"; pads with dynamics on put new ink into it while nothing is selected (you can too: merge_into "default"). ' +
+      'actions: clear_default (delete + recreate blank), detach_default (the default becomes a common segment in place, a new ' +
+      'blank default is made), merge_all (every other segment into the default), merge_small (segments whose longest side is ' +
+      '<= max_size), capture (the content of segments inside the ink of region, copied into a new segment; nothing else ' +
+      'changes; op CAP), extract (the area x,y,w,h cut out of segments into a new segment: filled segment + CAP + SUB), ' +
+      'top / bottom (z-order of segments; op ORD). The default segment is created when an action needs it.',
+    inputSchema: obj({
+      canvas: canvasProp,
+      action: { type: 'string', enum: ['clear_default', 'detach_default', 'merge_all', 'merge_small', 'capture', 'extract', 'top', 'bottom'] },
+      max_size: { type: 'integer', description: 'merge_small: longest side in px. Default 64.' },
+      region: { type: 'string', description: 'capture: the segment whose ink is the region.' },
+      segments: { type: 'array', items: { type: 'string' }, description: 'capture: the content segments (required). extract: the targets (default: every segment overlapping the area). top / bottom: the segments to move (default: the default segment).' },
+      x: { type: 'integer' }, y: { type: 'integer' }, w: { type: 'integer' }, h: { type: 'integer' },
+    }, ['action']),
+    async run(a) {
+      let note = '';
+      const r = await commitWith(a.canvas, cv => {
+        const st = cv.state, segs = () => (a.segments || []).map((x, i) => segRef(cv, x, `segments[${i}]`));
+        const ensure = () => st.segs[DEFAULT_SEG] ? [] : [defaultSegEntry(cv)];
+        switch (a.action) {
+          case 'clear_default':
+            note = `default segment cleared (${cv.model.width}x${cv.model.height})`;
+            return { entries: (st.segs[DEFAULT_SEG] ? [core.makeEntry(DEFAULT_SEG, 'DEL', [])] : []).concat([defaultSegEntry(cv)]) };
+          case 'detach_default': {
+            const d = st.segs[DEFAULT_SEG]; if (!d) throw new ToolError('there is no default segment yet');
+            const id = core.randomId('g'); note = `default segment detached as ${id}; a new blank default segment was made`;
+            return { entries: [core.makeEntry(id, 'DUP', [DEFAULT_SEG, d.x, d.y]), core.makeEntry(id, 'ORD', ['below', DEFAULT_SEG]), core.makeEntry(DEFAULT_SEG, 'DEL', []), defaultSegEntry(cv)] };
+          }
+          case 'merge_all': case 'merge_small': {
+            const n = int(a.max_size, 'max_size', 64);
+            const ids = st.order.filter(id => id !== DEFAULT_SEG && (a.action === 'merge_all' || Math.max(st.segs[id].w, st.segs[id].h) <= n));
+            if (!ids.length) throw new ToolError(a.action === 'merge_all' ? 'no other segment to merge' : `no segment of ${n}px or less`);
+            note = `merged ${ids.length} segment(s) into the default segment: ${ids.join(', ')}`;
+            return { entries: ensure().concat([core.makeEntry(DEFAULT_SEG, 'MRG', ids)]) };
+          }
+          case 'capture': {
+            const region = segRef(cv, a.region, 'region'), content = segs();
+            if (!content.length) throw new ToolError('capture needs segments (the content)');
+            const id = core.randomId('c'); note = `captured ${content.join(', ')} inside ${region} into ${id}`;
+            return { entries: [core.makeEntry(id, 'CAP', [region].concat(content))] };
+          }
+          case 'extract': {
+            const x = int(a.x, 'x'), y = int(a.y, 'y'), w = int(a.w, 'w'), h = int(a.h, 'h');
+            if (w < 1 || h < 1 || w > core.LIMITS.MAX_DIM || h > core.LIMITS.MAX_DIM) throw new ToolError('w and h must be 1-' + core.LIMITS.MAX_DIM);
+            const hit = id => { const g = st.segs[id]; return g.x < x + w && g.y < y + h && x < g.x + g.w && y < g.y + g.h; };
+            const targets = (a.segments ? segs() : st.order).filter(hit);
+            if (!targets.length) throw new ToolError('no segment in that area');
+            const full = raster.blank(w, h); full.data.fill(255);
+            const f = core.randomId('f'), id = core.randomId('x');
+            const es = [newEntryFromRaster(f, x, y, full), core.makeEntry(id, 'CAP', [f].concat(targets))];
+            for (const t of targets) { const k = core.randomId('f'); es.push(core.makeEntry(k, 'DUP', [f, x, y]), core.makeEntry(t, 'SUB', [k])); }
+            es.push(core.makeEntry(f, 'DEL', []));
+            note = `extracted ${w}x${h} at ${x},${y} from ${targets.join(', ')} into ${id}`;
+            return { entries: es };
+          }
+          case 'top': case 'bottom': {
+            let ids = a.segments ? segs() : st.segs[DEFAULT_SEG] ? [DEFAULT_SEG] : [];
+            if (!ids.length) throw new ToolError('give segments (there is no default segment)');
+            ids = ids.slice().sort((p, q) => st.order.indexOf(p) - st.order.indexOf(q));
+            if (a.action === 'bottom') ids.reverse();
+            note = `${ids.join(', ')} -> ${a.action}`;
+            return { entries: ids.map(id => core.makeEntry(id, 'ORD', [a.action])) };
+          }
+        }
+        throw new ToolError('unknown action ' + a.action);
+      });
+      return text(committed(r, note));
+    },
+  },
+  {
+    name: 'sboard_exchange',
+    description: 'Export and import files on the machine running this MCP server. export: a canvas, a segment (committed state) ' +
+      'or a snippet as .skbd (sboard JSON) / .sbml (sboard XML) — full data, re-importable — or as a png / pdf picture ' +
+      '(jpeg and webp are written by the browser pad only). import: .skbd / .sbml files (a canvas file becomes a new canvas, a ' +
+      'segment or snippet file becomes a snippet); png / jpeg / webp / pdf files only come in as an attachment segment at x,y on ' +
+      'a canvas (preview: the PNG image fitted into 60% of the canvas, or a card with the file name; the original is kept on ' +
+      'the server).',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['export', 'import'] },
+      path: { type: 'string', description: 'File to write (export; folders are created) or read (import). Relative to the MCP server\'s working directory.' },
+      what: { type: 'string', enum: ['canvas', 'segment', 'snippet'], description: 'export: what to export. Default canvas.' },
+      format: { type: 'string', enum: ['skbd', 'sbml', 'png', 'pdf'], description: 'export format. Default: from the path extension, else skbd.' },
+      canvas: canvasProp,
+      segment: { type: 'string', description: 'export what=segment: segment id or #n.' },
+      snippet: { type: 'string', description: 'export what=snippet: snippet name.' },
+      store: { type: 'string', description: 'Snippet store (session mode): "root", an instance code or "public".' },
+      x: { type: 'integer', description: 'import of an image / pdf: top-left of the attachment segment. Default 0.' },
+      y: { type: 'integer' },
+      name: { type: 'string', description: 'import: name of the new snippet, or id of the new canvas.' },
+    }, ['action', 'path']),
+    async run(a) {
+      const file = path.resolve(String(a.path || ''));
+      return a.action === 'export' ? exportFile(a, file) : a.action === 'import' ? importFile(a, file) : Promise.reject(new ToolError('action must be export or import'));
+    },
+  },
   /* ---- session mode: instance management (the MCP client always acts as the root instance) ---- */
   {
     name: 'sboard_session',
@@ -601,6 +747,131 @@ async function placeText(a, str) {
   return text(committed(r, `text is in segment ${seg}; its ink spans ${boxText(box)} (text box ${L.width}x${L.height} at ${Math.round(x)},${Math.round(y)})` +
     (L.missing.length ? `\nnot in the stroke font, drawn as boxes: ${L.missing.join(' ')}` : '')));
 }
+/* ---------------- export / import (sboard_exchange) ---------------- */
+/** PNG -> RGBA raster: 8-bit, non-interlaced, any colour type. null for anything else (the preview becomes a card). */
+function decodePNG(buf) {
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) return null;
+  let o = 8, w = 0, h = 0, depth = 0, ct = 0, il = 0, pal = null, trns = null; const idat = [];
+  while (o + 8 <= buf.length) {
+    const len = buf.readUInt32BE(o), type = buf.toString('ascii', o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); depth = d[8]; ct = d[9]; il = d[12]; }
+    else if (type === 'PLTE') pal = d; else if (type === 'tRNS') trns = d; else if (type === 'IDAT') idat.push(d);
+    else if (type === 'IEND') break;
+    o += 12 + len;
+  }
+  const ch = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[ct];
+  if (!ch || depth !== 8 || il || !w || !h || w * h > 64e6 || (ct === 3 && !pal)) return null;
+  let raw; try { raw = zlib.inflateSync(Buffer.concat(idat)); } catch (e) { return null; }
+  const stride = w * ch; if (raw.length < h * (stride + 1)) return null;
+  const px = Buffer.alloc(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, cur = y * stride, prev = cur - stride;
+    for (let i = 0; i < stride; i++) {
+      const x = raw[src + i], a = i >= ch ? px[cur + i - ch] : 0, b = y ? px[prev + i] : 0, c = y && i >= ch ? px[prev + i - ch] : 0;
+      let v;
+      switch (f) {
+        case 0: v = x; break;
+        case 1: v = x + a; break;
+        case 2: v = x + b; break;
+        case 3: v = x + ((a + b) >> 1); break;
+        case 4: { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c); break; }
+        default: return null;
+      }
+      px[cur + i] = v & 255;
+    }
+  }
+  const r = raster.blank(w, h), d = r.data;
+  for (let i = 0, j = 0; i < w * h; i++, j += ch) {
+    let R, G, B, A = 255;
+    if (ct === 0) R = G = B = px[j];
+    else if (ct === 4) { R = G = B = px[j]; A = px[j + 1]; }
+    else if (ct === 2) { R = px[j]; G = px[j + 1]; B = px[j + 2]; }
+    else if (ct === 6) { R = px[j]; G = px[j + 1]; B = px[j + 2]; A = px[j + 3]; }
+    else { const k = px[j]; R = pal[k * 3]; G = pal[k * 3 + 1]; B = pal[k * 3 + 2]; A = trns && k < trns.length ? trns[k] : 255; }
+    d[i * 4] = R; d[i * 4 + 1] = G; d[i * 4 + 2] = B; d[i * 4 + 3] = A;
+  }
+  return r;
+}
+/** Attachment preview card (as on the pad): a coloured badge with the type, the file name and its size. */
+function cardRaster(name, mime, size) {
+  const W = 320, H = 96, r = raster.blank(W, H), d = r.data;
+  const fill = (x0, y0, w, h, c) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) d.set(c, (y * W + x) * 4); };
+  fill(0, 0, W, H, [134, 142, 150, 255]); fill(2, 2, W - 4, H - 4, [255, 255, 255, 255]);
+  fill(14, 14, 52, 68, mime === X.MIME.pdf ? [224, 49, 49, 255] : [25, 113, 194, 255]);
+  const put = (str, size, x, y, color, rad) => {
+    const L = font.layout(str, { size, x, y }), st = raster.strokeRaster(L.polys, rad, 0, color, W, H);
+    if (st) core.blitOver(r, st.raster, st.x, st.y);
+  };
+  const badge = X.EXT[mime].toUpperCase();
+  put(badge, badge.length > 3 ? 13 : 17, 40 - badge.length * (badge.length > 3 ? 4 : 5.5), 38, '#ffffff', 1.4);
+  put(name.length > 24 ? name.slice(0, 23) + '~' : name, 16, 80, 26, '#111111', 1);
+  const kb = size < 1024 ? size + ' B' : size < 1048576 ? (size / 1024).toFixed(1) + ' KiB' : (size / 1048576).toFixed(1) + ' MiB';
+  put(`${kb} - attachment`, 13, 80, 54, '#495057', 0.9);
+  return r;
+}
+function pdfOf(r) {
+  const rgb = Buffer.alloc(r.w * r.h * 3), d = r.data;
+  for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { // white under transparency
+    const a = d[i + 3] / 255; rgb[j] = d[i] * a + 255 * (1 - a); rgb[j + 1] = d[i + 1] * a + 255 * (1 - a); rgb[j + 2] = d[i + 2] * a + 255 * (1 - a);
+  }
+  return Buffer.from(X.pdfFromRGB(r.w, r.h, zlib.deflateSync(rgb, { level: 6 })));
+}
+async function getBytes(p) { const res = await http('GET', p, null, true); return Buffer.from(await res.arrayBuffer()); }
+async function exportFile(a, file) {
+  const ext = path.extname(file).slice(1).toLowerCase();
+  const fmt = a.format || (['skbd', 'sbml', 'png', 'pdf', 'jpg', 'jpeg', 'webp'].includes(ext) ? ext : 'skbd'); // a .jpg path must not get an .skbd inside
+  if (['jpg', 'jpeg', 'webp'].includes(fmt)) throw new ToolError('jpeg and webp are written by the browser pad only; use png or pdf here');
+  if (!['skbd', 'sbml', 'png', 'pdf'].includes(fmt)) throw new ToolError('format must be skbd, sbml, png or pdf');
+  const what = a.what || 'canvas', doc = X.DOC_FORMATS.includes(fmt);
+  let bytes, label;
+  if (what === 'canvas') {
+    const cv = await resolveCanvas(a.canvas), base = `/api/canvases/${encodeURIComponent(cv.id)}`; label = `canvas ${cv.id}`;
+    if (doc) bytes = await getBytes(`${base}/export?format=${fmt}`);
+    else {
+      const png = await getBytes(`${base}/render.png?max=${core.LIMITS.MAX_DIM}&grid=0`);
+      bytes = fmt === 'png' ? png : pdfOf(decodePNG(png));
+    }
+  } else if (what === 'segment') {
+    const cv = await resolveCanvas(a.canvas), seg = segRef(cv, a.segment, 'segment'); label = `segment ${seg} of ${cv.id}`;
+    const url = `/api/canvases/${encodeURIComponent(cv.id)}/segments/${encodeURIComponent(seg)}/export`;
+    if (doc) bytes = await getBytes(`${url}?format=${fmt}`);
+    else {
+      const r = rasterOfBlob(core.b64decode(X.decode((await getBytes(`${url}?format=skbd`)).toString('utf8')).raster));
+      bytes = fmt === 'png' ? Buffer.from(raster.encodePNG(r, b => zlib.deflateSync(b))) : pdfOf(r);
+    }
+  } else if (what === 'snippet') {
+    if (typeof a.snippet !== 'string' || !a.snippet) throw new ToolError('what=snippet needs snippet (its name)');
+    const q = a.store ? `store=${encodeURIComponent(a.store)}` : '', enc = encodeURIComponent(a.snippet); label = `snippet ${a.snippet}`;
+    if (doc) bytes = await getBytes(`/api/snippets/${enc}/export?format=${fmt}${q ? '&' + q : ''}`);
+    else {
+      const r = rasterOfBlob(new Uint8Array(await getBytes(`/api/snippets/${enc}${q ? '?' + q : ''}`)));
+      bytes = fmt === 'png' ? Buffer.from(raster.encodePNG(r, b => zlib.deflateSync(b))) : pdfOf(r);
+    }
+  } else throw new ToolError('what must be canvas, segment or snippet');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, bytes);
+  return text(`exported ${label} as ${fmt} to ${file} (${bytes.length} bytes)` + (doc ? '' : '; uncommitted pad changes are not included'));
+}
+async function importFile(a, file) {
+  let bytes;
+  try { bytes = fs.readFileSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
+  const mime = X.sniff(bytes);
+  if (!mime) {
+    const r = await http('POST', '/api/import', { data: bytes.toString('utf8'), id: a.name, name: a.name, store: a.store });
+    return text(r.kind === 'canvas' ? `imported ${r.format} canvas ${r.from} as canvas ${r.id} (${r.segments} segments)`
+      : `imported ${r.format} ${r.from} as snippet "${r.name}" in the ${r.store} store`);
+  }
+  // image / pdf -> attachment segment
+  const cv0 = await resolveCanvas(a.canvas), W = cv0.model.width, H = cv0.model.height;
+  let prev = mime === X.MIME.png ? decodePNG(bytes) : null;
+  if (prev) prev = raster.scaleRaster(prev, Math.min(1, W * 0.6 / prev.w, H * 0.6 / prev.h));
+  else prev = cardRaster(path.basename(file), mime, bytes.length);
+  const blob = blobOf(prev), src = core.sourceIdForBlob(blob);
+  const meta = await http('POST', `/api/canvases/${encodeURIComponent(cv0.id)}/attachments`, { src, name: path.basename(file), mime, b64: core.b64encode(bytes) });
+  const x = int(a.x, 'x', 0), y = int(a.y, 'y', 0), id = core.randomId('a');
+  const r = await commitWith(cv0.id, () => ({ entries: [newEntryFromRaster(id, x, y, prev, blob)] }));
+  return text(committed(r, `attached ${meta.name} (${meta.mime}, ${meta.size} bytes) as segment ${id} at ${x},${y} (${prev.w}x${prev.h} preview)`));
+}
 /** Crop a raster placed at (x, y) to the canvas. */
 function clipToCanvas(r, x, y, W, H) {
   const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(W, x + r.w), y1 = Math.min(H, y + r.h);
@@ -619,6 +890,8 @@ const INSTRUCTIONS = 'sboard is a handwriting board. Coordinates are canvas pixe
   'Typical loop: sboard_render (grid on) to see the board, draw with sboard_draw / sboard_draw_lines / sboard_text / sboard_graph, ' +
   'then sboard_render again to check. sboard_calc evaluates math (and can write the result on the board). ' +
   'Every change is committed to a shared history that a human may also be editing; use sboard_undo to step back. ' +
+  'sboard_shape draws predefined shapes; sboard_dynamics works with the default segment, capture, extract and z-order; ' +
+  'sboard_exchange exports / imports files (.skbd / .sbml, png / pdf, attachments). ' +
   'You act as the root instance: sboard_session / sboard_instance / sboard_role manage pad instances, roles and session mode.';
 
 /* ---------------- MCP / JSON-RPC over stdio ---------------- */
@@ -674,4 +947,4 @@ if (require.main === module) {
   if (process.env.SB_INSTANCE) log('SB_INSTANCE is ignored: the MCP server always acts as the root instance');
   log(`ready, sboard server ${SB_URL}`);
 }
-module.exports = { TOOLS, handle };
+module.exports = { TOOLS, handle, cardRaster, decodePNG };

@@ -85,6 +85,7 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
 ```
 
 - LLM은 **루트 인스턴스**로 동작합니다. 루트에 비밀번호를 걸었다면 MCP 서버를 등록할 때 환경 변수 `SB_PASSWORD`로 넘겨야 합니다.
+- 도형(shape), segment dynamics(기본 세그먼트, capture, extract, 겹침 순서), 내보내기/가져오기(`.skbd`/`.sbml`, png/pdf, 첨부)도 LLM이 쓸 수 있습니다. 단, jpeg·webp로 내보내기는 패드에서만 됩니다.
 - 그림을 그리는 것 말고도 "조장 인스턴스를 만들고 편집자 역할을 줘"처럼 인스턴스·역할·[session 모드](#6-계층형-운영-session-모드) 관리를 LLM에게 맡길 수 있습니다.
 
 다른 MCP 클라이언트 설정과 도구 목록은 [기술 명세의 LLM 연동](Docs/SpecSummary.md#llm-연동-mcp)을 보세요.

@@ -324,13 +324,16 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 |---|---|
 | `sboard_render` | 캔버스를 PNG로 반환. 좌표 격자(캔버스 좌표 라벨), `boxes`로 세그먼트 번호 표시, `cursor`로 과거 시점 |
 | `sboard_get_state` / `sboard_list_canvases` / `sboard_create_canvas` | 상태·목록·생성 |
-| `sboard_draw` | 폴리라인 획 → 서버 없이 래스터화해서 `NEW` (+ `merge_into` 시 `MRG`). `inner_radius`로 di-radial |
+| `sboard_draw` | 폴리라인 획 → 서버 없이 래스터화해서 `NEW` (+ `merge_into` 시 `MRG`). `inner_radius`로 di-radial. `merge_into: "default"`는 default segment에 넣고, 없으면 같은 커밋에서 만듦(`sboard_draw_lines`·`sboard_text`·`sboard_calc`·`sboard_shape`도 같음) |
 | `sboard_draw_lines` | 라인 도구: `src` × `dst` 직선, `cont` 연속선(`closed`로 다각형) |
 | `sboard_text` | 텍스트 도구: (x, y)=텍스트 상자 좌상단, `size`(기본 36), 단선 벡터 폰트로 래스터화 |
 | `sboard_calc` | 계산기(`client/calc.js` 공용): 수식 평가, `place`를 주면 `수식 = 결과`(또는 결과만)를 캔버스에 씀 |
 | `sboard_graph` | 그래프 도구: f(x)를 (x, y, w, h) 상자에 그림, `x_range`/`y_range`, `integrate:[a,b]`로 면적 음영 + 적분값 |
 | `sboard_erase` | 지우개 경로 → 겹치는 세그먼트마다 `NEW` + `SUB` |
 | `sboard_segment` | delete / move / resize / duplicate / merge / subtract (`#n` 번호로도 지정 가능) |
+| `sboard_shape` | 도형 도구(`shared/shapes.js` 공용): `kind`(vline, hline, angle, circle, ellipse, rect, square, para, rhombus, rtri)와 `points`(2–3개, 패드와 같은 순서·성분 규칙). angle은 `angle` + `angle_unit`(deg 기본 / rad) |
+| `sboard_dynamics` | segment dynamics: `clear_default`, `detach_default`, `merge_all`, `merge_small`(`max_size`, 기본 64), `capture`(`region` + `segments`, `CAP`), `extract`(`x, y, w, h`, `segments` 생략 시 영역과 겹치는 전부; 채운 세그먼트 + `CAP` + `SUB`), `top` / `bottom`(`segments` 생략 시 default; `ORD`). 패드와 같은 엔트리를 만듦 |
+| `sboard_exchange` | MCP 서버가 도는 컴퓨터의 파일로 내보내기/가져오기. `export`: `what`(canvas / segment / snippet) × `format`(skbd, sbml, png, pdf; 생략 시 경로 확장자, 그 밖엔 skbd). jpeg·webp는 브라우저 패드만 만들 수 있어 거부. `import`: `.skbd`/`.sbml` → `/api/import`(`name` = 새 캔버스 id 또는 스니펫 이름), png/jpeg/webp/pdf → (`x`, `y`)에 attachment 세그먼트(미리보기: PNG는 디코드해서 캔버스 60% 안에 맞춘 그림, 그 밖은 파일 이름 카드) |
 | `sboard_history` / `sboard_undo` | 히스토리 읽기, 커서 이동(분기 없음) |
 | `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내) |
 | `sboard_session` | session 모드 상태 보기(`status`)·켜기(`on`)·끄기(`off`). 결과에 인스턴스 트리(역할·실질적 상위 포함)가 나옴. 일반 모드에서는 인스턴스별 capability 목록 |
@@ -342,4 +345,4 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 - 서버의 `GET /api/canvases/<id>/render.png?grid=100&boxes=1&max=1568&cursor=N` 은 MCP 없이도 쓸 수 있습니다.
 - 텍스트는 브라우저 폰트 대신 `shared/strokefont.js`의 단선 폰트로 그립니다: 인쇄 가능한 ASCII와 수학 기호(π √ ∫ × ÷ ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³). 한글 등 그 밖의 글자는 빈 상자로 그려지고 결과에 안내됩니다.
 - 그래프는 패드의 그래프 도구와 같은 계산(`client/calc.js`)과 모양(반투명 카드, 격자, 축, 눈금, 캡션)을 `mcp/math.js`에서 canvas 없이 재현합니다.
-- 아직 없는 것: 스니펫.
+- 아직 없는 것: 스니펫 목록·배치 도구(스니펫은 `sboard_exchange`로 내보내기/가져오기만 가능), jpeg·webp 내보내기.

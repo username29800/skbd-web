@@ -217,6 +217,70 @@ async function main() {
     assert.match(await ok('sboard_role', { action: 'delete', name: 'root_lead' }), /deleted/);
     assert.match(await ok('sboard_session', { mode: 'off' }), /session mode: off/);
 
+    // ---- shape / dynamics / exchange ----
+    assert.match(await ok('sboard_create_canvas', { id: 'mx', width: 400, height: 300 }), /created canvas mx/);
+    assert.match(await ok('sboard_shape', { kind: 'circle', points: [[100, 100], [140, 100]], radius: 2, merge_into: 'default' }), /segment default/);
+    img = await render({ canvas: 'mx' });
+    assert.ok(img.at(140, 100)[0] < 100, 'circle drawn through the radius point');
+    assert.ok(img.at(100, 100)[0] > 200, 'circle is hollow');
+    r = await call('sboard_shape', { kind: 'angle', points: [[0, 0], [10, 0], [5, 5]] });
+    assert.ok(r.isError && /needs angle/.test(txt(r)));
+    r = await call('sboard_shape', { kind: 'rect', points: [[0, 0], [10, 0]] });
+    assert.ok(r.isError && /needs 3 points/.test(txt(r)));
+    assert.match(await ok('sboard_shape', { kind: 'angle', points: [[200, 200], [300, 50], [250, 120]], angle: 45 }), /angle drawn/);
+    assert.match(await ok('sboard_shape', { kind: 'square', points: [[20, 220], [40, 230]] }), /square drawn/); // 20px: small
+    let state = await ok('sboard_get_state', { canvas: 'mx' });
+    assert.match(state, /#1 default\s+x=0 y=0 w=400 h=300/, 'default segment created on first use');
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'merge_small', max_size: 30 }), /merged 1 segment/);
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'extract', x: 120, y: 60, w: 40, h: 80 }), /extracted 40x80 at 120,60 from default into x/);
+    assert.ok((await render({ canvas: 'mx' })).at(140, 100)[0] < 100, 'extract keeps the picture in place');
+    state = await ok('sboard_get_state', { canvas: 'mx' });
+    const ext = /(x[a-z0-9]{7})\s+x=120 y=60 w=40 h=80/.exec(state)[1];
+    assert.match(await ok('sboard_segment', { canvas: 'mx', op: 'move', segment: ext, x: 300, y: 200 }), /moved/);
+    img = await render({ canvas: 'mx' });
+    assert.ok(img.at(140, 100)[0] > 200, 'extracted part left the default segment');
+    assert.ok(img.at(320, 240)[0] < 100, 'and moved with its segment');
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'capture', region: ext, segments: ['default'] }), /captured default inside x/);
+    r = await call('sboard_dynamics', { canvas: 'mx', action: 'capture', region: ext });
+    assert.ok(r.isError && /needs segments/.test(txt(r)));
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'bottom', segments: [ext] }), /-> bottom/);
+    state = await ok('sboard_get_state', { canvas: 'mx' });
+    assert.match(state, new RegExp(`#1 ${ext}`), 'moved to the bottom');
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'top' }), /default -> top/);
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'detach_default' }), /detached as g/);
+    assert.match(await ok('sboard_dynamics', { canvas: 'mx', action: 'clear_default' }), /cleared \(400x300\)/);
+    assert.match(await ok('sboard_history', { canvas: 'mx', last: 12 }), /\+ORD:below,default/);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-mcpx-'));
+    try {
+      const f = n => path.join(tmp, n);
+      assert.match(await ok('sboard_exchange', { action: 'export', canvas: 'mx', path: f('out/mx.skbd') }), /exported canvas mx as skbd/);
+      assert.ok(fs.readFileSync(f('out/mx.skbd'), 'utf8').startsWith('{"format":"skbd"'));
+      assert.match(await ok('sboard_exchange', { action: 'export', canvas: 'mx', path: f('mx.sbml') }), /as sbml/);
+      assert.match(await ok('sboard_exchange', { action: 'export', canvas: 'mx', path: f('mx.png') }), /as png/);
+      const png = readPNG(fs.readFileSync(f('mx.png')));
+      assert.deepStrictEqual([png.w, png.h], [400, 300]);
+      assert.match(await ok('sboard_exchange', { action: 'export', canvas: 'mx', path: f('mx.pdf') }), /as pdf/);
+      assert.ok(fs.readFileSync(f('mx.pdf')).toString('latin1').includes('/Width 400 /Height 300'));
+      assert.match(await ok('sboard_exchange', { action: 'export', what: 'segment', canvas: 'mx', segment: ext, path: f('seg.png') }), /segment x/);
+      assert.deepStrictEqual([readPNG(fs.readFileSync(f('seg.png'))).w], [40]);
+      r = await call('sboard_exchange', { action: 'export', canvas: 'mx', path: f('mx.jpg') });
+      assert.ok(r.isError && /browser pad only/.test(txt(r)));
+      assert.match(await ok('sboard_exchange', { action: 'import', path: f('out/mx.skbd') }), /as canvas mx_2/);
+      assert.match(await ok('sboard_exchange', { action: 'import', path: f('mx.sbml'), name: 'fromxml' }), /as canvas fromxml/);
+      assert.match(await ok('sboard_exchange', { action: 'export', what: 'segment', canvas: 'mx', segment: ext, path: f('seg.skbd') }), /as skbd/);
+      assert.match(await ok('sboard_exchange', { action: 'import', path: f('seg.skbd') }), new RegExp(`as snippet "${ext}"`));
+      assert.match(await ok('sboard_exchange', { action: 'export', what: 'snippet', snippet: ext, path: f('snip.pdf') }), /snippet x.* as pdf/);
+      // attachments: a PNG gets an image preview, a PDF a card
+      assert.match(await ok('sboard_exchange', { action: 'import', canvas: 'mx', path: f('seg.png'), x: 10, y: 10 }), /attached seg.png \(image\/png.*40x80 preview/);
+      assert.match(await ok('sboard_exchange', { action: 'import', canvas: 'mx', path: f('snip.pdf'), x: 60, y: 10 }), /attached snip.pdf \(application\/pdf.*320x96 preview/);
+      const p = await fetch(`${BASE}/api/canvases/mx`).then(x => x.json());
+      assert.deepStrictEqual(Object.values(p.attachments).map(x => x.mime).sort(), ['application/pdf', 'image/png']);
+      fs.writeFileSync(f('note.txt'), 'hello');
+      r = await call('sboard_exchange', { action: 'import', path: f('note.txt') });
+      assert.ok(r.isError && /not an sboard file/.test(txt(r)));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
     console.log('all mcp tests passed');
   } finally {
     mcp.stdin.end(); mcp.kill(); srv.kill();
