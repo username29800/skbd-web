@@ -150,6 +150,7 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
 - **패드는 15초마다 서버와 동기화**합니다 (settings → `auto sync`에서 5·15·60초 또는 수동). 다른 사람이 커밋한 내용이 그 간격으로 보입니다.
 - 다른 사람이 먼저 커밋해서 내 패드의 캔버스가 최신이 아니면, 내 커밋은 **거부**되고 "commit refused … press FLIP to fetch the changes"가 뜹니다. 드로어의 FLIP이 파랗게 바뀝니다.
   - **FLIP을 눌러 변경 사항을 받아온 뒤 commit을 다시 누르세요.** 내가 아직 커밋하지 않은 작업은 받아온 내용 위에 그대로 다시 얹혀 있습니다.
+  - 커밋은 한 번에 한 사람씩 서버의 승인(approval)을 받아 차례로 들어갑니다. 바로 그 순간 다른 사람이 커밋하는 중이면 패드가 몇 번 다시 시도합니다. 그래도 차례가 오지 않으면 "another commit holds the turn"이 뜹니다. 작업은 남아 있으니 잠시 뒤 다시 commit하세요. 승인을 받고 1분 안에 커밋하지 않은 차례는 자동으로 취소됩니다.
   - 자동 동기화는 커밋 안 한 작업이 있을 때는 내용을 바꾸지 않고 "server has vN — FLIP to fetch"만 알려 줍니다.
 - 진행자는 보여 줄 때가 되면 루트 패드에서 FLIP을 누릅니다. 자동 플립을 꺼 두면 팀원의 커밋이 진행 중인 화면을 갑자기 바꾸지 않습니다.
 

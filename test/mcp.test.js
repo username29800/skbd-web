@@ -138,8 +138,13 @@ async function main() {
 
     // a human commit in between -> version conflict is retried transparently
     const cvp = await (await fetch(`${BASE}/api/canvases/llm`)).json();
-    await fetch(`${BASE}/api/canvases/llm/commit`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: cvp.version, keep: cvp.history.length, entries: [], cursor: cvp.history.length }) });
+    const post = (u, b) => fetch(`${BASE}/api/canvases/llm/${u}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(x => x.json());
+    const { approval } = await post('approval', { version: cvp.version });
+    const human = await post('commit', { version: cvp.version, keep: cvp.history.length, entries: [], cursor: cvp.history.length, approval });
+    assert.strictEqual(human.version, cvp.version + 1, 'the human commit went through');
+    // a human holding the current approval: the LLM's commit is refused (not validSyncHead) and retried until it times out or is used
+    const hold = await post('approval', { version: human.version });
+    setTimeout(() => post('commit', { version: human.version, keep: human.history.length, entries: [], cursor: human.history.length, approval: hold.approval }), 300);
     r = await call('sboard_draw', { strokes: [[[390, 290]]], radius: 3 });
     assert.ok(!r.isError, txt(r));
 

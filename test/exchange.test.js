@@ -86,7 +86,8 @@ async function main() {
     let v = 0;
     const commit = async (entries, extra) => {
       const head = (await api('GET', '/api/canvases/ex/head')).data;
-      const res = await api('POST', '/api/canvases/ex/commit', Object.assign({ version: v, keep: head.length, entries, cursor: head.length + entries.length }, extra));
+      const approval = (await api('POST', '/api/canvases/ex/approval', { version: v })).data.approval; // commit step 1
+      const res = await api('POST', '/api/canvases/ex/commit', Object.assign({ version: v, keep: head.length, entries, cursor: head.length + entries.length, approval }, extra));
       assert.strictEqual(res.status, 200, JSON.stringify(res.data)); v = res.data.version; return res.data;
     };
     await commit([L('a', 'NEW', [0, 0, 10, 10, 'b64:' + b64(red)]), L('b', 'NEW', [5, 5, 10, 10, 'b64:' + b64(blue)]), L('a', 'MRG', ['b'])]);

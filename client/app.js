@@ -63,7 +63,7 @@
     const d = await r.json().catch(() => ({}));
     if (r.status === 410 && INST) instanceGone();
     if (r.status === 401 && !/\/(term|password)$/.test(p)) { S.authNeeded = true; schedule(); }
-    if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; e.code = d.code; throw e; }
     return d;
   }
   async function apiBin(p) {
@@ -179,23 +179,45 @@
     const lines = [];
     for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
     if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast('nothing to commit'); return true; }
-    try {
-      if (!(await checkHead())) { refuseBehind(); return false; } // 1 + 2
-      const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, { // 3
-        version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }),
-      });
-      const moved = p.id !== S.canvasId;
-      loadPayload(p); lsSet(STASH_KEY, null);
-      toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
-      return true;
-    } catch (e) {
-      if (e.status === 409) { await checkHead().catch(() => {}); if (!S.behind) S.behind = { id: S.canvasId, version: null }; refuseBehind(); }
-      else if (S.instGone) return false;
-      else { stash(); toast('commit failed: ' + e.message); }
-      return false;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const approval = await requestApproval(); // 1
+        if (!approval) { refuseBehind(); return false; } // 2
+        const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, { // 3 (4 happens on the server)
+          version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
+        });
+        const moved = p.id !== S.canvasId;
+        loadPayload(p); lsSet(STASH_KEY, null);
+        toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
+        return true;
+      } catch (e) {
+        // another pad's approval is current (validSyncHead): ours was used up; ask again a few times, then give up
+        if (e.status === 409 && e.code === 'approval' && attempt < 3) { await new Promise(r => setTimeout(r, 400 * (attempt + 1))); continue; }
+        if (e.status === 409 && e.code === 'approval') { stash(); toast('commit refused: another commit holds the turn — try again in a moment (changes kept)'); }
+        else if (e.status === 409) { await checkHead().catch(() => {}); if (!S.behind) S.behind = { id: S.canvasId, version: null }; refuseBehind(); }
+        else if (S.instGone) return false;
+        else { stash(); toast('commit failed: ' + e.message); }
+        return false;
+      }
     }
   }
-  /** Commit step 1: is this pad's canvas the server's latest? Records the server head in S.behind when it is not. */
+  /**
+   * Commit step 1: the freshness check that, for an up-to-date pad, also returns an approval id (the server queues it
+   * in openSyncCurrent; unused for a minute, it times out). null = this pad is behind (S.behind is set).
+   */
+  async function requestApproval() {
+    try {
+      const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/approval`, { version: S.model.version });
+      S.behind = null; schedule();
+      return r.approval;
+    } catch (e) {
+      if (e.status !== 409 || e.code !== 'behind') throw e;
+      await checkHead().catch(() => {});
+      if (!S.behind) S.behind = { id: S.canvasId, version: null };
+      return null;
+    }
+  }
+  /** Freshness status without an approval (FLIP decides between fetching and flipping): records the server head in S.behind when this pad is not the latest. */
   async function checkHead() {
     const h = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}/head`);
     const fresh = h.id === S.canvasId && !h.migratedTo && h.version === S.model.version;

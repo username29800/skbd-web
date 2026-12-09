@@ -575,9 +575,9 @@ function modelPayload(c) {
 
 /* ---------------- commit / flip ---------------- */
 /**
- * Commit step 3 (after the client checked GET .../head and found itself up to date): the new changes as history log
- * entries. The version check here still refuses a client that fell behind in between (409): it has to fetch first.
- * body: { version, keep, entries:[lines], cursor, ui? }
+ * Applies commit steps 3-4 once withApproval (see "commit approvals") accepted the approval id: the new changes as
+ * history log entries. The version check stays as a second guard: a client that is behind is refused (409).
+ * body: { version, keep, entries:[lines], cursor, ui?, approval }
  *  keep    = timeline length (server coordinates) the client's pending entries start from
  *  cursor  = final cursor in the client's timeline (keep + entries.length = client's end)
  */
@@ -956,8 +956,9 @@ route('POST', /^\/api\/canvases$/, async (req, res) => {
 const canvasFor = (a, m) => { const id = decodeURIComponent(m[1]); needCanvas(a, id); return getCanvas(id); };
 route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => send(res, 200, modelPayload(canvasFor(need(actorOf(req, null), 'sync/read'), m))));
 /**
- * Commit step 1 — freshness check: the canvas head a client compares with its own (version + timeline) before it
- * sends anything. A client whose version differs is behind and must fetch first (the pad: FLIP).
+ * Freshness status without an approval: the canvas head a client compares with its own (the pad's FLIP uses it to
+ * decide between fetching and flipping). A commit's own freshness check is POST .../approval (step 1), which also
+ * issues the approval id.
  */
 route('GET', /^\/api\/canvases\/([^/]+)\/head$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), mm = c.model;
@@ -971,17 +972,69 @@ route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
   if (front.canvasId === c.id) { front = { seq: (front.seq || 0) + 1, canvasId: null }; writeAtomic(FRONT_FILE, JSON.stringify(front)); broadcast('flip', { seq: front.seq }); }
   send(res, 200, { ok: true });
 });
+/* ---------------- commit approvals ----------------
+ * Every commit attempt:
+ *  1. The client checks its freshness: POST /api/canvases/<id>/approval { version }. If it is up to date, the server
+ *     issues an approval id "<timestamp>-<random>" and appends it to the canvas's openSyncCurrent queue.
+ *     An approval not used within APPROVAL_MS (1 minute) times out and is dropped.
+ *     The current (first) element of the queue is reached through validSyncHead(c) — a function, since the current
+ *     element changes as approvals are used up or time out.
+ *  2. A client that is not up to date gets 409 "behind" and no approval: it fetches first (the pad: FLIP).
+ *  3. The client sends its new changes as history log entries together with its approval id (POST .../commit or .../resize).
+ *  4. If the approval id is validSyncHead, the changes are applied, the element is removed from the queue and the
+ *     next one becomes current. Otherwise the commit is refused (409 "approval"), and the refused approval is
+ *     removed from the queue as well.
+ * Approvals are bound to the version they were issued for and to the instance that asked; after a commit the
+ * remaining ones are stale (their clients are behind now) and are dropped when validSyncHead is next evaluated.
+ */
+const APPROVAL_MS = +process.env.SB_APPROVAL_MS || 60000;
+const openSyncCurrent = c => c.openSyncCurrent || (c.openSyncCurrent = []);
+function validSyncHead(c) {
+  const q = openSyncCurrent(c), now = Date.now(), v = c.model.version;
+  for (let i = q.length - 1; i >= 0; i--) if (now - q[i].at >= APPROVAL_MS || q[i].version !== v) q.splice(i, 1);
+  return q[0] || null;
+}
+function issueApproval(c, version, inst) {
+  const m = c.model;
+  if (c.meta.migratedTo) throw new SBError(`behind: the canvas continued as ${c.meta.migratedTo}`, 'behind');
+  if (version !== m.version) throw new SBError(`behind: the server has version ${m.version}, the client ${version} — fetch first (FLIP)`, 'behind');
+  validSyncHead(c);
+  const now = Date.now();
+  const ap = { id: `${now}-${crypto.randomBytes(9).toString('base64url')}`, at: now, version, inst: inst || null };
+  openSyncCurrent(c).push(ap);
+  return ap;
+}
+/** Step 4: run apply() only for the approval that is validSyncHead (and belongs to this instance); it is used up either way. */
+function withApproval(c, a, approval, apply) {
+  const q = openSyncCurrent(c), head = validSyncHead(c);
+  if (typeof approval !== 'string' || !approval) throw new SBError('a commit needs an approval id: POST /api/canvases/<id>/approval first', 'approval');
+  if (!head || head.id !== approval || head.inst !== (a.inst || null)) {
+    const k = q.findIndex(x => x.id === approval);
+    if (k >= 0) q.splice(k, 1);
+    throw new SBError(k >= 0 ? 'commit refused: another commit holds the current approval (validSyncHead) — request a new one'
+      : `commit refused: approval unknown or timed out (over ${APPROVAL_MS / 1000} s)`, 'approval');
+  }
+  q.shift(); // the next element becomes current
+  return apply();
+}
+route('POST', /^\/api\/canvases\/([^/]+)\/approval$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  const a = need(actorOf(req, b), 'sync/write'), c = canvasFor(a, m);
+  const ap = issueApproval(c, b.version, a.inst);
+  send(res, 200, { approval: ap.id, expiresAt: ap.at + APPROVAL_MS, queue: openSyncCurrent(c).length,
+    head: { id: c.id, version: c.model.version, length: c.model.length, cursor: c.model.cursor } });
+});
 route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const a = actorOf(req, b), c0 = canvasFor(a, m);
-  need(a, ...commitCaps(c0.model, b));
-  const c = commit(c0, Object.assign({}, b, { instance: a.inst }));
+  // capability checks run after the approval is matched, so a refused attempt uses its approval up too
+  const c = withApproval(c0, a, b.approval, () => { need(a, ...commitCaps(c0.model, b)); return commit(c0, Object.assign({}, b, { instance: a.inst })); });
   send(res, 200, modelPayload(c));
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/resize$/, async (req, res, m) => {
   const b = await readJSONBody(req);
-  const a = need(actorOf(req, b), 'sync/write', 'sys/canvas');
-  send(res, 200, modelPayload(resizeCanvas(canvasFor(a, m), Object.assign({}, b, { instance: a.inst }))));
+  const a = actorOf(req, b), c0 = canvasFor(a, m);
+  send(res, 200, modelPayload(withApproval(c0, a, b.approval, () => { need(a, 'sync/write', 'sys/canvas'); return resizeCanvas(c0, Object.assign({}, b, { instance: a.inst })); })));
 });
 route('POST', /^\/api\/canvases\/([^/]+)\/gc$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sync/write'), m);
@@ -1322,7 +1375,7 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
       if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
     }

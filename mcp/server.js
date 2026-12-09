@@ -73,22 +73,25 @@ async function resolveCanvas(id) {
 }
 
 /**
- * Commit entries built from the latest canvas state, retrying when the pad (or anyone) committed in between.
+ * Commit entries built from the latest canvas state, following the server's commit procedure: request an approval
+ * id for the version just read (step 1), then send the entries with it (step 3). A 409 — behind (someone committed in
+ * between) or another commit holding the current approval — re-reads the canvas and tries again, up to 3 times.
  * build(cv) -> { entries:[entry], cursor?:number, note?:string }   (entries empty + cursor = undo/redo)
  */
 async function commitWith(canvasId, build) {
   for (let attempt = 0; ; attempt++) {
     const cv = await resolveCanvas(canvasId);
     const plan = build(cv);
-    const keep = cv.model.cursor;
+    const keep = cv.model.cursor, base = `/api/canvases/${encodeURIComponent(cv.id)}`;
     const body = plan.entries.length
       ? { version: cv.model.version, keep, entries: plan.entries.map(core.formatEntry), cursor: keep + plan.entries.length }
       : { version: cv.model.version, keep: cv.model.length, entries: [], cursor: plan.cursor };
     try {
-      const after = await http('POST', `/api/canvases/${encodeURIComponent(cv.id)}/commit`, body);
+      body.approval = (await http('POST', `${base}/approval`, { version: cv.model.version })).approval;
+      const after = await http('POST', `${base}/commit`, body);
       return { cv, plan, after };
     } catch (e) {
-      if (e.status === 409 && attempt < 3) continue;
+      if (e.status === 409 && attempt < 3) { await new Promise(r => setTimeout(r, 250 * attempt)); continue; }
       throw e;
     }
   }

@@ -22,7 +22,21 @@ function decode(buf) {
   const u8 = new Uint8Array(buf); const { w, h } = core.blobHeader(u8);
   return { w, h, data: zlib.inflateSync(Buffer.from(u8.buffer, 8)) };
 }
+/**
+ * Commit step 1 for the tests: commit / resize requests without an "approval" first ask for one with the body's version
+ * (a refusal — e.g. 409 behind — is returned as the result). approval: null sends none.
+ */
+const COMMIT_URL = /\/(commit|resize)$/;
+async function withApproval(url, body, send) {
+  if (!COMMIT_URL.test(url) || !body || body.approval !== undefined) return null;
+  const ap = await send(url.replace(COMMIT_URL, '/approval'), { version: body.version, instance: body.instance });
+  if (ap.status !== 200) return ap;
+  body.approval = ap.data.approval;
+  return null;
+}
 async function api(method, url, body) {
+  const refused = await withApproval(url, body, (u, b) => api('POST', u, b));
+  if (refused) return refused;
   const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer());
@@ -32,7 +46,7 @@ const L = (seg, op, params) => core.formatEntry(core.makeEntry(seg, op, params))
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2' }),
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2', SB_APPROVAL_MS: '2000' }),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   srv.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d));
@@ -185,6 +199,8 @@ async function main() {
 
     // permissions: capabilities per instance, passwords (salted hash in data/cred/), sessions
     const call = async (method, url, o = {}) => {
+      const refused = await withApproval(url, o.body, (u, b) => call('POST', u, Object.assign({}, o, { body: b })));
+      if (refused) return refused;
       const headers = { 'Content-Type': 'application/json' };
       if (o.inst) headers['X-SB-Instance'] = o.inst;
       if (o.cookie) headers.Cookie = o.cookie;
@@ -379,7 +395,49 @@ async function main() {
     assert.deepStrictEqual([head.version, head.length], [v0 + 1, hl0 + 1], 'the head moved on');
     r = await call('POST', '/api/canvases/other/commit', { body: { version: v0, keep: head.length - 1, entries: dot('hB'), cursor: head.length } });
     assert.strictEqual(r.status, 409, 'pad B is behind: refused until it fetches');
+    assert.strictEqual(r.data.code, 'behind', 'refused at step 1: no approval for a pad that is behind');
     assert.strictEqual((await call('GET', '/api/canvases/other/head', { inst: await newInst() })).status, 200, 'readable with sync/read');
+
+    // approvals: openSyncCurrent queue, only validSyncHead commits, timeout (SB_APPROVAL_MS = 2 s in this test)
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+    const approve = async (o) => (await call('POST', '/api/canvases/other/approval', Object.assign({ body: { version: head.version } }, o))).data;
+    const send = (approval, id, o) => call('POST', '/api/canvases/other/commit', Object.assign({ body: { version: head.version, keep: head.length, entries: dot(id), cursor: head.length + 1, approval } }, o));
+    const refresh = async () => { head = (await call('GET', '/api/canvases/other/head')).data; };
+    await refresh();
+    for (let k = 0; k < 3; k++) await call('GET', '/api/canvases/other/head');
+    let a1 = await approve();
+    assert.ok(/^\d{13}-[A-Za-z0-9_-]{12}$/.test(a1.approval), 'timestamp + random string: ' + a1.approval);
+    assert.strictEqual(a1.queue, 1, 'GET head issues no approvals');
+    r = await send(null, 'q0');
+    assert.deepStrictEqual([r.status, r.data.code], [409, 'approval'], 'a commit needs an approval id');
+    assert.match(r.data.error, /needs an approval id/);
+    let a2 = await approve();
+    assert.strictEqual(a2.queue, 2, 'queued behind a1');
+    r = await send(a2.approval, 'q1');
+    assert.deepStrictEqual([r.status, r.data.code], [409, 'approval'], 'a2 is not validSyncHead');
+    assert.match(r.data.error, /another commit holds/);
+    r = await send(a2.approval, 'q1');
+    assert.match(r.data.error, /unknown or timed out/, 'the refused approval was dropped');
+    r = await send(a1.approval, 'q2');
+    assert.strictEqual(r.status, 200, 'validSyncHead commits');
+    r = await send(a1.approval, 'q3');
+    assert.match(r.data.error, /unknown or timed out/, 'used up');
+    await refresh();
+    a1 = await approve(); a2 = await approve();
+    assert.strictEqual((await send(a1.approval, 'q4')).status, 200);
+    r = await send(a2.approval, 'q5');
+    assert.deepStrictEqual([r.status, r.data.code], [409, 'approval'], 'the next approval was issued for the old version: dropped');
+    await refresh();
+    const I = await newInst();
+    const ai = await approve({ inst: I });
+    r = await send(ai.approval, 'q6');
+    assert.deepStrictEqual([r.status, r.data.code], [409, 'approval'], 'an approval belongs to the instance that asked');
+    // timeout: a1 times out, the next element becomes current
+    a1 = await approve(); await sleep(1200); a2 = await approve(); await sleep(1000);
+    r = await send(a1.approval, 'q7');
+    assert.match(r.data.error, /timed out/, 'over the time limit');
+    assert.strictEqual((await send(a2.approval, 'q8')).status, 200, 'the next approval became current');
+    await refresh();
 
     // crash recovery: leftover next-generation files are discarded
     const cdir = path.join(DATA, 'canvases', 't1~1');
