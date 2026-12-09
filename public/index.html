@@ -1530,7 +1530,8 @@
       S.online = true;
       const live = list.filter(c => !c.migratedTo);
       if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? 'no canvas in this instance\'s role scope' : 'no canvas, and this instance lacks sys/canvas');
-      let id = live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
+      const asked = new URLSearchParams(location.search).get('canvas'); // e.g. a wspc canvas entry opened in the pad
+      let id = asked && live.find(c => c.id === asked) ? asked : live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
       // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
       const localLines = [];

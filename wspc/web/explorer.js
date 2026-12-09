@@ -1,0 +1,170 @@
+/* wspc-web workspace explorer: up to four panes side by side (each a folder, or an embedded utility), drag and drop
+ * between panes, entry creation for every entry type, instance index management. */
+(function (root) {
+  'use strict';
+  const W = root.WSPC, { $, esc } = WM;
+  const TYPE_FORMS = {
+    text: [{ name: 'ext', label: '확장자 (임의)', value: 'txt' }, { name: 'body', label: '내용', type: 'textarea' }],
+    markdown: [{ name: 'body', label: '내용', type: 'textarea', value: '# ' }],
+    xml: [{ name: 'ext', label: '확장자', type: 'select', options: ['xml', 'html', 'svg'].map(v => ({ value: v, label: v })) }, { name: 'body', label: '내용', type: 'textarea', value: '<?xml version="1.0" encoding="UTF-8"?>\n<root/>' }],
+    canvas: [{ name: 'width', label: '너비', value: '1600' }, { name: 'height', label: '높이', value: '1000' }, { name: 'fromCanvas', label: '기존 패드 캔버스에서 (id, 선택)', value: '' }],
+    data: [{ name: 'file', label: '.skbd / .sbml 파일', type: 'file', accept: '.skbd,.sbml' }],
+    pdf: [{ name: 'file', label: 'PDF 파일', type: 'file', accept: 'application/pdf' }],
+    image: [{ name: 'file', label: '이미지 (png / jpg / webp)', type: 'file', accept: 'image/png,image/jpeg,image/webp' }],
+    entryref: [{ name: 'entry', label: '대상 엔트리', type: 'select', options: () => W.listing.entries.map(e => ({ value: e.id, label: `${W.folderPath(e.folder)} / ${e.name}.${e.ext}` })) }, { name: 'title', label: '표시 이름', value: '' }],
+    folderref: [{ name: 'folder', label: '대상 폴더', type: 'select', options: () => W.listing.folders.map(f => ({ value: f.id, label: W.folderPath(f.id) })) }, { name: 'title', label: '표시 이름', value: '' }],
+    link: [{ name: 'url', label: 'URL', value: 'https://' }, { name: 'title', label: '표시 이름', value: '' }],
+    comment: [{ name: 'text', label: '코멘트 (한 줄)', value: '' }],
+  };
+  const UTILS = { calc: '∑ calculator', convert: '⇄ data conversion', clipboard: '📋 clipboards', templates: '⟨⟩ markup templates', snippets: '✂ snippets', cloud: '☁ word cloud' };
+
+  W.apps.explorer = function (opts) {
+    opts = opts || {};
+    const win = WM.open({ title: `explorer · ${W.listing.name}`, icon: '🗂', width: 900, height: 520 });
+    const box = $('div', 'vfill'); win.body.append(box);
+    const tb = $('div', 'toolbar'), panesEl = $('div', 'grow panes'); box.append(tb, panesEl);
+    const panes = [{ folder: opts.folder || 'root', sel: null, util: null }];
+    let act = 0;
+    const B = (label, fn, title) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = fn; tb.append(b); return b; };
+    const cur = () => panes[act];
+
+    B('⬆', () => { const f = W.folder(cur().folder); if (f && f.parent) { cur().folder = f.parent; cur().sel = null; render(); } }, 'parent folder');
+    B('📁+ folder', async () => { const n = await W.ask('새 폴더', '이름', ''); if (!n) return; try { await W.wsApi('POST', '/folders', { name: n, parent: cur().folder }); await W.refresh(); } catch (e) { W.toast(e.message, 5000); } });
+    B('📄+ entry', e => WM.menu(e.clientX, e.clientY + 10, W.info.types.map(t => ({ label: `${W.iconOf(t.type)}  ${t.label}`, fn: () => newEntry(t.type) })), '새 엔트리'));
+    B('⤒ upload', upload, 'a file becomes an entry of the matching type');
+    B('✎ rename', rename); B('🗑 delete', remove);
+    B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); });
+    B('⇩ raw', () => { const e = selEntry(); if (e) window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank'); });
+    tb.append($('span', 'sep'));
+    B('◫ split', () => { if (panes.length >= 4) return W.toast('창 분할은 4개까지'); panes.push({ folder: cur().folder, sel: null, util: null }); act = panes.length - 1; render(); }, 'open another pane');
+    B('✕ pane', () => { if (panes.length < 2) return; panes.splice(act, 1); act = Math.max(0, act - 1); render(); });
+    B('⚒ embed', e => WM.menu(e.clientX, e.clientY + 10, Object.keys(UTILS).map(k => ({ label: UTILS[k], fn: () => { cur().util = k; cur().host = null; render(); } })).concat(['-', { label: '폴더 보기로', fn: () => { cur().util = null; cur().host = null; render(); } }]), '이 창에 유틸리티 넣기'));
+    tb.append($('span', 'grow'));
+    B('👥 members', () => W.apps.settings());
+    B('⟳', () => W.refresh());
+
+    const selEntry = () => { const s = cur().sel; return s && s.kind === 'e' ? W.entry(s.id) : (W.toast('엔트리를 고르세요'), null); };
+    async function newEntry(type) {
+      const fields = TYPE_FORMS[type].map(f => Object.assign({}, f, { options: typeof f.options === 'function' ? f.options() : f.options }));
+      const v = await W.form(`새 ${W.info.types.find(t => t.type === type).label}`, [{ name: 'name', label: '이름', value: type === 'comment' ? 'comment' : '' }].concat(fields), '만들기');
+      if (!v) return;
+      const body = Object.assign({ folder: cur().folder, type }, v);
+      try {
+        if (v.file) { body.ext = v.file.name.split('.').pop().toLowerCase(); if (type === 'data') body.body = await v.file.text(); else body.b64 = await W.fileB64(v.file); delete body.file; }
+        if (type === 'entryref' || type === 'folderref') body.workspace = W.ws;
+        if (type === 'canvas' && !v.fromCanvas) delete body.fromCanvas;
+        const m = await W.wsApi('POST', '/entries', body); await W.refresh(); cur().sel = { kind: 'e', id: m.id }; render();
+        if (['text', 'markdown', 'xml'].includes(type)) W.apps.editor({ eid: m.id });
+      } catch (e) { W.toast(e.message, 5000); }
+    }
+    function upload() {
+      const inp = $('input'); inp.type = 'file'; inp.multiple = true;
+      inp.onchange = async () => {
+        for (const f of inp.files) {
+          const ext = (f.name.split('.').pop() || 'txt').toLowerCase(), name = f.name.replace(/\.[^.]+$/, '');
+          const type = ext === 'pdf' ? 'pdf' : ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'image' : ext === 'md' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text';
+          const body = { folder: cur().folder, type, name, ext };
+          if (type === 'pdf' || type === 'image') body.b64 = await W.fileB64(f); else body.body = await f.text();
+          try { await W.wsApi('POST', '/entries', body); } catch (e) { W.toast(`${f.name}: ${e.message}`, 5000); }
+        }
+        await W.refresh();
+      };
+      inp.click();
+    }
+    async function rename() {
+      const s = cur().sel; if (!s) return W.toast('고른 것이 없습니다');
+      const item = s.kind === 'e' ? W.entry(s.id) : W.folder(s.id);
+      const n = await W.ask('이름 바꾸기', '새 이름', item.name); if (!n) return;
+      try { await W.wsApi('POST', s.kind === 'e' ? `/entries/${s.id}` : `/folders/${s.id}`, { name: n }); await W.refresh(); } catch (e) { W.toast(e.message, 5000); }
+    }
+    async function remove() {
+      const s = cur().sel; if (!s) return W.toast('고른 것이 없습니다');
+      const item = s.kind === 'e' ? W.entry(s.id) : W.folder(s.id);
+      if (!confirm(`"${item.name}" 을(를) 삭제할까요? 버전 기록까지 지워지며 되돌릴 수 없습니다.`)) return;
+      try { await W.wsApi('DELETE', s.kind === 'e' ? `/entries/${s.id}` : `/folders/${s.id}`); cur().sel = null; await W.refresh(); } catch (e) { W.toast(e.message, 5000); }
+    }
+    async function moveTo(item, folder) {
+      try { await W.wsApi('POST', item.kind === 'e' ? `/entries/${item.id}` : `/folders/${item.id}`, item.kind === 'e' ? { folder } : { parent: folder }); await W.refresh(); W.toast('moved'); }
+      catch (e) { W.toast(e.message, 5000); }
+    }
+    function render() {
+      panesEl.innerHTML = '';
+      panes.forEach((p, i) => {
+        const el = $('div', 'pane' + (i === act ? ' act' : ''));
+        el.addEventListener('mousedown', () => { if (act !== i) { act = i; render(); } }, true);
+        if (p.util) {
+          el.append($('div', 'path', `${esc(UTILS[p.util])} <a data-x>✕</a>`));
+          el.querySelector('[data-x]').onclick = () => { p.util = null; p.host = null; render(); };
+          if (!p.host || p.hostFor !== p.util) { p.host = $('div', 'embed'); p.hostFor = p.util; W.apps[p.util]({ embed: p.host }); } // kept across refreshes
+          el.append(p.host);
+        } else {
+          const f = W.folder(p.folder) || W.folder('root'); p.folder = f.id;
+          const path = $('div', 'path');
+          const chain = []; for (let x = f, n = 0; x && n < 50; x = x.parent ? W.folder(x.parent) : null, n++) chain.unshift(x);
+          chain.forEach((x, k) => { const a = $('a', '', esc(x.name)); a.onclick = () => { p.folder = x.id; p.sel = null; render(); }; path.append(a); if (k < chain.length - 1) path.append(' / '); });
+          el.append(path);
+          const list = $('div', 'list');
+          const subs = W.listing.folders.filter(x => x.parent === f.id).sort((a, b) => a.name.localeCompare(b.name));
+          const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
+          const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: '📁', name: x.name, info: '', size: '' }))
+            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}`, size: e.size, when: e.updated })));
+          list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
+            `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
+            (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');
+          list.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; act = i; render(); };
+          list.ondblclick = e => {
+            const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+            if (tr.dataset.k === 'f') { p.folder = tr.dataset.id; p.sel = null; render(); } else W.apps.editor({ eid: tr.dataset.id });
+          };
+          list.addEventListener('dragstart', e => { const tr = e.target.closest('tr[data-id]'); if (tr) e.dataTransfer.setData('text/x-wspc', JSON.stringify({ kind: tr.dataset.k, id: tr.dataset.id })); });
+          list.addEventListener('dragover', e => { e.preventDefault(); const tr = e.target.closest('tr[data-k="f"]'); list.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); if (tr) tr.classList.add('drop'); });
+          list.addEventListener('drop', e => {
+            e.preventDefault(); const raw = e.dataTransfer.getData('text/x-wspc'); if (!raw) return;
+            const item = JSON.parse(raw), tr = e.target.closest('tr[data-k="f"]');
+            const target = tr ? tr.dataset.id : p.folder;
+            if (item.id !== target) moveTo(item, target);
+          });
+          el.append(list);
+        }
+        panesEl.append(el);
+      });
+    }
+    function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB'; }
+    const listener = () => { if (document.body.contains(win.el)) { WM.setTitle(win, `explorer · ${W.listing.name}`); render(); } };
+    W.listeners.push(listener);
+    win.onClose = () => { W.listeners = W.listeners.filter(x => x !== listener); };
+    render();
+    return win;
+  };
+
+  /* ---------- workspace settings: switch / create workspaces, instance index, theme ---------- */
+  W.apps.settings = async function () {
+    const win = WM.open({ title: 'workspace settings', icon: '⚙', width: 560, height: 480 });
+    const pad = $('div', 'pad'); win.body.append(pad);
+    async function render() {
+      const list = await W.api('GET', '/wspc/api/ws');
+      pad.innerHTML = `<h3 style="margin:4px 0">workspaces</h3>`;
+      const t = $('table', 'grid');
+      t.innerHTML = '<tr><th>name</th><th>owner</th><th>members</th><th></th></tr>' + list.map(w => `<tr class="${w.id === W.ws ? 'sel' : ''}"><td>${esc(w.name)}</td><td>${esc(w.owner)}</td><td>${w.members}</td><td>${w.id === W.ws ? '● current' : `<button class="btn" data-ws="${w.id}">열기</button>`}</td></tr>`).join('');
+      t.onclick = async e => { const b = e.target.closest('[data-ws]'); if (b) { await W.useWorkspace(b.dataset.ws); render(); } };
+      pad.append(t);
+      const mk = $('button', 'btn', '+ 새 워크스페이스');
+      mk.onclick = async () => { const n = await W.ask('새 워크스페이스', '이름', ''); if (!n) return; try { const w = await W.api('POST', '/wspc/api/ws', { name: n }); await W.useWorkspace(w.id); render(); } catch (e) { W.toast(e.message, 5000); } };
+      pad.append($('div', '', '<br>'), mk);
+      pad.append($('h3', '', 'instance index (members)'));
+      const m = W.listing.members, mt = $('table', 'grid');
+      mt.innerHTML = '<tr><th>instance</th><th>added by</th><th></th></tr>' + Object.keys(m).map(c => `<tr><td>${esc(c)}${c === W.listing.owner ? ' (owner)' : ''}</td><td>${esc(m[c].by)}</td><td>${c === 'root' ? '' : `<button class="btn" data-rm="${c}">빼기</button>`}</td></tr>`).join('');
+      mt.onclick = async e => { const b = e.target.closest('[data-rm]'); if (!b) return; try { await W.wsApi('DELETE', '/members/' + b.dataset.rm); await W.refresh(); render(); } catch (er) { W.toast(er.message, 5000); } };
+      pad.append(mt);
+      const add = $('button', 'btn', '+ 인스턴스 추가');
+      add.onclick = async () => { const c = await W.ask('인스턴스 추가', '인스턴스 코드 (예: mango4821)', ''); if (!c) return; try { await W.wsApi('POST', '/members', { code: c.trim() }); await W.refresh(); render(); } catch (e) { W.toast(e.message, 5000); } };
+      pad.append($('div', '', '<br>'), add, $('p', 'muted', '루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 인덱스를 관리합니다. 엔트리 접근 범위는 역할(role)의 canvas 태그가 정합니다.'));
+      pad.append($('h3', '', 'desktop theme'));
+      const sel = $('select'); for (const k of Object.keys(WM.THEMES)) { const o = $('option'); o.value = k; o.textContent = WM.THEMES[k]; if (k === WM.theme) o.selected = true; sel.append(o); }
+      sel.onchange = () => { WM.setTheme(sel.value); WM.onTheme(sel.value); };
+      pad.append(sel);
+    }
+    await render();
+    return win;
+  };
+})(window);

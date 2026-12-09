@@ -16,6 +16,10 @@ const crypto = require('crypto');
 const core = require('./shared/core.js');
 const raster = require('./shared/raster.js');
 const exchange = require('./shared/exchange.js');
+const diffLib = require('./shared/diff.js');
+/* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
+const WSPC = process.argv.includes('--wspc') || /^(1|true|on|yes)$/i.test(process.env.SB_WSPC || '');
+let wspcApi = null; // set when wspc is mounted: { entryExists, entryIds }
 const { SBError, STATUS, COMPACT_STEPS } = core;
 
 const ROOT = __dirname;
@@ -261,7 +265,7 @@ function tagOf(id) {
   if (id.startsWith('cap:')) return CAPS.indexOf(id.slice(4)) >= 0 ? { caps: [id.slice(4)], scope: [] } : null;
   if (id.startsWith('canvas:')) {
     const k = id.slice(7);
-    return k === ALL || (ID_RE.test(k) && fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json'))) ? { caps: [], scope: [k] } : null;
+    return k === ALL || (ID_RE.test(k) && (fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json')) || (wspcApi && wspcApi.entryExists(k)))) ? { caps: [], scope: [k] } : null;
   }
   const p = readPreset(id);
   return p && normRole(p);
@@ -275,6 +279,7 @@ function sourceTags(a) {
     const k = canvasKey(c.id);
     if (!seen.has(k) && inScope(a.scope, k)) { seen.add(k); tags.push({ id: 'canvas:' + k, kind: 'canvas', caps: [], scope: [k] }); }
   }
+  if (wspcApi) for (const k of wspcApi.entryIds()) if (!seen.has(k) && inScope(a.scope, k)) { seen.add(k); tags.push({ id: 'canvas:' + k, kind: 'entry', caps: [], scope: [k] }); }
   for (const p of listPresets()) tags.push(Object.assign({ id: p.id, kind: 'preset', creator: p.creator }, normRole(p)));
   return tags;
 }
@@ -922,9 +927,9 @@ route('GET', /^\/about\/(index\.html|user-manual\.html|use-cases\.html)$/, (req,
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
-route('GET', /^\/shared\/(core|ui|raster)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
-route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(),
+route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(), wspc: WSPC,
   front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));
 route('GET', /^\/api\/settings$/, (req, res) => send(res, 200, settings));
 route('POST', /^\/api\/settings$/, async (req, res) => {
@@ -1223,6 +1228,29 @@ function canvasDoc(c) {
     sources, attachments,
   });
 }
+/** The canvas *state* (no history) as a canvas document: how wspc canvas entries keep a canvas. */
+function canvasStateDoc(c) {
+  const m = c.model, st = m.current(), sources = {}, attachments = {};
+  c.materializeState(st);
+  for (const sid of core.stateSources(st)) {
+    sources[sid] = b64file(c.srcFile(sid));
+    const att = attachmentOf(c, sid); if (att) attachments[sid] = att;
+  }
+  const segs = {}; for (const id of st.order) segs[id] = Object.assign({}, st.segs[id]);
+  return Object.assign(docHead('canvas'), {
+    canvas: { id: c.id, width: st.size.w, height: st.size.h, compressCount: 0, version: 0, cursor: 0, created: c.meta.created,
+      base: { size: st.size, order: st.order.slice(), segs }, backup: [], history: [] },
+    sources, attachments,
+  });
+}
+/** A pad canvas holding a wspc canvas entry's state: reused while it exists, replaced when fresh. */
+function padCopy(body, a, id, fresh) {
+  if (fs.existsSync(path.join(CANVAS_DIR, id, 'meta.json'))) {
+    if (!fresh) return id;
+    canvases.delete(id); fs.rmSync(path.join(CANVAS_DIR, id), { recursive: true, force: true });
+  }
+  return importCanvas(exchange.decode(body), a, id).id;
+}
 function segmentDoc(c, segId) {
   const g = c.model.current().segs[segId];
   if (!g) throw new SBError(`segment ${segId} is not in the committed state of ${c.id} (commit first)`, 'not-found');
@@ -1363,6 +1391,14 @@ route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) =
   sendFile(res, meta.name, fs.readFileSync(c.attFile(src)), meta.mime);
 });
 
+if (WSPC) {
+  wspcApi = require('./wspc/server.js')({
+    route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
+    grantScope: grantCanvas, revokeScope: revokeCanvas, isDirectParent, instances, DATA, ROOT, query, mayEnter, loginPage, instancePage,
+    exchange, diff: diffLib, canvasStateDoc, padCopy, getCanvas, segmentDoc, APPROVAL_MS,
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
@@ -1389,6 +1425,7 @@ if (require.main === module) {
     console.log(`sboard output end on http://localhost:${PORT}`);
     console.log(`  input pad : http://localhost:${PORT}/        display : http://localhost:${PORT}/display`);
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
+    console.log(WSPC ? `  wspc-web  : http://localhost:${PORT}/wspc   (instances: /<code>/wspc)` : '  wspc-web  : off (start with --wspc or SB_WSPC=1 to enable; needs a restart)');
   });
 }
 module.exports = { server, commit, flip, getCanvas, createCanvas, settings, instances, createInstance, CAPS };

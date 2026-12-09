@@ -8,6 +8,7 @@
 | 출력단 (node.js 서버, 의존성 없음) | `server.js` | `npm start` → `http://localhost:8080` |
 | 출력 화면 (software output end) | `display/display.html` | `http://localhost:8080/display` |
 | 소개 페이지 | `about/index.html`, `about/user-manual.html`, `about/use-cases.html` | `/about`, `/about/manual`, `/about/recommend` (공개, 로그인 불필요). 페이지끼리의 `*.html` 링크는 서버가 보낼 때 이 경로로 바꾸고, 파일 이름 주소(`/about/index.html` 등)는 301로 이 경로에 보냄 |
+| 워크스페이스 (wspc-web, 시작 시 선택) | `wspc/server.js`, `wspc/web/`, `shared/diff.js` | `npm run start:wspc` → `http://localhost:8080/wspc` |
 | LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
 | 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
 
@@ -308,6 +309,89 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 - 보관함 지정: `GET /api/snippets/<이름>?store=<코드|root|public>`, DELETE도 같은 쿼리. 지정하지 않으면 session 모드에서는 자기 보관함, 일반 모드에서는 공용 보관함입니다.
 - `GET /api/snippets` 항목에는 `store`가 붙고, 공용 항목에는 `comment`, `by`가 붙습니다.
 - 접근 제어가 필요한 내용은 공용 보관함이 아니라 범위가 정해진 캔버스에 둡니다.
+
+## wspc-web (workspace-core)
+
+skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `tools.js`)로 이루어지며, 의존성은 없습니다.
+
+- **활성화**: 서버 시작 시 `--wspc` 또는 `SB_WSPC=1`(`npm run start:wspc`). 실행 중에는 바꿀 수 없습니다. 꺼져 있으면 `/wspc` 경로가 없습니다(404). `/api/info`의 `wspc`로 확인합니다.
+- **페이지**: `/wspc`(루트), `/<코드>/wspc`(인스턴스; 비밀번호가 있으면 로그인 페이지). 정적 파일 `/wspc/web/*.js|css`, `/wspc/calc.js`; 공용 라이브러리 `/shared/(core|ui|raster|diff|exchange|shapes).js`.
+- **저장 구조** (`<data>/wspc/`):
+  - `<ws>/workspace.json {id, name, owner, created}`, `<ws>/index.json`(인스턴스 인덱스 `{members: {코드|root: {added, by}}}`; 끝난 인스턴스는 읽을 때 빠짐)
+  - `<ws>/folders/<fid>/folder.json {id, name, parent}`(루트 폴더 `root`), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
+  - `<ws>/snippets/<이름>.sbml`(공용), `<ws>/instances/<코드|root>/snippets/`, `<ws>/instances/<코드|root>/data/<key>.json`(인스턴스 데이터: 클립보드, OCR 가중치, 템플릿, 데스크탑 설정)
+  - 엔트리 id(`e` + 10자리 16진)는 전체에서 고유해서 역할 범위의 단위가 됩니다. `canvas:<eid>` 태그는 `GET /api/roles`에 `kind: 'entry'`로 나옵니다.
+- **권한**: 액터는 패드와 같습니다(`X-SB-Instance`, session 모드면 역할). 워크스페이스는 인스턴스 인덱스에 있어야 하고(루트는 항상), 엔트리는 역할 범위 안이어야 합니다.
+  - 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
+  - 워크스페이스 만들기는 `sys/canvas`이고, 만든 인스턴스가 소유자·첫 멤버가 됩니다.
+  - 인덱스 관리는 루트, 소유자, 또는 그 인스턴스의 직속 상위인 멤버만 할 수 있습니다.
+  - 범위가 정해진 인스턴스가 만든 엔트리는 `grantCanvas`로 자기와 조상의 역할 범위에 들어갑니다.
+  - 인스턴스 저장소는 그 인스턴스만(루트는 전부) 읽고 씁니다.
+- **엔트리 종류와 검증** (`type`):
+
+  | type | 확장자 | 메타 | 본문 검증 |
+  |---|---|---|---|
+  | `text` | 임의(영숫자 1–10) | skbd | — |
+  | `markdown` | md | skbd | — |
+  | `xml` | xml, html, htm, svg | sbml | — |
+  | `canvas` | sbml | sbml | `exchange.decode` → kind canvas(상태 문서: base = 현재 상태, history 비움) |
+  | `data` | skbd, sbml | 확장자와 같음 | `exchange.decode` |
+  | `pdf` / `image` | pdf / png, jpg, jpeg, webp | skbd | base64, 내용 스니핑이 형식과 일치 |
+  | `entryref` / `folderref` / `link` | sbml | sbml | `<sbml kind="entry-ref"><ref workspace entry name/>`, `folder-ref` + `folder`, `<sbml kind="link"><link url name/>`(http/https) |
+  | `comment` | skbd | skbd | `{format: 'skbd', kind: 'comment', text}`, 한 줄, 500자 이하 |
+
+- **커밋** (리비전 없이 커밋 = 버전):
+  - 엔트리 메타는 `{stamp, latest, head}`를 가집니다. `stamp`는 approval용 동기화 번호이고, 모든 커밋·head 이동마다 1씩 늘어납니다.
+  - 1단계: `POST .../entries/<eid>/approval {stamp}` → `{approval, expiresAt, queue, stamp}`. 캔버스와 같은 규칙입니다: 엔트리별 `openSyncCurrent` 큐, `validSyncHead`, 1분 타임아웃(`SB_APPROVAL_MS`), 거부된 approval 제거, 인스턴스·stamp에 묶임. stamp가 다르면 409 `behind`.
+  - 3단계: `POST .../entries/<eid>/commit {approval, stamp, diff, message}`. `diff`는 클라이언트의 기준 버전에 대한 `.sbml` diff(`shared/diff.js` `toSBML`)입니다. `{…, replace}`는 본문 전체를 보냅니다(바이너리는 replace만 가능).
+    - 서버는 현재 head 본문에 diff를 적용합니다. 맞지 않으면 409 `behind`입니다.
+    - 그다음 종류별 검증을 하고, head 뒤의 버전(redo 꼬리)을 지운 뒤 `versions/<head+1>.sbml`을 씁니다.
+    - 결과: `{meta, version, stats: {add, del} | {replaced}}`
+  - 히스토리·undo/redo: `{approval, stamp, head: n}`은 head를 버전 n으로 옮기는 커밋입니다. 버전 n의 본문은 가장 가까운 스냅샷에 diff를 적용해 만듭니다.
+  - `GET .../entries/<eid>?version=n` → `{meta, version, body}`(바이너리는 base64), `GET .../raw?version=n`(원본 파일과 MIME)
+  - `GET .../versions` → `{head, latest, stamp, versions: [{n, at, by, message, stats}]}`
+  - `GET .../diff?from&to`: 두 버전 사이의 `.sbml` diff를 첨부 파일로 보냅니다. 변경 공유용입니다.
+  - 캔버스 엔트리:
+    - `POST .../pad {fresh?}`는 현재 상태를 패드 캔버스 `w_<eid>`로 가져옵니다(있으면 재사용, `fresh`면 새로). 패드는 `/?canvas=<id>`로 그 캔버스를 엽니다.
+    - `POST .../from-pad {approval, stamp, message}`는 그 캔버스의 현재 상태(`canvasStateDoc`)를 새 버전으로 커밋합니다. 버전 간 차이는 상태 `.sbml` 문서의 줄 diff입니다(세그먼트와 소스가 각각 한 줄).
+- **기타 API** (`/wspc/api/…`):
+  - 워크스페이스: `GET info`, `GET|POST ws`, `GET ws/<ws>`(폴더·범위 안 엔트리·멤버), `POST ws/<ws>/members {code}`, `DELETE ws/<ws>/members/<code>`
+  - 폴더: `POST ws/<ws>/folders {name, parent}`, `POST ws/<ws>/folders/<fid> {name?, parent?}`(순환 금지), `DELETE ws/<ws>/folders/<fid>`(빈 폴더만)
+  - 엔트리: `POST ws/<ws>/entries {folder, type, name, ext?, body | b64 | 필드}`(캔버스는 `width, height` 또는 `fromCanvas`), `POST ws/<ws>/entries/<eid> {name?, folder?}`, `DELETE ws/<ws>/entries/<eid>`
+  - 스니펫: `GET ws/<ws>/snippets?store=public|<코드>`, `GET ws/<ws>/snippets/<이름>?store=`, `POST ws/<ws>/snippets {name, store?, text | fromCanvas+seg | sbml}`, `DELETE ws/<ws>/snippets/<이름>?store=`
+    - 텍스트 스니펫: `<sbml kind="snippet"><snippet name type="text"/><text>…</text></sbml>`
+    - 세그먼트 스니펫: exchange 형식의 snippet 문서
+  - 인스턴스 데이터: `GET|POST ws/<ws>/me/<key> {value}`(4 MiB 이하)
+- **diff** (`shared/diff.js`): Myers 줄 diff → 헝크 `{at, del, add}`. 적용할 때 지울 줄의 내용을 확인해서, 다른 기준 버전에서 만든 diff는 거부합니다. 역변환이 가능하고, `.sbml` 인코딩은 `<sbml kind="diff" entry from to at by message><hunk at><del/>…<add/>…</hunk>` 또는 `<replace encoding="base64">`입니다.
+- **웹 데스크탑**:
+  - 창 관리자: 이동·크기·최소화·최대화·포커스, 가상 데스크 4개
+  - 테마 4종(CSS + 테마별 크롬):
+    - KDE 3/4 풍: 아래 패널에 K 메뉴·작업 표시줄·페이저·시계
+    - vtwm/ctwm 풍: 루트 창 클릭 = 루트 메뉴, Icon Manager, 아이콘화
+    - CDE/Motif 풍: 베벨 프레임, 프런트 패널, 워크스페이스 One–Four
+    - AfterStep 풍: 오른쪽 wharf, 아이콘 바
+    - 테마를 바꾸면 창을 새 테마의 패널 밖으로 옮깁니다. 테마는 인스턴스 데이터 `desktop`에 저장됩니다.
+  - 탐색기: 창 최대 4개, 창 사이 끌어 놓기로 이동, 유틸리티 임베딩(새로 고쳐도 유지)
+- **편집기** (`editor.js` `TextEditor`, 직접 그리는 편집기):
+  - 구조: 줄 배열, 커서 `{l, c, al, ac, dir, ow}` 목록, 숨은 textarea로 IME와 붙여넣기를 받음
+  - 모든 편집은 커서별 오프셋 연산으로 한 번에 적용하고, 분기 영역의 줄 번호를 함께 고침
+  - 역방향 커서는 입력한 텍스트 앞에 남고, 지우기 방향도 반대입니다. 덮어쓰기는 커서별입니다.
+  - 자동완성: 확장자별 키워드 + 문서 심볼 + 스니펫
+  - 스니펫 오버레이: 남은 부분만 고스트로 표시, Tab, Ctrl+O, 커서를 옮기면 끝남
+  - 다중 클립보드: 10칸, 인스턴스 데이터 `clipboard`
+  - 제자리 분기: 줄 범위별 변형 목록, 세션 한정
+  - 마크업 템플릿: `$1…$9`, `$@`, `$*`, `$#`, `[[ … $_ … ]]`. 사용자 템플릿은 인스턴스 데이터 `templates`
+- **OCR**:
+  - 정규화: 글자를 16×16 격자로 맞춥니다(행 → 연결 요소 → 위아래로 겹친 요소 병합).
+  - 확률 가중치: 픽셀 p가 켜졌을 때 글자 c일 확률 `P(c|p)`. 글자별 픽셀 누적, 라플라스 평활
+  - tilt-against 가중치 `t[p]`: 입력이 그 픽셀 쪽으로 치우쳤을 확률. 채점 전에 t로 가중한 중심의 반대 방향으로 격자를 밉니다.
+  - 학습: 확인하거나 고친 샘플마다 누적을 더합니다. 글자 평균과 가장 잘 맞는 이동량으로 t를 갱신합니다.
+  - 시작 가중치는 브라우저 글꼴 3종으로 렌더한 ASCII입니다. 가중치는 인스턴스 데이터 `ocr`에 저장됩니다.
+- **나머지 도구**:
+  - 워드클라우드: 크기 = min + (max−min)·(f/fmax)^k, 나선 배치
+  - 다이어그램·지식 그래프: `|op|` 구문, `@t`·`#시나리오` 접두, `//` 주석, 힘 기반 배치 + 중심 인력, 시간 슬라이더·재생, 시나리오별 색과 필터
+  - 데이터 변환: 인코딩(cp949 인코드는 브라우저 `euc-kr` 디코더로 역표를 만듦), BigInt 진법 변환, MD5·CRC32·FNV-1a 직접 구현 + SubtleCrypto SHA
+  - 계산기·그래프: `client/calc.js` 공용
 
 ## 스펙 해석 메모
 

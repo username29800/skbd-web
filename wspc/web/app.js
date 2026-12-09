@@ -1,0 +1,156 @@
+/* wspc-web app core: API client, workspace choice, launchers, dialogs, the commit procedure and shared state
+ * (active editor, index-based clipboards, instance data). */
+(function (root) {
+  'use strict';
+  const { $, esc } = WM;
+  const INST = (/^\/([a-z]+\d{4})\/wspc\/?$/.exec(location.pathname) || [])[1] || null;
+
+  const W = root.WSPC = {
+    INST, info: null, ws: null, listing: null, editors: new Set(), activeEditor: null, clip: [], data: {},
+    apps: {}, // filled by explorer.js / editor.js / tools.js: name -> (opts) => window
+
+    /* ---------- HTTP ---------- */
+    async api(method, p, body, raw) {
+      const headers = body ? { 'Content-Type': 'application/json' } : {};
+      if (INST) headers['X-SB-Instance'] = INST;
+      const r = await fetch(p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      if (r.status === 401) { location.reload(); throw new Error('login required'); }
+      if (raw) { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; e.code = d.code; throw e; }
+      return d;
+    },
+    wsApi(method, sub, body, raw) { return W.api(method, `/wspc/api/ws/${W.ws}${sub}`, body, raw); },
+    async text(sub) { return (await W.wsApi('GET', sub, null, true)).text(); },
+
+    /* ---------- instance data (instance store) ---------- */
+    async load(key, def) {
+      if (key in W.data) return W.data[key];
+      try { const v = (await W.wsApi('GET', '/me/' + key)).value; W.data[key] = v == null ? def : v; } catch (e) { W.data[key] = def; }
+      return W.data[key];
+    },
+    save(key, value) {
+      W.data[key] = value;
+      clearTimeout(W['_t' + key]);
+      W['_t' + key] = setTimeout(() => W.wsApi('POST', '/me/' + key, { value }).catch(e => W.toast('saving ' + key + ' failed: ' + e.message)), 400);
+    },
+
+    /* ---------- commits: approval (step 1) -> diff against the base version (step 3); refused turns retried ---------- */
+    async commit(eid, base, next, message) {
+      const meta = W.entry(eid) || {};
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const ap = await W.wsApi('POST', `/entries/${eid}/approval`, { stamp: base.stamp });
+          const body = { approval: ap.approval, stamp: base.stamp, message };
+          if (meta.type === 'pdf' || meta.type === 'image') body.replace = next;
+          else body.diff = SBDiff.toSBML({ entry: eid, from: base.version, to: base.version + 1, hunks: SBDiff.diffText(base.body, next) });
+          const r = await W.wsApi('POST', `/entries/${eid}/commit`, body);
+          W.refresh();
+          return r;
+        } catch (e) {
+          if (e.code === 'approval' && attempt < 3) { await new Promise(r => setTimeout(r, 400 * (attempt + 1))); continue; }
+          if (e.code === 'behind') e.message = '이 엔트리가 그사이 바뀌었습니다. 다시 불러온 뒤 커밋하세요 (' + e.message + ')';
+          throw e;
+        }
+      }
+    },
+    async moveHead(eid, stamp, head) {
+      const ap = await W.wsApi('POST', `/entries/${eid}/approval`, { stamp });
+      const r = await W.wsApi('POST', `/entries/${eid}/commit`, { approval: ap.approval, stamp, head });
+      W.refresh(); return r;
+    },
+
+    /* ---------- workspace listing ---------- */
+    async refresh() {
+      if (!W.ws) return;
+      W.listing = await W.wsApi('GET', '');
+      for (const fn of W.listeners) try { fn(); } catch (e) { console.error(e); }
+    },
+    listeners: [],
+    entry: id => W.listing && W.listing.entries.find(e => e.id === id),
+    folder: id => W.listing && W.listing.folders.find(f => f.id === id),
+    can: cap => !W.info || W.info.me.caps.indexOf(cap) >= 0,
+
+    /* ---------- small UI helpers ---------- */
+    toast(msg, ms) {
+      const t = $('div'); t.textContent = msg;
+      Object.assign(t.style, { position: 'fixed', left: '50%', top: '14px', transform: 'translateX(-50%)', background: 'rgba(20,24,32,.9)', color: '#fff', padding: '7px 14px', borderRadius: '6px', zIndex: 70000, maxWidth: '80vw' });
+      document.body.append(t); setTimeout(() => t.remove(), ms || 3200);
+    },
+    /** fields: [{ name, label, type?: text|select|textarea|number|file, options?, value? }] -> Promise<values | null> */
+    form(title, fields, okLabel) {
+      return new Promise(resolve => {
+        let done = false;
+        const win = WM.open({ title, icon: '✎', width: 420, height: Math.min(560, 120 + fields.length * 62), onClose: () => { if (!done) resolve(null); } });
+        const f = $('form', 'dialog');
+        for (const fd of fields) {
+          const l = $('label', '', `<span>${esc(fd.label)}</span>`);
+          let inp;
+          if (fd.type === 'select') { inp = $('select'); for (const o of fd.options) { const op = $('option'); op.value = o.value; op.textContent = o.label; inp.append(op); } }
+          else if (fd.type === 'textarea') { inp = $('textarea'); inp.rows = fd.rows || 5; }
+          else { inp = $('input'); inp.type = fd.type || 'text'; if (fd.accept) inp.accept = fd.accept; }
+          inp.name = fd.name; if (fd.value != null && fd.type !== 'file') inp.value = fd.value;
+          if (fd.onchange) inp.addEventListener('change', () => fd.onchange(inp, f));
+          l.append(inp); f.append(l);
+        }
+        const row = $('div'); row.style.cssText = 'display:flex;gap:6px;justify-content:flex-end';
+        const ok = $('button', 'btn', esc(okLabel || 'OK')), cancel = $('button', 'btn', '취소'); cancel.type = 'button';
+        cancel.onclick = () => WM.close(win);
+        row.append(cancel, ok); f.append(row);
+        f.onsubmit = e => {
+          e.preventDefault(); done = true;
+          const v = {}; for (const fd of fields) { const el = f.elements[fd.name]; v[fd.name] = fd.type === 'file' ? el.files[0] : el.value; }
+          WM.close(win); resolve(v);
+        };
+        win.body.append(f);
+        setTimeout(() => { const first = f.querySelector('input,select,textarea'); if (first) first.focus(); }, 0);
+      });
+    },
+    async ask(title, label, value) { const v = await W.form(title, [{ name: 'v', label, value }]); return v && v.v; },
+
+    /* ---------- index-based multi clipboard ---------- */
+    clipPush(text) { if (!text) return; W.clip.unshift(text); W.clip = W.clip.slice(0, 10); W.save('clipboard', W.clip); W.toast(`clipboard 1 ← "${text.slice(0, 40)}"  (Ctrl+Shift+1…0 로 붙여넣기)`); for (const fn of W.listeners) fn('clip'); },
+
+    /* ---------- boot ---------- */
+    async boot() {
+      const launch = (icon, label, short, fn) => ({ icon, label, short, fn: () => fn() });
+      WM.init([
+        launch('🗂', 'Workspace explorer', 'explorer', () => W.apps.explorer()),
+        launch('✎', 'Text editor (scratch)', 'editor', () => W.apps.editor({ scratch: true })),
+        launch('∑', 'Calculator & graph', 'calc', () => W.apps.calc()),
+        launch('⌘', 'OCR', 'OCR', () => W.apps.ocr()),
+        launch('☁', 'Word cloud', 'cloud', () => W.apps.cloud()),
+        launch('⬡', 'Diagram & knowledge graph', 'graph', () => W.apps.diagram()),
+        launch('⇄', 'Data conversion', 'convert', () => W.apps.convert()),
+        launch('⟨⟩', 'Markup templates', 'markup', () => W.apps.templates()),
+        launch('📋', 'Clipboards', 'clips', () => W.apps.clipboard()),
+        launch('✂', 'Snippets', 'snippets', () => W.apps.snippets()),
+        launch('⚙', 'Workspace settings', 'settings', () => W.apps.settings()),
+      ]);
+      WM.onTheme = t => W.save('desktop', Object.assign({}, W.data.desktop, { theme: t }));
+      const boot = document.getElementById('boot');
+      try {
+        W.info = await W.api('GET', '/wspc/api/info');
+        let list = await W.api('GET', '/wspc/api/ws');
+        const want = localStorage.getItem('wspc.ws@' + (INST || 'root'));
+        if (!list.length) {
+          if (!W.can('sys/canvas')) { boot.textContent = '이 인스턴스가 들어 있는 워크스페이스가 없습니다. 루트나 상위 인스턴스에게 인스턴스 인덱스에 추가해 달라고 하세요.'; return; }
+          const w = await W.api('POST', '/wspc/api/ws', { name: INST ? `${INST} workspace` : 'workspace' });
+          list = [w];
+        }
+        await W.useWorkspace((list.find(w => w.id === want) || list[0]).id);
+        boot.remove();
+        W.apps.explorer();
+      } catch (e) { boot.textContent = 'wspc-web을 열 수 없습니다: ' + e.message; }
+    },
+    async useWorkspace(id) {
+      W.ws = id; W.data = {};
+      localStorage.setItem('wspc.ws@' + (INST || 'root'), id);
+      await W.refresh();
+      const desk = await W.load('desktop', {});
+      WM.setTheme(desk.theme || 'kde');
+      W.clip = await W.load('clipboard', []);
+      document.title = `wspc · ${W.listing.name}${INST ? ' · ' + INST : ''}`;
+    },
+  };
+})(window);

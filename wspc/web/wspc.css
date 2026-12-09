@@ -1,0 +1,178 @@
+/* wspc-web desktop: shared window parts + four themes (body.theme-kde / -twm / -cde / -afterstep).
+ * The themes borrow the *feel* of classic Unix desktops — a KDE 3/4 style panel, a vtwm/ctwm root menu and icon
+ * manager, a CDE/Motif front panel with bevelled frames, an AfterStep wharf — drawn with plain CSS. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; }
+#boot { position: fixed; inset: 0; display: grid; place-items: center; background: #1d2330; color: #cfd8e8; z-index: 99999; font-size: 15px; }
+#desktop { position: fixed; inset: 0; overflow: hidden; }
+#chrome { position: fixed; inset: 0; pointer-events: none; z-index: 50000; }
+#chrome > * { pointer-events: auto; }
+button, input, select, textarea { font: inherit; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "D2Coding", "Noto Sans Mono CJK KR", monospace; }
+
+/* ---------- windows (all themes) ---------- */
+.win { position: absolute; display: flex; flex-direction: column; min-width: 220px; min-height: 120px; }
+.win.hidden, .win.off-desk { display: none; }
+.win .tb { display: flex; align-items: center; gap: 6px; user-select: none; cursor: default; flex: none; }
+.win .tb .title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.win .tb .btns { display: flex; gap: 3px; }
+.win .tb .btns button { padding: 0; width: 18px; height: 16px; line-height: 14px; font-size: 11px; cursor: pointer; }
+.win .body { flex: 1; overflow: auto; position: relative; background: #fff; color: #111; }
+.win .grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.win.max { left: 0 !important; top: 0 !important; width: 100% !important; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #ccd; background: #f2f4f8; position: sticky; top: 0; z-index: 3; }
+.toolbar button, .btn { padding: 2px 8px; border: 1px solid #9aa3b5; background: linear-gradient(#fff, #e6e9f0); border-radius: 3px; cursor: pointer; }
+.toolbar button.on { background: #cfe0ff; border-color: #6b8fd6; }
+.toolbar .sep { width: 1px; height: 18px; background: #bbc; margin: 0 3px; }
+.toolbar .grow { flex: 1; }
+.muted { color: #6b7280; }
+.err { color: #c0392b; }
+.pad { padding: 8px 10px; }
+.menu { position: fixed; z-index: 60000; min-width: 170px; padding: 3px 0; }
+.menu div { padding: 4px 16px 4px 12px; cursor: pointer; white-space: nowrap; }
+.menu div.sep { padding: 0; height: 1px; margin: 3px 0; cursor: default; }
+.menu div.head { font-weight: 700; cursor: default; }
+.dialog { padding: 12px; display: grid; gap: 8px; }
+.dialog label { display: grid; gap: 2px; }
+.dialog input, .dialog select, .dialog textarea { padding: 4px 6px; border: 1px solid #aab; border-radius: 3px; }
+table.grid { border-collapse: collapse; width: 100%; }
+table.grid th, table.grid td { border-bottom: 1px solid #e4e7ee; padding: 3px 6px; text-align: left; vertical-align: top; }
+table.grid tr.sel td { background: #dbe7ff; }
+table.grid tr:hover td { background: #f3f6fc; }
+.icon-desk { position: absolute; width: 76px; text-align: center; cursor: pointer; user-select: none; font-size: 12px; }
+.icon-desk .glyph { font-size: 26px; line-height: 1.2; }
+
+/* ---------- KDE 3/4 style: wallpaper gradient, rounded blue titlebars, bottom panel with K menu, taskbar, pager, clock ---------- */
+.theme-kde #desktop { background: radial-gradient(ellipse at 70% 20%, #5d8ed6 0, #27477f 55%, #142644 100%); }
+.theme-kde .win { border: 1px solid #23407a; border-radius: 7px 7px 2px 2px; box-shadow: 0 8px 24px rgba(0,0,0,.45); background: #eef1f6; }
+.theme-kde .win .tb { height: 26px; padding: 0 6px; border-radius: 6px 6px 0 0; color: #fff; background: linear-gradient(#7fa7e6, #3b67b5 55%, #2f5aa5); font-weight: 600; text-shadow: 0 1px 1px #123; }
+.theme-kde .win:not(.focus) .tb { background: linear-gradient(#c7cfdc, #a5b0c2); color: #39424f; text-shadow: none; }
+.theme-kde .win .tb .btns button { border: 1px solid #1d3d73; border-radius: 9px; width: 17px; background: linear-gradient(#e8efff, #9db5e3); color: #123; }
+.theme-kde .win .tb .btns button.x { background: linear-gradient(#ffd9d0, #e0644d); }
+.theme-kde .menu { background: #f6f8fc; border: 1px solid #5b77ad; border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.theme-kde .menu div:hover { background: linear-gradient(#7fa7e6, #3b67b5); color: #fff; }
+.theme-kde .menu div.sep { background: #c9d2e3; }
+.theme-kde .menu div.head { background: linear-gradient(90deg, #2f5aa5, #7fa7e6); color: #fff; }
+.kde-panel { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 4px;
+  background: linear-gradient(#f2f4f8, #c9d0dc); border-top: 1px solid #fff; box-shadow: 0 -1px 0 #8893a6; }
+.kde-panel .kbtn { height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid #5470a6; background: radial-gradient(circle at 40% 30%, #fff, #a9c1ec 60%, #5d84c7); font-weight: 800; cursor: pointer; }
+.kde-panel .tasks { flex: 1; display: flex; gap: 3px; overflow: hidden; }
+.kde-panel .task { max-width: 180px; height: 28px; padding: 0 8px; border: 1px solid #98a3b6; border-radius: 3px; background: linear-gradient(#fff, #dde3ec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.kde-panel .task.on { background: linear-gradient(#cddcf7, #9fb8e4); border-color: #4b6ca7; }
+.kde-panel .pager { display: flex; gap: 2px; }
+.kde-panel .pager span { width: 24px; height: 22px; display: grid; place-items: center; border: 1px solid #7d889c; background: #e9edf4; font-size: 11px; cursor: pointer; }
+.kde-panel .pager span.on { background: #4b6ca7; color: #fff; }
+.kde-panel .clock { padding: 0 10px; font-weight: 600; color: #2c3647; }
+.theme-kde .icon-desk { color: #fff; text-shadow: 0 1px 2px #000; }
+
+/* ---------- vtwm / ctwm style: flat grey root, thin titlebars with square buttons, root menu, icon manager ---------- */
+.theme-twm #desktop { background: #5f6f6a repeating-linear-gradient(45deg, rgba(255,255,255,.035) 0 2px, transparent 2px 6px); }
+.theme-twm .win { border: 2px solid #1d1d1d; background: #d8d8c8; box-shadow: 3px 3px 0 rgba(0,0,0,.35); }
+.theme-twm .win .tb { height: 20px; padding: 0 3px; background: #c8b88a; color: #111; font: 12px/20px "Courier New", ui-monospace, monospace; border-bottom: 2px solid #1d1d1d; }
+.theme-twm .win.focus .tb { background: #e8c54a; }
+.theme-twm .win .tb .btns { order: -1; }
+.theme-twm .win .tb .btns button { border: 1px solid #111; border-radius: 0; background: #f3ecd3; width: 16px; height: 14px; }
+.theme-twm .win .tb .title::before { content: "▒ "; }
+.theme-twm .menu { background: #f3ecd3; border: 2px solid #111; font-family: "Courier New", ui-monospace, monospace; box-shadow: 3px 3px 0 rgba(0,0,0,.4); }
+.theme-twm .menu div:hover { background: #111; color: #f3ecd3; }
+.theme-twm .menu div.sep { background: #111; }
+.theme-twm .menu div.head { text-align: center; background: #c8b88a; border-bottom: 1px solid #111; }
+.twm-iconmgr { position: absolute; top: 8px; right: 8px; width: 190px; border: 2px solid #111; background: #f3ecd3; font: 12px "Courier New", ui-monospace, monospace; box-shadow: 3px 3px 0 rgba(0,0,0,.35); }
+.twm-iconmgr .h { background: #c8b88a; border-bottom: 2px solid #111; padding: 1px 4px; font-weight: 700; display: flex; justify-content: space-between; }
+.twm-iconmgr .row { padding: 1px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.twm-iconmgr .row.min { color: #8a7f5f; font-style: italic; }
+.twm-iconmgr .row:hover { background: #111; color: #f3ecd3; }
+.twm-iconmgr .ws { display: flex; gap: 2px; padding: 3px; border-top: 2px solid #111; }
+.twm-iconmgr .ws span { flex: 1; text-align: center; border: 1px solid #111; cursor: pointer; }
+.twm-iconmgr .ws span.on { background: #111; color: #f3ecd3; }
+.theme-twm .icon-desk { color: #f3ecd3; }
+.twm-hint { position: absolute; left: 10px; bottom: 8px; color: #e7e2cf; font: 12px "Courier New", monospace; opacity: .8; }
+
+/* ---------- CDE / Motif style: teal-grey bevels, Motif frame, front panel with workspace switch ---------- */
+.theme-cde #desktop { background: #6f8fa0 repeating-linear-gradient(0deg, rgba(0,0,0,.04) 0 1px, transparent 1px 3px); }
+.theme-cde .win { background: #aeb2c3; border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; padding: 3px; box-shadow: 1px 1px 0 #2b2e38; }
+.theme-cde .win .tb { height: 24px; padding: 0 2px; color: #000; background: #aeb2c3; font-family: Helvetica, Arial, sans-serif; border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; }
+.theme-cde .win.focus .tb { background: #b04a6b; color: #fff; }
+.theme-cde .win .tb .title { text-align: center; }
+.theme-cde .win .tb .btns button { border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; background: #aeb2c3; border-radius: 0; width: 18px; height: 18px; }
+.theme-cde .win .body { border: 2px solid; border-color: #5a5e6f #e3e5ee #e3e5ee #5a5e6f; }
+.theme-cde .menu { background: #aeb2c3; border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; font-family: Helvetica, Arial, sans-serif; }
+.theme-cde .menu div:hover { background: #b04a6b; color: #fff; }
+.theme-cde .menu div.sep { border-top: 1px solid #5a5e6f; border-bottom: 1px solid #e3e5ee; height: 0; }
+.cde-panel { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; align-items: stretch; background: #aeb2c3; padding: 4px; gap: 3px;
+  border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; font-family: Helvetica, Arial, sans-serif; }
+.cde-panel .cell { width: 58px; height: 52px; display: grid; place-items: center; text-align: center; font-size: 11px; cursor: pointer; border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; background: #b9bdcd; }
+.cde-panel .cell:active { border-color: #5a5e6f #e3e5ee #e3e5ee #5a5e6f; }
+.cde-panel .cell .g { font-size: 20px; line-height: 1; }
+.cde-panel .switch { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 0 6px; }
+.cde-panel .switch span { padding: 2px 8px; border: 2px solid; border-color: #e3e5ee #5a5e6f #5a5e6f #e3e5ee; background: #9fa9c4; cursor: pointer; font-size: 11px; }
+.cde-panel .switch span.on { background: #b04a6b; color: #fff; border-color: #5a5e6f #e3e5ee #e3e5ee #5a5e6f; }
+.cde-panel .clock { width: 70px; display: grid; place-items: center; font-weight: 700; border: 2px solid; border-color: #5a5e6f #e3e5ee #e3e5ee #5a5e6f; background: #c9ccd8; }
+.theme-cde .icon-desk { color: #fff; }
+
+/* ---------- AfterStep style: dark NeXT-like titlebars, wharf dock on the right, iconified windows top-left ---------- */
+.theme-afterstep #desktop { background: linear-gradient(160deg, #283a3f, #121b1e 70%); }
+.theme-afterstep .win { background: #c5c9c9; border: 1px solid #000; box-shadow: 4px 4px 10px rgba(0,0,0,.55); }
+.theme-afterstep .win .tb { height: 22px; padding: 0 4px; background: linear-gradient(#54595c, #2a2d2f); color: #d9dcdc; font-weight: 700; letter-spacing: .02em; border-bottom: 1px solid #000; }
+.theme-afterstep .win.focus .tb { background: linear-gradient(#25333a, #0b0f12); color: #fff; }
+.theme-afterstep .win .tb .btns button { background: linear-gradient(#a7acae, #6c7274); border: 1px solid #000; border-radius: 0; }
+.theme-afterstep .win .tb .btns button.min { order: -1; }
+.theme-afterstep .win .grip { background: linear-gradient(135deg, transparent 50%, #2a2d2f 50%); }
+.theme-afterstep .menu { background: #2a2d2f; color: #e2e5e5; border: 1px solid #000; }
+.theme-afterstep .menu div:hover { background: #8fa3a8; color: #000; }
+.theme-afterstep .menu div.sep { background: #000; }
+.theme-afterstep .menu div.head { background: linear-gradient(#54595c, #2a2d2f); }
+.as-wharf { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; }
+.as-wharf .tile { width: 60px; height: 60px; display: grid; place-items: center; text-align: center; font-size: 10px; color: #d9dcdc; cursor: pointer;
+  background: linear-gradient(135deg, #5f6669, #25292b); border: 1px solid #000; border-top-color: #8b9497; border-left-color: #8b9497; }
+.as-wharf .tile .g { font-size: 22px; line-height: 1; }
+.as-wharf .tile:hover { background: linear-gradient(135deg, #7d8a8e, #33393b); }
+.as-wharf .desks { display: grid; grid-template-columns: 1fr 1fr; width: 60px; }
+.as-wharf .desks span { height: 22px; display: grid; place-items: center; font-size: 10px; color: #ccc; background: #1b1e1f; border: 1px solid #000; cursor: pointer; }
+.as-wharf .desks span.on { background: #8fa3a8; color: #000; }
+.as-iconbar { position: absolute; top: 4px; left: 4px; display: flex; gap: 4px; flex-wrap: wrap; max-width: 70%; }
+.as-iconbar .ic { width: 64px; height: 64px; background: linear-gradient(135deg, #5f6669, #25292b); border: 1px solid #000; color: #ddd; font-size: 10px; display: grid; place-items: center; text-align: center; cursor: pointer; overflow: hidden; }
+.theme-afterstep .icon-desk { color: #d9dcdc; }
+
+/* ---------- editor ---------- */
+.ed { position: relative; height: 100%; display: flex; outline: none; font-size: 14px; line-height: 20px; background: #fff; cursor: text; }
+.ed .gut { flex: none; width: 52px; text-align: right; padding: 4px 6px 4px 0; color: #9aa1ad; background: #f5f6f9; border-right: 1px solid #e3e6ec; user-select: none; position: relative; }
+.ed .gut div { height: 20px; }
+.ed .gut .br { position: absolute; left: 0; width: 5px; border-radius: 2px; }
+.ed .scroll { flex: 1; overflow: auto; position: relative; }
+.ed .lines { position: relative; padding: 4px 8px; min-width: max-content; }
+.ed .ln { height: 20px; white-space: pre; position: relative; }
+.ed .ln .ghost { color: #9aa6b8; font-style: italic; }
+.ed .ghostline { height: 20px; white-space: pre; color: #9aa6b8; font-style: italic; }
+.ed .caret { position: absolute; width: 2px; height: 18px; background: #1f2d3d; animation: blink 1s steps(1) infinite; pointer-events: none; }
+.ed .caret.rev::before { content: "◂"; position: absolute; top: -9px; left: -4px; font-size: 9px; color: #c0392b; }
+.ed .caret.ow { width: 8px; background: rgba(31,45,61,.45); }
+.ed .caret.sec { background: #2f6bd6; }
+.ed .selr { position: absolute; height: 20px; background: rgba(80,130,240,.28); pointer-events: none; }
+.ed .brband { position: absolute; left: 0; right: 0; background: rgba(255,196,0,.08); border-left: 3px solid rgba(230,160,0,.7); pointer-events: none; }
+.ed textarea.ime { position: absolute; width: 2em; height: 20px; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; z-index: 5; font: inherit; }
+.ed textarea.ime.composing { color: #111; background: #fffbe0; width: auto; min-width: 2em; box-shadow: 0 0 0 1px #e0c060; }
+@keyframes blink { 50% { opacity: 0; } }
+.ac { position: absolute; z-index: 20; background: #fff; border: 1px solid #9aa3b5; box-shadow: 0 4px 12px rgba(0,0,0,.25); max-height: 180px; overflow: auto; min-width: 160px; font-size: 13px; }
+.ac div { padding: 1px 8px; white-space: nowrap; cursor: pointer; }
+.ac div.on { background: #2f6bd6; color: #fff; }
+.ac div small { opacity: .65; margin-left: 8px; }
+.statusbar { display: flex; gap: 12px; padding: 2px 8px; border-top: 1px solid #ccd; background: #f2f4f8; font-size: 12px; color: #445; flex: none; }
+.side { width: 250px; flex: none; border-left: 1px solid #d6dae3; overflow: auto; background: #fafbfd; }
+.side h4 { margin: 8px 10px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #556; }
+.side .item { padding: 3px 10px; cursor: pointer; border-bottom: 1px dotted #e3e6ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side .item:hover { background: #eef3ff; }
+.hsplit { display: flex; height: 100%; }
+.vfill { display: flex; flex-direction: column; height: 100%; }
+.vfill > .grow { flex: 1; min-height: 0; overflow: auto; }
+
+/* ---------- explorer ---------- */
+.panes { display: flex; height: 100%; }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 3px solid #d3d8e2; }
+.pane:last-child { border-right: 0; }
+.pane.act { box-shadow: inset 0 2px 0 #2f6bd6; }
+.pane .path { padding: 3px 8px; background: #eef1f6; border-bottom: 1px solid #d6dae3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane .path a { cursor: pointer; color: #2f5aa5; }
+.pane .list { flex: 1; overflow: auto; }
+.pane .list tr.drop td { background: #fff3c4; }
+.pane .embed { flex: 1; overflow: auto; }
