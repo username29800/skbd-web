@@ -357,7 +357,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **기타 API** (`/wspc/api/…`):
   - 워크스페이스: `GET info`, `GET|POST ws`, `GET ws/<ws>`(폴더·범위 안 엔트리·멤버), `POST ws/<ws>/members {code}`, `DELETE ws/<ws>/members/<code>`
   - 폴더: `POST ws/<ws>/folders {name, parent}`, `POST ws/<ws>/folders/<fid> {name?, parent?}`(순환 금지), `DELETE ws/<ws>/folders/<fid>`(빈 폴더만)
-  - 엔트리: `POST ws/<ws>/entries {folder, type, name, ext?, body | b64 | 필드}`(캔버스는 `width, height` 또는 `fromCanvas`), `POST ws/<ws>/entries/<eid> {name?, folder?}`, `DELETE ws/<ws>/entries/<eid>`
+  - 엔트리: `POST ws/<ws>/entries {folder, type, name, ext?, body | b64 | 필드}`(캔버스는 `width, height` 또는 `fromCanvas`; 엔트리 참조는 `workspace, entry, title`, 폴더 참조는 `workspace, target, title`(대상 폴더 — `folder`는 엔트리를 둘 폴더), 링크는 `url, title`, 코멘트는 `text`), `POST ws/<ws>/entries/<eid> {name?, folder?}`, `DELETE ws/<ws>/entries/<eid>`
   - 스니펫: `GET ws/<ws>/snippets?store=public|<코드>`, `GET ws/<ws>/snippets/<이름>?store=`, `POST ws/<ws>/snippets {name, store?, text | fromCanvas+seg | sbml}`, `DELETE ws/<ws>/snippets/<이름>?store=`
     - 텍스트 스니펫: `<sbml kind="snippet"><snippet name type="text"/><text>…</text></sbml>`
     - 세그먼트 스니펫: exchange 형식의 snippet 문서
@@ -372,6 +372,11 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - AfterStep 풍: 오른쪽 wharf, 아이콘 바
     - 테마를 바꾸면 창을 새 테마의 패널 밖으로 옮깁니다. 테마는 인스턴스 데이터 `desktop`에 저장됩니다.
   - 탐색기: 창 최대 4개, 창 사이 끌어 놓기로 이동, 유틸리티 임베딩(새로 고쳐도 유지)
+  - 열기 (`explorer.js` `W.openEntry`):
+    - 더블 클릭, Enter(목록에 포커스), ↗ 열기 버튼으로 엽니다. 앱은 엔트리 종류의 연결표 `ASSOC`로 정합니다.
+    - 연결표: text·markdown·xml·data → 텍스트 편집기, canvas → 캔버스 보기, pdf / image → 보기, comment → 코멘트 편집, link → `window.open(url, noopener)`(http/https만), entryref → 대상을 그 종류대로 다시 열기(깊이 8 제한; 다른 워크스페이스면 전환), folderref → 연 창에서 그 폴더로 이동
+    - "열기 방식"(▾, 우클릭)은 기본 앱 외에 링크·참조의 엔트리 편집, 히스토리, 원본 파일을 고릅니다.
+    - 목록은 포커스를 받고(↑/↓ 선택, Enter 열기, Backspace·Alt+↑ 상위 폴더), 다시 그려도 포커스와 스크롤이 유지됩니다.
 - **편집기** (`editor.js` `TextEditor`, 직접 그리는 편집기):
   - 구조: 줄 배열, 커서 `{l, c, al, ac, dir, ow}` 목록, 숨은 textarea로 IME와 붙여넣기를 받음
   - 모든 편집은 커서별 오프셋 연산으로 한 번에 적용하고, 분기 영역의 줄 번호를 함께 고침

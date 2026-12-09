@@ -73,7 +73,9 @@ async function main() {
     await mk({ type: 'link', name: 'site', url: 'ftp://x' }, 400);
     const link = await mk({ type: 'link', name: 'site', url: 'https://example.com', title: 'Example' });
     const eref = await mk({ type: 'entryref', name: 'see plan', workspace: ws, entry: txt.id, title: 'plan' });
-    await mk({ type: 'folderref', name: 'notes', workspace: ws, folder: sub.id });
+    const fref = await mk({ type: 'folderref', name: 'notes', workspace: ws, target: sub.id });
+    assert.strictEqual(fref.folder, 'root', 'a folder reference is created where asked, not in its target');
+    assert.ok((await root('GET', `${W}/entries/${fref.id}`)).data.body.includes(`folder="${sub.id}"`));
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(20)]);
     await mk({ type: 'image', name: 'pic', ext: 'png', b64: Buffer.from('nope').toString('base64') }, 400);
     const img = await mk({ type: 'image', name: 'pic', ext: 'png', b64: png.toString('base64') });

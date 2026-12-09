@@ -12,10 +12,56 @@
     pdf: [{ name: 'file', label: 'PDF 파일', type: 'file', accept: 'application/pdf' }],
     image: [{ name: 'file', label: '이미지 (png / jpg / webp)', type: 'file', accept: 'image/png,image/jpeg,image/webp' }],
     entryref: [{ name: 'entry', label: '대상 엔트리', type: 'select', options: () => W.listing.entries.map(e => ({ value: e.id, label: `${W.folderPath(e.folder)} / ${e.name}.${e.ext}` })) }, { name: 'title', label: '표시 이름', value: '' }],
-    folderref: [{ name: 'folder', label: '대상 폴더', type: 'select', options: () => W.listing.folders.map(f => ({ value: f.id, label: W.folderPath(f.id) })) }, { name: 'title', label: '표시 이름', value: '' }],
+    folderref: [{ name: 'target', label: '대상 폴더', type: 'select', options: () => W.listing.folders.map(f => ({ value: f.id, label: W.folderPath(f.id) })) }, { name: 'title', label: '표시 이름', value: '' }],
     link: [{ name: 'url', label: 'URL', value: 'https://' }, { name: 'title', label: '표시 이름', value: '' }],
     comment: [{ name: 'text', label: '코멘트 (한 줄)', value: '' }],
   };
+  /*
+   * Opening an entry: the app is chosen from the entry type (double click, Enter, or the open button).
+   *   text · markdown · XML/HTML · sboard data -> text editor      canvas -> canvas viewer (edit in the pad from there)
+   *   PDF -> PDF viewer      image -> image viewer      comment -> comment editor
+   *   web link -> the page in a new browser tab      entry reference -> the target, opened by its own type
+   *   folder reference -> the folder, in the explorer pane it was opened from
+   * "open with" offers the other apps an entry can use (e.g. editing a link or a reference instead of following it).
+   */
+  const ASSOC = {
+    text: 'editor', markdown: 'editor', xml: 'editor', data: 'editor', canvas: 'canvas', pdf: 'pdf', image: 'image', comment: 'comment',
+    link: 'browser', entryref: 'follow', folderref: 'folder',
+  };
+  const APP_LABEL = { editor: '✎ text editor', canvas: '🖌 canvas viewer', pdf: '📕 PDF viewer', image: '🖼 image viewer', comment: '💬 comment editor',
+    browser: '🌐 web browser (new tab)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)' };
+  const appsFor = type => [ASSOC[type]].concat(['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
+  /** open an entry with the app for its type (or `via`); opts.showFolder(folderId) shows a folder in the caller's pane */
+  W.openEntry = async function (eid, opts, via, depth) {
+    opts = opts || {}; depth = depth || 0;
+    const e = W.entry(eid); if (!e) return W.toast('엔트리를 찾을 수 없거나 범위 밖입니다');
+    const app = via || ASSOC[e.type] || 'editor';
+    const ref = async () => SBExchange.parseXML((await W.wsApi('GET', `/entries/${e.id}`)).body).children.find(c => c.name === 'ref' || c.name === 'link').attrs;
+    try {
+      if (app === 'history') return W.apps.history(e.id, () => {});
+      if (app === 'raw') return window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank', 'noopener');
+      if (app === 'browser') {
+        const l = await ref();
+        if (!/^https?:\/\//i.test(l.url || '')) return W.toast('열 수 없는 주소입니다');
+        window.open(l.url, '_blank', 'noopener'); return W.toast(`↗ ${l.url}`);
+      }
+      if (app === 'follow') {
+        if (depth > 8) return W.toast('참조가 너무 깊게 이어집니다 (순환 참조?)');
+        const r = await ref();
+        if ((r.workspace || W.ws) !== W.ws) await W.useWorkspace(r.workspace);
+        if (!W.entry(r.entry)) return W.toast('대상 엔트리를 찾을 수 없거나 범위 밖입니다');
+        return W.openEntry(r.entry, opts, null, depth + 1);
+      }
+      if (app === 'folder') {
+        const r = await ref();
+        if ((r.workspace || W.ws) !== W.ws) await W.useWorkspace(r.workspace);
+        if (!W.folder(r.folder)) return W.toast('대상 폴더를 찾을 수 없습니다');
+        return opts.showFolder ? opts.showFolder(r.folder) : W.apps.explorer({ folder: r.folder });
+      }
+      return W.apps.editor({ eid: e.id }); // editor, viewers and the entry editor ("props") share the entry window
+    } catch (err) { W.toast(err.message, 5000); }
+  };
+  W.openWith = (eid, x, y, opts) => { const e = W.entry(eid); if (e) WM.menu(x, y, appsFor(e.type).map((a, k) => ({ label: APP_LABEL[a] + (k === 0 ? '   (기본)' : ''), fn: () => W.openEntry(eid, opts, a) })), '열기 방식'); };
   const UTILS = { calc: '∑ calculator', convert: '⇄ data conversion', clipboard: '📋 clipboards', templates: '⟨⟩ markup templates', snippets: '✂ snippets', cloud: '☁ word cloud' };
 
   W.apps.explorer = function (opts) {
@@ -32,6 +78,8 @@
     B('📁+ folder', async () => { const n = await W.ask('새 폴더', '이름', ''); if (!n) return; try { await W.wsApi('POST', '/folders', { name: n, parent: cur().folder }); await W.refresh(); } catch (e) { W.toast(e.message, 5000); } });
     B('📄+ entry', e => WM.menu(e.clientX, e.clientY + 10, W.info.types.map(t => ({ label: `${W.iconOf(t.type)}  ${t.label}`, fn: () => newEntry(t.type) })), '새 엔트리'));
     B('⤒ upload', upload, 'a file becomes an entry of the matching type');
+    B('↗ 열기', () => openSelected(), 'Enter / double click: opens with the app for the entry type');
+    B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()) }); }, 'open with…');
     B('✎ rename', rename); B('🗑 delete', remove);
     B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); });
     B('⇩ raw', () => { const e = selEntry(); if (e) window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank'); });
@@ -43,6 +91,14 @@
     B('👥 members', () => W.apps.settings());
     B('⟳', () => W.refresh());
 
+    const showIn = p => fid => { p.folder = fid; p.sel = null; render(); };
+    /** open the selected item: a folder is entered, an entry opens with the app for its type */
+    function openSelected(p) {
+      p = p || cur(); const s = p.sel;
+      if (!s) return W.toast('열 항목을 고르세요');
+      if (s.kind === 'f') return showIn(p)(s.id);
+      W.openEntry(s.id, { showFolder: showIn(p) });
+    }
     const selEntry = () => { const s = cur().sel; return s && s.kind === 'e' ? W.entry(s.id) : (W.toast('엔트리를 고르세요'), null); };
     async function newEntry(type) {
       const fields = TYPE_FORMS[type].map(f => Object.assign({}, f, { options: typeof f.options === 'function' ? f.options() : f.options }));
@@ -103,7 +159,7 @@
           const chain = []; for (let x = f, n = 0; x && n < 50; x = x.parent ? W.folder(x.parent) : null, n++) chain.unshift(x);
           chain.forEach((x, k) => { const a = $('a', '', esc(x.name)); a.onclick = () => { p.folder = x.id; p.sel = null; render(); }; path.append(a); if (k < chain.length - 1) path.append(' / '); });
           el.append(path);
-          const list = $('div', 'list');
+          const list = $('div', 'list'); list.tabIndex = 0;
           const subs = W.listing.folders.filter(x => x.parent === f.id).sort((a, b) => a.name.localeCompare(b.name));
           const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
           const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: '📁', name: x.name, info: '', size: '' }))
@@ -111,11 +167,17 @@
           list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
             `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
             (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');
-          list.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; act = i; render(); };
-          list.ondblclick = e => {
-            const tr = e.target.closest('tr[data-id]'); if (!tr) return;
-            if (tr.dataset.k === 'f') { p.folder = tr.dataset.id; p.sel = null; render(); } else W.apps.editor({ eid: tr.dataset.id });
+          list.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; act = i; keepFocus = true; render(); };
+          list.ondblclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; openSelected(p); };
+          list.oncontextmenu = e => { const tr = e.target.closest('tr[data-k="e"]'); if (!tr) return; e.preventDefault(); p.sel = { kind: 'e', id: tr.dataset.id }; render(); W.openWith(tr.dataset.id, e.clientX, e.clientY, { showFolder: showIn(p) }); };
+          // keyboard: ↑ ↓ select, Enter open, Backspace / Alt+↑ parent folder
+          list.onkeydown = e => {
+            const k = e.key, idx = rows.findIndex(r => p.sel && r.id === p.sel.id);
+            if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); if (!rows.length) return; const n = idx < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, idx + (k === 'ArrowDown' ? 1 : -1))); p.sel = { kind: rows[n].kind, id: rows[n].id }; keepFocus = true; render(); }
+            else if (k === 'Enter') { e.preventDefault(); openSelected(p); }
+            else if (k === 'Backspace' || (e.altKey && k === 'ArrowUp')) { e.preventDefault(); if (f.parent) { p.folder = f.parent; p.sel = { kind: 'f', id: f.id }; keepFocus = true; render(); } }
           };
+          list.onfocus = () => { if (act !== i) { act = i; keepFocus = true; render(); } };
           list.addEventListener('dragstart', e => { const tr = e.target.closest('tr[data-id]'); if (tr) e.dataTransfer.setData('text/x-wspc', JSON.stringify({ kind: tr.dataset.k, id: tr.dataset.id })); });
           list.addEventListener('dragover', e => { e.preventDefault(); const tr = e.target.closest('tr[data-k="f"]'); list.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); if (tr) tr.classList.add('drop'); });
           list.addEventListener('drop', e => {
@@ -125,10 +187,13 @@
             if (item.id !== target) moveTo(item, target);
           });
           el.append(list);
+          if (i === act && keepFocus) setTimeout(() => { list.focus({ preventScroll: true }); const r = list.querySelector('tr.sel'); if (r) r.scrollIntoView({ block: 'nearest' }); }, 0);
         }
         panesEl.append(el);
       });
+      keepFocus = false;
     }
+    let keepFocus = false;
     function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB'; }
     const listener = () => { if (document.body.contains(win.el)) { WM.setTitle(win, `explorer · ${W.listing.name}`); render(); } };
     W.listeners.push(listener);

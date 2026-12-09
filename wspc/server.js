@@ -71,7 +71,7 @@ module.exports = function mountWspc(ctx) {
   /** Body of a generated entry (references, links, comments) from its fields. */
   function generatedBody(type, f) {
     if (type === 'entryref') return sbmlDoc('entry-ref', `  <ref${attrs({ workspace: f.workspace, entry: f.entry, name: f.title })}/>`);
-    if (type === 'folderref') return sbmlDoc('folder-ref', `  <ref${attrs({ workspace: f.workspace, folder: f.folder, name: f.title })}/>`);
+    if (type === 'folderref') return sbmlDoc('folder-ref', `  <ref${attrs({ workspace: f.workspace, folder: f.target, name: f.title })}/>`); // "folder" in a create request is where the entry goes
     if (type === 'link') return sbmlDoc('link', `  <link${attrs({ url: f.url, name: f.title })}/>`);
     if (type === 'comment') return JSON.stringify({ format: 'skbd', version: 1, kind: 'comment', text: String(f.text || '') });
     return null;
