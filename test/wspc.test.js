@@ -182,7 +182,7 @@ async function main() {
     assert.strictEqual((await root('POST', `${W}/me/ocr`, { value: { w: [1, 2] } })).status, 200);
     assert.deepStrictEqual((await root('GET', `${W}/me/ocr`)).data.value, { w: [1, 2] });
 
-    // permissions: instance index + session roles (entries are the scope units)
+    // permissions: instance index + session roles (entries, folders and workspaces are the scope units)
     await root('POST', '/api/settings', { sessionMode: true });
     const inst = async (body) => (await root('POST', '/api/instances', body || {})).data.code;
     const lead = await inst(), member = await inst({ parent: lead }), outsider = await inst();
@@ -208,13 +208,46 @@ async function main() {
     ap = (await M('POST', `${E}/approval`, { stamp: e.meta.stamp })).data;
     r = await M('POST', `${E}/commit`, { approval: ap.approval, stamp: e.meta.stamp, diff: D.toSBML({ hunks: D.diffText(e.body, 'by member') }) });
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-    const mine = (await M('POST', `${W}/entries`, { type: 'markdown', name: 'mine', body: 'x' })).data;
-    assert.ok((await M('GET', '/api/whoami')).data.scope.includes(mine.id), 'a scoped creator gets its new entry in scope');
-    assert.strictEqual((await M('DELETE', `${W}/entries/${mine.id}`)).status, 403, 'delete needs sys/destructive');
+    r = await M('POST', `${W}/entries`, { type: 'markdown', name: 'mine', body: 'x' });
+    assert.strictEqual(r.status, 403, 'creating needs the folder in scope'); assert.match(r.data.error, /outside the scope/);
     assert.strictEqual((await M('GET', `${W}/me/ocr`)).data.value, null, 'instance stores are separate');
     assert.strictEqual((await M('GET', `${W}/snippets?store=root`)).status, 403);
-    assert.strictEqual((await root('DELETE', `${W}/entries/${mine.id}`)).status, 200);
-    assert.ok(!(await M('GET', '/api/whoami')).data.scope.includes(mine.id), 'deleted entries leave the scopes');
+
+    // folders and workspaces are scope units too: a folder covers its entries and every folder below it
+    r = await root('GET', '/api/roles');
+    assert.ok(r.data.some(t => t.id === 'canvas:' + docs.id && t.kind === 'folder' && t.label === 'Team/docs'), 'folders are role tags');
+    assert.ok(r.data.some(t => t.id === 'canvas:' + sub.id && t.kind === 'folder' && t.label === 'Team/docs/notes'));
+    assert.ok(r.data.some(t => t.id === 'canvas:' + ws && t.kind === 'workspace'), 'workspaces are role tags');
+    const role = async (name, tags) => { assert.strictEqual((await root('POST', '/api/roles', { name, commits: [['cap:sync/read', 'cap:sync/write', 'cap:sys/canvas', 'cap:sys/destructive'].concat(tags)] })).status, 201); return 'root_' + name; };
+    await root('POST', `/api/instances/${member}/role`, { role: await role('docs', ['canvas:' + docs.id]) });
+    listing = (await M('GET', W)).data;
+    assert.deepStrictEqual(listing.entries.map(x => x.id).sort(), [txt.id, md.id].sort(), 'the entries of docs (and below)');
+    assert.deepStrictEqual(listing.folders.map(f => `${f.id}:${f.inScope}`).sort(), [`${docs.id}:true`, `${sub.id}:true`, 'root:false'].sort(), 'root only as the path to docs');
+    assert.strictEqual(listing.inScope, false);
+    const inSub = (await M('POST', `${W}/entries`, { folder: sub.id, type: 'text', name: 'deep', body: 'y' })).data;
+    assert.ok(inSub.id, 'creates below a folder in scope');
+    assert.ok(!(await M('GET', '/api/whoami')).data.scope.includes(inSub.id), 'no entry tag needed: the folder covers it');
+    assert.strictEqual((await M('GET', `${W}/entries/${inSub.id}`)).status, 200);
+    assert.strictEqual((await M('GET', `${W}/entries/${link.id}`)).status, 403, 'root folder entries are outside');
+    assert.strictEqual((await M('POST', `${W}/entries/${inSub.id}`, { folder: 'root' })).status, 403, 'cannot move out of the scope');
+    assert.strictEqual((await M('POST', `${W}/folders`, { name: 'x' })).status, 403, 'no new folders outside the scope');
+    const f2 = (await M('POST', `${W}/folders`, { name: 'drafts', parent: docs.id })).data;
+    assert.strictEqual((await M('POST', `${W}/folders/${f2.id}`, { name: 'drafts2' })).status, 200);
+    assert.strictEqual((await M('POST', `${W}/folders/${docs.id}`, { parent: 'root' })).status, 403, 'moving into an outside folder is refused');
+    // masking: an assigner holding a folder passes on what is inside it, not what is outside
+    await root('POST', `/api/instances/${lead}/role`, { role: 'root_docs' });
+    r = await L('POST', '/api/roles/preview', { commits: [['canvas:' + txt.id, 'canvas:' + sub.id, 'canvas:' + link.id]] });
+    assert.deepStrictEqual([r.data.role.scope.sort(), r.data.dropped.scope], [[sub.id, txt.id].sort(), [link.id]]);
+    // the workspace covers all of it
+    await root('POST', `/api/instances/${member}/role`, { role: await role('team', ['canvas:' + ws]) });
+    assert.strictEqual((await M('GET', W)).data.entries.length, (await root('GET', W)).data.entries.length);
+    assert.ok((await M('GET', W)).data.folders.every(f => f.inScope));
+    // deleting a folder takes it out of every scope (role spaces and presets)
+    await role('drafts', ['canvas:' + f2.id]);
+    assert.strictEqual((await root('DELETE', `${W}/folders/${f2.id}`)).status, 200);
+    assert.ok(!(await root('GET', '/api/roles')).data.find(t => t.id === 'root_drafts').scope.includes(f2.id), 'a deleted folder leaves the presets');
+    assert.strictEqual((await M('DELETE', `${W}/entries/${inSub.id}`)).status, 200);
+    assert.ok(!(await M('GET', '/api/whoami')).data.scope.includes(inSub.id));
     assert.strictEqual((await root('DELETE', `${W}/folders/${docs.id}`)).status, 400, 'non-empty folder stays');
     console.log('all wspc tests passed');
   } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }

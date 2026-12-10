@@ -157,12 +157,13 @@
           const f = W.folder(p.folder) || W.folder('root'); p.folder = f.id;
           const path = $('div', 'path');
           const chain = []; for (let x = f, n = 0; x && n < 50; x = x.parent ? W.folder(x.parent) : null, n++) chain.unshift(x);
-          chain.forEach((x, k) => { const a = $('a', '', esc(x.name)); a.onclick = () => { p.folder = x.id; p.sel = null; render(); }; path.append(a); if (k < chain.length - 1) path.append(' / '); });
+          chain.forEach((x, k) => { const a = $('a', '', esc(x.name) + (x.inScope === false ? ' 🔒' : '')); if (x.inScope === false) a.title = '역할 범위 밖: 여기에는 만들거나 옮길 수 없습니다'; a.onclick = () => { p.folder = x.id; p.sel = null; render(); }; path.append(a); if (k < chain.length - 1) path.append(' / '); });
           el.append(path);
           const list = $('div', 'list'); list.tabIndex = 0;
           const subs = W.listing.folders.filter(x => x.parent === f.id).sort((a, b) => a.name.localeCompare(b.name));
           const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
-          const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: '📁', name: x.name, info: '', size: '' }))
+          // a folder outside the role scope is listed only as the way to something inside it
+          const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.inScope === false ? '🔒' : '📁', name: x.name, info: x.inScope === false ? '범위 밖 (경로만)' : '', size: '' }))
             .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}`, size: e.size, when: e.updated })));
           list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
             `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +

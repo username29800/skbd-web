@@ -19,7 +19,9 @@ const exchange = require('./shared/exchange.js');
 const diffLib = require('./shared/diff.js');
 /* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
 const WSPC = process.argv.includes('--wspc') || /^(1|true|on|yes)$/i.test(process.env.SB_WSPC || '');
-let wspcApi = null; // set when wspc is mounted: { entryExists, entryIds }
+let wspcApi = null; // set when wspc is mounted: { unitExists, units, within } (entries, folders and workspaces are scope units)
+/** is a scope unit covered by a scope — literally, or (wspc) through the folder or workspace that contains it? */
+const covers = (scope, id) => inScope(scope, id) || !!(wspcApi && wspcApi.within(scope, id));
 const { SBError, STATUS, COMPACT_STEPS } = core;
 
 const ROOT = __dirname;
@@ -245,7 +247,7 @@ function maskRole(r, by) {
   let scope;
   if (by.scope.indexOf(ALL) >= 0) scope = r.scope.slice();
   else if (r.scope.indexOf(ALL) >= 0) scope = by.scope.slice();
-  else scope = r.scope.filter(s => by.scope.indexOf(s) >= 0);
+  else scope = r.scope.filter(s => covers(by.scope, s)); // a wspc folder or workspace covers what it contains
   return { caps, scope };
 }
 const inScope = (scope, id) => scope.indexOf(ALL) >= 0 || scope.indexOf(canvasKey(id)) >= 0;
@@ -265,7 +267,7 @@ function tagOf(id) {
   if (id.startsWith('cap:')) return CAPS.indexOf(id.slice(4)) >= 0 ? { caps: [id.slice(4)], scope: [] } : null;
   if (id.startsWith('canvas:')) {
     const k = id.slice(7);
-    return k === ALL || (ID_RE.test(k) && (fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json')) || (wspcApi && wspcApi.entryExists(k)))) ? { caps: [], scope: [k] } : null;
+    return k === ALL || (ID_RE.test(k) && (fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json')) || (wspcApi && wspcApi.unitExists(k)))) ? { caps: [], scope: [k] } : null;
   }
   const p = readPreset(id);
   return p && normRole(p);
@@ -279,7 +281,7 @@ function sourceTags(a) {
     const k = canvasKey(c.id);
     if (!seen.has(k) && inScope(a.scope, k)) { seen.add(k); tags.push({ id: 'canvas:' + k, kind: 'canvas', caps: [], scope: [k] }); }
   }
-  if (wspcApi) for (const k of wspcApi.entryIds()) if (!seen.has(k) && inScope(a.scope, k)) { seen.add(k); tags.push({ id: 'canvas:' + k, kind: 'entry', caps: [], scope: [k] }); }
+  if (wspcApi) for (const u of wspcApi.units()) if (!seen.has(u.id) && covers(a.scope, u.id)) { seen.add(u.id); tags.push({ id: 'canvas:' + u.id, kind: u.kind, label: u.label || undefined, caps: [], scope: [u.id] }); }
   for (const p of listPresets()) tags.push(Object.assign({ id: p.id, kind: 'preset', creator: p.creator }, normRole(p)));
   return tags;
 }

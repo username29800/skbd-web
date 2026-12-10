@@ -13,10 +13,13 @@
  *   <ws>/instances/<code|root>/          instance store: snippets/<name>.sbml, data/<key>.json
  *
  * Permissions: the actor (instance + role in session mode, capabilities otherwise) must be in the workspace's
- * instance index (the root always is). An entry is the unit a role's scope names, as a canvas is in the pad:
- * reading needs sync/read, committing sync/write, creating entries and folders sys/canvas (a scoped creator gets
- * the new entry in its scope), deleting sys/destructive. The index is managed by the root, the workspace owner, or a
- * member that is the direct parent of the instance in question.
+ * instance index (the root always is). A role's scope (canvas:<id> tags) may name an entry, a folder or a workspace:
+ * a folder covers its entries and every folder below it, a workspace covers all of it. Reading needs sync/read and
+ * the entry in scope; committing sync/write; creating entries and folders, renaming and moving sys/canvas with the
+ * folders involved in scope (a scoped creator gets a new entry in its scope unless a folder already covers it);
+ * deleting sys/destructive. Folders outside the scope are listed only as the path to something inside it
+ * (inScope: false). The index is managed by the root, the workspace owner, or a member that is the direct parent
+ * of the instance in question.
  *
  * Commits: approval ids exactly as on canvases (POST .../approval -> openSyncCurrent queue -> only validSyncHead
  * commits, 1 minute timeout), carrying a diff (.sbml, shared/diff.js) against the version the client started from.
@@ -160,6 +163,32 @@ module.exports = function mountWspc(ctx) {
     if (!fs.existsSync(dir)) { where = null; throw bad('no such entry: ' + eid, 'not-found'); }
     return { ws: loc.ws, fid: loc.fid, dir, meta: readMeta(dir) };
   }
+  /* ---------- scope units: entry, folder (covers everything below it), workspace (covers all of it) ---------- */
+  /** the folder and its ancestors, below the root folder (whose unit is the workspace) */
+  function chainOf(list, fid) {
+    const out = [];
+    for (let f = list.find(x => x.id === fid), n = 0; f && n < 1000; f = f.parent ? list.find(x => x.id === f.parent) : null, n++) if (f.id !== 'root') out.push(f.id);
+    return out;
+  }
+  /** is (workspace, folder[, entry]) covered by the scope? list = the workspace's folders */
+  const unitIn = (scope, ws, list, fid, eid) => scope.indexOf('*') >= 0 || scope.indexOf(ws) >= 0 || (eid != null && scope.indexOf(eid) >= 0) || chainOf(list, fid).some(id => scope.indexOf(id) >= 0);
+  function needFolder(a, w, list, fid, what) {
+    if (!unitIn(a.scope, w.id, list, fid)) throw bad(`folder ${fid === 'root' ? w.name + ' (root)' : fid} is outside the scope of instance ${a.inst}: cannot ${what}`, 'forbidden');
+  }
+  /** a folder id anywhere -> { ws, list } */
+  function folderHome(fid) {
+    if (!/^f[0-9a-f]{10}$/.test(fid)) return null;
+    for (const ws of listWs()) { const list = folders(ws); if (list.some(f => f.id === fid)) return { ws, list }; }
+    return null;
+  }
+  /** is the unit id (entry, folder, workspace) inside the scope through a folder or workspace that contains it? */
+  function within(scope, id) {
+    if (scope.indexOf('*') >= 0 || scope.indexOf(id) >= 0) return true;
+    const e = locate(id);
+    if (e) return unitIn(scope, e.ws, folders(e.ws), e.fid);
+    const f = folderHome(id);
+    return !!f && unitIn(scope, f.ws, f.list, id);
+  }
   const contentFile = e => path.join(e.dir, 'content.' + e.meta.ext);
   const headBody = e => TYPES[e.meta.type].binary ? fs.readFileSync(contentFile(e)).toString('base64') : fs.readFileSync(contentFile(e), 'utf8');
   const writeContent = (e, body) => fs.writeFileSync(contentFile(e), TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : body);
@@ -203,7 +232,7 @@ module.exports = function mountWspc(ctx) {
     meta.size = fs.statSync(contentFile(e)).size;
     writeMeta(dir, meta);
     if (!where) scanEntries(); where.set(eid, { ws: w.id, fid: f.id });
-    if (sessionOn() && a.inst) grantScope(a.inst, eid);
+    if (sessionOn() && a.inst && !unitIn(a.scope, w.id, folders(w.id), f.id)) grantScope(a.inst, eid); // a covering folder makes it unnecessary
     return e;
   }
 
@@ -286,7 +315,7 @@ module.exports = function mountWspc(ctx) {
     const b = method === 'GET' || method === 'DELETE' ? {} : await readJSONBody(req);
     const a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]);
     if (e.ws !== w.id) throw bad('no such entry in this workspace', 'not-found');
-    if (!inScope(a.scope, e.meta.id)) throw bad(`entry ${e.meta.id} is outside the scope of instance ${a.inst}`, 'forbidden');
+    if (!unitIn(a.scope, w.id, folders(w.id), e.fid, e.meta.id)) throw bad(`entry ${e.meta.id} is outside the scope of instance ${a.inst}`, 'forbidden');
     return fn(req, res, { a, w, e, b, m });
   });
 
@@ -312,16 +341,19 @@ module.exports = function mountWspc(ctx) {
     send(res, 201, { id, name, owner: who(a) });
   });
   wsRoute('GET', '', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]);
-    const entries = [];
-    for (const f of folders(w.id)) {
+    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), list = folders(w.id);
+    const entries = [], shown = new Set(['root']);
+    for (const f of list) {
       const d = path.join(folderDir(w.id, f.id), 'entries');
       if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) {
-        if (!inScope(a.scope, eid)) continue;
-        try { entries.push(Object.assign({ folder: f.id }, readMeta(path.join(d, eid)))); } catch (e) { /* half-written entry */ }
+        if (!unitIn(a.scope, w.id, list, f.id, eid)) continue;
+        try { entries.push(Object.assign({ folder: f.id }, readMeta(path.join(d, eid)))); chainOf(list, f.id).forEach(x => shown.add(x)); } catch (e) { /* half-written entry */ }
       }
     }
-    send(res, 200, { id: w.id, name: w.name, owner: w.owner, members: w.index.members, folders: folders(w.id), entries });
+    // folders: those in scope, plus the path down to anything in scope (shown with inScope: false)
+    for (const f of list) if (unitIn(a.scope, w.id, list, f.id)) chainOf(list, f.id).forEach(x => shown.add(x));
+    const out = list.filter(f => shown.has(f.id)).map(f => Object.assign({ inScope: unitIn(a.scope, w.id, list, f.id) }, f));
+    send(res, 200, { id: w.id, name: w.name, owner: w.owner, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
   });
   /** instance index: root, the owner, or a member that is the direct parent of the instance */
   function manageIndex(a, w, code) {
@@ -346,10 +378,14 @@ module.exports = function mountWspc(ctx) {
     const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]);
     const name = String(b.name || '').trim(); if (!NAME_RE.test(name)) throw bad('bad folder name');
     folderOf(w.id, b.parent || 'root');
+    needFolder(a, w, folders(w.id), b.parent || 'root', 'create a folder in it');
     send(res, 201, makeFolder(w.id, name, b.parent || 'root'));
   });
   wsRoute('POST', '\\/folders\\/([A-Za-z0-9_-]{1,40})', async (req, res, m) => {
     const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]), f = folderOf(w.id, m[2]);
+    const list = folders(w.id);
+    needFolder(a, w, list, f.id, 'rename or move it');
+    if (b.parent != null) needFolder(a, w, list, b.parent, 'move a folder into it');
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad folder name'); f.name = n; }
     if (b.parent != null && f.id !== 'root') {
       for (let p = b.parent, k = 0; p; p = folderOf(w.id, p).parent, k++) if (p === f.id || k > 1000) throw bad('a folder cannot move into itself');
@@ -361,12 +397,15 @@ module.exports = function mountWspc(ctx) {
   wsRoute('DELETE', '\\/folders\\/([A-Za-z0-9_-]{1,40})', (req, res, m) => {
     const a = need(actorOf(req, null), 'sys/destructive'), w = access(a, m[1]), f = folderOf(w.id, m[2]);
     if (f.id === 'root') throw bad('the root folder stays');
+    needFolder(a, w, folders(w.id), f.id, 'delete it');
     if (folders(w.id).some(x => x.parent === f.id) || fs.readdirSync(path.join(folderDir(w.id, f.id), 'entries')).length) throw bad('the folder is not empty');
     fs.rmSync(folderDir(w.id, f.id), { recursive: true, force: true });
+    revokeScope(f.id);
     send(res, 200, { ok: true });
   });
   wsRoute('POST', '\\/entries', async (req, res, m) => {
     const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]);
+    needFolder(a, w, folders(w.id), b.folder || 'root', 'create an entry in it');
     send(res, 201, publicMeta(createEntry(w, a, b)));
   });
   eRoute('GET', '', (req, res, { a, e }) => {
@@ -385,6 +424,7 @@ module.exports = function mountWspc(ctx) {
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad entry name'); e.meta.name = n; e.meta.updated = now(); writeMeta(e.dir, e.meta); }
     if (b.folder != null && b.folder !== e.fid) {
       const f = folderOf(w.id, b.folder), to = entryDir(w.id, f.id, e.meta.id);
+      needFolder(a, w, folders(w.id), f.id, 'move an entry into it');
       fs.renameSync(e.dir, to); where.set(e.meta.id, { ws: w.id, fid: f.id });
     }
     send(res, 200, publicMeta(entryOf(e.meta.id)));
@@ -501,7 +541,20 @@ module.exports = function mountWspc(ctx) {
   route('GET', /^\/wspc\/calc\.js$/, (req, res) => send(res, 200, fs.readFileSync(path.join(ROOT, 'client', 'calc.js'), 'utf8'), STATIC.js));
 
   return {
-    entryExists: eid => !!locate(eid),
-    entryIds: () => { if (!where) scanEntries(); return [...where.keys()]; },
+    /** is k a scope unit (entry, folder, workspace)? */
+    unitExists: k => !!locate(k) || !!folderHome(k) || listWs().indexOf(k) >= 0,
+    /** role tags for the scope units: [{ id, kind, label }] */
+    units: () => {
+      if (!where) scanEntries();
+      const out = [];
+      for (const ws of listWs()) {
+        const w = readJSON(path.join(wsDir(ws), 'workspace.json'), {}), list = folders(ws);
+        out.push({ id: ws, kind: 'workspace', label: w.name });
+        for (const f of list) if (f.id !== 'root') out.push({ id: f.id, kind: 'folder', label: `${w.name}/${chainOf(list, f.id).reverse().map(x => list.find(y => y.id === x).name).join('/')}` });
+      }
+      for (const [eid, loc] of where) out.push({ id: eid, kind: 'entry', label: '' });
+      return out;
+    },
+    within,
   };
 };
