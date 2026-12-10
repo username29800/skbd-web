@@ -28,7 +28,9 @@ button, input, select, textarea { font: inherit; }
   .win .grip { width: 30px; height: 30px; background: linear-gradient(135deg, transparent 55%, rgba(0,0,0,.28) 55% 62%, transparent 62% 72%, rgba(0,0,0,.28) 72% 79%, transparent 79%); }
   .toolbar button { min-height: 30px; }
 }
-.win.max { left: 0 !important; top: 0 !important; width: 100% !important; }
+.icon-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; } /* windows start at z-index 11 */
+.icon-layer > * { pointer-events: auto; }
+.win.max .grip { display: none; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #ccd; background: #f2f4f8; position: sticky; top: 0; z-index: 3; }
 .toolbar button, .btn { padding: 2px 8px; border: 1px solid #9aa3b5; background: linear-gradient(#fff, #e6e9f0); border-radius: 3px; cursor: pointer; }
 .toolbar button.on { background: #cfe0ff; border-color: #6b8fd6; }

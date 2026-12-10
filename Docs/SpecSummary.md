@@ -372,6 +372,8 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **diff** (`shared/diff.js`): Myers 줄 diff → 헝크 `{at, del, add}`. 적용할 때 지울 줄의 내용을 확인해서, 다른 기준 버전에서 만든 diff는 거부합니다. 역변환이 가능하고, `.sbml` 인코딩은 `<sbml kind="diff" entry from to at by message><hunk at><del/>…<add/>…</hunk>` 또는 `<replace encoding="base64">`입니다.
 - **웹 데스크탑**:
   - 창 관리자: 이동·크기·최소화·최대화·포커스, 가상 데스크 4개
+    - 최소화 아이콘(twm, CDE, AfterStep)은 `#desktop` 안의 `.icon-layer`(z-index 0)에 그려 창(z-index 11부터) 뒤에 놓입니다. 패널·메뉴는 `#chrome`(z-index 50000)에 남습니다.
+    - 최대화는 `maxArea()`를 채웁니다. 이는 `area()`(KDE·CDE 아래 패널, AfterStep Wharf 제외)에서 twm은 아이콘 관리자 폭 + 12 px를 더 뺀 영역입니다(남는 폭이 320 px 미만이면 빼지 않음). 창 크기나 테마가 바뀌면 다시 맞추고, 최대화 중에는 크기 조절 모서리를 숨깁니다.
     - 이동과 크기 조절은 포인터 이벤트(마우스·펜·터치)에 포인터 캡처를 씁니다. 제목 표시줄과 모서리는 `touch-action: none`입니다.
     - 터치에서는 제목 표시줄 두 번 탭(350 ms 안, 8 px 이상 움직이면 탭이 아님)이 최대화/복원입니다. 마우스는 dblclick입니다.
     - 창은 제목 표시줄 60 px가 테마 패널을 뺀 영역(`area()`) 안에 남게 제한됩니다.

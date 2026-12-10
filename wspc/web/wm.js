@@ -14,6 +14,9 @@
     init(launchers) {
       this.desktop = document.getElementById('desktop'); this.chrome = document.getElementById('chrome');
       this.launchers = launchers;
+      // minimised-window icons (twm, CDE, AfterStep) live on the root window, under every window
+      this.icons = $('div', 'icon-layer'); this.desktop.prepend(this.icons);
+      addEventListener('resize', () => { this.renderChrome(); this.fitMax(); });
       this.desktop.addEventListener('mousedown', e => { if (e.target === this.desktop) this.desktopClick(e); });
       this.desktop.addEventListener('contextmenu', e => { if (e.target === this.desktop) { e.preventDefault(); this.rootMenu(e.clientX, e.clientY); } });
       document.addEventListener('mousedown', e => { if (this.menuEl && !this.menuEl.contains(e.target)) this.closeMenu(); }, true);
@@ -28,13 +31,13 @@
       const a = this.area();
       for (const w of this.wins) {
         const r = w.el.getBoundingClientRect();
-        if (w.max) w.el.style.height = a.h + 'px';
-        else {
+        if (!w.max) {
           if (r.right > a.x + a.w) w.el.style.left = Math.max(a.x, a.x + a.w - r.width) + 'px';
           if (r.bottom > a.y + a.h) w.el.style.top = Math.max(a.y, a.y + a.h - r.height) + 'px';
         }
       }
       this.renderChrome();
+      this.fitMax(); // after the chrome, so the icon manager can be measured
     },
     /** usable area for windows (panels excluded) */
     area() {
@@ -43,6 +46,17 @@
       if (this.theme === 'cde') return { x: 0, y: 0, w: W, h: H - 70 };
       if (this.theme === 'afterstep') return { x: 0, y: 0, w: W - 62, h: H };
       return { x: 0, y: 0, w: W, h: H };
+    },
+    /** area a maximised window fills: vtwm/ctwm also keep the icon manager (top right) uncovered; AfterStep's wharf is
+     *  already outside area(). On a screen too narrow to spare the column the window takes the full width. */
+    maxArea() {
+      const a = this.area();
+      if (this.theme === 'twm') { const m = this.chrome && this.chrome.querySelector('.twm-iconmgr'), off = (m ? m.offsetWidth : 194) + 12; if (a.w - off >= 320) a.w -= off; }
+      return a;
+    },
+    fitMax() {
+      const a = this.maxArea();
+      for (const w of this.wins) if (w.max) { Object.assign(w.el.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px' }); if (w.onResize) w.onResize(); }
     },
 
     /* ---------- windows ---------- */
@@ -90,9 +104,9 @@
     restore(win) { win.min = false; win.el.classList.remove('hidden'); if (win.desk !== this.desk) this.switchDesk(win.desk); this.focus(win); this.changed(); },
     toggleMax(win) {
       win.max = !win.max; win.el.classList.toggle('max', win.max);
-      if (win.max) { win.prevH = win.el.style.height; win.el.style.height = this.area().h + 'px'; }
-      else if (win.prevH) win.el.style.height = win.prevH;
-      if (win.onResize) win.onResize();
+      const st = win.el.style;
+      if (win.max) { win.prev = { left: st.left, top: st.top, width: st.width, height: st.height }; this.fitMax(); }
+      else { if (win.prev) Object.assign(st, win.prev); if (win.onResize) win.onResize(); }
       this.changed();
     },
     visible() { return this.wins.filter(w => w.desk === this.desk && !w.min); },
@@ -130,7 +144,7 @@
     },
     resizeWith(grip, win) {
       grip.addEventListener('pointerdown', e => {
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max) return;
         const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
         try { grip.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault(); e.stopPropagation();
         const mv = ev => { if (ev.pointerId !== id) return; win.el.style.width = Math.max(220, Math.min(innerWidth - r.left, r.width + ev.clientX - sx)) + 'px'; win.el.style.height = Math.max(120, Math.min(innerHeight - r.top, r.height + ev.clientY - sy)) + 'px'; if (win.onResize) win.onResize(); };
@@ -172,7 +186,7 @@
     /* ---------- theme chrome ---------- */
     renderChrome() {
       if (!this.chrome) return;
-      const c = this.chrome; c.innerHTML = '';
+      const c = this.chrome; c.innerHTML = ''; this.icons.innerHTML = '';
       const clock = () => { const d = $('div', 'clock'); d.textContent = new Date().toTimeString().slice(0, 5); return d; };
       const desks = (cls, label) => { const d = $('div', cls); for (let n = 1; n <= 4; n++) { const s = $('span', n === this.desk ? 'on' : '', label(n)); s.onclick = () => this.switchDesk(n); d.append(s); } return d; };
       const winsHere = this.wins.filter(w => w.desk === this.desk);
@@ -197,18 +211,18 @@
         for (const l of this.launchers.slice(4, 8)) { const cell = $('div', 'cell', `<div class="g">${esc(l.icon)}</div>${esc(l.short || l.label)}`); cell.onclick = l.fn; p.append(cell); }
         const more = $('div', 'cell', '<div class="g">☰</div>more'); more.onclick = e => this.rootMenu(e.clientX, e.clientY - 220); p.append(more);
         c.append(p);
-        this.iconify(c, 'desk-icons');
+        this.iconify(this.icons);
       } else {
         const wh = $('div', 'as-wharf');
         for (const l of this.launchers) { const t = $('div', 'tile', `<div class="g">${esc(l.icon)}</div>${esc(l.short || l.label)}`); t.onclick = l.fn; wh.append(t); }
         wh.append(desks('desks', n => n));
         const bar = $('div', 'as-iconbar');
         for (const w of winsHere.filter(w => w.min)) { const i = $('div', 'ic', `${esc(w.icon)}<br>${esc(w.title)}`); i.onclick = () => this.restore(w); bar.append(i); }
-        c.append(wh, bar);
+        c.append(wh); this.icons.append(bar);
       }
-      if (this.theme === 'twm') this.iconify(c, 'desk-icons');
+      if (this.theme === 'twm') this.iconify(this.icons);
     },
-    /** minimised windows as desktop icons (twm, CDE) */
+    /** minimised windows as desktop icons (twm, CDE), drawn in the icon layer under the windows */
     iconify(c) {
       let k = 0;
       for (const w of this.wins.filter(w => w.min && w.desk === this.desk)) {
