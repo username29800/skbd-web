@@ -239,3 +239,26 @@ table.grid tr:hover td { background: #f3f6fc; }
 .edwin.dark .btn { background: linear-gradient(#3a3f4b, #2c3039); color: #e3e7ef; border-color: #4a5060; }
 .edwin.dark .muted { color: #8b95a5; }
 .edwin.dark .ac { background: #23262e; border-color: #4a5060; color: #e3e7ef; }
+
+/* ---------- workspace chat ---------- */
+.chat { background: #f6f7fa; }
+.chat-log { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.chat-sys { font-size: 11px; color: #7a8090; text-align: center; }
+.chat-msg { align-self: flex-start; max-width: 88%; background: #fff; border: 1px solid #d8dce6; border-radius: 8px; padding: 4px 8px; }
+.chat-msg.mine { align-self: flex-end; background: #e6efff; border-color: #b9cdf2; }
+.chat-id { font-size: 11px; color: #4a5266; }
+.chat-body { white-space: pre-wrap; word-break: break-word; }
+.chat-body.md { white-space: normal; }
+.chat-body.md p, .chat-fbody .md p { margin: 3px 0; }
+.chat-file { margin-top: 4px; border: 1px solid #d8dce6; border-radius: 5px; padding: 3px 6px; background: rgba(255,255,255,.6); font-size: 12px; }
+.chat-fbody pre { margin: 3px 0 0; max-height: 180px; overflow: auto; font-size: 11px; white-space: pre-wrap; }
+.chat-fbody img { max-width: 100%; max-height: 240px; display: block; margin-top: 3px; cursor: zoom-in; }
+.chat-comp { border-top: 1px solid #ccd; padding: 5px 6px; background: #eef0f5; }
+.chat-row { display: flex; gap: 4px; align-items: flex-end; }
+.chat-row textarea { flex: 1; resize: vertical; padding: 4px 6px; font: inherit; border: 1px solid #aab; border-radius: 3px; }
+.chat-side { display: flex; flex-direction: column; gap: 3px; }
+.chat-side > div { display: flex; gap: 3px; }
+.chat-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
+.chat-chips .chip { font-size: 11px; background: #fff; border: 1px solid #b9c0cf; border-radius: 10px; padding: 1px 8px; }
+.chat-chips .chip b { cursor: pointer; color: #c0392b; margin-left: 4px; }
+.btn.small { padding: 0 5px; font-size: 11px; }

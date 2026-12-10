@@ -28,9 +28,10 @@
     text: 'editor', markdown: 'editor', xml: 'editor', data: 'editor', canvas: 'canvas', pdf: 'pdf', image: 'image', comment: 'comment',
     link: 'browser', entryref: 'follow', folderref: 'folder',
   };
+  const MORE = { link: ['webview'], canvas: ['pad'] }; // further apps offered by "open with"
   const APP_LABEL = { editor: '✎ text editor', canvas: '🖌 canvas viewer', pdf: '📕 PDF viewer', image: '🖼 image viewer', comment: '💬 comment editor',
-    browser: '🌐 web browser (new tab)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)' };
-  const appsFor = type => [ASSOC[type]].concat(['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
+    browser: '🌐 web browser (new tab)', webview: '🌐 wspc web browser', pad: '🖊 sboard pad (this canvas)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)' };
+  const appsFor = type => [ASSOC[type]].concat(MORE[type] || [], ['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
   /** open an entry with the app for its type (or `via`); opts.showFolder(folderId) shows a folder in the caller's pane */
   W.openEntry = async function (eid, opts, via, depth) {
     opts = opts || {}; depth = depth || 0;
@@ -45,6 +46,8 @@
         if (!/^https?:\/\//i.test(l.url || '')) return W.toast('열 수 없는 주소입니다');
         window.open(l.url, '_blank', 'noopener'); return W.toast(`↗ ${l.url}`);
       }
+      if (app === 'webview') { const l = await ref(); return W.apps.browser({ url: l.url }); }
+      if (app === 'pad') { const r = await W.wsApi('POST', `/entries/${e.id}/pad`, { fresh: false }); W.toast(`pad canvas ${r.canvas}: 편집하고 커밋한 뒤, 캔버스 뷰어에서 "패드 상태를 커밋"`); return W.apps.pad({ canvas: r.canvas }); }
       if (app === 'follow') {
         if (depth > 8) return W.toast('참조가 너무 깊게 이어집니다 (순환 참조?)');
         const r = await ref();
@@ -63,7 +66,7 @@
     } catch (err) { W.toast(err.message, 5000); }
   };
   W.openWith = (eid, x, y, opts) => { const e = W.entry(eid); if (e) WM.menu(x, y, appsFor(e.type).map((a, k) => ({ label: APP_LABEL[a] + (k === 0 ? '   (기본)' : ''), fn: () => W.openEntry(eid, opts, a) })), '열기 방식'); };
-  const UTILS = { calc: '∑ calculator', convert: '⇄ data conversion', clipboard: '📋 clipboards', templates: '⟨⟩ markup templates', snippets: '✂ snippets', cloud: '☁ word cloud' };
+  const UTILS = { calc: '∑ calculator', convert: '⇄ data conversion', clipboard: '📋 clipboards', templates: '⟨⟩ markup templates', snippets: '✂ snippets', cloud: '☁ word cloud', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat' };
 
   W.apps.explorer = function (opts) {
     opts = opts || {};

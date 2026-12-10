@@ -67,7 +67,7 @@ async function main() {
     assert.strictEqual((await root('GET', '/api/info')).data.wspc, true);
     let r = await root('GET', '/wspc');
     assert.strictEqual(r.status, 200); assert.ok(r.data.includes('wspc'), 'desktop page');
-    for (const f of ['app', 'wm', 'explorer', 'editor', 'tools', 'syntax']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
+    for (const f of ['app', 'wm', 'explorer', 'editor', 'tools', 'syntax', 'apps']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
     assert.strictEqual((await root('GET', '/shared/diff.js')).status, 200);
     const info = (await root('GET', '/wspc/api/info')).data;
     assert.deepStrictEqual(info.types.map(t => t.type), ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment']);
@@ -269,6 +269,48 @@ async function main() {
     assert.strictEqual((await M('DELETE', `${W}/entries/${inSub.id}`)).status, 200);
     assert.ok(!(await M('GET', '/api/whoami')).data.scope.includes(inSub.id));
     assert.strictEqual((await root('DELETE', `${W}/folders/${docs.id}`)).status, 400, 'non-empty folder stays');
+
+    // workspace chat: one channel per workspace, a fresh context id on every entry, never repeated for a user within 24 h
+    const C = `${W}/chat`, ctxFile = path.join(data, 'wspc', 'chat-ctx.json');
+    fs.writeFileSync(ctxFile, JSON.stringify({ root: [['aaaaaa', Date.now() - 25 * 3600 * 1000]], [member]: [['bbbbbb', Date.now() - 3600 * 1000]] }));
+    assert.strictEqual((await O('POST', `${C}/join`, { nick: 'x' })).status, 403, 'only members of the instance index');
+    assert.strictEqual((await root('POST', `${C}/join`, { nick: 'a[b]' })).status, 400, 'no brackets in a nickname');
+    const j1 = (await root('POST', `${C}/join`, { nick: 'boss' })).data, j2 = (await root('POST', `${C}/join`, { nick: 'boss' })).data;
+    assert.ok(/^[0-9a-f]{6}$/.test(j1.ctx) && j1.ctx !== j2.ctx && j1.inst === 'root', 'every entry gets its own context id');
+    const jm = (await M('POST', `${C}/join`, { nick: 'kim' })).data;
+    assert.strictEqual(jm.inst, member);
+    let buf = JSON.parse(fs.readFileSync(ctxFile, 'utf8'));
+    assert.deepStrictEqual(buf.root.map(x => x[0]), [j1.ctx, j2.ctx], 'oldCtxId: ids older than 24 h are dropped');
+    assert.deepStrictEqual(buf[member].map(x => x[0]), ['bbbbbb', jm.ctx], 'oldCtxId: recent ids are kept per user');
+    assert.ok(buf.root.every(x => typeof x[1] === 'number'), 'with their timestamps');
+    const many = new Set(); for (let k = 0; k < 30; k++) many.add((await root('POST', `${C}/join`, { nick: 'n' + k })).data.ctx);
+    assert.strictEqual(many.size, 30);
+    assert.strictEqual((await M('POST', `${C}/messages`, { ctx: j1.ctx, text: 'hi' })).status, 403, 'a context belongs to its instance');
+    assert.strictEqual((await root('POST', `${C}/messages`, { ctx: 'zzzzzz', text: 'hi' })).status, 410, 'unknown context');
+    const before = (await M('GET', `${C}?after=0`)).data.seq;
+    const waiting = M('GET', `${C}?after=${before}&wait=1&ctx=${jm.ctx}`);
+    await sleep(150);
+    r = await root('POST', `${C}/messages`, { ctx: j1.ctx, text: '**hello** team', format: 'markdown', files: [
+      { name: 'notes.md', text: '# notes' }, { name: 'shot.png', b64: png.toString('base64') },
+      { name: 'doc.sbml', text: '<?xml version="1.0"?><sbml format="sbml" version="1"/>' }, { name: 'st.skbd', text: '{"format":"skbd"}' }] });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+    const got = (await waiting).data;
+    assert.strictEqual(got.messages.length, 1, 'the long poll answers with the new message');
+    const msg = got.messages[0];
+    assert.deepStrictEqual([msg.nick, msg.inst, msg.ctx, msg.format, msg.files.map(f => f.kind)], ['boss', 'root', j1.ctx, 'markdown', ['markdown', 'image', 'sbml', 'skbd']]);
+    assert.ok(got.online.some(o => o.ctx === jm.ctx && o.nick === 'kim'));
+    r = await M('GET', `${C}/files/${msg.files[1].id}.png`);
+    assert.strictEqual(r.headers.get('content-type'), 'image/png');
+    r = await M('GET', `${C}/files/${msg.files[0].id}.md`);
+    assert.strictEqual(r.data, '# notes'); assert.ok(r.headers.get('content-type').startsWith('text/plain'), 'text files are served as plain text');
+    assert.strictEqual((await O('GET', `${C}/files/${msg.files[0].id}.md`)).status, 403);
+    for (const bad of [[{ name: 'x.exe', text: 'a' }], [{ name: 'x.skbd', text: 'not json' }], [{ name: 'x.sbml', text: '<a' }], [{ name: 'e.md', text: '' }], Array(6).fill({ name: 'a.txt', text: 'a' })])
+      assert.strictEqual((await root('POST', `${C}/messages`, { ctx: j1.ctx, text: 'f', files: bad })).status, 400, JSON.stringify(bad[0]));
+    assert.strictEqual((await M('POST', `${C}/leave`, { ctx: jm.ctx })).status, 200);
+    assert.strictEqual((await M('POST', `${C}/messages`, { ctx: jm.ctx, text: 'gone?' })).status, 410, 'a context ends when it leaves');
+    const log = (await root('GET', `${C}?after=0`)).data.messages;
+    assert.deepStrictEqual(log.slice(-2).map(m => m.sys || 'msg'), ['msg', 'leave']);
+    assert.ok(fs.readFileSync(path.join(data, 'wspc', ws, 'chat', 'log.jsonl'), 'utf8').includes('**hello** team'), 'the channel log is kept');
     console.log('all wspc tests passed');
   } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }
 }

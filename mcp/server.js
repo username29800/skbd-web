@@ -874,6 +874,96 @@ const TOOLS = [
       throw new ToolError('unknown action ' + a.action);
     },
   },
+  {
+    name: 'sboard_wspc_chat',
+    description: 'The wspc-web workspace chat: one channel per workspace, shared by every member of its instance index. ' +
+      'join: enter with a nickname; every entry gets a fresh random context id (never repeated for the same user within 24 h), ' +
+      'and messages are shown as [nick-instance:ctx] (this MCP client is the root instance, "root"). ' +
+      'read: messages since the last read (after: 0 = the latest 100; wait: true waits up to 25 s for something new), plus who is online. ' +
+      'send: text or markdown, with up to 5 embedded files (text, markdown, sbml, skbd or images png/jpg/webp/gif) from local paths or ' +
+      'workspace entries. file: one embedded file (text inline, an image as an image; save_to writes it). leave: end the context. ' +
+      'read and send join automatically (nick "claude", or the given nick) when not in the channel.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['join', 'read', 'send', 'file', 'leave'] },
+      workspace: wsProp,
+      nick: { type: 'string', description: 'join: the nickname (1-24 characters, no [ ] : < >).' },
+      text: { type: 'string', description: 'send: the message.' },
+      format: { type: 'string', enum: ['text', 'markdown'], description: 'send: how the message is shown (default text).' },
+      files: { type: 'array', items: { type: 'string' }, description: 'send: local files to embed.' },
+      entries: { type: 'array', items: { type: 'string' }, description: 'send: workspace entries (id or path) to embed as files.' },
+      after: { type: 'integer', description: 'read: messages after this sequence number (default: since the last read; 0 = the latest 100).' },
+      wait: { type: 'boolean', description: 'read: wait up to 25 s when there is nothing new.' },
+      file: { type: 'string', description: 'file: the file id as shown by read (e.g. f0123456789).' },
+      save_to: { type: 'string', description: 'file: write the file here.' },
+    }, ['action']),
+    async run(a) {
+      const ws = await wsResolve(a.workspace), B = `/wspc/api/ws/${ws}/chat`;
+      const st = chatState.get(ws) || { seen: 0 };
+      chatState.set(ws, st);
+      const join = async nick => { const r = await wsHttp('POST', `${B}/join`, { nick }); st.ctx = r.ctx; st.nick = r.nick; return r; };
+      const ensure = async () => { if (!st.ctx) await join(a.nick || st.nick || 'claude'); };
+      const again = async fn => { try { return await fn(); } catch (e) { if (e.status !== 410) throw e; st.ctx = null; await ensure(); return fn(); } }; // context gone (server restart)
+      const ident = m => `[${m.nick}-${m.inst}:${m.ctx}]`;
+      switch (a.action) {
+        case 'join': {
+          if (st.ctx) await wsHttp('POST', `${B}/leave`, { ctx: st.ctx }).catch(() => {});
+          const r = await join(a.nick || st.nick || 'claude');
+          return text(`joined the channel of workspace ${ws} as ${ident(r)}`);
+        }
+        case 'leave':
+          if (!st.ctx) return text('not in the channel');
+        { const c = st.ctx; st.ctx = null; await wsHttp('POST', `${B}/leave`, { ctx: c }); return text(`left the channel (context ${c} ended)`); }
+        case 'read': {
+          await ensure();
+          const after = Number.isInteger(a.after) ? a.after : st.seen;
+          const r = await again(() => wsHttp('GET', `${B}?after=${after}&wait=${a.wait && after ? 1 : 0}&ctx=${st.ctx}`));
+          st.seen = r.seq;
+          const lines = r.messages.map(m => {
+            const t = new Date(m.t).toISOString().slice(11, 16);
+            if (m.sys) return `#${m.seq} ${t} ${ident(m)} ${m.sys === 'join' ? 'joined' : 'left'}`;
+            const files = (m.files || []).map(f => `\n    📎 ${f.name} (${f.kind}, ${f.size} B, file ${f.id})`).join('');
+            return `#${m.seq} ${t} ${ident(m)}${m.format === 'markdown' ? ' (markdown)' : ''}: ${m.text}${files}`;
+          });
+          return text(`${lines.length ? lines.join('\n') : 'no new messages'}\n— online: ${r.online.map(ident).join(', ') || 'nobody'} · you are ${ident({ nick: st.nick, inst: 'root', ctx: st.ctx })} · seq ${r.seq}`);
+        }
+        case 'send': {
+          await ensure();
+          const files = [];
+          for (const f of a.files || []) {
+            const file = path.resolve(f); let bytes;
+            try { bytes = fs.readFileSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
+            files.push(chatFile(path.basename(file), bytes));
+          }
+          if ((a.entries || []).length) {
+            const L = await wsListing(ws);
+            for (const ref of a.entries) {
+              const eid = wsEntry(L, ref), e = L.entries.find(x => x.id === eid);
+              const res = await http('GET', `/wspc/api/ws/${ws}/entries/${eid}/raw`, null, true);
+              files.push(chatFile(`${e.name}.${e.ext}`, Buffer.from(await res.arrayBuffer())));
+            }
+          }
+          const m = await again(() => wsHttp('POST', `${B}/messages`, { ctx: st.ctx, text: a.text || '', format: a.format || 'text', files }));
+          return text(`sent #${m.seq} as ${ident(m)}${m.files.length ? ' with ' + m.files.map(f => `${f.name} (${f.kind})`).join(', ') : ''}`);
+        }
+        case 'file': {
+          const log = await wsHttp('GET', `${B}?after=1`); // every message the server keeps (seq 1 is always the first join)
+          let found = null;
+          for (const m of log.messages) for (const f of m.files || []) if (f.id === a.file) found = f;
+          if (!found) throw new ToolError(`no file ${a.file} in the chat log`);
+          const bytes = Buffer.from(await (await http('GET', `${B}/files/${found.id}.${found.ext}`, null, true)).arrayBuffer());
+          let saved = '';
+          if (a.save_to) { const out = path.resolve(a.save_to); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, bytes); saved = `\nsaved to ${out}`; }
+          if (found.kind === 'image') {
+            const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[found.ext];
+            return { content: [{ type: 'image', data: bytes.toString('base64'), mimeType: mime }, { type: 'text', text: `${found.name} (${bytes.length} B)${saved}` }] };
+          }
+          const body = bytes.toString('utf8');
+          return text(`${found.name} (${found.kind}, ${bytes.length} B)${saved}\n----\n${body.length > 100000 ? body.slice(0, 100000) + '\n… (use save_to for the rest)' : body}`);
+        }
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
   /* ---- session mode: instance management (the MCP client always acts as the root instance) ---- */
   {
     name: 'sboard_session',
@@ -967,6 +1057,14 @@ async function placeText(a, str) {
     (L.missing.length ? `\nnot in the stroke font, drawn as boxes: ${L.missing.join(' ')}` : '')));
 }
 /* ---------------- wspc-web (sboard_wspc_*) ---------------- */
+const chatState = new Map(); // workspace -> { ctx, nick, seen }: this MCP client's place in each workspace chat
+const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image' };
+/** a file for a chat message: images as base64, the rest as text */
+function chatFile(name, bytes) {
+  const kind = CHAT_KINDS[path.extname(name).slice(1).toLowerCase()];
+  if (!kind) throw new ToolError(`cannot embed ${name}: text, markdown, sbml, skbd or an image (png, jpg, webp, gif)`);
+  return kind === 'image' ? { name, b64: bytes.toString('base64') } : { name, text: bytes.toString('utf8') };
+}
 async function wsHttp(method, p, body) {
   try { return await http(method, p, body); }
   catch (e) { if (e.status === 404 && /no route/.test(e.message)) throw new ToolError('wspc-web is off on this server: start it with "npm run start:wspc" (or node server.js --wspc / SB_WSPC=1)'); throw e; }

@@ -61,7 +61,7 @@ async function main() {
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     const names = list.result.tools.map(t => t.name);
-    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role']) assert.ok(names.includes(n), n);
+    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_wspc_chat']) assert.ok(names.includes(n), n);
     for (const t of list.result.tools) assert.strictEqual(t.inputSchema.type, 'object');
     assert.strictEqual((await rpc('nope', {})).error.code, -32601);
 
@@ -336,6 +336,25 @@ async function main() {
       assert.match(await ok('sboard_wspc_snippet', { action: 'list' }), /sig  \(text\)/);
       assert.strictEqual(await ok('sboard_wspc_snippet', { action: 'get', name: 'sig' }), 'Best,\n${1:name}');
       assert.match(await ok('sboard_wspc_snippet', { action: 'delete', name: 'sig' }), /deleted/);
+      // workspace chat
+      let j = await ok('sboard_wspc_chat', { action: 'join', nick: 'helper' });
+      const ctx1 = /\[helper-root:([0-9a-f]{6})\]/.exec(j)[1];
+      fs.writeFileSync(path.join(wtmp, 'memo.md'), '# memo\nhello');
+      let sent = await ok('sboard_wspc_chat', { action: 'send', text: '**hi** all', format: 'markdown', files: [path.join(wtmp, 'memo.md')], entries: ['dot.png'] });
+      assert.match(sent, new RegExp(`sent #\\d+ as \\[helper-root:${ctx1}\\] with memo.md \\(markdown\\), dot.png \\(image\\)`));
+      let rd = await ok('sboard_wspc_chat', { action: 'read', after: 0 });
+      assert.match(rd, new RegExp(`\\[helper-root:${ctx1}\\] joined[\\s\\S]*\\[helper-root:${ctx1}\\] \\(markdown\\): \\*\\*hi\\*\\* all`));
+      assert.match(rd, /online: \[helper-root:/);
+      assert.match(await ok('sboard_wspc_chat', { action: 'read' }), /^no new messages/, 'read continues from the last read');
+      const mdId = /memo\.md \(markdown, \d+ B, file (f[0-9a-f]+)\)/.exec(rd)[1], imgId = /dot\.png \(image, \d+ B, file (f[0-9a-f]+)\)/.exec(rd)[1];
+      assert.match(await ok('sboard_wspc_chat', { action: 'file', file: mdId }), /----\n# memo\nhello$/);
+      r = await call('sboard_wspc_chat', { action: 'file', file: imgId, save_to: path.join(wtmp, 'out', 'chat.png') });
+      assert.strictEqual(r.content[0].type, 'image'); assert.ok(fs.existsSync(path.join(wtmp, 'out', 'chat.png')));
+      r = await call('sboard_wspc_chat', { action: 'send', text: 'x', files: [pngFile.replace(/png$/, 'exe')] });
+      assert.ok(r.isError, 'unreadable / unsupported files are refused');
+      assert.match(await ok('sboard_wspc_chat', { action: 'leave' }), new RegExp(`context ${ctx1} ended`));
+      sent = await ok('sboard_wspc_chat', { action: 'send', text: 'back' });
+      assert.ok(!sent.includes(ctx1), 'sending after leaving joins again with a new context id');
       let tree = await ok('sboard_wspc_workspace', { action: 'show' });
       assert.match(tree, /notes\/[\s\S]*old\/[\s\S]*plan\.md  markdown · v0\/2/);
       assert.match(await ok('sboard_wspc_entry', { action: 'move', entry: 'plan', folder: 'notes/old' }), /into notes\/old/);

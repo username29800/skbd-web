@@ -312,7 +312,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 
 ## wspc-web (workspace-core)
 
-skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `tools.js`)로 이루어지며, 의존성은 없습니다.
+skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`)로 이루어지며, 의존성은 없습니다.
 
 - **활성화**: 서버 시작 시 `--wspc` 또는 `SB_WSPC=1`(`npm run start:wspc`). 실행 중에는 바꿀 수 없습니다. 꺼져 있으면 `/wspc` 경로가 없습니다(404). `/api/info`의 `wspc`로 확인합니다.
 - **페이지**: `/wspc`(루트), `/<코드>/wspc`(인스턴스; 비밀번호가 있으면 로그인 페이지). 정적 파일 `/wspc/web/*.js|css`, `/wspc/calc.js`; 공용 라이브러리 `/shared/(core|ui|raster|diff|exchange|shapes).js`.
@@ -445,6 +445,19 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 다이어그램·지식 그래프: `|op|` 구문, `@t`·`#시나리오` 접두, `//` 주석, 힘 기반 배치 + 중심 인력, 시간 슬라이더·재생, 시나리오별 색과 필터
   - 데이터 변환: 인코딩(cp949 인코드는 브라우저 `euc-kr` 디코더로 역표를 만듦), BigInt 진법 변환, MD5·CRC32·FNV-1a 직접 구현 + SubtleCrypto SHA
   - 계산기·그래프: `client/calc.js` 공용
+- **임베딩 앱** (`apps.js`; 창, 또는 `opts.embed`로 편집기·탐색기 pane):
+  - 패드 `W.apps.pad({canvas})`: `/<코드>/?canvas=<id>` frame, 캔버스 목록은 `GET /api/canvases`. 캔버스 엔트리의 열기 방식 `pad`는 `POST .../entries/<eid>/pad`로 패드 사본을 만들어 엽니다.
+  - 웹 브라우저 `W.apps.browser({url})`: sandbox frame(`allow-scripts allow-same-origin allow-forms allow-popups …`). 앞뒤 기록은 앱이 따로 관리합니다(다른 출처의 frame 주소는 읽을 수 없음). 시작 화면은 `link` 엔트리 목록이고, 링크의 열기 방식 `webview`로도 엽니다.
+  - 채팅 `W.apps.chat()`: 아래 API를 쓰는 long polling 클라이언트. 파일은 인스턴스 헤더가 필요해서 fetch → Blob으로 보여 줍니다. 창·pane이 사라지거나 페이지를 떠나면 `leave`(keepalive)를 보냅니다.
+- **워크스페이스 채팅 API** (`/wspc/api/ws/<ws>/chat…`; 인스턴스 인덱스 멤버 + `sync/read`):
+  - `POST /chat/join {nick}` → `{ctx, nick, inst, seq}`. 들어갈 때마다 컨텍스트 ID(`crypto.randomBytes(3)` 16진 6자리)를 새로 발급하고, 입장 시스템 메시지를 남깁니다.
+  - 중복 방지: oldCtxId 버퍼 `<data>/wspc/chat-ctx.json` `{사용자: [[id, 발급시각], …]}`(사용자 = 인스턴스 코드 또는 `root`). 발급할 때 24시간 지난 항목을 지우고, 버퍼에 없는 ID가 나올 때까지 다시 뽑습니다. 버퍼는 워크스페이스를 가리지 않고 사용자별로 하나입니다.
+  - 활성 컨텍스트는 메모리에만 있습니다(`ctx → {user, nick, joined, seen}`). 다른 인스턴스의 컨텍스트로 보내면 403, 없거나 끝난 컨텍스트는 410(`gone`)입니다. 10분 넘게 소식이 없는 컨텍스트는 다음 입장 때 정리합니다.
+  - `GET /chat?after=<seq>&wait=1&ctx=<id>`: 새 메시지가 오거나 25초가 지나면 `{seq, messages, online}`로 답합니다. `online`은 60초 안에 읽은 컨텍스트 목록입니다. `after=0`이면 최근 100개입니다.
+  - `POST /chat/messages {ctx, text, format: text|markdown, files: [{name, text | b64}]}`: 본문 20000자, 파일 5개·각 4 MiB까지. 종류는 확장자로 정합니다(txt/md/sbml/skbd/png/jpg/jpeg/webp/gif). skbd는 JSON, sbml은 XML로 파싱되어야 합니다.
+  - 메시지 `{seq, t, nick, inst, ctx, format, text, files: [{id, name, kind, ext, size}]}`, 시스템 메시지 `{sys: 'join'|'leave', nick, inst, ctx}`. 식별자 표기는 `[nick-inst:ctx]`.
+  - 저장: `<ws>/chat/log.jsonl`(메모리에는 최근 500개), 파일 `<ws>/chat/files/<fid>.<ext>`. `GET /chat/files/<fid>.<ext>`는 텍스트 종류를 모두 `text/plain`으로, 이미지는 그 형식으로 `nosniff`와 함께 보냅니다.
+  - `POST /chat/leave {ctx}`: 컨텍스트를 끝내고 퇴장 메시지를 남깁니다.
 
 ## 스펙 해석 메모
 
@@ -490,6 +503,7 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 | `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`), `rename`, `move`, `delete` |
 | `sboard_wspc_commit` | 커밋: approval을 받은 뒤 `.sbml` 줄 diff를 보냄(409면 다시 읽고 최대 3번 재시도).<br>`write`(전체 텍스트), `edit`(`edits: [{find, replace, all?}]`; 찾는 문자열이 없거나 둘 이상이면 `all` 없이는 거부), `replace_file`(pdf / image), `history`, `diff`(`from`, `version`), `undo` / `redo` / `goto`(head 이동 커밋), `pad`(캔버스 엔트리 → 패드 캔버스 `w_<eid>`, 다른 sboard_* 도구로 그리기), `from_pad`(그 상태를 다음 버전으로) |
 | `sboard_wspc_snippet` | 스니펫 `list` / `get`(텍스트 또는 래스터 스니펫의 .sbml) / `save`(텍스트, 또는 `from_canvas` + `segment`) / `delete`. 저장소는 `public`(기본) 또는 `root` |
+| `sboard_wspc_chat` | 워크스페이스 채팅(루트 인스턴스 `root`로 참여): `join`(`nick`, 새 컨텍스트 ID), `read`(지난 `read` 이후, `after: 0`이면 최근 100개, `wait`로 25초까지 기다림; `[nick-inst:ctx]` 식별자, 첨부 파일 id, 접속자 목록), `send`(`text`, `format` text/markdown, 로컬 `files`와 워크스페이스 `entries`를 5개까지 첨부), `file`(첨부 하나: 텍스트는 본문, 이미지는 그림; `save_to`), `leave`. 들어가 있지 않거나 컨텍스트가 끝났으면(410) `read`/`send`가 다시 들어갑니다(닉네임 기본값 `claude`) |
 | `sboard_session` | session 모드 상태 보기(`status`)·켜기(`on`)·끄기(`off`). 결과에 인스턴스 트리(역할·실질적 상위 포함)가 나옴. 일반 모드에서는 인스턴스별 capability 목록 |
 | `sboard_instance` | 인스턴스 관리: `create`(`name`, session 모드면 `parent`·`role`), `rename`, `assign_role`(`role` 프리셋 id 또는 null), `delegate`(`parent` 코드 또는 null = 루트 바로 밑), `end`(루트 권한으로 강제 종료) |
 | `sboard_role` | 역할 프리셋: `list`(source role tag 목록), `preview`/`build`(`commits` = 태그 id 목록의 목록, `override` = `{add, remove}`; build는 `root_<name>`으로 저장), `delete`(`name` = 프리셋 id) |

@@ -125,6 +125,9 @@
         launch('⟨⟩', 'Markup templates', 'markup', () => W.apps.templates()),
         launch('📋', 'Clipboards', 'clips', () => W.apps.clipboard()),
         launch('✂', 'Snippets', 'snippets', () => W.apps.snippets()),
+        launch('🖊', 'sboard pad', 'pad', () => W.apps.pad()),
+        launch('🌐', 'Web browser', 'web', () => W.apps.browser()),
+        launch('💬', 'Workspace chat', 'chat', () => W.apps.chat()),
         launch('⚙', 'Workspace settings', 'settings', () => W.apps.settings()),
       ]);
       WM.onTheme = t => W.save('desktop', Object.assign({}, W.data.desktop, { theme: t }));

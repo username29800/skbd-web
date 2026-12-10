@@ -357,7 +357,7 @@
    */
   const TEXTUAL = ['text', 'markdown', 'xml', 'data'];
   const FORKABLE = TEXTUAL.concat(['canvas', 'pdf', 'image']);
-  const EMBEDS = { explorer: '🗂 workspace explorer', calc: '∑ calculator & graph', ocr: '⌘ OCR', cloud: '☁ word cloud', diagram: '⬡ diagram & knowledge graph', convert: '⇄ data conversion', templates: '⟨⟩ markup templates', clipboard: '📋 clipboards', snippets: '✂ snippets', preview: '👁 document preview' };
+  const EMBEDS = { explorer: '🗂 workspace explorer', calc: '∑ calculator & graph', ocr: '⌘ OCR', cloud: '☁ word cloud', diagram: '⬡ diagram & knowledge graph', convert: '⇄ data conversion', templates: '⟨⟩ markup templates', clipboard: '📋 clipboards', snippets: '✂ snippets', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat', preview: '👁 document preview' };
   async function ensureSyntax() { if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; } }
 
   W.apps.editor = async function (opts) {

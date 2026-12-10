@@ -523,6 +523,125 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, { ok: true, size: s.length });
   });
 
+  /* ---------------- workspace chat ----------------
+   * One channel per workspace, open to every member of its instance index. Every time a client enters the channel it
+   * gets a fresh random context id; the same user (instance, or "root") never gets the same context id twice within
+   * 24 hours: issued ids stay in the oldCtxId buffer (<data>/wspc/chat-ctx.json, user -> [[id, issuedAt]]) for 24 h
+   * and new ids are drawn until one is not in it. Messages carry nick, instance and context id; clients show them as
+   * [nick-instance:ctx]. A message has text (plain or markdown) and up to 5 embedded files: text, markdown, sbml,
+   * skbd or an image. Log: <ws>/chat/log.jsonl (the last CHAT_KEEP lines are kept in memory), files: <ws>/chat/files/.
+   * Clients read by long polling (GET .../chat?after=<seq>&wait=1, answered when something arrives or after 25 s).
+   */
+  const CHAT_KEEP = 500, CTX_TTL = 24 * 3600 * 1000, CHAT_WAIT = 25000, CHAT_IDLE = 60000;
+  const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image' };
+  const CHAT_MIME = { text: 'text/plain; charset=utf-8', markdown: 'text/plain; charset=utf-8', sbml: 'text/plain; charset=utf-8', skbd: 'text/plain; charset=utf-8',
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+  const NICK_RE = /^[^\x00-\x1f\[\]:<>]{1,24}$/u;
+  const CTX_FILE = path.join(WS_DIR, 'chat-ctx.json');
+  const chats = new Map();
+  let oldCtx = null;
+  const chatDir = ws => path.join(wsDir(ws), 'chat');
+  function chatOf(ws) {
+    let c = chats.get(ws);
+    if (c) return c;
+    c = { seq: 0, msgs: [], waiters: new Set(), ctxs: new Map() };
+    const log = path.join(chatDir(ws), 'log.jsonl');
+    if (fs.existsSync(log)) {
+      const lines = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
+      for (const l of lines.slice(-CHAT_KEEP)) try { c.msgs.push(JSON.parse(l)); } catch (e) { /* torn last line */ }
+      c.seq = c.msgs.length ? c.msgs[c.msgs.length - 1].seq : 0;
+    }
+    chats.set(ws, c);
+    return c;
+  }
+  /** a context id that this user has not been given in the last 24 hours */
+  function issueCtx(user) {
+    if (!oldCtx) oldCtx = readJSON(CTX_FILE, {}) || {};
+    const t = now();
+    for (const u of Object.keys(oldCtx)) { oldCtx[u] = oldCtx[u].filter(x => t - x[1] < CTX_TTL); if (!oldCtx[u].length) delete oldCtx[u]; }
+    const used = new Set((oldCtx[user] || []).map(x => x[0]));
+    let id;
+    do id = crypto.randomBytes(3).toString('hex'); while (used.has(id));
+    (oldCtx[user] = oldCtx[user] || []).push([id, t]);
+    writeAtomic(CTX_FILE, JSON.stringify(oldCtx));
+    return id;
+  }
+  function chatPost(ws, c, m) {
+    m.seq = ++c.seq; m.t = now();
+    c.msgs.push(m); if (c.msgs.length > CHAT_KEEP) c.msgs.splice(0, c.msgs.length - CHAT_KEEP);
+    fs.mkdirSync(chatDir(ws), { recursive: true });
+    fs.appendFileSync(path.join(chatDir(ws), 'log.jsonl'), JSON.stringify(m) + '\n');
+    for (const w of c.waiters) w();
+    return m;
+  }
+  const online = c => { const t = now(); return [...c.ctxs.entries()].filter(([, x]) => t - x.seen < CHAT_IDLE).map(([id, x]) => ({ ctx: id, nick: x.nick, inst: x.user })); };
+  function chatCtx(a, c, id) {
+    const x = c.ctxs.get(String(id || ''));
+    if (!x) throw bad('this chat context has ended; enter the channel again', 'gone');
+    if (x.user !== who(a)) throw bad('the chat context belongs to another instance', 'forbidden');
+    x.seen = now();
+    return x;
+  }
+  wsRoute('POST', '\\/chat\\/join', async (req, res, m) => {
+    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sync/read'), w = access(a, m[1]), c = chatOf(w.id);
+    const nick = String(b.nick || '').trim();
+    if (!NICK_RE.test(nick)) throw bad('a nickname is 1-24 characters, without [ ] : < > or control characters');
+    const t = now();
+    for (const [id, x] of c.ctxs) if (t - x.seen > 10 * CHAT_IDLE) c.ctxs.delete(id); // contexts abandoned without leaving
+    const ctx = issueCtx(who(a));
+    c.ctxs.set(ctx, { user: who(a), nick, joined: t, seen: t });
+    chatPost(w.id, c, { sys: 'join', nick, inst: who(a), ctx });
+    send(res, 201, { ctx, nick, inst: who(a), seq: c.seq });
+  });
+  wsRoute('POST', '\\/chat\\/leave', async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), c = chatOf(w.id);
+    const x = c.ctxs.get(String(b.ctx || ''));
+    if (x && x.user === who(a)) { c.ctxs.delete(String(b.ctx)); chatPost(w.id, c, { sys: 'leave', nick: x.nick, inst: x.user, ctx: String(b.ctx) }); }
+    send(res, 200, { ok: true });
+  });
+  wsRoute('GET', '\\/chat', async (req, res, m) => {
+    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), c = chatOf(w.id), q = query(req);
+    const after = Math.max(0, parseInt(q.get('after'), 10) || 0), ctx = q.get('ctx');
+    if (ctx) chatCtx(a, c, ctx);
+    const pick = () => ({ seq: c.seq, messages: c.msgs.filter(x => x.seq > after).slice(-(after ? CHAT_KEEP : 100)), online: online(c) });
+    if (c.seq > after || q.get('wait') !== '1') return send(res, 200, pick());
+    await new Promise(resolve => {
+      const done = () => { clearTimeout(timer); c.waiters.delete(done); resolve(); };
+      const timer = setTimeout(done, CHAT_WAIT);
+      c.waiters.add(done); req.on('close', done);
+    });
+    if (!res.writableEnded && !res.destroyed) send(res, 200, pick());
+  });
+  wsRoute('POST', '\\/chat\\/messages', async (req, res, m) => {
+    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sync/read'), w = access(a, m[1]), c = chatOf(w.id), x = chatCtx(a, c, b.ctx);
+    const text = String(b.text || ''), format = b.format === 'markdown' ? 'markdown' : 'text';
+    if (text.length > 20000) throw bad('a message is at most 20000 characters');
+    const list = Array.isArray(b.files) ? b.files : [];
+    if (list.length > 5) throw bad('at most 5 files per message');
+    if (!text.trim() && !list.length) throw bad('empty message');
+    const files = [];
+    for (const f of list) {
+      const name = String(f.name || '').trim(), ext = (/\.([A-Za-z0-9]+)$/.exec(name) || [])[1], kind = ext && CHAT_KINDS[ext.toLowerCase()];
+      if (!NAME_RE.test(name) || !kind) throw bad(`cannot embed ${name || 'a file without a name'}: text, markdown, sbml, skbd or an image (png, jpg, webp, gif)`);
+      const bytes = kind === 'image' ? Buffer.from(String(f.b64 || ''), 'base64') : Buffer.from(String(f.text || ''), 'utf8');
+      if (!bytes.length) throw bad(name + ' is empty');
+      if (bytes.length > 4 * 1024 * 1024) throw bad(name + ' is over 4 MiB');
+      if (kind === 'skbd') { try { JSON.parse(bytes.toString('utf8')); } catch (e) { throw bad(name + ' is not a JSON (skbd) document'); } }
+      if (kind === 'sbml') { try { X.parseXML(bytes.toString('utf8')); } catch (e) { throw bad(name + ' is not an XML (sbml) document: ' + e.message); } }
+      const id = rid('f'), e2 = ext.toLowerCase();
+      fs.mkdirSync(path.join(chatDir(w.id), 'files'), { recursive: true });
+      fs.writeFileSync(path.join(chatDir(w.id), 'files', `${id}.${e2}`), bytes);
+      files.push({ id, name, kind, ext: e2, size: bytes.length });
+    }
+    send(res, 201, chatPost(w.id, c, { nick: x.nick, inst: x.user, ctx: String(b.ctx), format, text, files }));
+  });
+  wsRoute('GET', '\\/chat\\/files\\/([a-z0-9]{1,40})\\.([a-z0-9]{1,8})', (req, res, m) => {
+    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), f = path.join(chatDir(w.id), 'files', `${m[2]}.${m[3]}`);
+    if (!CHAT_KINDS[m[3]] || !fs.existsSync(f)) throw bad('no such chat file', 'not-found');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    send(res, 200, fs.readFileSync(f), CHAT_MIME[m[3]] || CHAT_MIME[CHAT_KINDS[m[3]]]);
+  });
+
   /* ---------------- pages and static files ---------------- */
   const WEB = path.join(ROOT, 'wspc', 'web');
   const page = (req, res, code) => {
