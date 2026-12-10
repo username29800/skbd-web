@@ -449,6 +449,9 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 패드 `W.apps.pad({canvas})`: `/<코드>/?canvas=<id>` frame, 캔버스 목록은 `GET /api/canvases`. 캔버스 엔트리의 열기 방식 `pad`는 `POST .../entries/<eid>/pad`로 패드 사본을 만들어 엽니다.
   - 웹 브라우저 `W.apps.browser({url})`: sandbox frame(`allow-scripts allow-same-origin allow-forms allow-popups …`). 앞뒤 기록은 앱이 따로 관리합니다(다른 출처의 frame 주소는 읽을 수 없음). 시작 화면은 `link` 엔트리 목록이고, 링크의 열기 방식 `webview`로도 엽니다.
   - 채팅 `W.apps.chat()`: 아래 API를 쓰는 long polling 클라이언트. 파일은 인스턴스 헤더가 필요해서 fetch → Blob으로 보여 줍니다. 창·pane이 사라지거나 페이지를 떠나면 `leave`(keepalive)를 보냅니다.
+    - 인라인 렌더링: text는 `<pre>`(20만 자까지, 눌러서 펼침), markdown은 `W.markdown`, 이미지는 미리 보기와 크기를 보여 줍니다.
+    - sbml / skbd는 `SBExchange.decode`에 성공하면 `W.drawSboard`로 그립니다. 캔버스는 base의 세그먼트를 원본 소스로 합성하고(폭 640px에 맞춤), 세그먼트·스니펫은 raster를 그립니다. 실패하면 텍스트로 보여 줍니다.
+    - 패드에서 열기(`W.openSboardInPad`): 캔버스는 `POST /api/import {data, target: 'canvas'}`로 새 캔버스를 만들고(id가 겹치면 서버가 `_2`…를 붙임) `W.apps.pad({canvas})`로 엽니다. 세그먼트·스니펫은 `target: 'snippet'`(이름 = 파일 이름, 서버가 정리)으로 가져오고 패드를 엽니다.
 - **워크스페이스 채팅 API** (`/wspc/api/ws/<ws>/chat…`; 인스턴스 인덱스 멤버 + `sync/read`):
   - `POST /chat/join {nick}` → `{ctx, nick, inst, seq}`. 들어갈 때마다 컨텍스트 ID(`crypto.randomBytes(3)` 16진 6자리)를 새로 발급하고, 입장 시스템 메시지를 남깁니다.
   - 중복 방지: oldCtxId 버퍼 `<data>/wspc/chat-ctx.json` `{사용자: [[id, 발급시각], …]}`(사용자 = 인스턴스 코드 또는 `root`). 발급할 때 24시간 지난 항목을 지우고, 버퍼에 없는 ID가 나올 때까지 다시 뽑습니다. 버퍼는 워크스페이스를 가리지 않고 사용자별로 하나입니다.

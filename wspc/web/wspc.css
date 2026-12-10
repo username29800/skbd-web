@@ -252,6 +252,9 @@ table.grid tr:hover td { background: #f3f6fc; }
 .chat-body.md p, .chat-fbody .md p { margin: 3px 0; }
 .chat-file { margin-top: 4px; border: 1px solid #d8dce6; border-radius: 5px; padding: 3px 6px; background: rgba(255,255,255,.6); font-size: 12px; }
 .chat-fbody pre { margin: 3px 0 0; max-height: 180px; overflow: auto; font-size: 11px; white-space: pre-wrap; }
+.chat-fbody pre { cursor: zoom-in; }
+.chat-fbody pre.open { max-height: none; cursor: zoom-out; }
+.chat-cv { display: block; max-width: 100%; margin-top: 3px; border: 1px solid #ccd; background: #fff; cursor: pointer; }
 .chat-fbody img { max-width: 100%; max-height: 240px; display: block; margin-top: 3px; cursor: zoom-in; }
 .chat-comp { border-top: 1px solid #ccd; padding: 5px 6px; background: #eef0f5; }
 .chat-row { display: flex; gap: 4px; align-items: flex-end; }

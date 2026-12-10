@@ -100,6 +100,40 @@
   const KIND_ICON = { text: '📄', markdown: '📝', sbml: '⟨⟩', skbd: '{}', image: '🖼' };
   const fileB64 = file => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
   const b64of = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  /** an sboard document (.skbd / .sbml text) drawn on a canvas element: a whole canvas, or a segment / snippet raster.
+   *  Returns the decoded document plus a one-line description. Throws when the text is not an sboard document. */
+  async function drawSboard(cv, text, maxW) {
+    const d = SBExchange.decode(text), g = cv.getContext('2d');
+    if (d.kind === 'canvas') {
+      const c = d.canvas, s = Math.min(1, (maxW || 900) / c.base.size.w);
+      cv.width = Math.max(1, Math.round(c.base.size.w * s)); cv.height = Math.max(1, Math.round(c.base.size.h * s));
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.scale(s, s);
+      for (const id of c.base.order) {
+        const sg = c.base.segs[id], b64 = d.sources[sg.src]; if (!b64) continue;
+        g.drawImage(SBUI.canvasFromRaster(await SBUI.decodeBlob(SBCore.b64decode(b64))), sg.x, sg.y);
+      }
+      return { doc: d, info: `canvas ${c.id || ''} · ${c.base.size.w}×${c.base.size.h} · ${c.base.order.length} segments` };
+    }
+    const r = await SBUI.decodeBlob(SBCore.b64decode(d.raster)), s = Math.min(1, (maxW || 900) / r.w);
+    cv.width = Math.max(1, Math.round(r.w * s)); cv.height = Math.max(1, Math.round(r.h * s));
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.scale(s, s);
+    g.drawImage(SBUI.canvasFromRaster(r), 0, 0);
+    return { doc: d, info: `${d.kind} · ${r.w}×${r.h}` + (d.snippet && d.snippet.comment ? ` · ${d.snippet.comment}` : '') };
+  }
+  W.drawSboard = drawSboard;
+  /** opens an sboard document in the pad: a canvas is imported as a new canvas, a segment / snippet into the snippet store */
+  async function openInPad(text, name) {
+    const d = SBExchange.decode(text);
+    if (d.kind === 'canvas') {
+      const r = await W.api('POST', '/api/import', { data: text, target: 'canvas' });
+      W.toast(`새 캔버스 ${r.id}로 가져왔습니다 (${r.segments} segments)`);
+      return W.apps.pad({ canvas: r.id });
+    }
+    const r = await W.api('POST', '/api/import', { data: text, target: 'snippet', name: String(name || '').replace(/\.[^.]+$/, '') || undefined }); // the server makes the name safe and unique
+    W.toast(`스니펫 "${r.name}"으로 가져왔습니다 — 패드의 스니펫 목록에서 붙여 넣으세요`, 5000);
+    return W.apps.pad();
+  }
+  W.openSboardInPad = openInPad;
   /** the identifier shown with every message */
   W.chatId = m => `[${m.nick}-${m.inst}:${m.ctx}]`;
 
@@ -221,13 +255,32 @@
       B('⇩', async () => { const a = $('a'); a.href = URL.createObjectURL(await get()); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'download');
       if (f.kind !== 'image') B('✎', async () => W.apps.editor({ scratch: true, text: await (await get()).text(), ext: f.ext }), 'open in the text editor');
       box.append(head, body);
+      const raw = t => { const pre = $('pre', 'mono'); pre.textContent = t.length > 200000 ? t.slice(0, 200000) + '\n… (⇩ 로 전체 파일)' : t; pre.title = '눌러서 펼치기 / 접기'; pre.onclick = () => pre.classList.toggle('open'); return pre; };
       (async () => {
         try {
           const b = await get();
-          if (f.kind === 'image') { const img = $('img'); img.src = URL.createObjectURL(b); img.alt = f.name; img.onclick = () => window.open(img.src, '_blank'); body.append(img); return; }
+          if (f.kind === 'image') { // preview
+            const img = $('img'); img.src = URL.createObjectURL(b); img.alt = f.name; img.title = '눌러서 원본 크기로';
+            img.onload = () => head.querySelector('.muted').textContent += ` · ${img.naturalWidth}×${img.naturalHeight}`;
+            img.onclick = () => window.open(img.src, '_blank'); body.append(img); return;
+          }
           const t = await b.text();
-          if (f.kind === 'markdown') body.innerHTML = `<div class="md">${W.markdown(t)}</div>`;
-          else body.innerHTML = `<pre class="mono">${esc(t.length > 4000 ? t.slice(0, 4000) + '\n…' : t)}</pre>`;
+          if (f.kind === 'markdown') { body.innerHTML = `<div class="md">${W.markdown(t)}</div>`; return; } // rendered
+          if (f.kind === 'text') { body.append(raw(t)); return; } // as it is
+          // sbml / skbd: an sboard canvas (or segment / snippet) is drawn, and can be opened in the pad; other documents show as text
+          const cv = $('canvas', 'chat-cv'), info = $('div', 'muted');
+          let r;
+          try { r = await drawSboard(cv, t, 640); } catch (e) { body.append(raw(t)); return; }
+          info.textContent = r.info;
+          cv.title = '패드에서 열기'; cv.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
+          const open = $('button', 'btn small', r.doc.kind === 'canvas' ? '🖊 패드에서 열기' : '🖊 스니펫으로 가져와 패드 열기');
+          open.title = r.doc.kind === 'canvas' ? 'import as a new canvas and open it in the sboard pad' : 'import into the snippet store and open the sboard pad';
+          open.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
+          const src = $('button', 'btn small', '⟨⟩ 원문'); let shown = null;
+          src.onclick = () => { if (shown) { shown.remove(); shown = null; } else body.append(shown = raw(t)); };
+          const row = $('div'); row.style.cssText = 'display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:3px';
+          row.append(info, open, src);
+          body.append(cv, row);
         } catch (e) { body.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
       })();
       return box;
