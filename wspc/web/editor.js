@@ -139,7 +139,7 @@
       const w = this.wordBefore();
       if (w.length < 2) return this.closeAc();
       const words = new Map();
-      for (const k of keywordsFor(this.o.ext)) words.set(k, 'keyword');
+      for (const k of (this.o.lang ? this.o.lang.words : keywordsFor(this.o.ext))) words.set(k, 'keyword'); // the rule file's keywords
       for (const m of this.getText().matchAll(/[\p{L}_$][\p{L}\p{N}_$-]{2,}/gu)) if (!words.has(m[0])) words.set(m[0], 'symbol');
       for (const s of (this.o.snippets ? this.o.snippets() : [])) words.set(s.name, 'snippet');
       const lw = w.toLowerCase();
@@ -197,16 +197,20 @@
     addVariant(b) { this.storeActive(b); b.variants.push(b.variants[b.active].slice()); b.names.push('variant ' + (b.variants.length - 1)); this.switchVariant(b, b.variants.length - 1); }
     dropBranch(b) { this.branches = this.branches.filter(x => x !== b); this.changed(); }
     /* ---------- rendering ---------- */
+    setLang(lang) { this.o.lang = lang; this.render(); }
     changed() { this.render(); if (this.o.onChange) this.o.onChange(); }
     render() {
       const g = this.ghost && this.cursors.length === 1 ? this.primary : null, gl = g ? this.ghost.text.split('\n') : null;
-      let html = '';
+      let html = '', st = null;
+      const lang = this.o.lang, HL = W.Syntax && W.Syntax.highlight, curL = this.primary.l;
       for (let i = 0; i < this.lines.length; i++) {
         const s = this.lines[i];
+        let hl = null;
+        if (lang && HL) { hl = HL(lang, s, st); st = hl.state; } // syntax highlighting: the open multi-line span carries on
         if (g && g.l === i) {
           html += `<div class="ln">${esc(s.slice(0, g.c))}<span class="ghost">${esc(gl[0])}</span>${gl.length > 1 ? '' : esc(s.slice(g.c))}</div>`;
           for (let j = 1; j < gl.length; j++) html += `<div class="ghostline">${esc(gl[j])}${j === gl.length - 1 ? '<span style="font-style:normal;color:#111">' + esc(s.slice(g.c)) + '</span>' : ''}</div>`;
-        } else html += `<div class="ln">${esc(s) || ' '}</div>`;
+        } else html += `<div class="ln${i === curL ? ' cur' : ''}">${(hl ? hl.html : esc(s)) || ' '}</div>`;
       }
       this.ln.innerHTML = html;
       const extra = gl ? gl.length - 1 : 0;
@@ -345,192 +349,408 @@
     return d;
   }
 
-  /* ================= entry / scratch editor window ================= */
+  /* ================= editor window: split panes holding documents, the workspace explorer and tools =================
+   * A pane holds one of: a document (an entry, or an unsaved scratch text), the workspace explorer, or a tool
+   * (calculator, OCR, word cloud, diagram, conversion, templates, clipboards, snippets, document preview).
+   * Panes split right or down and are resized by dragging the divider. The toolbar acts on the active pane's
+   * document (or the last document used). Preferences (theme, dark mode, side panel) live in the instance store.
+   */
   const TEXTUAL = ['text', 'markdown', 'xml', 'data'];
+  const FORKABLE = TEXTUAL.concat(['canvas', 'pdf', 'image']);
+  const EMBEDS = { explorer: '🗂 workspace explorer', calc: '∑ calculator & graph', ocr: '⌘ OCR', cloud: '☁ word cloud', diagram: '⬡ diagram & knowledge graph', convert: '⇄ data conversion', templates: '⟨⟩ markup templates', clipboard: '📋 clipboards', snippets: '✂ snippets', preview: '👁 document preview' };
+  async function ensureSyntax() { if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; } }
+
   W.apps.editor = async function (opts) {
     opts = opts || {};
-    const meta = opts.eid ? W.entry(opts.eid) : null;
-    const title = meta ? `${meta.name}.${meta.ext}` : 'scratch';
-    const win = WM.open({ title: (meta ? '' : '✎ ') + title, icon: meta ? iconOf(meta.type) : '✎', width: 860, height: 560 });
-    const state = { base: null, meta, ed: null };
-    const box = $('div', 'vfill'); win.body.append(box);
-    const tb = $('div', 'toolbar'), main = $('div', 'grow'), status = $('div', 'statusbar');
-    box.append(tb, main, status);
-    const B = (label, fn, title) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = fn; tb.append(b); return b; };
-    const sep = () => tb.append($('span', 'sep'));
+    await ensureSyntax();
+    const prefs = Object.assign({ theme: 'paper', dark: false, side: false }, await W.load('editor', {}));
+    const savePrefs = () => W.save('editor', prefs);
+    const win = WM.open({ title: 'text editor', icon: '✎', width: 980, height: 600 });
+    const root = $('div', 'vfill edwin'); win.body.append(root);
+    const tb = $('div', 'toolbar'), area = $('div', 'grow edarea'), status = $('div', 'statusbar');
+    root.append(tb, area, status);
+    let layout = null, active = null, lastDoc = null;
+    const docs = () => leaves(layout).filter(l => l.content && l.content.kind === 'doc').map(l => l.content);
 
-    async function load(version) {
-      if (!meta) return { body: opts.text || '', stamp: 0, version: 0 };
-      const r = await W.wsApi('GET', `/entries/${meta.id}${version != null ? '?version=' + version : ''}`);
-      state.meta = r.meta;
-      return { body: r.body, stamp: r.meta.stamp, version: r.version, head: r.meta.head, latest: r.meta.latest };
+    /* ---------- theme ---------- */
+    function applyTheme() {
+      const v = W.Syntax.themeVars(prefs.theme, prefs.dark);
+      for (const k in v) root.style.setProperty(k, v[k]);
+      root.classList.toggle('dark', !!prefs.dark);
     }
-    const dirty = () => state.ed && state.base && state.ed.getText() !== state.base.body;
-    const setStatus = () => {
-      const m = state.meta, ed = state.ed, p = ed && ed.primary;
-      status.innerHTML = [ed ? `Ln ${p.l + 1}, Col ${p.c + 1}` : '', ed ? `${ed.cursors.length} cursor${ed.cursors.length > 1 ? 's' : ''}` : '',
-        ed ? (p.dir > 0 ? '→ forward' : '← reverse') + (p.ow ? ' · overwrite' : ' · insert') : '', ed && ed.ghost ? 'snippet overlay ' + (ed.ghost.ow ? '(overwrite)' : '(insert)') : '',
-        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : 'not saved (scratch)', dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
-    };
-    async function commit() {
-      if (!meta) return saveScratchAs();
-      if (!dirty()) return W.toast('바뀐 내용이 없습니다');
-      const msg = await W.ask('커밋', '커밋 메시지 (선택)', '');
-      if (msg === null) return;
-      try { const r = await W.commit(meta.id, state.base, state.ed.getText(), msg); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del})`); await reload(); }
+    applyTheme();
+
+    /* ---------- layout tree ---------- */
+    function newLeaf() {
+      const l = { kind: 'leaf', el: $('div', 'edpane'), head: $('div', 'edpane-head'), body: $('div', 'edpane-body'), content: null };
+      l.el.append(l.head, l.body);
+      l.el.addEventListener('pointerdown', () => activate(l), true);
+      return l;
+    }
+    function leaves(n) { return !n ? [] : n.kind === 'leaf' ? [n] : leaves(n.a).concat(leaves(n.b)); }
+    function parentOf(n, x) { if (!n || n.kind === 'leaf') return null; if (n.a === x || n.b === x) return n; return parentOf(n.a, x) || parentOf(n.b, x); }
+    function split(l, dir) {
+      const nl = newLeaf(), p = parentOf(layout, l), s = { kind: 'split', dir, a: l, b: nl, ratio: 0.5 };
+      if (!p) layout = s; else if (p.a === l) p.a = s; else p.b = s;
+      render(); return nl;
+    }
+    function closeLeaf(l) {
+      const c = l.content;
+      if (c && c.kind === 'doc' && c.dirty() && !confirm(`"${c.title()}"에 커밋하지 않은 변경이 있습니다. 닫을까요?`)) return;
+      if (c && c.destroy) c.destroy();
+      const p = parentOf(layout, l);
+      if (!p) { l.content = null; l.body.innerHTML = ''; setHead(l); return newDoc(l, { scratch: true }); }
+      const other = p.a === l ? p.b : p.a, gp = parentOf(layout, p);
+      if (!gp) layout = other; else if (gp.a === p) gp.a = other; else gp.b = other;
+      if (active === l) active = leaves(layout)[0];
+      if (lastDoc && lastDoc.leaf === l) lastDoc = docs()[0] || null;
+      render();
+    }
+    function build(n) {
+      if (n.kind === 'leaf') { const cell = $('div', 'edcell'); cell.append(n.el); return cell; }
+      const box = $('div', 'edsplit ' + n.dir), a = build(n.a), b = build(n.b), dv = $('div', 'eddiv');
+      a.style.flex = `${n.ratio} 1 0`; b.style.flex = `${1 - n.ratio} 1 0`;
+      dv.addEventListener('pointerdown', e => {
+        const r = box.getBoundingClientRect(); try { dv.setPointerCapture(e.pointerId); } catch (err) { /* gone */ } e.preventDefault();
+        const mv = ev => { n.ratio = Math.max(0.12, Math.min(0.88, n.dir === 'h' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height)); a.style.flex = `${n.ratio} 1 0`; b.style.flex = `${1 - n.ratio} 1 0`; };
+        const up = () => { dv.removeEventListener('pointermove', mv); dv.removeEventListener('pointerup', up); for (const d of docs()) if (d.ed) d.ed.render(); };
+        dv.addEventListener('pointermove', mv); dv.addEventListener('pointerup', up);
+      });
+      box.append(a, dv, b);
+      const cell = $('div', 'edcell'); cell.style.flex = '1'; cell.append(box); return cell;
+    }
+    function render() {
+      area.innerHTML = ''; const top = build(layout); top.style.flex = '1'; area.append(top);
+      for (const l of leaves(layout)) { l.el.classList.toggle('act', l === active); setHead(l); }
+      for (const d of docs()) if (d.ed) d.ed.render();
+      updateUI();
+    }
+    function activate(l) {
+      if (active === l) return;
+      active = l; if (l.content && l.content.kind === 'doc') lastDoc = l.content;
+      for (const x of leaves(layout)) x.el.classList.toggle('act', x === active);
+      updateUI();
+    }
+    function setHead(l) {
+      const c = l.content;
+      const label = !c ? '' : c.kind === 'doc' ? `${c.icon()} ${esc(c.title())}${c.dirty() ? ' ●' : ''} <span class="muted">${esc(c.langName())}</span>` : esc(EMBEDS[c.name] || c.name);
+      l.head.innerHTML = `<span class="t">${label}</span>`;
+      const x = $('button', '', '✕'); x.title = 'close this pane'; x.onclick = e => { e.stopPropagation(); closeLeaf(l); }; l.head.append(x);
+    }
+    /** where a document opens: the given / active pane when it holds nothing unsaved, else a new pane to its right */
+    function target(l) {
+      l = l || active;
+      const c = l.content;
+      if (!c || (c.kind === 'doc' && !c.dirty() && !(c.isScratch && c.ed && c.ed.getText()))) return l;
+      if (c.kind !== 'doc') { const d = lastDoc && leaves(layout).includes(lastDoc.leaf) ? lastDoc.leaf : null; if (d && !d.content.dirty()) return d; }
+      return split(l, 'h');
+    }
+    async function place(o, l) {
+      const open = o.eid && docs().find(d => d.meta && d.meta.id === o.eid); // already open: go there
+      if (open) { activate(open.leaf); if (open.ed) open.ed.focus(); return; }
+      const t = target(l); if (t.content && t.content.destroy) t.content.destroy(); await newDoc(t, o); activate(t);
+    }
+    function embed(name, l) {
+      const t = l || split(active, 'h');
+      if (t.content && t.content.destroy) t.content.destroy();
+      t.body.innerHTML = '';
+      const c = { kind: 'embed', name, destroy: null };
+      t.content = c;
+      if (name === 'explorer') W.apps.explorer({ embed: t.body, onOpen: eid => place({ eid }, lastDoc && leaves(layout).includes(lastDoc.leaf) ? lastDoc.leaf : t) });
+      else if (name === 'preview') c.destroy = previewInto(t.body, lastDoc);
+      else W.apps[name]({ embed: t.body });
+      setHead(t); activate(t); updateUI();
+    }
+    function previewInto(host, d) {
+      if (!d || !d.ed) { host.innerHTML = '<div class="pad muted">미리 볼 문서가 없습니다 (마크다운·HTML 문서를 먼저 여세요)</div>'; return null; }
+      let last = null;
+      const upd = () => {
+        const t = d.ed.getText(); if (t === last) return; last = t;
+        const ext = d.ext();
+        if (ext === 'md' || ext === 'markdown') host.innerHTML = `<div class="pad">${markdown(t)}</div>`;
+        else if (/^(html?|svg)$/.test(ext)) { host.innerHTML = ''; const f = $('iframe'); f.sandbox = ''; f.style.cssText = 'border:0;width:100%;height:100%;background:#fff'; f.srcdoc = t; host.append(f); }
+        else host.innerHTML = `<pre class="pad mono" style="white-space:pre-wrap">${esc(t)}</pre>`;
+      };
+      upd(); const iv = setInterval(() => { if (!document.body.contains(host)) clearInterval(iv); else upd(); }, 1000);
+      return () => clearInterval(iv);
+    }
+
+    /* ---------- documents ---------- */
+    async function newDoc(l, o) {
+      l.body.innerHTML = '';
+      const d = { kind: 'doc', leaf: l, meta: o.eid ? W.entry(o.eid) : null, isScratch: !o.eid, base: null, ed: null, lang: null, side: null, snips: [], view: null };
+      l.content = d;
+      d.title = () => d.meta ? `${d.meta.name}.${d.meta.ext}` : (d.scratchName || 'untitled');
+      d.ext = () => d.meta ? d.meta.ext : (d.scratchExt || 'txt');
+      d.icon = () => d.meta ? iconOf(d.meta.type) : '✎';
+      d.dirty = () => !!(d.ed && d.base && d.ed.getText() !== d.base.body && !d.ed.readOnly);
+      d.langName = () => d.ed ? (d.lang ? d.lang.name : 'plain text') : (d.meta ? d.meta.type : '');
+      d.load = async version => {
+        if (!d.meta) return { body: o.text || '', stamp: 0, version: 0 };
+        const r = await W.wsApi('GET', `/entries/${d.meta.id}${version != null ? '?version=' + version : ''}`);
+        d.meta = r.meta;
+        return { body: r.body, stamp: r.meta.stamp, version: r.version, head: r.meta.head, latest: r.meta.latest };
+      };
+      d.reload = async version => {
+        d.base = await d.load(version);
+        if (d.ed) { d.ed.setText(d.base.body, true); d.ed.readOnly = version != null && version !== d.base.head; }
+        else if (d.view) await d.view();
+        setHead(l); updateUI();
+      };
+      d.setLang = lang => { d.lang = lang; if (d.ed) d.ed.setLang(lang); setHead(l); updateUI(); };
+      d.base = await d.load();
+      if (o.ext) d.scratchExt = o.ext;
+      const type = d.meta ? d.meta.type : 'text';
+      if (!d.meta || TEXTUAL.includes(type)) {
+        const box = $('div', 'hsplit'), host = $('div'); host.style.cssText = 'flex:1;min-width:0;position:relative';
+        d.side = $('div', 'side'); d.side.style.display = prefs.side ? '' : 'none';
+        box.append(host, d.side); l.body.append(box);
+        d.lang = W.Syntax.forExt(d.ext());
+        d.ed = new TextEditor(host, d.base.body, { ext: d.ext(), lang: d.lang, snippets: () => d.snips, onChange: () => { setHead(l); updateUI(); renderSide(d); }, onCursor: () => { if (active === l || lastDoc === d) updateStatus(); }, onSave: () => commit(d) });
+        d.ed.ime.addEventListener('focus', () => { activate(l); lastDoc = d; });
+        W.editors.add(d.ed);
+        d.destroy = () => W.editors.delete(d.ed);
+        Promise.all([W.wsApi('GET', '/snippets').catch(() => []), W.wsApi('GET', '/snippets?store=' + (W.INST || 'root')).catch(() => [])]).then(([a, b]) => { d.snips = a.concat(b).filter(s => s.type === 'text'); renderSide(d); });
+        renderSide(d);
+        setTimeout(() => d.ed.focus(), 0);
+      } else await viewer(d, type);
+      lastDoc = d; setHead(l); updateUI();
+      return d;
+    }
+    function renderSide(d) {
+      const side = d.side, ed = d.ed; if (!side || !ed) return;
+      side.innerHTML = '';
+      side.append($('h4', '', 'branches (in-place diff)'));
+      if (!ed.branches.length) side.append($('div', 'item muted', '선택한 줄에서 Ctrl+B'));
+      for (const b of ed.branches) {
+        const box = $('div', 'pad'); box.style.borderBottom = '1px dotted rgba(128,128,128,.4)';
+        box.append($('div', '', `<b>lines ${b.start + 1}–${b.end + 1}</b>`));
+        b.variants.forEach((_, k) => { const x = $('button', 'btn', esc(b.names[k])); if (k === b.active) x.style.outline = '2px solid #4b7bd8'; x.onclick = () => ed.switchVariant(b, k); box.append(x, ' '); });
+        const add = $('button', 'btn', '+'); add.onclick = () => ed.addVariant(b);
+        const keep = $('button', 'btn', 'keep ✓'); keep.onclick = () => ed.dropBranch(b);
+        box.append(add, ' ', keep); side.append(box);
+      }
+      side.append($('h4', '', 'clipboards (Ctrl+Shift+N)'));
+      W.clip.forEach((c, i) => { const it = $('div', 'item mono', `<b>${(i + 1) % 10}</b> ${esc(c.slice(0, 60))}`); it.onclick = () => { ed.apply((k, s, o) => s ? { from: s[0], to: s[1], ins: c, caret: c.length } : { from: o, to: o, ins: c, caret: c.length }, 'edit'); ed.focus(); }; side.append(it); });
+      if (!W.clip.length) side.append($('div', 'item muted', '선택 후 Ctrl+Shift+C'));
+      side.append($('h4', '', 'text snippets'));
+      for (const s of d.snips) { const it = $('div', 'item', `✂ ${esc(s.name)} <span class="muted">${esc(s.store)}</span>`); it.onclick = () => ed.startGhost(s.text); side.append(it); }
+    }
+    const clipListener = x => { if (x === 'clip') for (const d of docs()) renderSide(d); };
+    W.listeners.push(clipListener);
+
+    async function commit(d) {
+      d = d || doc(); if (!d) return;
+      if (!d.meta) return fork(d);
+      if (!d.dirty()) return W.toast('바뀐 내용이 없습니다');
+      const msg = await W.ask('커밋', '커밋 메시지 (선택)', ''); if (msg === null) return;
+      try { const r = await W.commit(d.meta.id, d.base, d.ed.getText(), msg); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del})`); await d.reload(); }
       catch (e) { W.toast('커밋 실패: ' + e.message, 5000); }
     }
-    async function saveScratchAs() {
-      const v = await W.form('엔트리로 저장', [{ name: 'name', label: '이름', value: 'untitled' }, { name: 'ext', label: '확장자', value: 'txt' }, { name: 'folder', label: '폴더', type: 'select', options: W.listing.folders.map(f => ({ value: f.id, label: folderPath(f.id) })) }], '저장');
+    async function headStep(d, step) {
+      if (!d || !d.meta) return W.toast('엔트리 문서가 아닙니다');
+      const m = d.meta, to = m.head + step;
+      if (to < 0 || to > m.latest) return W.toast(step < 0 ? '더 되돌릴 커밋이 없습니다' : '다시 실행할 커밋이 없습니다');
+      if (d.dirty() && !confirm('커밋하지 않은 변경을 버리고 이동할까요?')) return;
+      try { await W.moveHead(m.id, m.stamp, to); await d.reload(); W.toast(`head → version ${to}`); } catch (e) { W.toast(e.message, 5000); }
+    }
+    /**
+     * Fork: save the document as another entry (its current text, uncommitted changes included) and keep working
+     * on that entry in this pane. A scratch document forks into its first entry ("save as").
+     */
+    async function fork(d) {
+      d = d || doc(); if (!d) return;
+      const type = d.meta ? d.meta.type : null;
+      if (type && !FORKABLE.includes(type)) return W.toast(`${type} 엔트리는 포크할 수 없습니다`);
+      const here = d.meta ? d.meta.folder : (W.listing.folders.find(f => f.inScope !== false) || { id: 'root' }).id;
+      const v = await W.form(d.meta ? `포크: ${d.title()}` : '엔트리로 저장', [
+        { name: 'name', label: '새 이름', value: d.meta ? `${d.meta.name}-fork` : (d.scratchName || 'untitled') },
+        ...(d.meta ? [] : [{ name: 'ext', label: '확장자', value: d.ext() }]),
+        { name: 'folder', label: '폴더', type: 'select', options: W.listing.folders.filter(f => f.inScope !== false).map(f => ({ value: f.id, label: folderPath(f.id) || '/' })), value: here },
+      ], d.meta ? '포크하고 이어서 작업' : '저장');
       if (!v) return;
-      try { const type = v.ext === 'md' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(v.ext) ? 'xml' : 'text'; const m = await W.wsApi('POST', '/entries', { folder: v.folder, type, name: v.name, ext: v.ext, body: state.ed.getText() }); await W.refresh(); WM.close(win); W.apps.editor({ eid: m.id }); }
-      catch (e) { W.toast(e.message, 5000); }
+      const ext = d.meta ? d.meta.ext : String(v.ext || 'txt').toLowerCase();
+      const t = type || (ext === 'md' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text');
+      const body = { folder: v.folder, type: t, name: v.name, ext };
+      if (t === 'pdf' || t === 'image') body.b64 = d.base.body; else body.body = d.ed ? d.ed.getText() : d.base.body;
+      try {
+        const m = await W.wsApi('POST', '/entries', body); await W.refresh();
+        const wasDirty = d.dirty();
+        if (d.destroy) d.destroy();
+        await newDoc(d.leaf, { eid: m.id }); activate(d.leaf);
+        W.toast(`${d.meta ? '포크했습니다' : '저장했습니다'}: ${m.name}.${m.ext}${wasDirty ? ' (커밋하지 않았던 변경도 담겼습니다)' : ''} — 이제 이 엔트리에서 작업합니다`);
+      } catch (e) { W.toast(e.message, 5000); }
     }
-    async function reload(version) {
-      state.base = await load(version);
-      if (state.ed) { state.ed.setText(state.base.body, true); state.ed.readOnly = version != null && version !== state.base.head; }
-      setStatus();
-    }
-    const snippetList = () => state.snips || [];
-    W.wsApi('GET', '/snippets').then(a => Promise.all([a, W.wsApi('GET', '/snippets?store=' + (W.INST || 'root')).catch(() => [])])).then(([a, b]) => { state.snips = a.concat(b).filter(s => s.type === 'text'); renderSide(); }).catch(() => {});
-
-    state.base = await load();
-    const type = meta ? meta.type : 'text';
-    if (!meta || TEXTUAL.includes(type)) {
-      // text editor + side panel
-      const split = $('div', 'hsplit'); main.append(split);
-      const edHost = $('div'); edHost.style.cssText = 'flex:1;min-width:0;position:relative';
-      const side = $('div', 'side'); split.append(edHost, side);
-      const ed = state.ed = new TextEditor(edHost, state.base.body, { ext: meta ? meta.ext : 'txt', snippets: snippetList, onChange: () => { setStatus(); renderSide(); }, onCursor: setStatus, onSave: commit });
-      W.editors.add(ed); win.onClose = () => { W.editors.delete(ed); if (dirty() && !confirm('커밋하지 않은 변경이 있습니다. 닫을까요?')) return false; };
-      setTimeout(() => ed.focus(), 0);
-      B(meta ? '⬆ Commit' : '💾 Save as entry', commit, 'Ctrl+S');
-      if (meta) {
-        B('⟳ Reload', () => reload()); B('🕘 History', () => W.apps.history(meta.id, reloadFromHistory));
-        B('◀ undo', () => headStep(-1), 'undo the last commit (moves the head)'); B('▶ redo', () => headStep(1), 'redo a commit');
-        B('⇩ diff', () => location.assign(`/wspc/api/ws/${W.ws}/entries/${meta.id}/diff`), 'share the last change as an .sbml diff');
-      }
-      sep();
-      B('⎇ Branch', () => ed.branch(), 'Ctrl+B: branch the selected lines in place');
-      B('✂ Snippet…', async () => { const s = snippetList(); if (!s.length) return W.toast('텍스트 스니펫이 없습니다 (Snippets 앱에서 만들 수 있습니다)'); WM.menu(innerWidth / 2 - 100, innerHeight / 3, s.map(x => ({ label: x.name, fn: () => ed.startGhost(x.text) })), 'snippet overlay'); });
-      B('⟨⟩ Template', () => W.apps.templates({ editor: ed }), 'Ctrl+Shift+M');
-      B('⇄ Convert', () => W.apps.convert({ text: ed.selectedText() || ed.getText() }));
-      B('☁', () => W.apps.cloud({ text: ed.getText() }), 'word cloud of this text');
-      B('⬡', () => W.apps.diagram({ text: ed.getText() }), 'diagram / knowledge graph of this text');
-      if (meta && (meta.ext === 'md' || meta.ext === 'html' || meta.ext === 'htm')) B('👁 Preview', () => preview(meta.ext));
-      sep();
-      B('?', () => help());
-      function renderSide() {
-        side.innerHTML = '';
-        side.append($('h4', '', 'branches (in-place diff)'));
-        if (!ed.branches.length) side.append($('div', 'item muted', '선택한 줄에서 Ctrl+B'));
-        for (const b of ed.branches) {
-          const d = $('div', 'pad'); d.style.borderBottom = '1px dotted #ddd';
-          d.append($('div', '', `<b>lines ${b.start + 1}–${b.end + 1}</b>`));
-          b.variants.forEach((_, k) => { const x = $('button', 'btn', esc(b.names[k])); if (k === b.active) x.style.background = '#cfe0ff'; x.onclick = () => ed.switchVariant(b, k); d.append(x, ' '); });
-          const add = $('button', 'btn', '+'); add.title = 'new variant from this one'; add.onclick = () => ed.addVariant(b);
-          const drop = $('button', 'btn', 'keep ✓'); drop.title = 'keep the active variant, end the branch'; drop.onclick = () => ed.dropBranch(b);
-          d.append(add, ' ', drop); side.append(d);
-        }
-        side.append($('h4', '', 'clipboards (Ctrl+Shift+N)'));
-        W.clip.forEach((c, i) => { const it = $('div', 'item mono', `<b>${(i + 1) % 10}</b> ${esc(c.slice(0, 60))}`); it.onclick = () => { ed.apply((k, s, o) => s ? { from: s[0], to: s[1], ins: c, caret: c.length } : { from: o, to: o, ins: c, caret: c.length }, 'edit'); ed.focus(); }; side.append(it); });
-        if (!W.clip.length) side.append($('div', 'item muted', '선택 후 Ctrl+Shift+C'));
-        side.append($('h4', '', 'text snippets'));
-        for (const s of snippetList()) { const it = $('div', 'item', `✂ ${esc(s.name)} <span class="muted">${esc(s.store)}</span>`); it.onclick = () => ed.startGhost(s.text); side.append(it); }
-      }
-      W.listeners.push(x => { if (x === 'clip') renderSide(); });
-      renderSide();
-    } else await viewer(type);
-    setStatus();
-
-    async function reloadFromHistory(v) { await reload(v); }
-    async function headStep(d) {
-      const m = state.meta, to = m.head + d;
-      if (to < 0 || to > m.latest) return W.toast(d < 0 ? '더 되돌릴 커밋이 없습니다' : '다시 실행할 커밋이 없습니다');
-      if (dirty() && !confirm('커밋하지 않은 변경을 버리고 이동할까요?')) return;
-      try { await W.moveHead(m.id, m.stamp, to); await reload(); W.toast(`head → version ${to}`); } catch (e) { W.toast(e.message, 5000); }
-    }
-    function preview(ext) {
-      const pw = WM.open({ title: `preview · ${title}`, icon: '👁', width: 620, height: 520 });
-      const upd = () => {
-        const t = state.ed.getText();
-        if (ext === 'md') pw.body.innerHTML = `<div class="pad">${markdown(t)}</div>`;
-        else { pw.body.innerHTML = ''; const f = $('iframe'); f.sandbox = ''; f.style.cssText = 'border:0;width:100%;height:100%'; f.srcdoc = t; pw.body.append(f); }
+    function openDialog() {
+      const ow = WM.open({ title: '엔트리 열기', icon: '📂', width: 520, height: 460 });
+      ow.body.innerHTML = `<div class="vfill"><div class="toolbar"><input data-f placeholder="이름·경로 검색" style="flex:1"></div><div class="grow" data-l></div></div>`;
+      const f = ow.body.querySelector('[data-f]'), list = ow.body.querySelector('[data-l]');
+      const rows = () => W.listing.entries.map(e => ({ e, path: `${folderPath(e.folder)}/${e.name}.${e.ext}` })).sort((a, b) => a.path.localeCompare(b.path));
+      const draw = () => {
+        const q = f.value.trim().toLowerCase(), r = rows().filter(x => !q || x.path.toLowerCase().includes(q));
+        list.innerHTML = `<table class="grid">${r.map(x => `<tr data-id="${x.e.id}"><td>${iconOf(x.e.type)}</td><td>${esc(x.path)}</td><td class="muted">${x.e.type} · v${x.e.head}</td></tr>`).join('')}</table>` + (r.length ? '' : '<div class="pad muted">없습니다</div>');
       };
-      upd(); const iv = setInterval(() => { if (!document.body.contains(pw.el)) clearInterval(iv); else upd(); }, 1500);
+      const pick = id => { WM.close(ow); place({ eid: id }); };
+      list.ondblclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) pick(tr.dataset.id); };
+      list.onclick = e => { list.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); const tr = e.target.closest('tr[data-id]'); if (tr) tr.classList.add('sel'); };
+      f.oninput = draw; f.onkeydown = e => { if (e.key === 'Enter') { const tr = list.querySelector('tr.sel') || list.querySelector('tr[data-id]'); if (tr) pick(tr.dataset.id); } };
+      draw(); setTimeout(() => f.focus(), 0);
+    }
+
+    /* ---------- toolbar and status ---------- */
+    const doc = () => (active && active.content && active.content.kind === 'doc') ? active.content : (lastDoc && leaves(layout).includes(lastDoc.leaf) ? lastDoc : null);
+    const btns = {};
+    const B = (key, label, fn, title) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = e => fn(e); tb.append(b); btns[key] = b; return b; };
+    const sep = () => tb.append($('span', 'sep'));
+    const menuAt = (e, items, title) => { const r = e.currentTarget.getBoundingClientRect(); WM.menu(r.left, r.bottom + 2, items, title); };
+    B('new', '📄 새로 만들기', () => place({ scratch: true }), 'new scratch document');
+    B('open', '📂 열기…', openDialog, 'open an entry');
+    B('fork', '⑂ 포크…', () => fork(), 'save as another entry and keep working on it');
+    B('commit', '⬆ 커밋', () => commit(), 'Ctrl+S');
+    B('reload', '⟳', () => { const d = doc(); if (d && d.meta) d.reload(); }, 'reload');
+    B('history', '🕘', () => { const d = doc(); if (d && d.meta) W.apps.history(d.meta.id, v => d.reload(v)); }, 'history');
+    B('undo', '◀', () => headStep(doc(), -1), 'undo a commit'); B('redo', '▶', () => headStep(doc(), 1), 'redo a commit');
+    B('diff', '⇩ diff', () => { const d = doc(); if (d && d.meta) location.assign(`/wspc/api/ws/${W.ws}/entries/${d.meta.id}/diff`); }, 'the last change as an .sbml diff');
+    sep();
+    B('split', '◫ 분할 ▾', e => menuAt(e, [{ label: '⇥ 오른쪽으로 나누기', fn: () => { const n = split(active, 'h'); newDoc(n, { scratch: true }).then(() => activate(n)); } }, { label: '⤓ 아래로 나누기', fn: () => { const n = split(active, 'v'); newDoc(n, { scratch: true }).then(() => activate(n)); } }], 'split'));
+    B('embed', '⚒ 넣기 ▾', e => menuAt(e, Object.keys(EMBEDS).map(k => ({ label: EMBEDS[k], fn: () => embed(k) })), '새 pane에 넣기'), 'embed the explorer or a tool in a new pane');
+    sep();
+    B('lang', '문법 ▾', e => { const d = doc(); if (!d || !d.ed) return W.toast('텍스트 문서가 아닙니다'); menuAt(e, [{ label: (d.lang ? '○' : '●') + ' plain text', fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? ' (my rules)' : ''}`, fn: () => d.setLang(l) })), ['-', { label: '⚙ 문법 규칙 파일…', fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), '문법 강조'); });
+    B('theme', '🎨 테마 ▾', e => menuAt(e, Object.keys(W.Syntax.THEMES).map(k => ({ label: `${prefs.theme === k ? '●' : '○'} ${W.Syntax.THEMES[k].label}`, fn: () => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); } })), '색 테마'));
+    B('dark', '◐', () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); }, 'dark / light mode');
+    B('side', '≡', () => { prefs.side = !prefs.side; savePrefs(); for (const d of docs()) if (d.side) d.side.style.display = prefs.side ? '' : 'none'; updateUI(); }, 'side panel: branches, clipboards, snippets');
+    sep();
+    B('branch', '⎇', () => { const d = doc(); if (d && d.ed) d.ed.branch(); }, 'Ctrl+B: branch the selected lines in place');
+    B('snippet', '✂', e => { const d = doc(); if (!d || !d.ed) return; if (!d.snips.length) return W.toast('텍스트 스니펫이 없습니다'); menuAt(e, d.snips.map(x => ({ label: x.name, fn: () => d.ed.startGhost(x.text) })), 'snippet overlay'); }, 'snippet overlay');
+    B('tpl', '⟨⟩', () => { const d = doc(); if (d && d.ed) W.apps.templates({ editor: d.ed }); }, 'Ctrl+Shift+M: markup template');
+    B('help', '?', help);
+    function updateUI() {
+      const d = doc(), isEntry = !!(d && d.meta), text = !!(d && d.ed);
+      for (const k of ['reload', 'history', 'undo', 'redo', 'diff']) btns[k].disabled = !isEntry;
+      for (const k of ['branch', 'snippet', 'tpl', 'lang']) btns[k].disabled = !text;
+      btns.commit.disabled = !d || (!!d.meta && !text) ; btns.fork.disabled = !d;
+      btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? 'light mode' : 'dark mode';
+      btns.side.classList.toggle('on', !!prefs.side);
+      btns.lang.textContent = text ? `${d.lang ? d.lang.name : 'plain text'} ▾` : '문법 ▾';
+      WM.setTitle(win, d ? `✎ ${d.title()}${d.dirty() ? ' ●' : ''}` : 'text editor');
+      updateStatus();
+    }
+    function updateStatus() {
+      const d = doc(); if (!d) { status.textContent = ''; return; }
+      const ed = d.ed, p = ed && ed.primary, m = d.meta;
+      status.innerHTML = [ed ? `Ln ${p.l + 1}, Col ${p.c + 1}` : '', ed ? `${ed.cursors.length} cursor${ed.cursors.length > 1 ? 's' : ''}` : '',
+        ed ? (p.dir > 0 ? '→ forward' : '← reverse') + (p.ow ? ' · overwrite' : ' · insert') : '', ed && ed.ghost ? 'snippet overlay ' + (ed.ghost.ow ? '(overwrite)' : '(insert)') : '',
+        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : 'scratch (not saved)', W.Syntax.THEMES[prefs.theme].label + (prefs.dark ? ' dark' : ' light'), d.dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
     }
     function help() {
-      const h = WM.open({ title: 'editor keys', icon: '?', width: 520, height: 460 });
+      const h = WM.open({ title: 'editor keys', icon: '?', width: 560, height: 520 });
       h.body.innerHTML = `<div class="pad"><table class="grid">${[
+        ['📄 / 📂 / ⑂', '새 문서 / 엔트리 열기 / 다른 엔트리로 포크 (다른 이름으로 저장하고 그 엔트리에서 계속)'], ['◫ 분할 · ⚒ 넣기', 'pane 나누기 / 새 pane에 탐색기·도구 넣기 · pane 경계를 끌어 크기 조절'],
+        ['문법 ▾ · 🎨 · ◐', '문법 강조 규칙 / 색 테마 / 다크·라이트 모드'],
         ['Alt+click / Ctrl+Alt+↑↓', '커서 추가 (다중 커서)'], ['Ctrl+D', '다음 같은 단어에 커서 추가'], ['Esc', '커서 하나로'],
         ['Alt+R / Ctrl+Alt+R', '현재 커서 / 모든 커서 입력 방향 전환 (순방향 ↔ 역방향)'], ['Insert / Alt+Insert', '모든 커서 / 현재 커서 덮어쓰기 토글'],
-        ['Tab · Enter (목록)', '자동완성 선택 (키워드, 문서 안 심볼, 스니펫)'], ['Ctrl+Shift+C', '선택을 클립보드 1번에 (기존 것은 한 칸씩 뒤로)'],
-        ['Ctrl+Shift+1…0', '클립보드 n번 붙여넣기'], ['Ctrl+B', '선택한 줄을 제자리 분기 (변형 전환은 사이드 패널)'], ['Ctrl+Shift+M', '마크업 템플릿 변환'],
-        ['스니펫 오버레이', '아직 덮어쓰지 않은 부분만 회색으로 보임 · Tab 완성 · Ctrl+O 덮어쓰기/끼워넣기 · Esc 닫기'], ['Ctrl+Z / Ctrl+Y', '편집 되돌리기 (세션 안)'],
-        ['◀ undo / ▶ redo', '커밋 단위 되돌리기 / 다시 실행 (head 이동도 커밋)'], ['Ctrl+S', '커밋'],
+        ['Tab · Enter (목록)', '자동완성 선택 (규칙 파일의 키워드, 문서 안 심볼, 스니펫)'], ['Ctrl+Shift+C / Ctrl+Shift+1…0', '클립보드 저장 / n번 붙여넣기'],
+        ['Ctrl+B', '선택한 줄을 제자리 분기 (≡ 사이드 패널에서 변형 전환)'], ['Ctrl+Shift+M', '마크업 템플릿 변환'],
+        ['스니펫 오버레이', '아직 덮어쓰지 않은 부분만 보임 · Tab 완성 · Ctrl+O 덮어쓰기/끼워넣기 · Esc 닫기'], ['Ctrl+Z / Ctrl+Y', '편집 되돌리기 (세션 안)'],
+        ['◀ / ▶', '커밋 단위 되돌리기 / 다시 실행'], ['Ctrl+S', '커밋 (새 문서는 엔트리로 저장)'],
       ].map(([a, b]) => `<tr><td class="mono">${a}</td><td>${b}</td></tr>`).join('')}</table></div>`;
     }
 
-    /* ---------- viewers for the other entry types ---------- */
-    async function viewer(type) {
-      const m = state.meta, rawUrl = v => `/wspc/api/ws/${W.ws}/entries/${m.id}/raw${v != null ? '?version=' + v : ''}&t=${m.stamp}`.replace('raw&', 'raw?');
-      B('🕘 History', () => W.apps.history(m.id, async v => { await reload(v); render(); }));
-      B('◀ undo', () => headStep(-1)); B('▶ redo', () => headStep(1));
-      const area = $('div', 'pad'); main.append(area);
-      const replaceFile = async (accept) => {
+    /* ---------- viewers for the other entry types (inside a document pane) ---------- */
+    async function viewer(d, type) {
+      const l = d.leaf, area = $('div', 'pad'); l.body.append(area);
+      const rawUrl = () => `/wspc/api/ws/${W.ws}/entries/${d.meta.id}/raw?t=${d.meta.stamp}`;
+      const commitBody = async (body, msg) => { try { await W.commit(d.meta.id, d.base, body, msg); await d.reload(); W.toast('committed'); } catch (e) { W.toast(e.message, 5000); } };
+      const replaceFile = async accept => {
         const v = await W.form('새 파일로 교체', [{ name: 'file', label: '파일', type: 'file', accept }, { name: 'msg', label: '커밋 메시지', value: '' }], '커밋');
-        if (!v || !v.file) return;
-        const b64 = await fileB64(v.file);
-        try { await W.commit(m.id, state.base, b64, v.msg); await reload(); render(); W.toast('committed'); } catch (e) { W.toast(e.message, 5000); }
+        if (v && v.file) commitBody(await fileB64(v.file), v.msg);
       };
-      const commitBody = async (body, msg) => { try { await W.commit(m.id, state.base, body, msg); await reload(); render(); W.toast('committed'); } catch (e) { W.toast(e.message, 5000); } };
-      async function render() {
+      d.view = async () => {
         area.innerHTML = '';
-        if (type === 'image') { const img = $('img'); img.src = rawUrl(); img.style.maxWidth = '100%'; area.append(img); }
-        else if (type === 'pdf') { const f = $('iframe'); f.src = rawUrl(); f.style.cssText = 'width:100%;height:calc(100% - 10px);min-height:420px;border:1px solid #ccd'; area.append(f); }
+        if (type === 'image') { const img = $('img'); img.src = rawUrl(); img.style.maxWidth = '100%'; const b = $('button', 'btn', '이미지 교체…'); b.onclick = () => replaceFile('image/png,image/jpeg,image/webp'); area.append(b, $('div', '', '<br>'), img); }
+        else if (type === 'pdf') { const f = $('iframe'); f.src = rawUrl(); f.style.cssText = 'width:100%;height:calc(100% - 40px);min-height:360px;border:1px solid #ccd'; const b = $('button', 'btn', 'PDF 교체…'); b.onclick = () => replaceFile('application/pdf'); area.append(b, f); }
         else if (type === 'comment') {
-          const d = JSON.parse(state.base.body), inp = $('input'); inp.value = d.text; inp.style.cssText = 'width:100%;padding:6px;font-size:15px';
+          const c = JSON.parse(d.base.body), inp = $('input'); inp.value = c.text; inp.style.cssText = 'width:100%;padding:6px;font-size:15px';
           const ok = $('button', 'btn', '커밋'); ok.onclick = () => commitBody(JSON.stringify({ format: 'skbd', version: 1, kind: 'comment', text: inp.value.replace(/[\r\n]+/g, ' ') }), 'comment');
           area.append($('div', 'muted', '코멘트는 한 줄입니다'), inp, $('div', '', '<br>'), ok);
         } else if (type === 'link') {
-          const l = SBExchange.parseXML(state.base.body).children.find(c => c.name === 'link').attrs;
+          const lk = SBExchange.parseXML(d.base.body).children.find(c => c.name === 'link').attrs;
           const v = $('div', 'dialog', `<label>이름<input name="t"></label><label>URL<input name="u"></label>`);
-          v.querySelector('[name=t]').value = l.name || ''; v.querySelector('[name=u]').value = l.url || '';
-          const open = $('button', 'btn', '열기 ↗'); open.onclick = () => window.open(l.url, '_blank', 'noopener');
+          v.querySelector('[name=t]').value = lk.name || ''; v.querySelector('[name=u]').value = lk.url || '';
+          const open = $('button', 'btn', '열기 ↗'); open.onclick = () => window.open(lk.url, '_blank', 'noopener');
           const ok = $('button', 'btn', '커밋'); ok.onclick = () => { const t = v.querySelector('[name=t]').value, u = v.querySelector('[name=u]').value; commitBody(`<?xml version="1.0" encoding="UTF-8"?>\n<sbml format="sbml" version="1" kind="link">\n  <link url="${esc(u)}" name="${esc(t)}"/>\n</sbml>\n`, 'link'); };
           area.append(v, open, ' ', ok);
         } else if (type === 'entryref' || type === 'folderref') {
-          const r = SBExchange.parseXML(state.base.body).children.find(c => c.name === 'ref').attrs;
+          const r = SBExchange.parseXML(d.base.body).children.find(c => c.name === 'ref').attrs;
           area.append($('div', '', `<p><b>${esc(r.name || '')}</b></p><p class="mono">workspace ${esc(r.workspace || W.ws)} · ${type === 'entryref' ? 'entry ' + esc(r.entry) : 'folder ' + esc(r.folder)}</p>`));
           const go = $('button', 'btn', '대상 열기'); go.onclick = async () => {
-            if ((r.workspace || W.ws) !== W.ws) { await W.useWorkspace(r.workspace); }
-            if (type === 'entryref') { if (!W.entry(r.entry)) return W.toast('대상 엔트리를 찾을 수 없거나 범위 밖입니다'); W.apps.editor({ eid: r.entry }); }
+            if ((r.workspace || W.ws) !== W.ws) await W.useWorkspace(r.workspace);
+            if (type === 'entryref') { if (!W.entry(r.entry)) return W.toast('대상 엔트리를 찾을 수 없거나 범위 밖입니다'); place({ eid: r.entry }, split(l, 'h')); }
             else W.apps.explorer({ folder: r.folder });
           };
           area.append(go);
         } else if (type === 'canvas') {
           const cv = $('canvas'); cv.style.cssText = 'max-width:100%;border:1px solid #ccd;background:#fff';
-          const info = $('div', 'muted');
+          const info = $('div', 'muted'), bar = $('div', 'toolbar');
           const pad = $('button', 'btn', '✎ 패드에서 편집'), back = $('button', 'btn', '⬆ 패드 상태를 커밋'), fresh = $('button', 'btn', '⟲ 패드 사본 새로 만들기');
-          const openPad = async f => { try { const r = await W.wsApi('POST', `/entries/${m.id}/pad`, { fresh: f }); window.open(`${W.INST ? '/' + W.INST : ''}/?canvas=${encodeURIComponent(r.canvas)}`, '_blank'); W.toast(`pad canvas ${r.canvas}: 편집하고 커밋한 뒤, 여기서 "패드 상태를 커밋"`); } catch (e) { W.toast(e.message, 5000); } };
+          const openPad = async f => { try { const r = await W.wsApi('POST', `/entries/${d.meta.id}/pad`, { fresh: f }); window.open(`${W.INST ? '/' + W.INST : ''}/?canvas=${encodeURIComponent(r.canvas)}`, '_blank'); W.toast(`pad canvas ${r.canvas}: 편집하고 커밋한 뒤, 여기서 "패드 상태를 커밋"`); } catch (e) { W.toast(e.message, 5000); } };
           pad.onclick = () => openPad(false); fresh.onclick = () => openPad(true);
           back.onclick = async () => {
             try {
-              const ap = await W.wsApi('POST', `/entries/${m.id}/approval`, { stamp: state.base.stamp });
-              const r = await W.wsApi('POST', `/entries/${m.id}/from-pad`, { approval: ap.approval, stamp: state.base.stamp });
-              await W.refresh(); await reload(); render(); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del} lines of .sbml)`);
+              const ap = await W.wsApi('POST', `/entries/${d.meta.id}/approval`, { stamp: d.base.stamp });
+              const r = await W.wsApi('POST', `/entries/${d.meta.id}/from-pad`, { approval: ap.approval, stamp: d.base.stamp });
+              await W.refresh(); await d.reload(); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del} lines of .sbml)`);
             } catch (e) { W.toast(e.message, 5000); }
           };
-          area.append($('div', 'toolbar', ''), cv, info);
-          area.firstChild.append(pad, back, fresh);
-          try { const d = await drawCanvasDoc(cv, state.base.body); info.textContent = `${d.canvas.base.size.w}×${d.canvas.base.size.h} · ${d.canvas.base.order.length} segments · state version ${state.meta.head}`; } catch (e) { info.textContent = 'cannot draw: ' + e.message; }
+          bar.append(pad, back, fresh); area.append(bar, cv, info);
+          try { const doc2 = await drawCanvasDoc(cv, d.base.body); info.textContent = `${doc2.canvas.base.size.w}×${doc2.canvas.base.size.h} · ${doc2.canvas.base.order.length} segments · state version ${d.meta.head}`; } catch (e) { info.textContent = 'cannot draw: ' + e.message; }
         }
-        if (type === 'image') { const b = $('button', 'btn', '이미지 교체…'); b.onclick = () => replaceFile('image/png,image/jpeg,image/webp'); area.append($('div', '', '<br>'), b); }
-        if (type === 'pdf') { const b = $('button', 'btn', 'PDF 교체…'); b.onclick = () => replaceFile('application/pdf'); area.prepend(b); }
-        setStatus();
-      }
-      await render();
+        updateUI();
+      };
+      await d.view();
     }
+
+    /* ---------- start ---------- */
+    layout = newLeaf(); active = layout;
+    render();
+    await newDoc(layout, opts.eid ? { eid: opts.eid } : { scratch: true, text: opts.text, ext: opts.ext });
+    render();
+    win.onClose = () => {
+      const dirty = docs().filter(d => d.dirty());
+      if (dirty.length && !confirm(`커밋하지 않은 문서가 ${dirty.length}개 있습니다 (${dirty.map(d => d.title()).join(', ')}). 닫을까요?`)) return false;
+      for (const l of leaves(layout)) if (l.content && l.content.destroy) l.content.destroy();
+      W.listeners = W.listeners.filter(x => x !== clipListener);
+    };
+    win.editorApi = { place, embed, split: dir => split(active, dir), docs, fork, commit, active: () => active, prefs };
+    return win;
+  };
+
+  /* ---------- syntax rule files (built-in + the instance's own, JSON) ---------- */
+  W.apps.syntax = async function (opts) {
+    opts = opts || {};
+    await ensureSyntax();
+    const win = WM.open({ title: '문법 규칙 파일', icon: '⚙', width: 640, height: 520 });
+    const changed = () => { render(); if (opts.onChange) opts.onChange(); };
+    function render() {
+      win.body.innerHTML = `<div class="pad">
+        <p class="muted">규칙 파일은 JSON입니다: <code>name</code>, <code>extensions</code>, <code>rules</code>(token + 정규식 pattern), <code>multiline</code>(begin/end), <code>keywords</code>(token → 단어 목록), <code>ignoreCase</code>. 내장 규칙을 열어 보고 고쳐서 내 규칙으로 등록할 수 있습니다. 같은 이름의 내 규칙은 내장 규칙을 대신합니다.</p>
+        <table class="grid"><tr><th>name</th><th>extensions</th><th>source</th><th></th></tr>${W.Syntax.langs.map((l, i) => `<tr><td>${esc(l.name)}</td><td class="mono">${esc(l.exts.join(' '))}</td><td>${l.user ? 'my rules' : 'built-in'}</td><td><button class="btn" data-view="${i}">JSON 열기</button>${l.user ? ` <button class="btn" data-del="${i}">삭제</button>` : ''}</td></tr>`).join('')}</table>
+        <p><button class="btn" data-paste>+ JSON 붙여넣기</button> <button class="btn" data-file>+ 파일에서…</button> <button class="btn" data-entry>+ 엔트리에서…</button> <button class="btn" data-cur>+ 지금 편집 중인 문서를 규칙으로</button></p>
+        <p class="muted">토큰: ${W.Syntax.TOKENS.join(', ')}</p></div>`;
+    }
+    const addText = txt => { try { const spec = JSON.parse(txt); W.Syntax.add(spec); W.toast(`규칙 "${spec.name}" 등록`); changed(); } catch (e) { W.toast('규칙 파일 오류: ' + e.message, 6000); } };
+    win.body.onclick = async e => {
+      const v = e.target.closest('[data-view]'); if (v) { const l = W.Syntax.langs[+v.dataset.view]; return W.apps.editor({ text: JSON.stringify(l.spec, null, 2), ext: 'json' }); }
+      const del = e.target.closest('[data-del]'); if (del) { const l = W.Syntax.langs[+del.dataset.del]; if (confirm(`내 규칙 "${l.name}"을(를) 지울까요?`)) { W.Syntax.remove(l.name); changed(); } return; }
+      if (e.target.closest('[data-paste]')) { const r = await W.form('규칙 파일 붙여넣기', [{ name: 'json', label: 'JSON', type: 'textarea', rows: 12 }], '등록'); if (r && r.json) addText(r.json); return; }
+      if (e.target.closest('[data-file]')) { const inp = $('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.onchange = async () => addText(await inp.files[0].text()); inp.click(); return; }
+      if (e.target.closest('[data-entry]')) {
+        const r = await W.form('엔트리의 JSON을 규칙으로', [{ name: 'eid', label: '엔트리', type: 'select', options: W.listing.entries.filter(x => TEXTUAL.includes(x.type)).map(x => ({ value: x.id, label: `${folderPath(x.folder)}/${x.name}.${x.ext}` })) }], '등록');
+        if (r && r.eid) addText((await W.wsApi('GET', `/entries/${r.eid}`)).body); return;
+      }
+      if (e.target.closest('[data-cur]')) { const ed = W.activeEditor; if (!ed) return W.toast('편집 중인 문서가 없습니다'); addText(ed.getText()); }
+    };
+    render();
     return win;
   };
   W.apps.history = async function (eid, onPick) {

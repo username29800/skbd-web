@@ -317,6 +317,28 @@ npm run start:wspc
 
 ### 편집기
 
+- **창과 pane**: 편집기 창은 여러 pane으로 나뉩니다.
+  - ◫ 분할로 오른쪽·아래로 나누고, 경계를 끌어 크기를 조절합니다.
+  - pane마다 문서, 워크스페이스 탐색기, 또는 도구(계산기, OCR, 워드클라우드, 다이어그램, 변환, 템플릿, 클립보드, 스니펫, 문서 미리 보기)를 넣을 수 있습니다(⚒ 넣기).
+  - pane에 넣은 탐색기에서 엔트리를 열면 편집기의 pane으로 열립니다. 이미 열려 있으면 그 pane으로 갑니다.
+- **문서**: 📄 새로 만들기(저장 안 된 새 문서), 📂 열기(엔트리 찾아 열기), ⑂ **포크**(지금 내용을 다른 이름의 새 엔트리로 저장하고 그 엔트리에서 계속 작업; 커밋 안 한 변경도 담김). 새 문서를 커밋하면 엔트리로 저장합니다.
+  - 지금 pane에 저장 안 한 내용이 있으면, 새 문서는 옆 pane에 열립니다.
+- **보기**: ◐/☀ 다크·라이트 모드, 🎨 색 테마(Paper, Ocean, Forest, Ember, Mono — 각각 다크·라이트), ≡ 사이드 패널(분기·클립보드·스니펫). 설정은 인스턴스별로 저장됩니다.
+- **문법 강조**: 확장자에 맞는 규칙이 자동으로 고릅니다. 툴바의 언어 이름(▾)에서 바꿀 수 있습니다.
+  - 내장 규칙: JavaScript/TypeScript, JSON, XML/HTML(.sbml 포함), CSS, Markdown, Python, C 계열(C/C++/C#/Java/Go/Rust 등), Shell, SQL, INI/TOML/YAML
+  - **규칙 파일 추가**: 언어 메뉴 → ⚙ 문법 규칙 파일에서 JSON 규칙 파일을 붙여 넣거나, 파일·엔트리에서 불러오거나, 지금 편집 중인 JSON을 규칙으로 등록합니다.
+  - 내장 규칙을 "JSON 열기"로 열어 고쳐서 등록할 수 있습니다. 같은 이름의 내 규칙이 내장 규칙을 대신합니다.
+  - 자동완성은 그 언어 규칙의 키워드를 씁니다.
+
+  ```json
+  { "name": "Todo", "extensions": ["todo"],
+    "multiline": [{ "token": "comment", "begin": "/\\*", "end": "\\*/" }],
+    "rules": [{ "token": "tag", "pattern": "@\\w+" }, { "token": "string", "pattern": "\"[^\"]*\"" }],
+    "keywords": { "keyword": ["due", "done"] } }
+  ```
+
+  - 토큰 이름: keyword, type, constant, builtin, string, number, comment, operator, punctuation, function, tag, attr, heading, emphasis, link, meta, variable
+
 | 기능 | 쓰는 법 |
 |---|---|
 | 다중 커서 | Alt+클릭, Ctrl+Alt+↑/↓, Ctrl+D(같은 단어 추가), Esc(하나로) |

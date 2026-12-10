@@ -388,6 +388,23 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - 연결표: text·markdown·xml·data → 텍스트 편집기, canvas → 캔버스 보기, pdf / image → 보기, comment → 코멘트 편집, link → `window.open(url, noopener)`(http/https만), entryref → 대상을 그 종류대로 다시 열기(깊이 8 제한; 다른 워크스페이스면 전환), folderref → 연 창에서 그 폴더로 이동
     - "열기 방식"(▾, 우클릭)은 기본 앱 외에 링크·참조의 엔트리 편집, 히스토리, 원본 파일을 고릅니다.
     - 목록은 포커스를 받고(↑/↓ 선택, Enter 열기, Backspace·Alt+↑ 상위 폴더), 다시 그려도 포커스와 스크롤이 유지됩니다.
+- **편집기 창** (`editor.js` `W.apps.editor`):
+  - pane 트리: 잎은 pane이고, 분할 노드는 `{dir: 'h'|'v', a, b, ratio}`입니다. 경계를 끌면 0.12–0.88 범위로 조절됩니다.
+  - pane 내용:
+    - 문서(엔트리 또는 스크래치): 텍스트류는 `TextEditor`, 그 밖은 보기 화면
+    - 탐색기: `W.apps.explorer({embed, onOpen})`. 열기는 `W.openEntry(…, {openDoc})`를 통해 편집기 pane으로 갑니다.
+    - 도구: `W.apps.<도구>({embed})`
+    - 문서 미리 보기: 마크다운 렌더, HTML·SVG는 sandbox iframe, 1초마다 갱신
+  - 툴바는 활성 pane의 문서(없으면 마지막 문서)에 작용합니다.
+  - 열기 위치: 지금 pane이 비었거나 저장 안 한 내용이 없으면 그 pane, 아니면 오른쪽으로 나눈 새 pane입니다. 이미 열린 엔트리는 그 pane으로 갑니다.
+  - 포크: 현재 텍스트(바이너리·캔버스는 현재 본문)로 같은 종류의 새 엔트리를 만들고, 그 pane을 새 엔트리로 바꿉니다. 스크래치 문서에서는 "엔트리로 저장"이고, 확장자로 종류를 정합니다. 참조·링크·코멘트는 포크하지 않습니다.
+  - 설정은 인스턴스 데이터 `editor {theme, dark, side}`에 저장합니다.
+- **문법 강조** (`syntax.js`):
+  - 규칙 파일(JSON): `name`, `extensions`, `ignoreCase`, `multiline: [{token, begin, end}]`, `rules: [{token, pattern, flags?}]`, `keywords: {token: [단어]}`
+  - 각 위치에서 시도하는 순서: 열린 여러 줄 구간 → 키워드(단어 전체) → 규칙(차례대로, sticky 정규식, `^`는 줄 시작) → 일반 텍스트
+  - 여러 줄 구간의 상태는 다음 줄로 넘어갑니다. 토큰은 17종이며 색만 바꿔 고정폭이 유지됩니다.
+  - 내장 규칙 10개. 사용자 규칙은 인스턴스 데이터 `syntax`에 저장하고, 같은 이름이면 내장 규칙을 대신합니다. 잘못된 토큰이나 정규식은 위치를 밝혀 거부합니다.
+  - 색 테마 5종 × 라이트/다크를 CSS 변수(`--ed-*`, `--tk-*`)로 편집기 창에 적용합니다.
 - **편집기** (`editor.js` `TextEditor`, 직접 그리는 편집기):
   - 구조: 줄 배열, 커서 `{l, c, al, ac, dir, ow}` 목록, 숨은 textarea로 IME와 붙여넣기를 받음
   - 모든 편집은 커서별 오프셋 연산으로 한 번에 적용하고, 분기 영역의 줄 번호를 함께 고침

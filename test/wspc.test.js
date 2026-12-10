@@ -30,7 +30,27 @@ function client(inst) {
   };
 }
 
+/** the editor's syntax highlighter (wspc/web/syntax.js) on the built-in rule files, outside a browser */
+function syntaxUnit() {
+  const vm = require('vm'), win = { WSPC: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'syntax.js'), 'utf8'), { window: win });
+  const S = win.WSPC.Syntax; S.rebuild();
+  const toks = (ext, lines) => { const lang = S.forExt(ext); let st = null; return lines.map(l => { const r = S.highlight(lang, l, st); st = r.state; return [...r.html.matchAll(/<span class="tk-(\w+)">([^<]*)<\/span>/g)].map(m => m[1] + ':' + m[2]); }); };
+  assert.deepStrictEqual(toks('js', ['if (a) f(1); /* c', 'still */ "s"']), [['keyword:if', 'function:f', 'number:1', 'comment:/* c'], ['comment:still */', 'string:"s"']]);
+  assert.deepStrictEqual(toks('json', ['{"k": true}']), [['punctuation:{', 'attr:"k"', 'punctuation::', 'constant:true', 'punctuation:}']]);
+  assert.deepStrictEqual(toks('sql', ['SELECT x FROM t -- n']), [['keyword:SELECT', 'keyword:FROM', 'comment:-- n']], 'ignoreCase keywords');
+  assert.deepStrictEqual(toks('md', ['# T', '```', 'code', '```', 'a `b`']), [['heading:# T'], ['string:```'], ['string:code'], ['string:```'], ['string:`b`']]);
+  assert.deepStrictEqual(toks('py', ['def f(): return None  # x']), [['keyword:def', 'function:f', 'keyword:return', 'constant:None', 'comment:# x']]);
+  assert.ok(S.highlight(S.forExt('html'), '<a href="x">&amp;</a>', null).html.includes('<span class="tk-attr">href</span>'));
+  assert.throws(() => S.compile({ name: 'x', rules: [{ token: 'bogus', pattern: 'a' }] }), /token must be one of/);
+  assert.throws(() => S.compile({ name: 'x', rules: [{ token: 'string', pattern: '(' }] }), /rules\[0\]\.pattern/);
+  assert.strictEqual(S.highlight(null, '<b>', null).html, '&lt;b&gt;', 'plain text is escaped');
+  assert.strictEqual(Object.keys(S.THEMES).length, 5);
+  console.log('wspc syntax: ok');
+}
+
 async function main() {
+  syntaxUnit();
   // switched off: no wspc routes, and the server says so
   let data = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-wspc-'));
   let srv = await start({}, data);
@@ -47,7 +67,7 @@ async function main() {
     assert.strictEqual((await root('GET', '/api/info')).data.wspc, true);
     let r = await root('GET', '/wspc');
     assert.strictEqual(r.status, 200); assert.ok(r.data.includes('wspc'), 'desktop page');
-    for (const f of ['app', 'wm', 'explorer', 'editor', 'tools']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
+    for (const f of ['app', 'wm', 'explorer', 'editor', 'tools', 'syntax']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
     assert.strictEqual((await root('GET', '/shared/diff.js')).status, 200);
     const info = (await root('GET', '/wspc/api/info')).data;
     assert.deepStrictEqual(info.types.map(t => t.type), ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment']);

@@ -144,20 +144,21 @@ table.grid tr:hover td { background: #f3f6fc; }
 .theme-afterstep .icon-desk { color: #d9dcdc; }
 
 /* ---------- editor ---------- */
-.ed { position: relative; height: 100%; display: flex; outline: none; font-size: 14px; line-height: 20px; background: #fff; cursor: text; }
-.ed .gut { flex: none; width: 52px; text-align: right; padding: 4px 6px 4px 0; color: #9aa1ad; background: #f5f6f9; border-right: 1px solid #e3e6ec; user-select: none; position: relative; }
+.ed { position: relative; height: 100%; display: flex; outline: none; font-size: 14px; line-height: 20px; background: var(--ed-bg, #fff); color: var(--ed-fg, #111); cursor: text; }
+.ed .gut { flex: none; width: 52px; text-align: right; padding: 4px 6px 4px 0; color: var(--ed-gut-fg, #9aa1ad); background: var(--ed-gut-bg, #f5f6f9); border-right: 1px solid rgba(128,128,128,.18); user-select: none; position: relative; }
 .ed .gut div { height: 20px; }
 .ed .gut .br { position: absolute; left: 0; width: 5px; border-radius: 2px; }
 .ed .scroll { flex: 1; overflow: auto; position: relative; }
 .ed .lines { position: relative; padding: 4px 8px; min-width: max-content; }
 .ed .ln { height: 20px; white-space: pre; position: relative; }
+.ed .ln.cur { background: var(--ed-cur, transparent); }
 .ed .ln .ghost { color: #9aa6b8; font-style: italic; }
 .ed .ghostline { height: 20px; white-space: pre; color: #9aa6b8; font-style: italic; }
-.ed .caret { position: absolute; width: 2px; height: 18px; background: #1f2d3d; animation: blink 1s steps(1) infinite; pointer-events: none; }
+.ed .caret { position: absolute; width: 2px; height: 18px; background: var(--ed-caret, #1f2d3d); animation: blink 1s steps(1) infinite; pointer-events: none; }
 .ed .caret.rev::before { content: "◂"; position: absolute; top: -9px; left: -4px; font-size: 9px; color: #c0392b; }
 .ed .caret.ow { width: 8px; background: rgba(31,45,61,.45); }
 .ed .caret.sec { background: #2f6bd6; }
-.ed .selr { position: absolute; height: 20px; background: rgba(80,130,240,.28); pointer-events: none; }
+.ed .selr { position: absolute; height: 20px; background: var(--ed-sel, rgba(80,130,240,.28)); pointer-events: none; }
 .ed .brband { position: absolute; left: 0; right: 0; background: rgba(255,196,0,.08); border-left: 3px solid rgba(230,160,0,.7); pointer-events: none; }
 .ed textarea.ime { position: absolute; width: 2em; height: 20px; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; z-index: 5; font: inherit; }
 .ed textarea.ime.composing { color: #111; background: #fffbe0; width: auto; min-width: 2em; box-shadow: 0 0 0 1px #e0c060; }
@@ -185,3 +186,54 @@ table.grid tr:hover td { background: #f3f6fc; }
 .pane .list { flex: 1; overflow: auto; }
 .pane .list tr.drop td { background: #fff3c4; }
 .pane .embed { flex: 1; overflow: auto; }
+
+/* ---------- syntax tokens (colour only: the font stays monospace-wide) ---------- */
+.tk-keyword { color: var(--tk-keyword); }
+.tk-type { color: var(--tk-type); }
+.tk-constant { color: var(--tk-constant); }
+.tk-builtin { color: var(--tk-builtin); }
+.tk-string { color: var(--tk-string); }
+.tk-number { color: var(--tk-number); }
+.tk-comment { color: var(--tk-comment); }
+.tk-operator { color: var(--tk-operator); }
+.tk-punctuation { color: var(--tk-punctuation); }
+.tk-function { color: var(--tk-function); }
+.tk-tag { color: var(--tk-tag); }
+.tk-attr { color: var(--tk-attr); }
+.tk-heading { color: var(--tk-heading); }
+.tk-emphasis { color: var(--tk-emphasis); }
+.tk-link { color: var(--tk-link); }
+.tk-meta { color: var(--tk-meta); }
+.tk-variable { color: var(--tk-variable); }
+.tk-comment, .tk-emphasis { font-style: italic; }
+
+/* ---------- editor window: split panes ---------- */
+.edwin .edarea { display: flex; min-height: 0; overflow: hidden; }
+.edarea > .edcell { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.edsplit { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.edsplit.v { flex-direction: column; }
+.edsplit > .edcell { min-width: 0; min-height: 0; display: flex; overflow: hidden; }
+.eddiv { flex: none; background: rgba(128,128,128,.25); touch-action: none; }
+.edsplit.h > .eddiv { width: 5px; cursor: col-resize; }
+.edsplit.v > .eddiv { height: 5px; cursor: row-resize; }
+.edpane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid transparent; }
+.edpane.act { border-color: #4b7bd8; }
+.edpane-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 2px 6px; font-size: 12px; background: rgba(128,128,128,.12); white-space: nowrap; overflow: hidden; cursor: default; }
+.edpane-head .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.edpane-head button { border: 0; background: none; cursor: pointer; padding: 0 3px; color: inherit; }
+.edpane-body { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--ed-bg, #fff); color: var(--ed-fg, #111); }
+.edpane-body > .hsplit { height: 100%; }
+.edwin.dark { background: var(--ed-bg); color: var(--ed-fg); }
+.edwin.dark .toolbar, .edwin.dark .statusbar { background: #23262e; color: #d7dce5; border-color: #3a3f4b; }
+.edwin.dark .toolbar button { background: linear-gradient(#3a3f4b, #2c3039); color: #e3e7ef; border-color: #4a5060; }
+.edwin.dark .toolbar button.on { background: #3a5a9a; }
+.edwin.dark .side { background: rgba(255,255,255,.03); border-color: #3a3f4b; }
+.edwin.dark .side .item:hover { background: rgba(255,255,255,.06); }
+.edwin.dark table.grid th, .edwin.dark table.grid td { border-color: #353a45; }
+.edwin.dark table.grid tr:hover td { background: rgba(255,255,255,.04); }
+.edwin.dark table.grid tr.sel td { background: #2f4a7a; }
+.edwin.dark .pane .path { background: #262a33; border-color: #3a3f4b; }
+.edwin.dark input, .edwin.dark select, .edwin.dark textarea:not(.ime) { background: #15181f; color: #e3e7ef; border-color: #4a5060; }
+.edwin.dark .btn { background: linear-gradient(#3a3f4b, #2c3039); color: #e3e7ef; border-color: #4a5060; }
+.edwin.dark .muted { color: #8b95a5; }
+.edwin.dark .ac { background: #23262e; border-color: #4a5060; color: #e3e7ef; }

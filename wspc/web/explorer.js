@@ -58,6 +58,7 @@
         if (!W.folder(r.folder)) return W.toast('대상 폴더를 찾을 수 없습니다');
         return opts.showFolder ? opts.showFolder(r.folder) : W.apps.explorer({ folder: r.folder });
       }
+      if (opts.openDoc) return opts.openDoc(e.id); // an explorer embedded in the editor opens documents in its panes
       return W.apps.editor({ eid: e.id }); // editor, viewers and the entry editor ("props") share the entry window
     } catch (err) { W.toast(err.message, 5000); }
   };
@@ -66,7 +67,9 @@
 
   W.apps.explorer = function (opts) {
     opts = opts || {};
-    const win = WM.open({ title: `explorer · ${W.listing.name}`, icon: '🗂', width: 900, height: 520 });
+    // opts.embed: draw into that element (an editor pane) instead of a window; opts.onOpen(eid): open documents there
+    const win = opts.embed ? { body: opts.embed, el: opts.embed, embedded: true } : WM.open({ title: `explorer · ${W.listing.name}`, icon: '🗂', width: 900, height: 520 });
+    if (opts.embed) opts.embed.innerHTML = '';
     const box = $('div', 'vfill'); win.body.append(box);
     const tb = $('div', 'toolbar'), panesEl = $('div', 'grow panes'); box.append(tb, panesEl);
     const panes = [{ folder: opts.folder || 'root', sel: null, util: null }];
@@ -79,7 +82,7 @@
     B('📄+ entry', e => WM.menu(e.clientX, e.clientY + 10, W.info.types.map(t => ({ label: `${W.iconOf(t.type)}  ${t.label}`, fn: () => newEntry(t.type) })), '새 엔트리'));
     B('⤒ upload', upload, 'a file becomes an entry of the matching type');
     B('↗ 열기', () => openSelected(), 'Enter / double click: opens with the app for the entry type');
-    B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()) }); }, 'open with…');
+    B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()), openDoc: opts.onOpen }); }, 'open with…');
     B('✎ rename', rename); B('🗑 delete', remove);
     B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); });
     B('⇩ raw', () => { const e = selEntry(); if (e) window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank'); });
@@ -97,7 +100,7 @@
       p = p || cur(); const s = p.sel;
       if (!s) return W.toast('열 항목을 고르세요');
       if (s.kind === 'f') return showIn(p)(s.id);
-      W.openEntry(s.id, { showFolder: showIn(p) });
+      W.openEntry(s.id, { showFolder: showIn(p), openDoc: opts.onOpen });
     }
     const selEntry = () => { const s = cur().sel; return s && s.kind === 'e' ? W.entry(s.id) : (W.toast('엔트리를 고르세요'), null); };
     async function newEntry(type) {
@@ -170,7 +173,7 @@
             (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');
           list.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; act = i; keepFocus = true; render(); };
           list.ondblclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; openSelected(p); };
-          list.oncontextmenu = e => { const tr = e.target.closest('tr[data-k="e"]'); if (!tr) return; e.preventDefault(); p.sel = { kind: 'e', id: tr.dataset.id }; render(); W.openWith(tr.dataset.id, e.clientX, e.clientY, { showFolder: showIn(p) }); };
+          list.oncontextmenu = e => { const tr = e.target.closest('tr[data-k="e"]'); if (!tr) return; e.preventDefault(); p.sel = { kind: 'e', id: tr.dataset.id }; render(); W.openWith(tr.dataset.id, e.clientX, e.clientY, { showFolder: showIn(p), openDoc: opts.onOpen }); };
           // keyboard: ↑ ↓ select, Enter open, Backspace / Alt+↑ parent folder
           list.onkeydown = e => {
             const k = e.key, idx = rows.findIndex(r => p.sel && r.id === p.sel.id);
@@ -196,9 +199,14 @@
     }
     let keepFocus = false;
     function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB'; }
-    const listener = () => { if (document.body.contains(win.el)) { WM.setTitle(win, `explorer · ${W.listing.name}`); render(); } };
+    const listener = x => {
+      if (x === 'clip') return;
+      if (!document.body.contains(win.el)) { W.listeners = W.listeners.filter(f => f !== listener); return; } // the pane or window is gone
+      if (!win.embedded) WM.setTitle(win, `explorer · ${W.listing.name}`);
+      render();
+    };
     W.listeners.push(listener);
-    win.onClose = () => { W.listeners = W.listeners.filter(x => x !== listener); };
+    if (!win.embedded) win.onClose = () => { W.listeners = W.listeners.filter(x => x !== listener); };
     render();
     return win;
   };
