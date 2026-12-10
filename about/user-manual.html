@@ -65,7 +65,7 @@ code{overflow-wrap:anywhere}
   table.stack td:first-child::before{display:none}
 }
 </style></head><body>
-<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">기본 조작</a><a href="#team">협업</a><a href="#trouble">문제 해결</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">기본 조작</a><a href="#team">협업</a><a href="#wspc">워크스페이스</a><a href="#trouble">문제 해결</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">User guide</div><h1>sboard 사용자 매뉴얼</h1><p class="lead">처음 접속하는 사용자부터 서버를 준비하는 운영자까지, 입력 패드에서 판서를 작성하고 출력 화면에 공유하는 기본 절차를 안내합니다.</p><div class="actions"><a class="btn" href="#quickstart">바로 시작하기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">최신 README 확인</a></div></div></section>
 <section id="overview"><div class="wrap"><h2>먼저 알아둘 개념</h2><div class="grid two">
@@ -108,11 +108,66 @@ npm start</pre>
 <div class="card"><h3>Session Mode</h3><p>역할과 캔버스 접근 범위를 조합해 진행자, 조장, 참여자 등 계층형 운영 구조를 구성할 수 있습니다.</p></div>
 <div class="card"><h3>동시 편집 주의</h3><p>동기화는 Commit 중심입니다. 다른 사용자의 변경이 먼저 저장되면 내 Commit이 거부될 수 있으므로 최신 상태를 동기화한 뒤 다시 작업해야 합니다.</p></div></div>
 <h3 style="margin-top:28px">추천 운영 절차</h3><ol><li>진행자가 캔버스와 참여자 인스턴스를 준비합니다.</li><li>참여자에게 각자의 접속 주소와 권한을 전달합니다.</li><li>참여자는 작업 후 Commit합니다.</li><li>진행자는 결과를 확인하고 출력할 내용을 Flip합니다.</li><li>세션 종료 후 필요한 결과물을 파일로 내보내고 백업합니다.</li></ol></div></section>
+<section id="wspc"><div class="wrap"><div class="eyebrow">Workspace</div><h2>워크스페이스 (wspc-web)</h2>
+<p>wspc-web은 판서와 문서를 폴더로 정리하고 함께 편집하는 워크스페이스입니다. 서버를 시작할 때 켜야 쓸 수 있습니다.</p>
+<h3>시작하기</h3>
+<div class="flow">
+<div class="step"><span class="num">STEP 1</span><strong>서버를 워크스페이스와 함께 시작</strong><span class="muted"><code>npm run start:wspc</code> (또는 <code>node server.js --wspc</code>). 켜고 끄려면 서버를 다시 시작합니다.</span></div>
+<div class="step"><span class="num">STEP 2</span><strong>데스크탑 열기</strong><span class="muted">루트는 <code>/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>. 처음 들어오면 워크스페이스가 하나 만들어집니다.</span></div>
+<div class="step"><span class="num">STEP 3</span><strong>엔트리 만들기</strong><span class="muted">탐색기의 📄+ entry 또는 ⤒ upload. 파일을 올리면 맞는 종류의 엔트리가 됩니다.</span></div>
+<div class="step"><span class="num">STEP 4</span><strong>편집하고 커밋</strong><span class="muted">열어서 고친 뒤 ⬆ Commit(Ctrl+S). 커밋해야 저장되고 다른 사람에게 보입니다.</span></div></div>
+<h3 style="margin-top:28px">탐색기와 열기</h3>
+<ul><li>◫ split으로 창을 4개까지 나눠 여러 폴더를 함께 열고, 엔트리를 끌어 다른 폴더로 옮깁니다. ⚒ embed로 창 하나에 계산기·변환기·클립보드를 넣을 수 있습니다.</li>
+<li>엔트리는 <strong>더블 클릭</strong>, <strong>Enter</strong>, <strong>↗ 열기</strong>로 엽니다. 종류에 맞는 앱이 열립니다: 텍스트류는 편집기, 캔버스·PDF·이미지는 보기, 웹 링크는 새 탭, 참조는 그 대상.</li>
+<li>▾ 버튼이나 우클릭의 "열기 방식"으로 링크·참조를 편집하거나 히스토리·원본 파일을 볼 수 있습니다.</li></ul>
+<table class="stack"><thead><tr><th>엔트리 종류</th><th>파일</th><th>메타데이터</th></tr></thead><tbody>
+<tr><td data-label="엔트리 종류">평문 텍스트</td><td data-label="파일">.txt 또는 임의 확장자</td><td data-label="메타데이터">.skbd</td></tr>
+<tr><td data-label="엔트리 종류">마크다운</td><td data-label="파일">.md</td><td data-label="메타데이터">.skbd</td></tr>
+<tr><td data-label="엔트리 종류">XML / HTML</td><td data-label="파일">.xml, .html, .svg</td><td data-label="메타데이터">.sbml</td></tr>
+<tr><td data-label="엔트리 종류">판서 캔버스</td><td data-label="파일">.sbml (캔버스 상태)</td><td data-label="메타데이터">.sbml</td></tr>
+<tr><td data-label="엔트리 종류">sboard 데이터</td><td data-label="파일">.skbd / .sbml</td><td data-label="메타데이터">같은 형식</td></tr>
+<tr><td data-label="엔트리 종류">PDF · 이미지</td><td data-label="파일">.pdf · .png, .jpg, .webp</td><td data-label="메타데이터">.skbd</td></tr>
+<tr><td data-label="엔트리 종류">엔트리 참조 · 폴더 참조 · 웹 링크</td><td data-label="파일">.sbml</td><td data-label="메타데이터">.sbml</td></tr>
+<tr><td data-label="엔트리 종류">코멘트</td><td data-label="파일">.skbd (한 줄)</td><td data-label="메타데이터">.skbd</td></tr></tbody></table>
+<h3>커밋과 버전</h3>
+<ul><li>패드와 같은 절차로 커밋합니다. 그사이 다른 사람이 커밋했다면 다시 불러온 뒤 커밋해야 합니다.</li>
+<li>버전은 커밋 단위입니다. 🕘 History에서 버전별 변경을 보고, ◀ undo / ▶ redo로 커밋 단위로 되돌립니다. 되돌린 뒤 새로 커밋하면 그 뒤의 버전은 사라집니다.</li>
+<li>⇩ diff로 변경 사항을 .sbml diff 파일로 받아 공유합니다.</li>
+<li>캔버스 엔트리는 <strong>✎ 패드에서 편집</strong>으로 패드에서 그리고 커밋한 뒤, <strong>⬆ 패드 상태를 커밋</strong>으로 새 버전을 만듭니다.</li></ul>
+<h3>편집기 단축키</h3>
+<table><thead><tr><th>키</th><th>하는 일</th></tr></thead><tbody>
+<tr><td>Alt+클릭, Ctrl+Alt+↑/↓, Ctrl+D</td><td>커서 추가 (다중 커서)</td></tr>
+<tr><td>Alt+R / Ctrl+Alt+R</td><td>현재 / 모든 커서의 입력 방향 전환 (순방향 ↔ 역방향)</td></tr>
+<tr><td>Insert / Alt+Insert</td><td>모든 커서 / 현재 커서 덮어쓰기</td></tr>
+<tr><td>Tab, Enter (목록)</td><td>자동완성 선택. 스니펫 오버레이에서는 Tab이 나머지 완성, Ctrl+O가 덮어쓰기 전환</td></tr>
+<tr><td>Ctrl+Shift+C / Ctrl+Shift+1…0</td><td>클립보드 1번에 저장 / n번 붙여넣기</td></tr>
+<tr><td>Ctrl+B</td><td>선택한 줄을 제자리 분기 (변형은 사이드 패널에서 전환)</td></tr>
+<tr><td>Ctrl+Shift+M</td><td>마크업 템플릿 변환</td></tr>
+<tr><td>Ctrl+S</td><td>커밋</td></tr></tbody></table>
+<h3>도구</h3>
+<div class="grid two">
+<div class="card"><h3>계산기 · 그래프</h3><p>패드 계산기와 같은 문법의 공학용 계산과 함수 그래프, 정적분.</p></div>
+<div class="card"><h3>OCR</h3><p>캔버스에 쓰거나 이미지를 불러와 인식합니다. 로그에서 글자를 고치면 배웁니다. <strong>글씨체 가르치기</strong>(정한 글자를 정한 횟수만큼 쓰기), <strong>반복 학습</strong>(모은 샘플로 다시 학습), <strong>샘플 생성</strong>(입력한 글자를 여러 글꼴로 그려 학습)으로 정확도를 높입니다.</p></div>
+<div class="card"><h3>워드클라우드</h3><p>빈도에 따라 글자 크기를 정하고, 크기 지수로 빈도와 크기의 관계를 조절합니다.</p></div>
+<div class="card"><h3>다이어그램 · 지식 그래프</h3><p><code>A |-&gt;| B</code>처럼 관계를 적으면 그래프가 됩니다. <code>@2</code>(시간)와 <code>#plan-b</code>(시나리오)로 진행형 4차원 그래프를 만들고, 시간 슬라이더로 펼쳐 봅니다.</p></div>
+<div class="card"><h3>데이터 변환</h3><p>문자열 ↔ 바이트(utf-8, cp949 등), 2–36진법, MD5·SHA·CRC32 해시.</p></div>
+<div class="card"><h3>스니펫 · 템플릿</h3><p>공용·인스턴스 스니펫 저장소(.sbml), 공백으로 나눈 단어를 마크업으로 바꾸는 템플릿.</p></div></div>
+<h3 style="margin-top:28px">권한</h3>
+<p>워크스페이스에는 인스턴스 인덱스(멤버)에 있는 인스턴스만 들어옵니다. 인덱스는 루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 관리합니다(⚙ settings). session 모드에서는 역할의 범위 태그가 볼 수 있는 곳을 정합니다.</p>
+<table><thead><tr><th>범위 태그</th><th>범위</th></tr></thead><tbody>
+<tr><td><code>canvas:&lt;엔트리 id&gt;</code></td><td>엔트리 하나</td></tr>
+<tr><td><code>canvas:&lt;폴더 id&gt;</code></td><td>그 폴더 안의 모든 엔트리와 하위 폴더</td></tr>
+<tr><td><code>canvas:&lt;워크스페이스 id&gt;</code></td><td>워크스페이스 전체</td></tr></tbody></table>
+<p class="small muted">엔트리·폴더를 만들거나 옮기려면 대상 폴더가 범위 안이어야 합니다. 범위 밖 폴더는 🔒 표시로 경로만 보입니다.</p>
+<div class="callout"><strong>AI와 함께</strong><br>MCP로 연결한 AI도 워크스페이스를 다룰 수 있습니다. 문서를 읽고 고쳐서 커밋하고, 히스토리를 보고, 캔버스 엔트리에 그림을 그리도록 맡길 수 있습니다.</div></div></section>
+
 <section id="trouble"><div class="wrap"><div class="eyebrow">Troubleshooting</div><h2>문제 해결</h2>
 <h3>서버에 접속할 수 없습니다.</h3><ul><li>서버 프로세스가 실행 중인지 확인합니다.</li><li>서버 주소와 포트가 정확한지 확인합니다.</li><li>다른 기기에서는 서버 컴퓨터의 IP 주소를 사용했는지 확인합니다.</li><li>방화벽이나 네트워크 정책이 해당 포트를 차단하지 않는지 확인합니다.</li></ul>
 <h3>Commit이 실패하거나 최신 내용이 반영되지 않습니다.</h3><ul><li>다른 사용자가 먼저 Commit했는지 확인합니다.</li><li>최신 캔버스 상태를 동기화하거나 다시 불러옵니다.</li><li>충돌 상태를 확인한 뒤 필요한 변경을 다시 적용하고 Commit합니다.</li></ul>
 <h3>출력 화면이 바뀌지 않습니다.</h3><ul><li>Commit이 성공했는지 확인합니다.</li><li>Flip 권한이 있는지 운영자에게 확인합니다.</li><li>Flip을 실행했는지, 자동 Flip 설정이 어떻게 되어 있는지 확인합니다.</li><li>출력 화면이 올바른 서버와 경로에 연결되어 있는지 확인합니다.</li></ul>
 <h3>서버를 재시작한 뒤 로그인이 풀렸습니다.</h3><p>프로젝트의 세션은 서버 메모리에 보관되는 구조일 수 있습니다. 서버 재시작 후 다시 인증해야 할 수 있으므로 운영자에게 확인하세요.</p>
+<h3>워크스페이스 주소(/wspc)가 열리지 않습니다.</h3><ul><li>서버를 <code>npm run start:wspc</code>로 시작했는지 확인합니다. 그냥 <code>npm start</code>로 시작하면 워크스페이스가 꺼져 있습니다.</li><li>인스턴스로 들어갔다면 그 인스턴스가 워크스페이스의 인스턴스 인덱스에 있는지 운영자에게 확인합니다.</li></ul>
+<h3>워크스페이스에서 커밋이 거부됩니다.</h3><ul><li>다른 사람이 먼저 커밋했다면 ⟳ Reload로 다시 불러온 뒤 커밋합니다.</li><li>엔트리나 그 폴더가 내 역할 범위 안인지, 쓰기 권한(sync/write)이 있는지 확인합니다.</li></ul>
 <div class="notice"><strong>보안 및 안정성 주의</strong><br>저장소는 비상용 프로젝트로 안내되어 있습니다. 기본 서버의 HTTPS 지원 여부, 인증 정보 전달 방식, 백업과 복구 절차를 확인하지 않은 채 인터넷에 직접 공개하지 마세요. 중요한 수업·업무 데이터는 별도로 백업하고, 실제 운영 전에 테스트 환경에서 검증하세요.</div>
 </div></section>
 <section><div class="wrap"><h2>도움이 더 필요하신가요?</h2><p>화면 구성과 세부 기능은 설치된 버전에 따라 달라질 수 있습니다. 최신 사용법, 설치 절차 및 기술 세부사항은 저장소의 README와 Docs 문서를 확인하세요.</p><div class="actions"><a class="btn" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">GitHub 저장소</a><a class="btn secondary" href="use-cases.html">활용 사례 보기</a><a class="btn secondary" href="index.html">제품 소개로 돌아가기</a></div></div></section>

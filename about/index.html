@@ -65,7 +65,7 @@ code{overflow-wrap:anywhere}
   table.stack td:first-child::before{display:none}
 }
 </style></head><body>
-<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#features">주요 기능</a><a href="#workflow">사용 흐름</a><a href="#scenarios">활용 사례</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#features">주요 기능</a><a href="#workflow">사용 흐름</a><a href="#scenarios">활용 사례</a><a href="#wspc">워크스페이스</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">A revision-based web sketchboard</div>
 <h1>작성은 자유롭게,<br>공유는 원하는 순간에.</h1>
@@ -88,18 +88,30 @@ code{overflow-wrap:anywhere}
 <div class="card"><div class="icon">↶</div><h3>Revision History</h3><p>변경 이력을 기반으로 이전 작업 상태를 확인하고 편집 흐름을 관리합니다.</p></div>
 <div class="card"><div class="icon">▤</div><h3>여러 캔버스</h3><p>주제나 팀별로 작업 공간을 나누어 결과를 정리할 수 있습니다.</p></div>
 <div class="card"><div class="icon">♙</div><h3>인스턴스와 권한</h3><p>사용자별 인스턴스와 Capability, Session Mode를 이용해 협업 역할을 구분합니다.</p></div>
-<div class="card"><div class="icon">✧</div><h3>MCP 연동</h3><p>MCP를 지원하는 AI 클라이언트와 연결해 캔버스 기반 작업을 확장할 수 있습니다.</p></div></div></div></section>
+<div class="card"><div class="icon">✧</div><h3>MCP 연동</h3><p>MCP를 지원하는 AI 클라이언트와 연결해 캔버스 기반 작업을 확장할 수 있습니다. 워크스페이스의 문서 읽기·편집·커밋도 맡길 수 있습니다.</p></div></div></div></section>
 <section id="scenarios"><div class="wrap"><div class="eyebrow">Use cases</div><h2>이런 환경에 잘 맞습니다.</h2><div class="grid">
 <div class="card"><h3>교육과 강의</h3><p>풀이를 미리 작성하고 정리한 뒤 학생에게 공개합니다. 설명 흐름을 유지하면서 다음 내용을 준비할 수 있습니다.</p><span class="pill">강사</span><span class="pill">교사</span><span class="pill">튜터</span></div>
 <div class="card"><h3>스터디와 회의</h3><p>참여자는 각자 작업하고 진행자는 제출된 결과를 확인해 발표 화면에 전달합니다.</p><span class="pill">소규모 팀</span><span class="pill">스터디</span></div>
 <div class="card"><h3>워크숍</h3><p>조별 캔버스와 역할을 구성해 결과물을 분리하고, 진행자가 결과를 취합해 공유합니다.</p><span class="pill">조별 활동</span><span class="pill">세미나</span></div></div><p style="margin-top:22px"><a href="use-cases.html">구체적인 활용 예시와 확장 아이디어 더 보기 →</a></p></div></section>
+<section id="wspc"><div class="wrap"><div class="eyebrow">Workspace · wspc-web</div><h2>판서 너머, 함께 쓰는 작업 공간</h2>
+<p class="muted">wspc-web은 sboard 서버에 선택해서 켜는 워크스페이스입니다. 문서, 마크다운, HTML, PDF, 이미지, 판서 캔버스를 폴더로 정리하고, 웹 데스크탑에서 편집하며, session 모드의 인스턴스 계층과 역할로 접근 범위를 나눕니다.</p>
+<div class="grid">
+<div class="card"><div class="icon">🗂</div><h3>워크스페이스 · 폴더 · 엔트리</h3><p>텍스트, 마크다운, XML/HTML, 캔버스, PDF, 이미지, 링크, 참조, 코멘트 등 11가지 엔트리를 폴더 계층으로 관리합니다. 탐색기는 창을 나눠 여러 폴더를 함께 엽니다.</p></div>
+<div class="card"><div class="icon">⬆</div><h3>커밋 단위 버전</h3><p>패드와 같은 approval 절차로 커밋하고, 변경 사항은 .sbml diff로 남습니다. 히스토리와 되돌리기·다시 실행도 커밋 단위로 동작합니다.</p></div>
+<div class="card"><div class="icon">🔐</div><h3>역할 기반 범위</h3><p>역할의 범위 태그로 엔트리 하나, 폴더(하위 전체), 워크스페이스 전체를 줄 수 있습니다. 워크스페이스에는 인스턴스 인덱스에 등록된 멤버만 들어옵니다.</p></div>
+<div class="card"><div class="icon">🖥</div><h3>웹 데스크탑</h3><p>KDE·vtwm/ctwm·CDE/Motif·AfterStep을 모티브로 한 네 가지 테마, 가상 데스크, 창 관리. 휴대폰과 태블릿에서도 손가락으로 창을 옮깁니다.</p></div>
+<div class="card"><div class="icon">✎</div><h3>개발자용 편집기</h3><p>다중 커서와 양방향 입력, 커서별 덮어쓰기, 키워드 자동완성, 스니펫 오버레이, 다중 클립보드, 제자리 분기 diff, 마크업 템플릿 변환을 지원합니다.</p></div>
+<div class="card"><div class="icon">⌘</div><h3>정보처리 도구</h3><p>공학용·그래핑 계산기, 직접 가르치며 쓰는 통계 기반 OCR, 워드클라우드, 진행형 4차원 지식 그래프, 인코딩·진법·해시 변환을 함께 씁니다.</p></div></div>
+<div class="callout"><strong>켜는 방법</strong><pre>npm run start:wspc</pre><p class="small">서버를 시작할 때 선택합니다(실행 중에는 바꿀 수 없습니다). 주소는 <code>http://localhost:8080/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>입니다. 자세한 사용법은 <a href="user-manual.html#wspc">사용자 매뉴얼의 워크스페이스 장</a>을 보세요.</p></div></div></section>
+
 <section id="tech"><div class="wrap"><div class="eyebrow">Deployment & technology</div><h2>자체 서버 기반으로 운영</h2><p class="muted">프로젝트는 Node.js 서버, 브라우저 클라이언트, 출력 화면, 공용 코어 및 MCP 구성요소로 이루어집니다.</p>
 <table><thead><tr><th>구성 요소</th><th>역할</th></tr></thead><tbody>
 <tr><td>Node.js 서버</td><td>클라이언트 제공, API, 데이터 및 권한 관리</td></tr>
 <tr><td>Client</td><td>입력 패드와 판서 편집 인터페이스</td></tr>
 <tr><td>Display</td><td>별도 모니터·프로젝터용 출력 화면</td></tr>
 <tr><td>Shared</td><td>히스토리, 렌더링, 래스터 처리 등 공용 로직</td></tr>
-<tr><td>MCP</td><td>호환 AI 클라이언트와의 연동</td></tr></tbody></table>
+<tr><td>MCP</td><td>호환 AI 클라이언트와의 연동 (워크스페이스 도구 포함)</td></tr>
+<tr><td>wspc-web (선택)</td><td>서버 시작 시 켜는 워크스페이스 서버 모듈과 웹 데스크탑</td></tr></tbody></table>
 <div class="callout"><strong>시작하기</strong><pre>git clone https://github.com/username29800/skbd-web.git
 cd skbd-web
 npm start</pre><p class="small">기본 안내 주소는 <code>http://localhost:8080/</code> (입력 패드), <code>http://localhost:8080/display</code> (출력 화면)입니다. 실제 실행 환경과 저장소의 최신 README를 확인하세요.</p></div>
