@@ -512,7 +512,7 @@ review |==| feedback
     win.body.innerHTML = `<div class="vfill"><div class="toolbar">
       <button data-run>인식</button><button data-clear>지우기</button><button data-img>이미지…</button><span class="sep"></span>
       pen <input data-pen type="range" min="2" max="14" value="6" style="width:80px"><span class="sep"></span>
-      <button data-teach>글자 가르치기…</button><button data-train>글씨체 가르치기…</button><button data-repeat>반복 학습…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
+      <button data-teach>글자 가르치기…</button><button data-train>글씨체 가르치기…</button><button data-repeat>반복 학습…</button><button data-gen>샘플 생성…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
       <div class="grow" style="display:flex;flex-direction:column;overflow:auto">
       <canvas data-c width="820" height="220" style="margin:6px;border:1px solid #aab;background:#fff;cursor:crosshair;touch-action:none;align-self:flex-start;max-width:calc(100% - 12px)"></canvas>
       <div class="pad"><b>결과</b> <span data-text class="mono" style="font-size:18px"></span>
@@ -539,7 +539,7 @@ review |==| feedback
       }
     }
     if (!Object.keys(model.classes).length) { seedFont('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-=*/()[].,:;?!'); persist(); }
-    const info = () => { const hand = model.store.filter(x => x.src === 'hand').length; q('[data-info]').textContent = ` ${Object.keys(model.classes).length} characters · ${model.samples} learned · kept ${model.store.length} (handwriting ${hand})`; };
+    const info = () => { const n = k => model.store.filter(x => x.src === k).length; q('[data-info]').textContent = ` ${Object.keys(model.classes).length} characters · ${model.samples} learned · kept ${model.store.length} (handwriting ${n('hand')}, generated ${n('gen')})`; };
     info();
     function inkPixels() { const d = g.getImageData(0, 0, cv.width, cv.height).data, px = new Uint8Array(cv.width * cv.height); for (let i = 0; i < px.length; i++) px[i] = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); return px; }
     function run() {
@@ -589,7 +589,7 @@ review |==| feedback
       const v = await W.form('반복 학습', [
         { name: 'epochs', label: '반복 횟수 (1–50)', type: 'number', value: '5' },
         { name: 'mode', label: '방식', type: 'select', options: [{ value: 'errors', label: '틀리게 읽은 샘플만 다시 학습 (모두 맞히면 멈춤)' }, { value: 'all', label: '모든 샘플을 다시 학습' }] },
-        { name: 'which', label: '샘플', type: 'select', options: [{ value: 'hand', label: `손글씨 샘플만 (${hand}개)` }, { value: 'all', label: `글꼴 샘플 포함 (${model.store.length}개)` }] },
+        { name: 'which', label: '샘플', type: 'select', options: [{ value: 'hand', label: `손글씨 샘플만 (${hand}개)` }, { value: 'all', label: `글꼴·생성 샘플 포함 (${model.store.length}개)` }] },
         { name: 'chars', label: '이 글자들만 (비우면 전부)', value: '' },
       ], '시작');
       if (!v) return;
@@ -683,6 +683,97 @@ review |==| feedback
         else if (e.key === 'Escape') { e.preventDefault(); finish(); }
       };
       show();
+    }
+    /*
+     * Sample generation ("샘플 생성"): typed text is drawn as images — every character in each chosen font, several
+     * times with random rotation, slant, weight, size and position — and each image becomes a sample (src 'gen'):
+     * normalised like handwriting, learned, and kept for repeated training. New characters (e.g. Hangul) get
+     * registered this way. A preview shows the images first.
+     */
+    q('[data-gen]').onclick = () => generateSamples();
+    const GEN_FONTS = ['sans-serif', 'serif', 'monospace', 'cursive', 'Malgun Gothic', 'Noto Sans KR', 'Batang', 'Gulim', 'Comic Sans MS', 'Segoe Script', 'Georgia', 'Arial', 'Consolas', 'Impact'];
+    /** is a font installed? (document.fonts.check says yes to any local name) — its text must differ in width from the fallbacks */
+    const fontMemo = new Map();
+    function fontOk(f) {
+      if (['sans-serif', 'serif', 'monospace', 'cursive'].includes(f)) return true;
+      if (fontMemo.has(f)) return fontMemo.get(f);
+      const x = document.createElement('canvas').getContext('2d'), probe = 'mmmmmmmmlli1WQ가나다@#', w = font => { x.font = font; return x.measureText(probe).width; };
+      const ok = ['monospace', 'serif', 'sans-serif'].some(base => w(`72px "${f}", ${base}`) !== w(`72px ${base}`));
+      fontMemo.set(f, ok); return ok;
+    }
+    const fontCss = f => ['sans-serif', 'serif', 'monospace', 'cursive'].includes(f) ? f : `"${f}"`;
+    /** one character as a 96 x 96 image with random variation -> { canvas, grid } (grid null when nothing was drawn) */
+    function renderSample(ch, font, o) {
+      const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 96, 96);
+      const rnd = (a) => (Math.random() * 2 - 1) * a;
+      const weights = o.weight ? [300, 400, 700, 900] : [400];
+      x.save();
+      x.translate(48 + rnd(o.shift), 50 + rnd(o.shift));
+      x.rotate(rnd(o.rotate) * Math.PI / 180);
+      x.transform(1, 0, rnd(o.slant), 1, 0, 0);
+      x.font = `${weights[Math.floor(Math.random() * weights.length)]} ${Math.round(64 * (1 + rnd(o.size)))}px ${fontCss(font)}`;
+      x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(ch, 0, 0);
+      x.restore();
+      const d = x.getImageData(0, 0, 96, 96).data, px = new Uint8Array(96 * 96);
+      let x0 = 96, y0 = 96, x1 = -1, y1 = -1;
+      for (let i = 0; i < px.length; i++) { const v = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); px[i] = v > 60 ? v : 0; if (px[i]) { const X = i % 96, Y = (i - X) / 96; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; } }
+      return { canvas: c, grid: x1 < 0 ? null : normalize(px, 96, 96, { x0, y0, x1, y1 }) };
+    }
+    function generateSamples() {
+      const gw = WM.open({ title: '샘플 생성', icon: '⎙', width: 640, height: 620 });
+      gw.body.innerHTML = `<div class="pad" style="display:grid;gap:8px">
+        <label>텍스트 (글자마다 샘플을 만듭니다; 공백·줄바꿈은 무시, 한 번에 300자까지)<textarea data-text rows="3" class="mono" style="width:100%">0123456789 가나다라마바사</textarea></label>
+        <div><b>글꼴</b> <span class="muted">(이 브라우저에 없는 글꼴은 흐리게 표시되고 건너뜁니다)</span><div data-fonts style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px"></div>
+          <input data-custom placeholder="다른 글꼴 이름 (쉼표로 여러 개)" style="width:100%;margin-top:4px"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">
+          <label>글꼴마다 <input data-n type="number" min="1" max="20" value="3" style="width:52px"> 장</label>
+          <label>회전 ±<input data-rot type="number" min="0" max="30" value="8" style="width:48px">°</label>
+          <label>기울임 ±<input data-slant type="number" min="0" max="0.6" step="0.05" value="0.2" style="width:56px"></label>
+          <label>크기 ±<input data-size type="number" min="0" max="0.5" step="0.05" value="0.15" style="width:56px"></label>
+          <label><input data-weight type="checkbox" checked> 굵기 섞기</label></div>
+        <div><button class="btn" data-preview>미리 보기</button> <button class="btn" data-go>생성해서 학습</button> <span data-st class="muted"></span></div>
+        <div data-grid style="display:flex;flex-wrap:wrap;gap:3px"></div></div>`;
+      const g = sel => gw.body.querySelector(sel);
+      g('[data-fonts]').innerHTML = GEN_FONTS.map((f, i) => { const ok = fontOk(f); return `<label style="${ok ? '' : 'opacity:.45'}" title="${ok ? '' : '이 브라우저에 없음'}"><input type="checkbox" value="${esc(f)}" ${ok && i < 3 ? 'checked' : ''} ${ok ? '' : 'disabled'}> <span style="font-family:${esc(fontCss(f))}">${esc(f)}</span></label>`; }).join('');
+      const opts = () => ({ rotate: +g('[data-rot]').value || 0, slant: +g('[data-slant]').value || 0, size: +g('[data-size]').value || 0, shift: 4, weight: g('[data-weight]').checked });
+      const plan = () => {
+        const chars = [...new Set([...g('[data-text]').value.replace(/\s+/g, '')])];
+        const fonts = [...g('[data-fonts]').querySelectorAll('input:checked')].map(i => i.value)
+          .concat(g('[data-custom]').value.split(',').map(x => x.trim()).filter(Boolean).filter(f => { const ok = fontOk(f); if (!ok) W.toast(`글꼴 "${f}"이(가) 이 브라우저에 없어 건너뜁니다`); return ok; }));
+        const n = Math.max(1, Math.min(20, Math.round(+g('[data-n]').value) || 1));
+        if (!chars.length) { W.toast('텍스트를 입력하세요'); return null; }
+        if (chars.length > 300) { W.toast('한 번에 300자까지입니다'); return null; }
+        if (!fonts.length) { W.toast('글꼴을 하나 이상 고르세요'); return null; }
+        return { chars, fonts, n };
+      };
+      g('[data-preview]').onclick = () => {
+        const p = plan(); if (!p) return;
+        const grid = g('[data-grid]'); grid.innerHTML = ''; let k = 0;
+        outer: for (const ch of p.chars) for (const f of p.fonts) for (let i = 0; i < p.n; i++) {
+          if (k++ >= 120) break outer;
+          const r = renderSample(ch, f, opts()); r.canvas.style.cssText = 'width:44px;height:44px;border:1px solid #dde'; r.canvas.title = `${ch} · ${f}`; grid.append(r.canvas);
+        }
+        g('[data-st]').textContent = `${p.chars.length}자 × ${p.fonts.length}글꼴 × ${p.n}장 = ${p.chars.length * p.fonts.length * p.n}개 (미리 보기는 120개까지)`;
+      };
+      g('[data-go]').onclick = async () => {
+        const p = plan(); if (!p) return;
+        const total = p.chars.length * p.fonts.length * p.n, newChars = p.chars.filter(c => !model.classes[c]);
+        let made = 0, empty = 0;
+        g('[data-go]').disabled = true;
+        for (const ch of p.chars) {
+          for (const f of p.fonts) for (let i = 0; i < p.n; i++) {
+            const r = renderSample(ch, f, opts());
+            if (!r.grid) { empty++; continue; }
+            model.learn(r.grid, ch, 'gen'); made++;
+          }
+          g('[data-st]').textContent = `${made}/${total} 생성…`;
+          await new Promise(res => setTimeout(res, 0)); // keep the page responsive
+        }
+        persist(); info(); g('[data-go]').disabled = false;
+        g('[data-st]').innerHTML = `<b>${made}개 샘플을 만들어 학습했습니다</b>${empty ? ` (그려지지 않은 것 ${empty})` : ''}${newChars.length ? ` · 새로 등록한 글자 ${newChars.length}개: ${esc(newChars.join(''))}` : ''}. "반복 학습"에서 "글꼴·생성 샘플 포함"으로 다시 학습할 수 있습니다.`;
+      };
     }
     W.OCRModel = OCRModel;
     return win;
