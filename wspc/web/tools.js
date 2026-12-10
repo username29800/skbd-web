@@ -384,12 +384,20 @@ review |==| feedback
     return out;
   }
   function shift(grid, dx, dy) { const o = new Float32Array(G * G); for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const sx = x - dx, sy = y - dy; if (sx >= 0 && sy >= 0 && sx < G && sy < G) o[y * G + x] = grid[sy * G + sx]; } return o; }
+  const KEEP_SAMPLES = 3000; // kept samples (oldest dropped first), for repeated training
+  const hexGrid = g => Array.from(g, v => Math.max(0, Math.min(15, Math.round(v * 15))).toString(16)).join('');
+  const unhexGrid = h => Float32Array.from(h, ch => parseInt(ch, 16) / 15);
   class OCRModel {
     constructor(saved) {
       this.classes = {}; this.tilt = new Float32Array(G * G).fill(0.5); this.samples = 0;
-      if (saved && saved.g === G) { for (const c in saved.c) this.classes[c] = { n: saved.c[c].n, p: Float32Array.from(saved.c[c].p) }; this.tilt = Float32Array.from(saved.t); this.samples = saved.s || 0; }
+      this.store = []; // [{ c, g, src: 'font' | 'hand' }] — the samples themselves, so they can be trained on again
+      if (saved && saved.g === G) {
+        for (const c in saved.c) this.classes[c] = { n: saved.c[c].n, p: Float32Array.from(saved.c[c].p) };
+        this.tilt = Float32Array.from(saved.t); this.samples = saved.s || 0;
+        this.store = (saved.st || []).map(([c, h, src]) => ({ c, g: unhexGrid(h), src }));
+      }
     }
-    toJSON() { const c = {}; for (const k in this.classes) c[k] = { n: this.classes[k].n, p: Array.from(this.classes[k].p, v => Math.round(v * 100) / 100) }; return { g: G, c, t: Array.from(this.tilt, v => Math.round(v * 1000) / 1000), s: this.samples }; }
+    toJSON() { const c = {}; for (const k in this.classes) c[k] = { n: this.classes[k].n, p: Array.from(this.classes[k].p, v => Math.round(v * 100) / 100) }; return { g: G, c, t: Array.from(this.tilt, v => Math.round(v * 1000) / 1000), s: this.samples, st: this.store.map(x => [x.c, hexGrid(x.g), x.src]) }; }
     untilt(grid) { // push the grid away from the tilt-weighted centre of its on pixels
       let sx = 0, sy = 0, sw = 0;
       for (let i = 0; i < G * G; i++) if (grid[i] > .2) { const w = grid[i] * (this.tilt[i] - .5); sx += w * (i % G - (G - 1) / 2); sy += w * (Math.floor(i / G) - (G - 1) / 2); sw += grid[i]; }
@@ -412,7 +420,9 @@ review |==| feedback
       }
       return out.sort((a, b) => b[1] - a[1]);
     }
-    learn(grid, ch) {
+    /** learn one sample; src ('font' / 'hand') also keeps it for repeated training */
+    learn(grid, ch, src) {
+      if (src) { this.store.push({ c: ch, g: Float32Array.from(grid), src }); if (this.store.length > KEEP_SAMPLES) this.store.splice(0, this.store.length - KEEP_SAMPLES); }
       let c = this.classes[ch]; if (!c) c = this.classes[ch] = { n: 0, p: new Float32Array(G * G) };
       // tilt: the shift that best aligns the raw sample with the character's mean shape tells where the input leaned
       if (c.n >= 2) {
@@ -426,6 +436,35 @@ review |==| feedback
       }
       for (let i = 0; i < G * G; i++) c.p[i] += grid[i];
       c.n++; this.samples++;
+    }
+    /**
+     * Repeated training on the kept samples. Each epoch reads every sample once with the current weights; mode
+     * 'errors' learns again only the samples it misread (error-driven: hard samples gain weight until they are read
+     * right), mode 'all' learns every sample again. 'errors' stops early once an epoch reads everything right.
+     * onEpoch({ epoch, right, total, relearned }) after every epoch. -> { epochs: [...], before, after, total }
+     */
+    async retrain(o, onEpoch) {
+      const set = this.store.filter(x => this.classes[x.c] && (!o.handOnly || x.src === 'hand') && (!o.chars || o.chars.includes(x.c)));
+      const read = x => { const t = this.score(x.g)[0]; return !!t && t[0] === x.c; };
+      const pass = async learnIf => {
+        let right = 0, relearned = 0;
+        for (let i = 0; i < set.length; i++) {
+          const ok = read(set[i]); if (ok) right++;
+          if (learnIf && learnIf(ok)) { this.learn(set[i].g, set[i].c); relearned++; }
+          if (i % 40 === 39) await new Promise(r => setTimeout(r, 0)); // keep the page responsive
+        }
+        return { right, relearned };
+      };
+      const epochs = [];
+      for (let e = 1; e <= o.epochs; e++) {
+        const r = await pass(ok => o.mode === 'all' || !ok);
+        const ep = { epoch: e, right: r.right, total: set.length, relearned: r.relearned };
+        epochs.push(ep); if (onEpoch) onEpoch(ep);
+        if (o.mode !== 'all' && r.right === set.length) break;
+        if (o.cancelled && o.cancelled()) break;
+      }
+      const after = set.length ? (await pass(null)).right : 0;
+      return { epochs, before: epochs.length ? epochs[0].right : 0, after, total: set.length };
     }
   }
   /**
@@ -473,7 +512,7 @@ review |==| feedback
     win.body.innerHTML = `<div class="vfill"><div class="toolbar">
       <button data-run>인식</button><button data-clear>지우기</button><button data-img>이미지…</button><span class="sep"></span>
       pen <input data-pen type="range" min="2" max="14" value="6" style="width:80px"><span class="sep"></span>
-      <button data-teach>글자 가르치기…</button><button data-train>글씨체 가르치기…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
+      <button data-teach>글자 가르치기…</button><button data-train>글씨체 가르치기…</button><button data-repeat>반복 학습…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
       <div class="grow" style="display:flex;flex-direction:column;overflow:auto">
       <canvas data-c width="820" height="220" style="margin:6px;border:1px solid #aab;background:#fff;cursor:crosshair;touch-action:none;align-self:flex-start;max-width:calc(100% - 12px)"></canvas>
       <div class="pad"><b>결과</b> <span data-text class="mono" style="font-size:18px"></span>
@@ -496,11 +535,11 @@ review |==| feedback
         x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#000'; x.font = f; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(ch, 32, 34);
         const d = x.getImageData(0, 0, 64, 64).data, px = new Uint8Array(64 * 64); let x0 = 64, y0 = 64, x1 = -1, y1 = -1;
         for (let i = 0; i < 64 * 64; i++) { px[i] = 255 - d[i * 4]; if (px[i] > 60) { const X = i % 64, Y = i >> 6; x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); } }
-        if (x1 >= 0) model.learn(normalize(px, 64, 64, { x0, y0, x1, y1 }), ch);
+        if (x1 >= 0) model.learn(normalize(px, 64, 64, { x0, y0, x1, y1 }), ch, 'font');
       }
     }
     if (!Object.keys(model.classes).length) { seedFont('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-=*/()[].,:;?!'); persist(); }
-    const info = () => { q('[data-info]').textContent = ` ${Object.keys(model.classes).length} characters · ${model.samples} samples`; };
+    const info = () => { const hand = model.store.filter(x => x.src === 'hand').length; q('[data-info]').textContent = ` ${Object.keys(model.classes).length} characters · ${model.samples} learned · kept ${model.store.length} (handwriting ${hand})`; };
     info();
     function inkPixels() { const d = g.getImageData(0, 0, cv.width, cv.height).data, px = new Uint8Array(cv.width * cv.height); for (let i = 0; i < px.length; i++) px[i] = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); return px; }
     function run() {
@@ -528,11 +567,11 @@ review |==| feedback
         log.append(cell);
       });
     }
-    function fix(i, ch) { const r = results[i]; r.ch = ch; r.fixed = true; model.learn(r.grid, ch); persist(); info(); renderLog(); }
+    function fix(i, ch) { const r = results[i]; r.ch = ch; r.fixed = true; model.learn(r.grid, ch, 'hand'); persist(); info(); renderLog(); }
     q('[data-run]').onclick = run;
     q('[data-clear]').onclick = () => { clear(); results = []; renderLog(); };
-    q('[data-ok]').onclick = () => { let n = 0; for (const r of results) if (r.grid && !r.fixed) { model.learn(r.grid, r.ch); r.fixed = true; n++; } persist(); info(); renderLog(); W.toast(`${n}개 글자로 학습했습니다`); };
-    q('[data-teach]').onclick = async () => { const v = await W.ask('글자 가르치기', '캔버스에 쓴 글자들이 무엇인지 (공백 없이 순서대로)', ''); if (!v) return; run(); const chars = [...v.replace(/\s+/g, '')]; let k = 0; for (const r of results) if (r.grid && k < chars.length) { r.ch = chars[k++]; r.fixed = true; model.learn(r.grid, r.ch); } persist(); info(); renderLog(); };
+    q('[data-ok]').onclick = () => { let n = 0; for (const r of results) if (r.grid && !r.fixed) { model.learn(r.grid, r.ch, 'hand'); r.fixed = true; n++; } persist(); info(); renderLog(); W.toast(`${n}개 글자로 학습했습니다`); };
+    q('[data-teach]').onclick = async () => { const v = await W.ask('글자 가르치기', '캔버스에 쓴 글자들이 무엇인지 (공백 없이 순서대로)', ''); if (!v) return; run(); const chars = [...v.replace(/\s+/g, '')]; let k = 0; for (const r of results) if (r.grid && k < chars.length) { r.ch = chars[k++]; r.fixed = true; model.learn(r.grid, r.ch, 'hand'); } persist(); info(); renderLog(); };
     q('[data-seed]').onclick = () => { if (!confirm('학습한 가중치를 모두 지우고 기본 글꼴로 다시 시작할까요?')) return; model = new OCRModel(null); seedFont('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-=*/()[].,:;?!'); persist(); info(); };
     q('[data-ins]').onclick = () => insertIntoEditor(text());
     q('[data-img]').onclick = () => { const inp = $('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.onchange = async () => { const bmp = await createImageBitmap(inp.files[0]); clear(); const s = Math.min(cv.width / bmp.width, cv.height / bmp.height, 1); g.drawImage(bmp, 0, 0, bmp.width * s, bmp.height * s); run(); }; inp.click(); };
@@ -543,6 +582,31 @@ review |==| feedback
      * this hand. Keys: Enter = confirm, Backspace = clear, Tab = skip, Esc = end.
      */
     q('[data-train]').onclick = () => trainHand();
+    /* repeated training on the same (kept) samples */
+    q('[data-repeat]').onclick = async () => {
+      const hand = model.store.filter(x => x.src === 'hand').length;
+      if (!model.store.length) return W.toast('저장된 샘플이 없습니다. 로그에서 고치거나 "글씨체 가르치기"로 샘플을 모으세요', 5000);
+      const v = await W.form('반복 학습', [
+        { name: 'epochs', label: '반복 횟수 (1–50)', type: 'number', value: '5' },
+        { name: 'mode', label: '방식', type: 'select', options: [{ value: 'errors', label: '틀리게 읽은 샘플만 다시 학습 (모두 맞히면 멈춤)' }, { value: 'all', label: '모든 샘플을 다시 학습' }] },
+        { name: 'which', label: '샘플', type: 'select', options: [{ value: 'hand', label: `손글씨 샘플만 (${hand}개)` }, { value: 'all', label: `글꼴 샘플 포함 (${model.store.length}개)` }] },
+        { name: 'chars', label: '이 글자들만 (비우면 전부)', value: '' },
+      ], '시작');
+      if (!v) return;
+      const o = { epochs: Math.max(1, Math.min(50, Math.round(+v.epochs) || 5)), mode: v.mode, handOnly: v.which === 'hand', chars: v.chars.replace(/\s+/g, '') ? [...v.chars.replace(/\s+/g, '')] : null };
+      const rw = WM.open({ title: '반복 학습', icon: '⟳', width: 420, height: 420 });
+      let stop = false; rw.onClose = () => { stop = true; };
+      rw.body.innerHTML = `<div class="pad"><div data-st class="muted">학습 중…</div><table class="grid" data-tb><tr><th>회차</th><th>학습 전 정답</th><th>다시 학습</th></tr></table><div data-res></div><p><button class="btn" data-stop>멈추기</button></p></div>`;
+      const r = sel => rw.body.querySelector(sel); r('[data-stop]').onclick = () => { stop = true; };
+      const pct = (a, b) => b ? `${a}/${b} (${Math.round(a / b * 100)}%)` : '0/0';
+      o.cancelled = () => stop;
+      const res = await model.retrain(o, ep => { r('[data-tb]').insertAdjacentHTML('beforeend', `<tr><td>${ep.epoch}</td><td>${pct(ep.right, ep.total)}</td><td>${ep.relearned}</td></tr>`); });
+      persist(); info();
+      if (!res.total) { r('[data-st]').textContent = '조건에 맞는 샘플이 없습니다'; return; }
+      r('[data-st]').textContent = `${res.epochs.length}회 반복${stop ? ' (멈춤)' : res.epochs.length < o.epochs ? ' (모두 맞혀서 일찍 끝남)' : ''}`;
+      r('[data-res]').innerHTML = `<p>같은 샘플을 다시 읽은 정답률: <b>${pct(res.before, res.total)}</b> → <b>${pct(res.after, res.total)}</b></p><p class="muted">같은 샘플을 너무 많이 반복하면 그 샘플에만 맞춰질 수 있습니다. 새 샘플을 함께 모으세요.</p>`;
+      r('[data-stop]').remove();
+    };
     async function trainHand() {
       const reg = Object.keys(model.classes);
       const v = await W.form('글씨체 가르치기', [
@@ -596,7 +660,7 @@ review |==| feedback
         if (ended || pos >= queue.length) return;
         const grid = sample(); if (!grid) return W.toast('가이드 칸에 글자를 써 주세요');
         const c = queue[pos], before = model.score(grid)[0], ok = before && before[0] === c;
-        model.learn(grid, c); persist(); info();
+        model.learn(grid, c, 'hand'); persist(); info();
         stats.done++; if (ok) stats.right++; const p = stats.per[c] || (stats.per[c] = { n: 0, right: 0 }); p.n++; if (ok) p.right++;
         t('[data-fb]').innerHTML = ok ? `✔ 이미 "${esc(c)}"로 읽었습니다 — 샘플을 더했습니다` : `학습 전에는 "${esc(before ? before[0] : '?')}"로 읽었습니다 → "${esc(c)}"로 배웠습니다`;
         pos++; show();
