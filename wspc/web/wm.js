@@ -1,10 +1,11 @@
 /* wspc-web window manager: windows (move, resize, minimise, maximise, close, focus), four virtual desks and the
- * per-theme desktop chrome (KDE-style panel, vtwm/ctwm root menu + icon manager, CDE front panel, AfterStep wharf). */
+ * per-theme desktop chrome (KDE-style panel, vtwm/ctwm root menu + icon manager, CDE front panel, AfterStep wharf,
+ * GNOME 2 top and bottom panels, GNOME 3 top bar with the Activities overview). */
 (function (root) {
   'use strict';
   const $ = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const THEMES = { kde: 'KDE 3/4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style' };
+  const THEMES = { kde: 'KDE 3/4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
 
   const WM = {
     THEMES, esc, $,
@@ -21,11 +22,17 @@
       this.desktop.addEventListener('contextmenu', e => { if (e.target === this.desktop) { e.preventDefault(); this.rootMenu(e.clientX, e.clientY); } });
       document.addEventListener('mousedown', e => { if (this.menuEl && !this.menuEl.contains(e.target)) this.closeMenu(); }, true);
       setInterval(() => this.tick(), 15000);
+      // GNOME 3: the top-left hot corner and Escape open / close the Activities overview
+      document.addEventListener('pointermove', e => {
+        if (this.theme !== 'gnome3' || e.pointerType !== 'mouse') return;
+        if (e.clientX <= 1 && e.clientY <= 1) { if (!this.hot) { this.hot = true; this.toggleOverview(); } } else if (e.clientX > 8 || e.clientY > 8) this.hot = false;
+      });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } });
       this.setTheme(this.theme);
     },
     setTheme(t) {
       if (!THEMES[t]) t = 'kde';
-      this.theme = t;
+      this.theme = t; this.overview = false;
       document.body.className = 'theme-' + t;
       // keep windows out from under the new theme's panels
       const a = this.area();
@@ -34,6 +41,7 @@
         if (!w.max) {
           if (r.right > a.x + a.w) w.el.style.left = Math.max(a.x, a.x + a.w - r.width) + 'px';
           if (r.bottom > a.y + a.h) w.el.style.top = Math.max(a.y, a.y + a.h - r.height) + 'px';
+          if (r.top < a.y) w.el.style.top = a.y + 'px'; // GNOME: under the top panel
         }
       }
       this.renderChrome();
@@ -45,6 +53,8 @@
       if (this.theme === 'kde') return { x: 0, y: 0, w: W, h: H - 36 };
       if (this.theme === 'cde') return { x: 0, y: 0, w: W, h: H - 70 };
       if (this.theme === 'afterstep') return { x: 0, y: 0, w: W - 62, h: H };
+      if (this.theme === 'gnome2') return { x: 0, y: 26, w: W, h: H - 26 - 26 };
+      if (this.theme === 'gnome3') return { x: 0, y: 28, w: W, h: H - 28 };
       return { x: 0, y: 0, w: W, h: H };
     },
     /** area a maximised window fills: vtwm/ctwm also keep the icon manager (top right) uncovered; AfterStep's wharf is
@@ -181,13 +191,24 @@
     desktopClick(e) {
       if (this.theme === 'twm' && e.button === 0) this.rootMenu(e.clientX, e.clientY); // vtwm / ctwm: the root menu lives on the root window
     },
-    tick() { const c = this.chrome.querySelector('.clock'); if (c) c.textContent = new Date().toTimeString().slice(0, 5); },
+    tick() { const c = this.chrome.querySelector('.clock'); if (c) c.textContent = this.clockText(); },
+    clockText() {
+      const d = new Date(), hm = d.toTimeString().slice(0, 5);
+      return this.theme === 'gnome3' ? `${'일월화수목금토'[d.getDay()]} ${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}` : this.theme === 'gnome2' ? `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]}) ${hm}` : hm;
+    },
+    toggleOverview(on) { this.overview = on == null ? !this.overview : on; this.ovQuery = ''; this.renderChrome(); if (this.overview) setTimeout(() => { const i = this.chrome.querySelector('.g3-search'); if (i) i.focus(); }, 0); },
+    /** GNOME 2 "show desktop": minimise every window of this desk, or bring back the ones it minimised */
+    showDesktop() {
+      const open = this.visible();
+      if (open.length) { this.shown = open; for (const w of open) this.minimize(w); }
+      else if (this.shown) { for (const w of this.shown) if (this.wins.includes(w)) this.restore(w); this.shown = null; }
+    },
 
     /* ---------- theme chrome ---------- */
     renderChrome() {
       if (!this.chrome) return;
       const c = this.chrome; c.innerHTML = ''; this.icons.innerHTML = '';
-      const clock = () => { const d = $('div', 'clock'); d.textContent = new Date().toTimeString().slice(0, 5); return d; };
+      const clock = () => { const d = $('div', 'clock'); d.textContent = this.clockText(); return d; };
       const desks = (cls, label) => { const d = $('div', cls); for (let n = 1; n <= 4; n++) { const s = $('span', n === this.desk ? 'on' : '', label(n)); s.onclick = () => this.switchDesk(n); d.append(s); } return d; };
       const winsHere = this.wins.filter(w => w.desk === this.desk);
       if (this.theme === 'kde') {
@@ -212,6 +233,33 @@
         const more = $('div', 'cell', '<div class="g">☰</div>more'); more.onclick = e => this.rootMenu(e.clientX, e.clientY - 220); p.append(more);
         c.append(p);
         this.iconify(this.icons);
+      } else if (this.theme === 'gnome2') {
+        // top panel: Applications / Places / System menus, launcher icons, clock; bottom panel: show desktop, window list, workspaces
+        const top = $('div', 'g2-panel g2-top'), bot = $('div', 'g2-panel g2-bottom');
+        const drop = (label, items, title) => { const b = $('div', 'g2-menu', label); b.onclick = () => { const r = b.getBoundingClientRect(); this.menu(r.left, r.bottom, items(), title); }; return b; };
+        const places = this.launchers.filter(l => /explorer|settings/i.test(l.short + l.label));
+        top.append($('div', 'g2-foot', '🦶'),
+          drop('프로그램', () => this.launchItems(), 'Applications'),
+          drop('위치', () => (places.length ? places : this.launchers.slice(0, 1)).map(l => ({ label: `${l.icon}  ${l.label}`, fn: l.fn })), 'Places'),
+          drop('시스템', () => [{ label: '✦  테마…', fn: () => this.themeMenu(40, 30) }, { label: '⇆  다음 작업 공간', fn: () => this.switchDesk(this.desk % 4 + 1) }, { label: '▭  바탕 화면 보기', fn: () => this.showDesktop() }], 'System'));
+        const quick = $('div', 'g2-quick');
+        for (const l of this.launchers.slice(0, 4)) { const q = $('span', '', esc(l.icon)); q.title = l.label; q.onclick = l.fn; quick.append(q); }
+        top.append(quick, $('div', 'g2-fill'), clock());
+        const sd = $('div', 'g2-showdesk', '▭'); sd.title = '바탕 화면 보기'; sd.onclick = () => this.showDesktop();
+        const tasks = $('div', 'g2-tasks');
+        for (const w of winsHere) { const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : '')); t.textContent = `${w.icon} ${w.min ? '[' + w.title + ']' : w.title}`; t.onclick = () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w)); tasks.append(t); }
+        bot.append(sd, tasks, desks('g2-ws', () => ''));
+        c.append(top, bot);
+      } else if (this.theme === 'gnome3') {
+        // top bar: Activities, the date and time in the middle, a status menu; Activities (or the hot corner) opens the overview
+        const bar = $('div', 'g3-bar'), act = $('div', 'g3-act' + (this.overview ? ' on' : ''), '현재 활동');
+        act.onclick = () => this.toggleOverview();
+        const focus = $('div', 'g3-app', this.focused && !this.overview ? `${esc(this.focused.icon)} ${esc(this.focused.title)}` : '');
+        const st = $('div', 'g3-status', '🔊 🔋 ⏻ ▾');
+        st.onclick = () => { const r = st.getBoundingClientRect(); this.menu(r.right - 200, r.bottom + 4, [{ label: '✦  테마…', fn: () => this.themeMenu(r.right - 200, 40) }, { label: '▦  현재 활동', fn: () => this.toggleOverview(true) }], 'wspc'); };
+        bar.append(act, focus, clock(), $('div', 'g3-fill'), st);
+        c.append(bar);
+        if (this.overview) c.append(this.overviewEl(winsHere));
       } else {
         const wh = $('div', 'as-wharf');
         for (const l of this.launchers) { const t = $('div', 'tile', `<div class="g">${esc(l.icon)}</div>${esc(l.short || l.label)}`); t.onclick = l.fn; wh.append(t); }
@@ -221,6 +269,39 @@
         c.append(wh); this.icons.append(bar);
       }
       if (this.theme === 'twm') this.iconify(this.icons);
+    },
+    /** GNOME 3 Activities overview: dash (launchers), search, the windows of this desk (minimised ones too), app grid,
+     *  workspace column. Picking anything closes it. */
+    overviewEl(winsHere) {
+      const ov = $('div', 'g3-overview'), q = (this.ovQuery || '').toLowerCase();
+      const pick = fn => () => { this.overview = false; fn(); this.renderChrome(); };
+      ov.addEventListener('mousedown', e => { if (e.target === ov) { this.overview = false; this.renderChrome(); } });
+      const dash = $('div', 'g3-dash');
+      for (const l of this.launchers) { const d = $('div', 'g3-dicon', esc(l.icon)); d.title = l.label; d.onclick = pick(l.fn); dash.append(d); }
+      const mid = $('div', 'g3-mid'), search = $('input', 'g3-search');
+      search.placeholder = '검색하려면 입력하십시오'; search.value = this.ovQuery || '';
+      search.oninput = () => { this.ovQuery = search.value; const pos = search.selectionStart; this.renderChrome(); const i = this.chrome.querySelector('.g3-search'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } };
+      search.onkeydown = e => { if (e.key === 'Enter') { const first = this.chrome.querySelector('.g3-win, .g3-tile'); if (first) first.click(); } };
+      mid.append(search);
+      const wins = $('div', 'g3-wins');
+      for (const w of winsHere.filter(w => !q || w.title.toLowerCase().includes(q))) {
+        const r = w.el.getBoundingClientRect(), card = $('div', 'g3-win' + (w.min ? ' min' : ''));
+        card.style.aspectRatio = w.min || !r.width ? '4 / 3' : `${r.width} / ${r.height}`;
+        card.innerHTML = `<div class="g3-thumb">${esc(w.icon)}</div><div class="g3-cap">${esc(w.title)}${w.min ? ' (최소화)' : ''}</div>`;
+        const x = $('span', 'g3-close', '×'); x.onclick = e => { e.stopPropagation(); this.close(w); }; card.append(x);
+        card.onclick = pick(() => this.restore(w)); wins.append(card);
+      }
+      if (!wins.children.length) wins.append($('div', 'g3-none', q ? '일치하는 창이 없습니다' : '이 작업 공간에 열린 창이 없습니다'));
+      const apps = $('div', 'g3-apps');
+      for (const l of this.launchers.filter(l => !q || (l.label + ' ' + (l.short || '')).toLowerCase().includes(q))) { const t = $('div', 'g3-tile', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); t.onclick = pick(l.fn); apps.append(t); }
+      mid.append(wins, apps);
+      const ws = $('div', 'g3-wsl');
+      for (let n = 1; n <= 4; n++) {
+        const k = this.wins.filter(w => w.desk === n && !w.min).length, s = $('div', n === this.desk ? 'on' : '', `${n}<small>${k ? k + '개 창' : ''}</small>`);
+        s.onclick = () => { this.switchDesk(n); }; ws.append(s);
+      }
+      ov.append(dash, mid, ws);
+      return ov;
     },
     /** minimised windows as desktop icons (twm, CDE), drawn in the icon layer under the windows */
     iconify(c) {

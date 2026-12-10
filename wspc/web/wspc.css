@@ -1,6 +1,7 @@
-/* wspc-web desktop: shared window parts + four themes (body.theme-kde / -twm / -cde / -afterstep).
+/* wspc-web desktop: shared window parts + six themes (body.theme-kde / -twm / -cde / -afterstep / -gnome2 / -gnome3).
  * The themes borrow the *feel* of classic Unix desktops — a KDE 3/4 style panel, a vtwm/ctwm root menu and icon
- * manager, a CDE/Motif front panel with bevelled frames, an AfterStep wharf — drawn with plain CSS. */
+ * manager, a CDE/Motif front panel with bevelled frames, an AfterStep wharf, GNOME 2 panels and the GNOME 3 top bar with its
+ * Activities overview — drawn with plain CSS. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; }
 #boot { position: fixed; inset: 0; display: grid; place-items: center; background: #1d2330; color: #cfd8e8; z-index: 99999; font-size: 15px; }
@@ -239,6 +240,100 @@ table.grid tr:hover td { background: #f3f6fc; }
 .edwin.dark .btn { background: linear-gradient(#3a3f4b, #2c3039); color: #e3e7ef; border-color: #4a5060; }
 .edwin.dark .muted { color: #8b95a5; }
 .edwin.dark .ac { background: #23262e; border-color: #4a5060; color: #e3e7ef; }
+
+/* ---------- GNOME 2 style: Tango blue wallpaper, Clearlooks titlebars, top panel (menus, launchers, clock) + bottom panel
+   (show desktop, window list, workspace switcher) ---------- */
+.theme-gnome2 #desktop { background: linear-gradient(160deg, #6d9ad3 0, #3465a4 45%, #1f3f72 100%); }
+.theme-gnome2 .win { border: 1px solid #5f6c7c; border-radius: 5px 5px 0 0; background: #edeceb; box-shadow: 0 3px 10px rgba(0,0,0,.35); font-family: "DejaVu Sans", "Bitstream Vera Sans", sans-serif; }
+.theme-gnome2 .win .tb { height: 24px; padding: 0 5px; border-radius: 4px 4px 0 0; color: #fff; font-weight: 700; font-size: 13px;
+  background: linear-gradient(#8bb2e3, #5b8ccc 50%, #4a7dc1 51%, #6e9ad3); border-bottom: 1px solid #3c628f; text-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.theme-gnome2 .win:not(.focus) .tb { background: linear-gradient(#f2f1f0, #dad8d6); color: #6a6866; text-shadow: none; border-bottom-color: #a9a6a3; }
+.theme-gnome2 .win .tb .btns button { border: 1px solid rgba(0,0,0,.35); border-radius: 3px; background: linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.12)); color: #123; width: 19px; }
+.theme-gnome2 .menu { background: #f6f5f4; border: 1px solid #8f8c88; box-shadow: 2px 3px 8px rgba(0,0,0,.3); font-family: "DejaVu Sans", sans-serif; }
+.theme-gnome2 .menu div:hover { background: linear-gradient(#86abd9, #5b8ccc); color: #fff; }
+.theme-gnome2 .menu div.sep { background: #d3d0cc; }
+.theme-gnome2 .menu div.head { background: #dcdad5; color: #333; }
+.theme-gnome2 .icon-desk { color: #fff; text-shadow: 0 1px 2px #000; }
+.g2-panel { position: absolute; left: 0; right: 0; height: 26px; display: flex; align-items: center; gap: 2px; padding: 0 4px; font: 13px "DejaVu Sans", sans-serif; color: #2e3436;
+  background: linear-gradient(#f4f3f2, #dcdad6); user-select: none; }
+.g2-top { top: 0; border-bottom: 1px solid #a3a09b; }
+.g2-bottom { bottom: 0; border-top: 1px solid #a3a09b; }
+.g2-foot { padding: 0 4px; font-size: 15px; }
+.g2-menu { padding: 2px 8px; border-radius: 3px; cursor: pointer; }
+.g2-menu:hover, .g2-quick span:hover, .g2-showdesk:hover { background: rgba(0,0,0,.1); }
+.g2-quick { display: flex; gap: 2px; margin-left: 6px; padding-left: 6px; border-left: 1px dotted #9b9893; }
+.g2-quick span { padding: 1px 4px; border-radius: 3px; cursor: pointer; }
+.g2-fill { flex: 1; }
+.g2-panel .clock { padding: 0 8px; }
+.g2-showdesk { width: 22px; height: 20px; display: grid; place-items: center; border-radius: 3px; cursor: pointer; }
+.g2-tasks { flex: 1; display: flex; gap: 2px; overflow: hidden; }
+.g2-tasks .task { max-width: 200px; flex: 0 1 200px; height: 22px; line-height: 20px; padding: 0 6px; border: 1px solid #b2afaa; border-radius: 3px; background: linear-gradient(#fbfbfa, #e3e1dd);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.g2-tasks .task.on { background: linear-gradient(#cfccc7, #e4e2df); border-color: #8e8b86; box-shadow: inset 0 1px 2px rgba(0,0,0,.2); }
+.g2-tasks .task.min { color: #77746f; }
+.g2-ws { display: flex; gap: 1px; padding: 1px; border: 1px solid #8e8b86; background: #8e8b86; }
+.g2-ws span { width: 26px; height: 18px; background: #c9d6e9; cursor: pointer; }
+.g2-ws span.on { background: #5b8ccc; }
+
+/* ---------- GNOME 3 style: dark top bar (Activities, date in the middle, status menu), Adwaita windows with only a close button,
+   Activities overview (dash, search, window cards, app grid, workspaces) ---------- */
+.theme-gnome3 #desktop { background: radial-gradient(ellipse at 30% 30%, #4a6fa5 0, #2b3f63 50%, #151d2c 100%); }
+.theme-gnome3 .win { border-radius: 9px 9px 3px 3px; background: #fafafa; box-shadow: 0 2px 4px rgba(0,0,0,.2), 0 10px 28px rgba(0,0,0,.35); font-family: Cantarell, "Noto Sans", sans-serif; overflow: hidden; }
+.theme-gnome3 .win .tb { height: 38px; padding: 0 8px; background: #ebebeb; color: #2e3436; font-weight: 700; border-bottom: 1px solid #d0d0d0; }
+.theme-gnome3 .win:not(.focus) .tb { background: #f6f6f6; color: #8b8e8f; }
+.theme-gnome3 .win .tb .ico { display: none; }
+.theme-gnome3 .win .tb .title { text-align: center; padding-left: 24px; }
+.theme-gnome3 .win .tb .btns button.min, .theme-gnome3 .win .tb .btns button.max { display: none; } /* maximise: double click the title bar */
+.theme-gnome3 .win .tb .btns button.x { width: 24px; height: 24px; border: 0; border-radius: 12px; background: #dcdcdc; color: #2e3436; font-size: 15px; }
+.theme-gnome3 .win .tb .btns button.x:hover { background: #cfcfcf; }
+.theme-gnome3 .menu { background: #303030; color: #eee; border: 1px solid #1b1b1b; border-radius: 10px; padding: 6px 0; box-shadow: 0 6px 22px rgba(0,0,0,.5); font-family: Cantarell, "Noto Sans", sans-serif; }
+.theme-gnome3 .menu div { border-radius: 6px; margin: 0 6px; }
+.theme-gnome3 .menu div:hover { background: #4a4a4a; }
+.theme-gnome3 .menu div.sep { background: #4a4a4a; }
+.theme-gnome3 .menu div.head { background: transparent; color: #aaa; font-size: 11px; }
+.g3-bar { position: absolute; left: 0; right: 0; top: 0; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: #000; color: #eee;
+  font: 700 13px Cantarell, "Noto Sans", sans-serif; user-select: none; }
+.g3-act { padding: 3px 12px; border-radius: 14px; cursor: pointer; }
+.g3-act:hover, .g3-act.on, .g3-status:hover { background: rgba(255,255,255,.18); }
+.g3-app { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: #ccc; }
+.g3-bar .clock { position: absolute; left: 50%; transform: translateX(-50%); }
+.g3-fill { flex: 1; }
+.g3-status { padding: 3px 10px; border-radius: 14px; cursor: pointer; font-weight: 400; }
+.g3-overview { position: absolute; left: 0; right: 0; top: 28px; bottom: 0; display: flex; gap: 14px; padding: 14px; background: rgba(20,22,28,.86); backdrop-filter: blur(6px); color: #eee;
+  font-family: Cantarell, "Noto Sans", sans-serif; }
+.g3-dash { align-self: center; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: rgba(255,255,255,.12); border-radius: 14px; }
+.g3-dicon { width: 44px; height: 44px; display: grid; place-items: center; font-size: 24px; border-radius: 10px; cursor: pointer; }
+.g3-dicon:hover { background: rgba(255,255,255,.2); }
+.g3-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; overflow: auto; }
+.g3-search { width: min(340px, 90%); padding: 7px 14px; border-radius: 18px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12); color: #fff; font: inherit; outline: none; }
+.g3-search:focus { border-color: #3584e4; }
+.g3-wins { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; width: 100%; }
+.g3-win { position: relative; width: 220px; max-height: 200px; display: flex; flex-direction: column; border-radius: 8px; background: #fafafa; color: #2e3436; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0,0,0,.5); outline: 3px solid transparent; }
+.g3-win:hover { outline-color: rgba(53,132,228,.9); }
+.g3-win.min { opacity: .65; }
+.g3-thumb { flex: 1; display: grid; place-items: center; font-size: 42px; background: linear-gradient(#ebebeb 0 18%, #fff 18%); border-radius: 8px 8px 0 0; min-height: 60px; }
+.g3-cap { padding: 4px 8px; font-size: 12px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(0,0,0,.75); color: #fff; border-radius: 0 0 8px 8px; }
+.g3-close { position: absolute; top: -9px; right: -9px; width: 22px; height: 22px; border-radius: 11px; background: #333; color: #fff; display: none; place-items: center; font-size: 14px; }
+.g3-win:hover .g3-close { display: grid; }
+.g3-none { color: #aaa; padding: 20px; }
+.g3-apps { display: grid; grid-template-columns: repeat(auto-fill, 96px); gap: 8px; justify-content: center; width: 100%; }
+.g3-tile { height: 90px; display: grid; place-items: center; align-content: center; gap: 4px; text-align: center; font-size: 11px; border-radius: 12px; cursor: pointer; }
+.g3-tile .g { font-size: 30px; }
+.g3-tile:hover { background: rgba(255,255,255,.15); }
+.g3-wsl { display: flex; flex-direction: column; gap: 8px; align-self: center; }
+.g3-wsl div { width: 96px; height: 60px; border-radius: 6px; border: 2px solid rgba(255,255,255,.2); background: rgba(74,111,165,.5); display: grid; place-items: center; font-weight: 700; cursor: pointer; line-height: 1.1; text-align: center; }
+.g3-wsl div small { display: block; font-weight: 400; font-size: 10px; color: #ccc; }
+.g3-wsl div.on { border-color: #3584e4; }
+@media (max-width: 640px) { /* phones: workspaces on top, the dash as a row at the bottom (like GNOME 40) */
+  .g3-bar .g3-app { display: none; }
+  .g3-overview { flex-direction: column; gap: 10px; padding: 10px; }
+  .g3-wsl { order: 1; flex-direction: row; align-self: stretch; justify-content: center; }
+  .g3-wsl div { width: 64px; height: 42px; }
+  .g3-mid { order: 2; min-height: 0; }
+  .g3-dash { order: 3; flex-direction: row; align-self: stretch; overflow-x: auto; }
+  .g3-dicon { flex: none; }
+  .g3-win { width: 150px; } }
 
 /* ---------- workspace chat ---------- */
 .chat { background: #f6f7fa; }
