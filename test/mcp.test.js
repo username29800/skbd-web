@@ -31,7 +31,7 @@ function readPNG(buf) {
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA }), stdio: ['ignore', 'pipe', 'inherit'],
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_WSPC: '1' }), stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise(r => setTimeout(r, 600));
   const mcp = spawn(process.execPath, [path.join(__dirname, '..', 'mcp', 'server.js')], {
@@ -285,6 +285,70 @@ async function main() {
       r = await call('sboard_exchange', { action: 'import', path: f('note.txt') });
       assert.ok(r.isError && /not an sboard file/.test(txt(r)));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
+    // ---- wspc-web ----
+    const wtmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-mcpw-'));
+    try {
+      assert.match(await ok('sboard_wspc_workspace', { action: 'list' }), /no workspaces yet/);
+      r = await call('sboard_wspc_entry', { action: 'read', entry: 'x' });
+      assert.ok(r.isError && /no workspace yet/.test(txt(r)));
+      assert.match(await ok('sboard_wspc_workspace', { action: 'create', name: 'Docs' }), /created workspace w[0-9a-f]+ "Docs"/);
+      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_create', name: 'notes' }), /created folder \/notes/);
+      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_create', name: 'old', folder: 'notes' }), /created folder notes\/old/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'markdown', name: 'plan', folder: 'notes', body: '# Plan\n- one\n- two' }), /created markdown entry e[0-9a-f]+: notes\/plan.md/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'notes/plan.md' }), /version 0 of 0[\s\S]*----\n# Plan\n- one\n- two$/);
+      assert.match(await ok('sboard_wspc_commit', { action: 'edit', entry: 'plan', edits: [{ find: '- two', replace: '- two\n- three' }], message: 'add three' }), /version 1 \(\+1 −0 lines\)/);
+      r = await call('sboard_wspc_commit', { action: 'edit', entry: 'plan', edits: [{ find: '- t', replace: '- T' }] });
+      assert.ok(r.isError && /occurs 2 times/.test(txt(r)), 'ambiguous edits are refused');
+      r = await call('sboard_wspc_commit', { action: 'edit', entry: 'plan', edits: [{ find: 'zzz', replace: 'x' }] });
+      assert.ok(r.isError && /not in the text/.test(txt(r)));
+      assert.match(await ok('sboard_wspc_commit', { action: 'write', entry: 'notes/plan', text: '# Plan v2' }), /version 2/);
+      let h = await ok('sboard_wspc_commit', { action: 'history', entry: 'plan' });
+      assert.match(h, /head 2, latest 2/); assert.match(h, /v1 .* \+1 −0  add three/);
+      assert.match(await ok('sboard_wspc_commit', { action: 'diff', entry: 'plan', version: 1 }), /v0 → v1\n@@ line 4\n\+ - three/);
+      assert.match(await ok('sboard_wspc_commit', { action: 'undo', entry: 'plan' }), /head 2 → 1/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'plan' }), /- three$/);
+      assert.match(await ok('sboard_wspc_commit', { action: 'redo', entry: 'plan' }), /head 1 → 2/);
+      assert.match(await ok('sboard_wspc_commit', { action: 'goto', entry: 'plan', version: 0 }), /head 2 → 0/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'plan', version: 2 }), /version 2 \(head is 0\)[\s\S]*# Plan v2/);
+      // other entry types, from fields or local files
+      const pngFile = path.join(wtmp, 'dot.png');
+      fs.writeFileSync(pngFile, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(24)]));
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'image', path: pngFile, folder: 'notes' }), /created image entry .*notes\/dot.png/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'dot.png', save_to: path.join(wtmp, 'out', 'dot.png') }), /binary image\/png[\s\S]*saved to/);
+      assert.deepStrictEqual(fs.readFileSync(path.join(wtmp, 'out', 'dot.png')), fs.readFileSync(pngFile));
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'entryref', name: 'see plan', target: 'notes/plan.md', title: 'the plan' }), /entryref/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'folderref', name: 'to notes', target: 'notes' }), /folderref entry .*: \/to notes.sbml/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'to notes' }), /kind="folder-ref"[\s\S]*folder="f[0-9a-f]+"/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'link', name: 'site', url: 'https://example.com', title: 'Example' }), /link/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'comment', name: 'note', text: 'one line' }), /comment/);
+      r = await call('sboard_wspc_entry', { action: 'create', type: 'pdf', name: 'x' });
+      assert.ok(r.isError && /local file/.test(txt(r)));
+      // a canvas entry, drawn on through its pad copy and committed back as a state version
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'canvas', name: 'board', width: 300, height: 200 }), /canvas entry/);
+      const padText = await ok('sboard_wspc_commit', { action: 'pad', entry: 'board' });
+      const padId = /pad canvas (w_e[0-9a-f]+)/.exec(padText)[1];
+      await ok('sboard_shape', { canvas: padId, kind: 'circle', points: [[150, 100], [190, 100]] });
+      assert.match(await ok('sboard_wspc_commit', { action: 'from_pad', entry: 'board' }), /version 1 from pad canvas/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'board.sbml' }), /<seg id="s[a-z0-9]+"/);
+      // snippets, tree, rename / move / delete
+      assert.match(await ok('sboard_wspc_snippet', { action: 'save', name: 'sig', text: 'Best,\n${1:name}' }), /saved text snippet "sig" in the public store/);
+      assert.match(await ok('sboard_wspc_snippet', { action: 'list' }), /sig  \(text\)/);
+      assert.strictEqual(await ok('sboard_wspc_snippet', { action: 'get', name: 'sig' }), 'Best,\n${1:name}');
+      assert.match(await ok('sboard_wspc_snippet', { action: 'delete', name: 'sig' }), /deleted/);
+      let tree = await ok('sboard_wspc_workspace', { action: 'show' });
+      assert.match(tree, /notes\/[\s\S]*old\/[\s\S]*plan\.md  markdown · v0\/2/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'move', entry: 'plan', folder: 'notes/old' }), /into notes\/old/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'rename', entry: 'notes/old/plan.md', name: 'roadmap' }), /roadmap.md/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'delete', entry: 'roadmap' }), /deleted roadmap.md/);
+      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_delete', folder: 'notes/old' }), /deleted folder/);
+      const code = /created ([a-z]+\d{4})/.exec(await ok('sboard_instance', { action: 'create' }))[1];
+      assert.match(await ok('sboard_wspc_workspace', { action: 'member_add', code }), new RegExp(`members: root, ${code}`));
+      assert.match(await ok('sboard_wspc_workspace', { action: 'create', name: 'Second' }), /Second/);
+      r = await call('sboard_wspc_workspace', { action: 'show' });
+      assert.ok(r.isError && /several workspaces/.test(txt(r)), 'several workspaces: name one');
+      assert.match(await ok('sboard_wspc_workspace', { action: 'show', workspace: 'Second' }), /"Second"[\s\S]*\(empty\)/);
+    } finally { fs.rmSync(wtmp, { recursive: true, force: true }); }
 
     console.log('all mcp tests passed');
   } finally {

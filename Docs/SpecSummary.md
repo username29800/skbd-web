@@ -460,6 +460,10 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 | `sboard_exchange` | MCP 서버가 도는 컴퓨터의 파일로 내보내기/가져오기. `export`: `what`(canvas / segment / snippet) × `format`(skbd, sbml, png, pdf; 생략 시 경로 확장자, 그 밖엔 skbd). jpeg·webp는 브라우저 패드만 만들 수 있어 거부. `import`: `.skbd`/`.sbml` → `/api/import`(`name` = 새 캔버스 id 또는 스니펫 이름), png/jpeg/webp/pdf → (`x`, `y`)에 attachment 세그먼트(미리보기: PNG는 디코드해서 캔버스 60% 안에 맞춘 그림, 그 밖은 파일 이름 카드) |
 | `sboard_history` / `sboard_undo` | 히스토리 읽기, 커서 이동(분기 없음) |
 | `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내) |
+| `sboard_wspc_workspace` | wspc-web: 워크스페이스 `list` / `create` / `show`(폴더·엔트리 트리: 종류, head/latest 버전, 크기, id), `folder_create` / `folder_rename` / `folder_move` / `folder_delete`, `member_add` / `member_remove`(인스턴스 인덱스) |
+| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`), `rename`, `move`, `delete` |
+| `sboard_wspc_commit` | 커밋: approval을 받은 뒤 `.sbml` 줄 diff를 보냄(409면 다시 읽고 최대 3번 재시도).<br>`write`(전체 텍스트), `edit`(`edits: [{find, replace, all?}]`; 찾는 문자열이 없거나 둘 이상이면 `all` 없이는 거부), `replace_file`(pdf / image), `history`, `diff`(`from`, `version`), `undo` / `redo` / `goto`(head 이동 커밋), `pad`(캔버스 엔트리 → 패드 캔버스 `w_<eid>`, 다른 sboard_* 도구로 그리기), `from_pad`(그 상태를 다음 버전으로) |
+| `sboard_wspc_snippet` | 스니펫 `list` / `get`(텍스트 또는 래스터 스니펫의 .sbml) / `save`(텍스트, 또는 `from_canvas` + `segment`) / `delete`. 저장소는 `public`(기본) 또는 `root` |
 | `sboard_session` | session 모드 상태 보기(`status`)·켜기(`on`)·끄기(`off`). 결과에 인스턴스 트리(역할·실질적 상위 포함)가 나옴. 일반 모드에서는 인스턴스별 capability 목록 |
 | `sboard_instance` | 인스턴스 관리: `create`(`name`, session 모드면 `parent`·`role`), `rename`, `assign_role`(`role` 프리셋 id 또는 null), `delegate`(`parent` 코드 또는 null = 루트 바로 밑), `end`(루트 권한으로 강제 종료) |
 | `sboard_role` | 역할 프리셋: `list`(source role tag 목록), `preview`/`build`(`commits` = 태그 id 목록의 목록, `override` = `{add, remove}`; build는 `root_<name>`으로 저장), `delete`(`name` = 프리셋 id) |
@@ -469,4 +473,9 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 - 서버의 `GET /api/canvases/<id>/render.png?grid=100&boxes=1&max=1568&cursor=N` 은 MCP 없이도 쓸 수 있습니다.
 - 텍스트는 브라우저 폰트 대신 `shared/strokefont.js`의 단선 폰트로 그립니다: 인쇄 가능한 ASCII와 수학 기호(π √ ∫ × ÷ ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³). 한글 등 그 밖의 글자는 빈 상자로 그려지고 결과에 안내됩니다.
 - 그래프는 패드의 그래프 도구와 같은 계산(`client/calc.js`)과 모양(반투명 카드, 격자, 축, 눈금, 캡션)을 `mcp/math.js`에서 canvas 없이 재현합니다.
+- wspc 도구:
+  - 워크스페이스·폴더·엔트리를 id, 이름, 경로로 받습니다. 엔트리는 `폴더/이름.확장자`, `폴더/이름`, 또는 이름이 하나뿐이면 이름만으로 받습니다.
+  - 워크스페이스가 하나면 생략할 수 있습니다.
+  - 서버가 wspc 없이 시작됐으면 404 `no route`를 "start it with npm run start:wspc" 안내로 바꿔 보여 줍니다.
+  - MCP는 루트로 동작하므로 인스턴스 인덱스와 역할 범위에 걸리지 않습니다.
 - 아직 없는 것: 스니펫 목록·배치 도구(스니펫은 `sboard_exchange`로 내보내기/가져오기만 가능), jpeg·webp 내보내기.

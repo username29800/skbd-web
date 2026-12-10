@@ -20,6 +20,7 @@ const path = require('path');
 const font = require('../shared/strokefont.js');
 const Shapes = require('../shared/shapes.js');
 const X = require('../shared/exchange.js');
+const D = require('../shared/diff.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
@@ -195,6 +196,7 @@ function committed(r, extra) {
 }
 
 /* ---------------- tools ---------------- */
+const wsProp = { type: 'string', description: 'Workspace id or name. Optional when there is only one workspace.' };
 const canvasProp = { type: 'string', description: 'Canvas id. Optional: defaults to the canvas on the display, else the newest one.' };
 const pointSchema = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
 const polylineSchema = { type: 'array', items: pointSchema, minItems: 1 };
@@ -658,6 +660,220 @@ const TOOLS = [
       return a.action === 'export' ? exportFile(a, file) : a.action === 'import' ? importFile(a, file) : Promise.reject(new ToolError('action must be export or import'));
     },
   },
+  /* ---- wspc-web workspaces (only when the server was started with --wspc / SB_WSPC=1) ---- */
+  {
+    name: 'sboard_wspc_workspace',
+    description: 'wspc-web workspaces: list them, create one, show one as a tree (folders and entries with type, version and size), ' +
+      'manage folders and the instance index (members). Folders and entries can be named by id or by path ("docs/notes"). ' +
+      'Workspaces exist only when the sboard server was started with --wspc (or SB_WSPC=1).',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['list', 'create', 'show', 'folder_create', 'folder_rename', 'folder_move', 'folder_delete', 'member_add', 'member_remove'] },
+      workspace: wsProp,
+      name: { type: 'string', description: 'create / folder_create / folder_rename: the name.' },
+      folder: { type: 'string', description: 'folder_*: the folder (id or path). folder_create: the parent (default the root folder).' },
+      parent: { type: 'string', description: 'folder_move: the new parent folder (id or path).' },
+      code: { type: 'string', description: 'member_*: the instance code.' },
+    }, ['action']),
+    async run(a) {
+      if (a.action === 'list') {
+        const list = await wsHttp('GET', '/wspc/api/ws');
+        return text(list.length ? list.map(w => `${w.id}  "${w.name}"  owner ${w.owner}  members ${w.members}`).join('\n') : 'no workspaces yet (action create makes one)');
+      }
+      if (a.action === 'create') { const w = await wsHttp('POST', '/wspc/api/ws', { name: a.name }); return text(`created workspace ${w.id} "${w.name}"`); }
+      const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
+      switch (a.action) {
+        case 'show': return text(wsTree(L));
+        case 'folder_create': { const f = await wsHttp('POST', `${B}/folders`, { name: a.name, parent: wsFolder(L, a.folder || '') }); return text(`created folder ${wsFolderPath(L, f.parent)}/${f.name} (${f.id})`); }
+        case 'folder_rename': { const id = wsFolder(L, a.folder); await wsHttp('POST', `${B}/folders/${id}`, { name: a.name }); return text(`renamed folder ${id} to ${a.name}`); }
+        case 'folder_move': { const id = wsFolder(L, a.folder), to = wsFolder(L, a.parent || ''); await wsHttp('POST', `${B}/folders/${id}`, { parent: to }); return text(`moved folder ${id} into ${wsFolderPath(L, to) || '/'}`); }
+        case 'folder_delete': { const id = wsFolder(L, a.folder); await wsHttp('DELETE', `${B}/folders/${id}`); return text(`deleted folder ${id}`); }
+        case 'member_add': { const r = await wsHttp('POST', `${B}/members`, { code: a.code }); return text('members: ' + Object.keys(r.members).join(', ')); }
+        case 'member_remove': { const r = await wsHttp('DELETE', `${B}/members/${encodeURIComponent(a.code || '')}`); return text('members: ' + Object.keys(r.members).join(', ')); }
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_wspc_entry',
+    description: 'wspc-web entries (the files of a workspace). read: the body of the current or an earlier version (text; binary ' +
+      'entries can be saved with save_to). create: types text, markdown, xml (xml/html/svg), canvas (blank, or from a pad canvas), ' +
+      'data (.skbd/.sbml file), pdf, image (png/jpg/webp; from a local file with path), entryref, folderref, link, comment. ' +
+      'rename / move / delete. Name an entry by id or by path ("docs/notes.md"; the extension may be left out when unique).',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['read', 'create', 'rename', 'move', 'delete'] },
+      workspace: wsProp,
+      entry: { type: 'string', description: 'read / rename / move / delete: entry id or path.' },
+      version: { type: 'integer', description: 'read: a commit version (default: the current head).' },
+      save_to: { type: 'string', description: 'read: write the raw file here (any type).' },
+      type: { type: 'string', enum: ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment'] },
+      name: { type: 'string', description: 'create / rename: the entry name (without extension).' },
+      ext: { type: 'string', description: 'create: extension (text: any; xml: xml, html, svg; image: png, jpg, webp; data: skbd, sbml).' },
+      folder: { type: 'string', description: 'create / move: the folder (id or path; default the root folder).' },
+      body: { type: 'string', description: 'create: the text body (text, markdown, xml, data).' },
+      path: { type: 'string', description: 'create: read the body from this local file instead (required for pdf / image).' },
+      target: { type: 'string', description: 'create entryref: the target entry; folderref: the target folder (id or path).' },
+      url: { type: 'string', description: 'create link: http(s) url.' },
+      title: { type: 'string', description: 'create entryref / folderref / link: display name.' },
+      text: { type: 'string', description: 'create comment: one line.' },
+      width: { type: 'integer' }, height: { type: 'integer' },
+      from_canvas: { type: 'string', description: 'create canvas: start from the current state of this pad canvas.' },
+    }, ['action']),
+    async run(a) {
+      const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
+      if (a.action === 'create') {
+        const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || '') };
+        if (!b.type) throw new ToolError('create needs type');
+        if (a.path) {
+          const file = path.resolve(a.path); let bytes;
+          try { bytes = fs.readFileSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
+          if (!b.ext) b.ext = path.extname(file).slice(1).toLowerCase() || undefined;
+          if (!b.name) b.name = path.basename(file).replace(/\.[^.]+$/, '');
+          if (a.type === 'pdf' || a.type === 'image') b.b64 = bytes.toString('base64'); else b.body = bytes.toString('utf8');
+        } else if (a.body != null) b.body = a.body;
+        if (a.type === 'entryref') Object.assign(b, { workspace: ws, entry: wsEntry(L, a.target), title: a.title });
+        if (a.type === 'folderref') Object.assign(b, { workspace: ws, target: wsFolder(L, a.target), title: a.title });
+        if (a.type === 'link') Object.assign(b, { url: a.url, title: a.title });
+        if (a.type === 'comment') b.text = a.text;
+        if (a.type === 'canvas') Object.assign(b, { width: a.width, height: a.height, fromCanvas: a.from_canvas });
+        if ((a.type === 'pdf' || a.type === 'image') && !b.b64) throw new ToolError(`${a.type} entries come from a local file: give path`);
+        const m = await wsHttp('POST', `${B}/entries`, b);
+        return text(`created ${m.type} entry ${m.id}: ${wsFolderPath(L, m.folder)}/${m.name}.${m.ext} (version 0)`);
+      }
+      const eid = wsEntry(L, a.entry), meta = L.entries.find(e => e.id === eid);
+      switch (a.action) {
+        case 'read': {
+          const r = await wsHttp('GET', `${B}/entries/${eid}${a.version != null ? '?version=' + int(a.version, 'version') : ''}`);
+          const m = r.meta, bin = m.type === 'pdf' || m.type === 'image';
+          const head = `${wsFolderPath(L, m.folder)}/${m.name}.${m.ext}  (${m.type}, ${eid})  version ${r.version}${r.version !== m.head ? ` (head is ${m.head})` : ''} of ${m.latest} · stamp ${m.stamp} · ${m.size} bytes`;
+          let saved = '';
+          if (a.save_to) {
+            const file = path.resolve(a.save_to);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, bin ? Buffer.from(r.body, 'base64') : r.body);
+            saved = `\nsaved to ${file}`;
+          }
+          if (bin) return text(head + `\n(binary ${m.mime}; use save_to to get the file)` + saved);
+          const LIM = 100000, body = r.body.length > LIM ? r.body.slice(0, LIM) + `\n… (${r.body.length - LIM} more characters; use save_to for the whole body)` : r.body;
+          return text(head + saved + '\n----\n' + body);
+        }
+        case 'rename': await wsHttp('POST', `${B}/entries/${eid}`, { name: a.name }); return text(`renamed ${eid} to ${a.name}.${meta.ext}`);
+        case 'move': { const to = wsFolder(L, a.folder || ''); await wsHttp('POST', `${B}/entries/${eid}`, { folder: to }); return text(`moved ${meta.name}.${meta.ext} into ${wsFolderPath(L, to) || '/'}`); }
+        case 'delete': await wsHttp('DELETE', `${B}/entries/${eid}`); return text(`deleted ${meta.name}.${meta.ext} and its versions`);
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_wspc_commit',
+    description: 'Change wspc-web entries by commit (the approval procedure, with the change sent as an .sbml line diff). ' +
+      'write: the whole new text. edit: exact find / replace edits on the current text (each find must match once, or set all). ' +
+      'replace_file: a new pdf / image from a local file. history: the versions. diff: what changed between two versions. ' +
+      'undo / redo / goto: move the head between commits (commit-level history; a new commit after undo drops the redo tail). ' +
+      'pad: open a canvas entry as a pad canvas (then draw with the sboard_* tools, canvas = the returned id); from_pad: commit ' +
+      'that pad canvas\'s current state as the entry\'s next version.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['write', 'edit', 'replace_file', 'history', 'diff', 'undo', 'redo', 'goto', 'pad', 'from_pad'] },
+      workspace: wsProp,
+      entry: { type: 'string', description: 'entry id or path' },
+      text: { type: 'string', description: 'write: the complete new text.' },
+      edits: { type: 'array', items: obj({ find: { type: 'string' }, replace: { type: 'string' }, all: { type: 'boolean' } }, ['find', 'replace']), description: 'edit: applied in order.' },
+      path: { type: 'string', description: 'replace_file: local file.' },
+      message: { type: 'string', description: 'commit message' },
+      version: { type: 'integer', description: 'goto: the version to move the head to. diff: the newer version (default the head).' },
+      from: { type: 'integer', description: 'diff: the older version (default version - 1).' },
+      fresh: { type: 'boolean', description: 'pad: replace an existing pad copy with the committed state.' },
+    }, ['action', 'entry']),
+    async run(a) {
+      const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`, eid = wsEntry(L, a.entry);
+      const meta = L.entries.find(e => e.id === eid), label = `${meta.name}.${meta.ext}`;
+      switch (a.action) {
+        case 'write': case 'edit': {
+          if (meta.type === 'pdf' || meta.type === 'image') throw new ToolError('binary entries change with replace_file');
+          const r = await wsCommit(B, eid, cur => {
+            let next;
+            if (a.action === 'write') { if (typeof a.text !== 'string') throw new ToolError('write needs text'); next = a.text; }
+            else {
+              if (!Array.isArray(a.edits) || !a.edits.length) throw new ToolError('edit needs edits');
+              next = cur.body;
+              a.edits.forEach((ed, k) => {
+                const n = next.split(ed.find).length - 1;
+                if (!ed.find || !n) throw new ToolError(`edits[${k}]: "${String(ed.find).slice(0, 60)}" is not in the text`);
+                if (n > 1 && !ed.all) throw new ToolError(`edits[${k}]: "${String(ed.find).slice(0, 60)}" occurs ${n} times — make it unique or set all`);
+                next = ed.all ? next.split(ed.find).join(ed.replace) : next.replace(ed.find, () => ed.replace);
+              });
+            }
+            if (next === cur.body) throw new ToolError('nothing changed');
+            return { diff: D.toSBML({ entry: eid, from: cur.version, to: cur.version + 1, hunks: D.diffText(cur.body, next) }), message: a.message };
+          });
+          return text(`committed ${label} version ${r.version} (+${r.stats.add} −${r.stats.del} lines)`);
+        }
+        case 'replace_file': {
+          if (!a.path) throw new ToolError('replace_file needs path');
+          const b64 = fs.readFileSync(path.resolve(a.path)).toString('base64');
+          const r = await wsCommit(B, eid, () => ({ replace: b64, message: a.message }));
+          return text(`committed ${label} version ${r.version} (file replaced)`);
+        }
+        case 'history': {
+          const v = await wsHttp('GET', `${B}/entries/${eid}/versions`);
+          return text(`${label}: head ${v.head}, latest ${v.latest}, stamp ${v.stamp}\n` + v.versions.map(x => `${x.n === v.head ? '●' : ' '} v${x.n}  ${new Date(x.at).toISOString().slice(0, 19).replace('T', ' ')}  ${x.by || ''}  ${x.stats ? (x.stats.replaced ? 'file' : `+${x.stats.add} −${x.stats.del}`) : ''}  ${x.message || ''}`).join('\n'));
+        }
+        case 'diff': {
+          const to = a.version != null ? int(a.version, 'version') : meta.head, from = a.from != null ? int(a.from, 'from') : Math.max(0, to - 1);
+          const res = await http('GET', `${B}/entries/${eid}/diff?from=${from}&to=${to}`, null, true);
+          const d = D.fromSBML(await res.text());
+          if (d.replace != null) return text(`${label} v${from} → v${to}: the file was replaced`);
+          const lines = d.hunks.map(h => `@@ line ${h.at + 1}\n` + h.del.map(l => '- ' + l).concat(h.add.map(l => '+ ' + l)).join('\n'));
+          return text(`${label} v${from} → v${to}\n` + (lines.join('\n') || '(no change)'));
+        }
+        case 'undo': case 'redo': case 'goto': {
+          const to = a.action === 'goto' ? int(a.version, 'version') : meta.head + (a.action === 'undo' ? -1 : 1);
+          if (to < 0 || to > meta.latest) throw new ToolError(a.action === 'undo' ? 'nothing to undo' : a.action === 'redo' ? 'nothing to redo' : `version must be 0-${meta.latest}`);
+          await wsCommit(B, eid, () => ({ head: to }));
+          return text(`${label}: head ${meta.head} → ${to} (of ${meta.latest})`);
+        }
+        case 'pad': {
+          if (meta.type !== 'canvas') throw new ToolError('only canvas entries open in the pad');
+          const r = await wsHttp('POST', `${B}/entries/${eid}/pad`, { fresh: !!a.fresh });
+          return text(`pad canvas ${r.canvas} holds ${label}. Draw on it with the sboard_* tools (canvas: "${r.canvas}"), then commit it back with action from_pad.`);
+        }
+        case 'from_pad': {
+          if (meta.type !== 'canvas') throw new ToolError('only canvas entries take a pad state');
+          const r = await wsCommit(B, eid, () => ({ message: a.message || 'from the pad' }), 'from-pad');
+          return text(`committed ${label} version ${r.version} from pad canvas w_${eid} (+${r.stats.add} −${r.stats.del} lines of .sbml)`);
+        }
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_wspc_snippet',
+    description: 'wspc-web snippets (.sbml): the workspace\'s public store and the root instance\'s own store. list, get (the text, ' +
+      'or the .sbml of a raster snippet), save a text snippet (or a pad segment with from_canvas + segment), delete.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['list', 'get', 'save', 'delete'] },
+      workspace: wsProp,
+      store: { type: 'string', description: '"public" (default) or "root" (this MCP client\'s instance store).' },
+      name: { type: 'string' },
+      text: { type: 'string', description: 'save: the snippet text.' },
+      comment: { type: 'string' },
+      from_canvas: { type: 'string', description: 'save: pad canvas id of a segment to keep as a snippet.' },
+      segment: { type: 'string', description: 'save: the segment id (with from_canvas).' },
+    }, ['action']),
+    async run(a) {
+      const ws = await wsResolve(a.workspace), B = `/wspc/api/ws/${ws}/snippets`, st = a.store || 'public';
+      switch (a.action) {
+        case 'list': { const l = await wsHttp('GET', `${B}?store=${encodeURIComponent(st)}`); return text(l.length ? l.map(x => `${x.name}  (${x.type}${x.comment ? ' · ' + x.comment : ''})`).join('\n') : `no snippets in the ${st} store`); }
+        case 'get': {
+          const res = await http('GET', `${B}/${encodeURIComponent(a.name || '')}?store=${encodeURIComponent(st)}`, null, true), xml = await res.text();
+          const t = X.parseXML(xml).children.find(c => c.name === 'text');
+          return text(t ? t.text : xml);
+        }
+        case 'save': { const r = await wsHttp('POST', B, { name: a.name, store: st, text: a.text, comment: a.comment, fromCanvas: a.from_canvas, seg: a.segment }); return text(`saved ${r.type} snippet "${r.name}" in the ${r.store} store`); }
+        case 'delete': await wsHttp('DELETE', `${B}/${encodeURIComponent(a.name || '')}?store=${encodeURIComponent(st)}`); return text(`deleted snippet ${a.name}`);
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
   /* ---- session mode: instance management (the MCP client always acts as the root instance) ---- */
   {
     name: 'sboard_session',
@@ -750,6 +966,75 @@ async function placeText(a, str) {
   return text(committed(r, `text is in segment ${seg}; its ink spans ${boxText(box)} (text box ${L.width}x${L.height} at ${Math.round(x)},${Math.round(y)})` +
     (L.missing.length ? `\nnot in the stroke font, drawn as boxes: ${L.missing.join(' ')}` : '')));
 }
+/* ---------------- wspc-web (sboard_wspc_*) ---------------- */
+async function wsHttp(method, p, body) {
+  try { return await http(method, p, body); }
+  catch (e) { if (e.status === 404 && /no route/.test(e.message)) throw new ToolError('wspc-web is off on this server: start it with "npm run start:wspc" (or node server.js --wspc / SB_WSPC=1)'); throw e; }
+}
+async function wsResolve(ref) {
+  const list = await wsHttp('GET', '/wspc/api/ws');
+  if (!list.length) throw new ToolError('there is no workspace yet: sboard_wspc_workspace action create');
+  if (!ref) { if (list.length === 1) return list[0].id; throw new ToolError('several workspaces — name one: ' + list.map(w => `${w.id} "${w.name}"`).join(', ')); }
+  const w = list.find(x => x.id === ref) || list.filter(x => x.name === ref)[0];
+  if (!w) throw new ToolError(`no workspace ${ref}: ` + list.map(x => `${x.id} "${x.name}"`).join(', '));
+  return w.id;
+}
+const wsListing = ws => wsHttp('GET', `/wspc/api/ws/${ws}`);
+function wsFolderPath(L, fid) {
+  const out = []; for (let f = L.folders.find(x => x.id === fid), n = 0; f && f.parent && n < 64; f = L.folders.find(x => x.id === f.parent), n++) out.unshift(f.name);
+  return out.join('/');
+}
+/** folder by id or path ("" / "/" = the root folder) */
+function wsFolder(L, ref) {
+  const r = String(ref == null ? '' : ref).replace(/^\/+|\/+$/g, '');
+  if (!r) return 'root';
+  if (L.folders.some(f => f.id === r)) return r;
+  const hit = L.folders.filter(f => f.id !== 'root' && wsFolderPath(L, f.id) === r);
+  if (hit.length !== 1) throw new ToolError(`no folder "${ref}" (folders: ${L.folders.filter(f => f.id !== 'root').map(f => wsFolderPath(L, f.id)).join(', ') || 'none'})`);
+  return hit[0].id;
+}
+/** entry by id, by path "folder/name.ext", or by a unique name (extension optional) */
+function wsEntry(L, ref) {
+  if (!ref) throw new ToolError('name an entry (id or path)');
+  if (L.entries.some(e => e.id === ref)) return ref;
+  const r = String(ref).replace(/^\/+/, '');
+  const full = e => { const p = wsFolderPath(L, e.folder); return (p ? p + '/' : '') + e.name; };
+  let hit = L.entries.filter(e => full(e) + '.' + e.ext === r || full(e) === r);
+  if (!hit.length) hit = L.entries.filter(e => e.name + '.' + e.ext === r || e.name === r);
+  if (hit.length === 1) return hit[0].id;
+  if (hit.length > 1) throw new ToolError(`"${ref}" matches several entries: ${hit.map(e => full(e) + '.' + e.ext).join(', ')} — use a path or id`);
+  throw new ToolError(`no entry "${ref}" (use sboard_wspc_workspace action show)`);
+}
+function wsTree(L) {
+  const lines = [`workspace ${L.id} "${L.name}" · owner ${L.owner} · members ${Object.keys(L.members).join(', ')}`];
+  const walk = (fid, depth) => {
+    for (const f of L.folders.filter(x => x.parent === fid).sort((a, b) => a.name.localeCompare(b.name))) { lines.push(`${'  '.repeat(depth)}${f.name}/  (${f.id})`); walk(f.id, depth + 1); }
+    for (const e of L.entries.filter(x => x.folder === fid).sort((a, b) => a.name.localeCompare(b.name)))
+      lines.push(`${'  '.repeat(depth)}${e.name}.${e.ext}  ${e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''} · ${e.size} B  (${e.id})`);
+  };
+  walk('root', 1);
+  if (lines.length === 1) lines.push('  (empty)');
+  return lines.join('\n');
+}
+/**
+ * Commit to an entry: read the current version, request an approval for its stamp (step 1), send the change (step 3).
+ * make(cur = { body, version, stamp }) -> commit body fields ({ diff } | { replace } | { head } plus message).
+ * A 409 (behind, or another approval is current) re-reads and retries up to 3 times.
+ */
+async function wsCommit(B, eid, make, route) {
+  for (let attempt = 0; ; attempt++) {
+    const cur = await wsHttp('GET', `${B}/entries/${eid}`);
+    const fields = make({ body: cur.body, version: cur.version, stamp: cur.meta.stamp });
+    try {
+      const ap = await wsHttp('POST', `${B}/entries/${eid}/approval`, { stamp: cur.meta.stamp });
+      return await wsHttp('POST', `${B}/entries/${eid}/${route || 'commit'}`, Object.assign({ approval: ap.approval, stamp: cur.meta.stamp }, fields));
+    } catch (e) {
+      if (e.status === 409 && attempt < 3) { await new Promise(r => setTimeout(r, 250 * (attempt + 1))); continue; }
+      throw e;
+    }
+  }
+}
+
 /* ---------------- export / import (sboard_exchange) ---------------- */
 /** PNG -> RGBA raster: 8-bit, non-interlaced, any colour type. null for anything else (the preview becomes a card). */
 function decodePNG(buf) {
@@ -895,6 +1180,7 @@ const INSTRUCTIONS = 'sboard is a handwriting board. Coordinates are canvas pixe
   'Every change is committed to a shared history that a human may also be editing; use sboard_undo to step back. ' +
   'sboard_shape draws predefined shapes; sboard_dynamics works with the default segment, capture, extract and z-order; ' +
   'sboard_exchange exports / imports files (.skbd / .sbml, png / pdf, attachments). ' +
+  'sboard_wspc_workspace / sboard_wspc_entry / sboard_wspc_commit / sboard_wspc_snippet work with wspc-web workspaces (server started with --wspc). ' +
   'You act as the root instance: sboard_session / sboard_instance / sboard_role manage pad instances, roles and session mode.';
 
 /* ---------------- MCP / JSON-RPC over stdio ---------------- */
