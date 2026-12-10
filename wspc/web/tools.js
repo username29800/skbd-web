@@ -473,7 +473,7 @@ review |==| feedback
     win.body.innerHTML = `<div class="vfill"><div class="toolbar">
       <button data-run>인식</button><button data-clear>지우기</button><button data-img>이미지…</button><span class="sep"></span>
       pen <input data-pen type="range" min="2" max="14" value="6" style="width:80px"><span class="sep"></span>
-      <button data-teach>글자 가르치기…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
+      <button data-teach>글자 가르치기…</button><button data-train>글씨체 가르치기…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
       <div class="grow" style="display:flex;flex-direction:column;overflow:auto">
       <canvas data-c width="820" height="220" style="margin:6px;border:1px solid #aab;background:#fff;cursor:crosshair;touch-action:none;align-self:flex-start;max-width:calc(100% - 12px)"></canvas>
       <div class="pad"><b>결과</b> <span data-text class="mono" style="font-size:18px"></span>
@@ -536,6 +536,90 @@ review |==| feedback
     q('[data-seed]').onclick = () => { if (!confirm('학습한 가중치를 모두 지우고 기본 글꼴로 다시 시작할까요?')) return; model = new OCRModel(null); seedFont('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-=*/()[].,:;?!'); persist(); info(); };
     q('[data-ins]').onclick = () => insertIntoEditor(text());
     q('[data-img]').onclick = () => { const inp = $('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.onchange = async () => { const bmp = await createImageBitmap(inp.files[0]); clear(); const s = Math.min(cv.width / bmp.width, cv.height / bmp.height, 1); g.drawImage(bmp, 0, 0, bmp.width * s, bmp.height * s); run(); }; inp.click(); };
+    /*
+     * Handwriting training ("글씨체 가르치기"): registered characters are written a chosen number of times, one at a
+     * time on a guide canvas; every confirmed sample is learned as that character (probability and tilt weights alike).
+     * Before learning, the sample is recognised once, so the session also reports how well the model already reads
+     * this hand. Keys: Enter = confirm, Backspace = clear, Tab = skip, Esc = end.
+     */
+    q('[data-train]').onclick = () => trainHand();
+    async function trainHand() {
+      const reg = Object.keys(model.classes);
+      const v = await W.form('글씨체 가르치기', [
+        { name: 'chars', label: `연습할 글자 (등록된 ${reg.length}자 중에서, 비우면 전부)`, value: '0123456789' },
+        { name: 'times', label: '글자마다 써 넣을 횟수 (1–50)', type: 'number', value: '5' },
+        { name: 'order', label: '순서', type: 'select', options: [{ value: 'seq', label: '글자별로 차례대로' }, { value: 'mix', label: '섞어서' }] },
+      ], '시작');
+      if (!v) return;
+      const want = [...new Set([...(v.chars.replace(/\s+/g, '') || reg.join(''))])];
+      const chars = want.filter(c => model.classes[c]), unknown = want.filter(c => !model.classes[c]);
+      if (unknown.length) W.toast(`등록되지 않은 글자는 건너뜁니다: ${unknown.join(' ')}  (먼저 "글자 가르치기"로 등록하세요)`, 5000);
+      if (!chars.length) return;
+      const times = Math.max(1, Math.min(50, Math.round(+v.times) || 5));
+      const queue = []; for (const c of chars) for (let k = 0; k < times; k++) queue.push(c);
+      if (v.order === 'mix') for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
+      const stats = { done: 0, right: 0, skipped: 0, per: {} };
+      const tw = WM.open({ title: '글씨체 가르치기', icon: '✍', width: 420, height: 560 });
+      tw.body.innerHTML = `<div class="pad" tabindex="0" data-box style="outline:none;display:grid;gap:8px;justify-items:center">
+        <div data-prog class="muted"></div>
+        <div style="display:flex;align-items:center;gap:14px"><div data-target style="font:700 64px/1 system-ui, sans-serif;min-width:70px;text-align:center"></div><div data-each class="muted" style="font-size:13px"></div></div>
+        <canvas data-tc width="280" height="280" style="border:1px solid #aab;background:#fff;touch-action:none;cursor:crosshair;max-width:100%"></canvas>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center"><button class="btn" data-ok>✔ 확인 (Enter)</button><button class="btn" data-redo>↺ 다시 쓰기 (Backspace)</button><button class="btn" data-skip>⏭ 건너뛰기 (Tab)</button><button class="btn" data-end>■ 끝내기 (Esc)</button></div>
+        <div data-fb class="muted" style="min-height:20px;text-align:center"></div></div>`;
+      const t = s => tw.body.querySelector(s), tc = t('[data-tc]'), tg = tc.getContext('2d');
+      let pos = 0, drawing = false, last = null, ended = false;
+      const guide = () => {
+        tg.fillStyle = '#fff'; tg.fillRect(0, 0, tc.width, tc.height);
+        tg.strokeStyle = '#e3e8f2'; tg.lineWidth = 1; tg.setLineDash([6, 6]);
+        tg.strokeRect(40, 40, 200, 200); tg.beginPath(); tg.moveTo(140, 40); tg.lineTo(140, 240); tg.moveTo(40, 140); tg.lineTo(240, 140); tg.stroke(); tg.setLineDash([]);
+      };
+      const show = () => {
+        if (pos >= queue.length) return finish();
+        const c = queue[pos], k = queue.slice(0, pos).filter(x => x === c).length + 1;
+        t('[data-target]').textContent = c;
+        t('[data-each]').innerHTML = `이 글자 ${k} / ${times}<br>전체 ${pos + 1} / ${queue.length}`;
+        t('[data-prog]').textContent = `학습 ${stats.done} · 미리 맞힌 것 ${stats.right} · 건너뜀 ${stats.skipped}`;
+        guide(); t('[data-box]').focus({ preventScroll: true });
+      };
+      const pt = e => { const r = tc.getBoundingClientRect(); return [(e.clientX - r.left) * tc.width / r.width, (e.clientY - r.top) * tc.height / r.height]; };
+      tc.onpointerdown = e => { drawing = true; last = pt(e); try { tc.setPointerCapture(e.pointerId); } catch (err) { /* gone */ } };
+      tc.onpointermove = e => { if (!drawing) return; const p = pt(e); tg.strokeStyle = '#000'; tg.lineWidth = 10; tg.lineCap = 'round'; tg.lineJoin = 'round'; tg.beginPath(); tg.moveTo(...last); tg.lineTo(...p); tg.stroke(); last = p; };
+      tc.onpointerup = () => { drawing = false; t('[data-box]').focus({ preventScroll: true }); };
+      /** the ink on the guide canvas -> normalised grid (null when nothing was written) */
+      function sample() {
+        const d = tg.getImageData(0, 0, tc.width, tc.height).data, w = tc.width, px = new Uint8Array(w * tc.height);
+        let x0 = w, y0 = tc.height, x1 = -1, y1 = -1;
+        for (let i = 0; i < px.length; i++) { const v2 = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); px[i] = v2 > 60 ? v2 : 0; if (px[i]) { const x = i % w, y = (i - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+        return x1 < 0 ? null : normalize(px, w, tc.height, { x0, y0, x1, y1 });
+      }
+      function confirm() {
+        if (ended || pos >= queue.length) return;
+        const grid = sample(); if (!grid) return W.toast('가이드 칸에 글자를 써 주세요');
+        const c = queue[pos], before = model.score(grid)[0], ok = before && before[0] === c;
+        model.learn(grid, c); persist(); info();
+        stats.done++; if (ok) stats.right++; const p = stats.per[c] || (stats.per[c] = { n: 0, right: 0 }); p.n++; if (ok) p.right++;
+        t('[data-fb]').innerHTML = ok ? `✔ 이미 "${esc(c)}"로 읽었습니다 — 샘플을 더했습니다` : `학습 전에는 "${esc(before ? before[0] : '?')}"로 읽었습니다 → "${esc(c)}"로 배웠습니다`;
+        pos++; show();
+      }
+      function finish() {
+        if (ended) return; ended = true;
+        const rows = Object.keys(stats.per).map(c => `<tr><td style="font-size:18px">${esc(c)}</td><td>${stats.per[c].n}</td><td>${stats.per[c].right}/${stats.per[c].n}</td></tr>`).join('');
+        tw.body.innerHTML = `<div class="pad"><h3 style="margin:4px 0">끝났습니다</h3><p>${stats.done}개 샘플을 배웠습니다${stats.skipped ? ` (건너뜀 ${stats.skipped})` : ''}. 학습 전에 이미 맞게 읽은 것: <b>${stats.right}/${stats.done}</b></p>
+          <table class="grid"><tr><th>글자</th><th>샘플</th><th>학습 전 정답</th></tr>${rows}</table><p class="muted">가중치는 이 인스턴스의 저장소에 저장됩니다. 같은 글자를 더 연습할수록 인식이 이 글씨체에 맞춰집니다.</p></div>`;
+      }
+      t('[data-ok]').onclick = confirm;
+      t('[data-redo]').onclick = () => { guide(); t('[data-box]').focus(); };
+      t('[data-skip]').onclick = () => { stats.skipped++; pos++; show(); };
+      t('[data-end]').onclick = finish;
+      t('[data-box]').onkeydown = e => {
+        if (ended) return;
+        if (e.key === 'Enter') { e.preventDefault(); confirm(); }
+        else if (e.key === 'Backspace') { e.preventDefault(); guide(); }
+        else if (e.key === 'Tab') { e.preventDefault(); stats.skipped++; pos++; show(); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(); }
+      };
+      show();
+    }
     W.OCRModel = OCRModel;
     return win;
   };
