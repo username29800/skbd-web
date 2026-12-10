@@ -199,8 +199,8 @@ async function main() {
     assert.strictEqual(X.decode((await root('GET', `${W}/snippets/dot?store=root`)).data).kind, 'snippet');
     assert.deepStrictEqual((await root('GET', `${W}/snippets`)).data.map(s => s.name), ['greet']);
     // instance data
-    assert.strictEqual((await root('POST', `${W}/me/ocr`, { value: { w: [1, 2] } })).status, 200);
-    assert.deepStrictEqual((await root('GET', `${W}/me/ocr`)).data.value, { w: [1, 2] });
+    assert.strictEqual((await root('POST', `${W}/me/notes`, { value: { w: [1, 2] } })).status, 200);
+    assert.deepStrictEqual((await root('GET', `${W}/me/notes`)).data.value, { w: [1, 2] });
 
     // permissions: instance index + session roles (entries, folders and workspaces are the scope units)
     await root('POST', '/api/settings', { sessionMode: true });
@@ -230,7 +230,7 @@ async function main() {
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
     r = await M('POST', `${W}/entries`, { type: 'markdown', name: 'mine', body: 'x' });
     assert.strictEqual(r.status, 403, 'creating needs the folder in scope'); assert.match(r.data.error, /outside the scope/);
-    assert.strictEqual((await M('GET', `${W}/me/ocr`)).data.value, null, 'instance stores are separate');
+    assert.strictEqual((await M('GET', `${W}/me/notes`)).data.value, null, 'instance stores are separate');
     assert.strictEqual((await M('GET', `${W}/snippets?store=root`)).status, 403);
 
     // folders and workspaces are scope units too: a folder covers its entries and every folder below it

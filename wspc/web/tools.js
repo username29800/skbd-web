@@ -1,4 +1,4 @@
-/* wspc-web tools: calculator & graph, OCR (statistical, adaptive, correctable), word cloud, diagram and progressive
+/* wspc-web tools: calculator & graph, word cloud, diagram and progressive
  * 4-D knowledge graph, data conversion (encodings, base-n, hashes), markup templates, clipboards, snippets.
  * Every tool opens as a window or embeds into an explorer pane (opts.embed). */
 (function (root) {
@@ -10,37 +10,196 @@
   }
   const insertIntoEditor = t => { const ed = W.activeEditor; if (!ed) return W.toast('열린 편집기가 없습니다'); ed.apply((k, s, o) => s ? { from: s[0], to: s[1], ins: t, caret: t.length } : { from: o, to: o, ins: t, caret: t.length }, 'edit'); ed.focus(); };
 
-  /* ================= calculator & graph (client/calc.js) ================= */
-  W.apps.calc = function (opts) {
-    const win = mount(opts, 'calculator & graph', '∑', 640, 520), C = root.SBCalc;
-    win.body.innerHTML = `<div class="pad">
-      <div style="display:flex;gap:6px"><input class="mono" data-x style="flex:1;padding:5px" placeholder="sin(pi/6) + 2^10, ncr(5,2), log(8,2) …">
-      <select data-a><option value="rad">rad</option><option value="deg">deg</option></select><button class="btn" data-go>=</button></div>
-      <div data-out class="mono" style="font-size:18px;margin:8px 0;min-height:26px"></div>
-      <div data-hist class="mono muted" style="max-height:90px;overflow:auto;font-size:12px"></div><hr>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">f(x) = <input class="mono" data-f value="sin(x)/x" style="flex:1;min-width:160px;padding:4px">
-      x <input data-xr value="-10,10" style="width:80px"> y <input data-yr placeholder="auto" style="width:80px">
-      ∫ <input data-ab placeholder="a,b" style="width:70px"><button class="btn" data-plot>plot</button><button class="btn" data-ins>→ editor</button></div>
-      <canvas data-g width="600" height="300" style="width:100%;margin-top:6px;border:1px solid #ccd"></canvas><div data-gi class="muted"></div></div>`;
-    const q = s => win.body.querySelector(s), hist = [];
-    const pair = (v, opt) => { if (!v.trim()) return opt; const p = v.split(/[,;]/).map(s => C.evaluate(C.parse(s), { angle: 'rad', vars: {} })); if (p.length !== 2 || !(p[0] < p[1])) throw new Error('a,b with a < b'); return p; };
-    const go = () => {
-      const x = q('[data-x]').value; if (!x.trim()) return;
-      try { const v = C.fmt(C.evaluate(C.parse(x), { angle: q('[data-a]').value, vars: { ans: hist.length ? hist[0].v : 0 } })); q('[data-out]').textContent = '= ' + v; hist.unshift({ x, v: +v || 0, s: v }); }
-      catch (e) { q('[data-out]').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
-      q('[data-hist]').innerHTML = hist.slice(0, 30).map(h => `${esc(h.x)} = ${esc(h.s)}`).join('<br>');
+  /* ================= engineering / graphing calculator (client/calc.js) =================
+   * Button-first: a keypad drives the expression line (the keyboard works too). Memory is ten registers R0-R9 (+ ans),
+   * kept in the instance data "calc"; STO / RCL / M+ / M- arm a register operation that the next register click
+   * completes, and expressions and graphs may use R0-R9 by name. Export writes the registers and the tape, the graph
+   * (png) or a script into a new workspace entry.
+   * Scripts are line based, and their interactive input and output go through popup windows:
+   *   input R1 "prompt"        popup asking for a value (an expression); input always lands in a register
+   *   R2 = expr                 assign (only registers and ans can be assigned)
+   *   print "text", expr, ...   append a line to the output popup
+   *   label name / goto name / if <expr> <op> <expr> goto name   (op: < <= > >= == !=)
+   *   end                       stop;  # comment
+   * A run stops after 100000 steps or with the output popup's stop button. */
+  const REGS = 10, regName = i => 'R' + i;
+  const SCRIPT_SAMPLE = `# 원의 넓이와 둘레: 입력은 레지스터로 받습니다
+input R1 "반지름?"
+R2 = pi * R1^2
+R3 = 2 * pi * R1
+print "넓이 = ", R2
+print "둘레 = ", R3
+# 1부터 R1까지의 합 (반복)
+R4 = 0
+R5 = 1
+label loop
+if R5 > R1 goto done
+R4 = R4 + R5
+R5 = R5 + 1
+goto loop
+label done
+print "1..", R1, " 합 = ", R4`;
+  function runScript(src, ctx) {
+    const C = root.SBCalc, lines = src.split('\n'), labels = {};
+    lines.forEach((l, i) => { const m = /^\s*label\s+([A-Za-z_]\w*)\s*$/i.exec(l); if (m) labels[m[1].toLowerCase()] = i; });
+    const val = x => C.evaluate(C.parse(x), { angle: ctx.angle(), vars: ctx.vars() });
+    const target = (name, n) => { const k = name.toLowerCase(); if (!(k in labels)) throw new Error(`${n + 1}행: 없는 label ${name}`); return labels[k]; };
+    const regOf = (name, n) => { const m = /^r(\d)$/i.exec(name); if (!m && name.toLowerCase() !== 'ans') throw new Error(`${n + 1}행: ${name}은(는) 레지스터가 아닙니다 (R0-R9, ans)`); return m ? +m[1] : 'ans'; };
+    const cmp = (a, op, b) => ({ '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b, '==': Math.abs(a - b) < 1e-12, '!=': Math.abs(a - b) >= 1e-12 }[op]);
+    const items = rest => { const out = []; const re = /\s*("([^"\\]|\\.)*"|[^,]+)\s*(,|$)/y; let m; re.lastIndex = 0; while (re.lastIndex < rest.length && (m = re.exec(rest))) { if (!m[1]) break; out.push(m[1]); } return out; };
+    return (async () => {
+      let pc = 0, steps = 0;
+      while (pc < lines.length) {
+        if (ctx.stopped()) throw new Error('중지됨');
+        if (++steps > 100000) throw new Error('100000단계를 넘어 멈췄습니다 (무한 반복?)');
+        const n = pc, line = lines[pc++].replace(/^\s+|\s+$/g, '');
+        if (!line || line[0] === '#' || /^label\s/i.test(line)) continue;
+        let m;
+        try {
+          if (/^end$/i.test(line)) return;
+          if ((m = /^input\s+(\w+)\s*(?:"((?:[^"\\]|\\.)*)")?$/i.exec(line))) {
+            const r = regOf(m[1], n), v = await ctx.input(m[2] || `${regName(r)} = ?`, r);
+            if (v == null) throw new Error('입력을 취소했습니다');
+            ctx.set(r, val(v)); continue;
+          }
+          if ((m = /^print\s*(.*)$/i.exec(line))) { ctx.print(items(m[1]).map(x => x[0] === '"' ? JSON.parse(x) : C.fmt(val(x))).join('')); continue; }
+          if ((m = /^goto\s+(\w+)$/i.exec(line))) { pc = target(m[1], n); continue; }
+          if ((m = /^if\s+(.+?)\s*(<=|>=|==|!=|<|>)\s*(.+?)\s+goto\s+(\w+)$/i.exec(line))) { if (cmp(val(m[1]), m[2], val(m[3]))) pc = target(m[4], n); continue; }
+          if ((m = /^(\w+)\s*=\s*(.+)$/.exec(line))) { ctx.set(regOf(m[1], n), val(m[2])); continue; }
+          throw new Error('알 수 없는 문장');
+        } catch (e) { throw new Error(/^\d+행/.test(e.message) || e.message === '중지됨' || e.message === '입력을 취소했습니다' ? e.message : `${n + 1}행 "${line}": ${e.message}`); }
+      }
+    })();
+  }
+  W.runCalcScript = runScript;
+  /** create a workspace entry from the calculator (asks for folder and name) */
+  async function exportEntry(kind, def, make) {
+    const folders = W.listing.folders.filter(f => f.inScope !== false);
+    const v = await W.form('엔트리로 내보내기', [{ name: 'name', label: '이름', value: def }, { name: 'folder', label: '폴더', type: 'select', options: folders.map(f => ({ value: f.id, label: W.folderPath(f.id) || '/' })), value: 'root' }], '내보내기');
+    if (!v) return;
+    try { const m = await W.wsApi('POST', '/entries', Object.assign({ folder: v.folder, name: v.name.trim() || def }, await make())); await W.refresh(); W.toast(`엔트리 ${m.name}.${m.ext} 를 만들었습니다`); }
+    catch (e) { W.toast('내보내기 실패: ' + e.message, 5000); }
+  }
+  W.apps.calc = async function (opts) {
+    const win = mount(opts, 'engineering & graphing calculator', '∑', 700, 620), C = root.SBCalc;
+    const st = Object.assign({ regs: Array(REGS).fill(0), ans: 0, angle: 'rad', tape: [], script: SCRIPT_SAMPLE }, await W.load('calc', {}));
+    while (st.regs.length < REGS) st.regs.push(0);
+    const persist = () => W.save('calc', { regs: st.regs, ans: st.ans, angle: st.angle, tape: st.tape.slice(0, 200), script: st.script });
+    const vars = () => { const v = { ans: st.ans }; st.regs.forEach((x, i) => { v['r' + i] = x; }); return v; };
+    const KEYS = [
+      ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['asin', 'asin('], ['acos', 'acos('], ['atan', 'atan('],
+      ['ln', 'ln('], ['log', 'log('], ['√', 'sqrt('], ['x²', '^2'], ['xʸ', '^'], ['x!', '!'],
+      ['(', '('], [')', ')'], ['π', 'pi'], ['e', 'e'], ['ans', 'ans'], [',', ','],
+      ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '/'], ['AC', ':ac'], ['⌫', ':bs'],
+      ['4', '4'], ['5', '5'], ['6', '6'], ['×', '*'], ['STO', ':sto'], ['RCL', ':rcl'],
+      ['1', '1'], ['2', '2'], ['3', '3'], ['−', '-'], ['M+', ':m+'], ['M−', ':m-'],
+      ['0', '0'], ['.', '.'], ['mod', '%'], ['+', '+'], ['=', ':eq'], ['±', ':neg'],
+    ];
+    win.body.innerHTML = `<div class="calc">
+      <div class="toolbar"><button data-tab="keys" class="on">∑ 계산</button><button data-tab="graph">📈 그래프</button><button data-tab="script">⌨ 스크립트</button>
+        <span class="grow"></span><button data-ang></button><button data-exp>⇪ 엔트리로 ▾</button><button data-ins title="결과를 열린 편집기에 넣기">→ editor</button></div>
+      <div class="calc-main">
+        <div class="calc-left">
+          <div data-p="keys"><div class="calc-disp"><input class="mono" data-x placeholder="식을 누르거나 입력하세요"><div class="mono calc-res" data-out></div></div>
+            <div class="calc-keys">${KEYS.map(([l, k]) => `<button data-k="${esc(k)}" class="${/^[0-9.]$/.test(l) ? 'num' : k[0] === ':' ? 'fn' : ''}${k === ':eq' ? ' eq' : ''}">${esc(l)}</button>`).join('')}</div>
+            <div class="mono muted calc-tape" data-tape></div></div>
+          <div data-p="graph" hidden><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">f(x) = <input class="mono" data-f value="sin(x)/x" style="flex:1;min-width:140px;padding:4px">
+            <select data-pre><option value="">프리셋…</option>${C.PRESETS.map(([l, e]) => `<option value="${esc(e)}">${esc(l)}</option>`).join('')}</select></div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">x <input data-xr value="-10,10" style="width:80px"> y <input data-yr placeholder="auto" style="width:80px">
+            ∫ <input data-ab placeholder="a,b" style="width:70px"><button class="btn" data-plot>그리기</button><button class="btn" data-integ title="∫ 값을 ans와 고른 레지스터로">∫ → ans</button></div>
+            <canvas data-g width="600" height="300" style="width:100%;margin-top:6px;border:1px solid #ccd;background:#fff"></canvas><div data-gi class="muted"></div></div>
+          <div data-p="script" hidden><textarea class="mono" data-src spellcheck="false" style="width:100%;height:260px"></textarea>
+            <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn" data-run>▶ 실행</button><button class="btn" data-sample>예제</button>
+            <span class="muted">input R1 "질문" · R2 = 식 · print "글", 식 · label / goto · if a &lt; b goto 라벨 · end</span></div></div>
+        </div>
+        <div class="calc-regs"><b>레지스터</b><div class="muted" data-arm>누르면 식에 이름을 넣습니다</div><div data-regs></div></div>
+      </div></div>`;
+    const q = s => win.body.querySelector(s), x = q('[data-x]');
+    let arm = null; // 'sto' | 'rcl' | 'm+' | 'm-' while waiting for a register
+    const showAng = () => { q('[data-ang]').textContent = st.angle === 'deg' ? 'DEG' : 'RAD'; };
+    const drawRegs = () => {
+      q('[data-regs]').innerHTML = st.regs.map((v, i) => `<div class="calc-reg${arm ? ' armed' : ''}" data-r="${i}"><span>${regName(i)}</span><span class="mono">${esc(C.fmt(v))}</span></div>`).join('') + `<div class="calc-reg ro"><span>ans</span><span class="mono">${esc(C.fmt(st.ans))}</span></div>`;
+      q('[data-arm]').textContent = arm ? `${arm.toUpperCase()}: 레지스터를 고르세요 (Esc 취소)` : '누르면 식에 이름을 넣습니다';
     };
-    const plot = () => {
-      const cv = q('[data-g]'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+    const drawTape = () => { q('[data-tape]').innerHTML = st.tape.slice(0, 40).map(h => `${esc(h.x)} = <b>${esc(h.s)}</b>`).join('<br>'); };
+    const insert = t => { const a = x.selectionStart ?? x.value.length, b = x.selectionEnd ?? a; x.value = x.value.slice(0, a) + t + x.value.slice(b); x.focus(); x.setSelectionRange(a + t.length, a + t.length); };
+    const current = () => { const t = q('[data-out]').dataset.v; return t != null && t !== '' ? +t : st.ans; };
+    const go = () => {
+      const src = x.value.trim(); if (!src) return;
       try {
-        const integ = q('[data-ab]').value.trim();
-        C.renderGraph(g, cv.width, cv.height, { expr: q('[data-f]').value, angle: q('[data-a]').value, xr: pair(q('[data-xr]').value, [-10, 10]), yr: pair(q('[data-yr]').value, null), integ: !!integ, ab: integ ? pair(integ) : [0, 1], color: '#d6336c' });
-        q('[data-gi]').textContent = integ ? '∫ = ' + C.fmt(C.integrate(C.compile(q('[data-f]').value, { angle: q('[data-a]').value }), ...pair(integ))) : '';
+        const v = C.evaluate(C.parse(src), { angle: st.angle, vars: vars() }), s2 = C.fmt(v);
+        q('[data-out]').textContent = '= ' + s2; q('[data-out]').dataset.v = String(v);
+        st.ans = v; st.tape.unshift({ x: src, s: s2 }); persist(); drawTape(); drawRegs();
+      } catch (e) { q('[data-out]').innerHTML = `<span class="err">${esc(e.message)}</span>`; q('[data-out]').dataset.v = ''; }
+    };
+    const key = k => {
+      if (k === ':eq') return go();
+      if (k === ':ac') { x.value = ''; q('[data-out]').textContent = ''; q('[data-out]').dataset.v = ''; return; }
+      if (k === ':bs') { const a = x.selectionStart, b = x.selectionEnd; if (a !== b) insert(''); else if (a > 0) { x.value = x.value.slice(0, a - 1) + x.value.slice(a); x.setSelectionRange(a - 1, a - 1); } return; }
+      if (k === ':neg') { x.value = x.value ? `-(${x.value})` : '-'; return; }
+      if (k[0] === ':') { arm = arm === k.slice(1) ? null : k.slice(1); drawRegs(); return; }
+      insert(k);
+    };
+    q('.calc-keys').onclick = e => { const b = e.target.closest('[data-k]'); if (b) key(b.dataset.k); };
+    x.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape' && arm) { arm = null; drawRegs(); } };
+    q('[data-regs]').onclick = e => {
+      const r = e.target.closest('[data-r]'); if (!r) return; const i = +r.dataset.r;
+      if (arm === 'sto') st.regs[i] = current();
+      else if (arm === 'm+') st.regs[i] += current();
+      else if (arm === 'm-') st.regs[i] -= current();
+      else if (arm === 'rcl') insert(C.fmt(st.regs[i]));
+      else insert(regName(i));
+      if (arm && arm !== 'rcl') { persist(); W.toast(`${regName(i)} = ${C.fmt(st.regs[i])}`, 1500); }
+      arm = null; drawRegs();
+    };
+    q('[data-ang]').onclick = () => { st.angle = st.angle === 'deg' ? 'rad' : 'deg'; showAng(); persist(); };
+    for (const b of win.body.querySelectorAll('[data-tab]')) b.onclick = () => { for (const o of win.body.querySelectorAll('[data-tab]')) o.classList.toggle('on', o === b); for (const p of win.body.querySelectorAll('[data-p]')) p.hidden = p.dataset.p !== b.dataset.tab; if (b.dataset.tab === 'graph') plot(); };
+    /* graph */
+    const pair = (v, opt) => { if (!v.trim()) return opt; const p = v.split(/[,;]/).map(s => C.evaluate(C.parse(s), { angle: 'rad', vars: vars() })); if (p.length !== 2 || !(p[0] < p[1])) throw new Error('a,b with a < b'); return p; };
+    let lastInteg = null;
+    const plot = () => {
+      const cv = q('[data-g]'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); lastInteg = null;
+      try {
+        const integ = q('[data-ab]').value.trim(), f = q('[data-f]').value;
+        // registers are constants inside f(x): substitute their values
+        const fx = f.replace(/\b[Rr](\d)\b/g, (m0, d) => `(${st.regs[+d]})`).replace(/\bans\b/gi, `(${st.ans})`);
+        C.renderGraph(g, cv.width, cv.height, { expr: fx, angle: st.angle, xr: pair(q('[data-xr]').value, [-10, 10]), yr: pair(q('[data-yr]').value, null), integ: !!integ, ab: integ ? pair(integ) : [0, 1], color: '#d6336c' });
+        if (integ) lastInteg = C.integrate(C.compile(fx, { angle: st.angle }), ...pair(integ));
+        q('[data-gi]').textContent = lastInteg != null ? '∫ = ' + C.fmt(lastInteg) : '';
       } catch (e) { q('[data-gi]').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     };
-    q('[data-go]').onclick = go; q('[data-x]').onkeydown = e => { if (e.key === 'Enter') go(); };
-    q('[data-plot]').onclick = plot; q('[data-ins]').onclick = () => insertIntoEditor(q('[data-out]').textContent.replace(/^= /, ''));
-    plot();
+    q('[data-plot]').onclick = plot;
+    q('[data-pre]').onchange = () => { if (q('[data-pre]').value) { q('[data-f]').value = q('[data-pre]').value; q('[data-pre]').value = ''; plot(); } };
+    q('[data-integ]').onclick = () => { plot(); if (lastInteg == null) return W.toast('∫ 구간 a,b 를 넣으세요'); st.ans = lastInteg; persist(); drawRegs(); W.toast('ans = ' + C.fmt(lastInteg) + ' (STO로 레지스터에 저장)'); };
+    /* scripts: input and output through popup windows */
+    q('[data-src]').value = st.script;
+    q('[data-src]').oninput = () => { st.script = q('[data-src]').value; persist(); };
+    q('[data-sample]').onclick = () => { if (!q('[data-src]').value.trim() || confirm('지금 스크립트를 예제로 바꿀까요?')) { q('[data-src]').value = st.script = SCRIPT_SAMPLE; persist(); } };
+    q('[data-run]').onclick = async () => {
+      let stopped = false;
+      const out = WM.open({ title: '스크립트 출력', icon: '⌨', width: 420, height: 300, onClose: () => { stopped = true; } });
+      out.body.innerHTML = `<div class="toolbar"><span data-st>실행 중…</span><span class="grow"></span><button data-stop>■ 중지</button></div><pre class="mono" data-log style="margin:0;padding:6px 8px;white-space:pre-wrap"></pre>`;
+      const log = out.body.querySelector('[data-log]'), stEl = out.body.querySelector('[data-st]');
+      out.body.querySelector('[data-stop]').onclick = () => { stopped = true; };
+      const ctx = {
+        angle: () => st.angle, vars, stopped: () => stopped,
+        set: (r, v) => { if (r === 'ans') st.ans = v; else st.regs[r] = v; drawRegs(); },
+        print: t => { log.textContent += t + '\n'; out.body.scrollTop = out.body.scrollHeight; },
+        input: async (prompt, r) => { const v = await W.ask('스크립트 입력 → ' + (r === 'ans' ? 'ans' : regName(r)), prompt, ''); return v == null ? null : v.trim() || '0'; },
+      };
+      try { await runScript(q('[data-src]').value, ctx); stEl.textContent = '✓ 끝'; }
+      catch (e) { stEl.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+      persist();
+      if (out.el.isConnected) out.body.querySelector('[data-stop]').disabled = true;
+    };
+    /* export to entries */
+    q('[data-exp]').onclick = e => WM.menu(e.clientX - 120, e.clientY + 10, [
+      { label: '📝  레지스터와 계산 기록 → 텍스트 엔트리', fn: () => exportEntry('text', 'calc-registers', () => ({ type: 'text', ext: 'txt', body: `# registers (${st.angle})\n` + st.regs.map((v, i) => `${regName(i)} = ${C.fmt(v)}`).join('\n') + `\nans = ${C.fmt(st.ans)}\n\n# tape (newest first)\n` + st.tape.map(h => `${h.x} = ${h.s}`).join('\n') + '\n' })) },
+      { label: '🖼  그래프 → 그림 엔트리 (png)', fn: () => { plot(); exportEntry('image', 'graph', () => ({ type: 'image', ext: 'png', b64: q('[data-g]').toDataURL('image/png').split(',')[1] })); } },
+      { label: '⌨  스크립트 → 텍스트 엔트리', fn: () => exportEntry('text', 'calc-script', () => ({ type: 'text', ext: 'calc', body: q('[data-src]').value })) },
+    ], '엔트리로 내보내기');
+    q('[data-ins]').onclick = () => insertIntoEditor(C.fmt(current()));
+    showAng(); drawRegs(); drawTape();
     return win;
   };
 
@@ -362,420 +521,5 @@ review |==| feedback
     };
     q('[data-png]').onclick = () => { const a = $('a'); a.href = q('[data-c]').toDataURL('image/png'); a.download = 'graph.png'; a.click(); };
     build(); return win;
-  };
-
-  /* ================= OCR: statistical, adaptive, correctable from the log =================
-   * A character is normalised to a G x G grid. Every pixel carries two kinds of weight:
-   *  - probability weight P(c | pixel on): counts of pixel p being on in confirmed samples of character c, so that an
-   *    on pixel votes for the characters it usually belongs to (Laplace-smoothed log-probabilities are summed);
-   *  - tilt-against weight t[p]: how likely an input is skewed toward pixel p. Before scoring, the grid is pushed
-   *    opposite to the tilt-weighted centre of its on pixels.
-   * Both change with use: every confirmed or corrected character in the log updates them (and the tilt learns from
-   * the shift that best aligned the sample with its character's average shape). Weights live in the instance store. */
-  const G = 16;
-  function normalize(px, w, h, box) { // px: Uint8 alpha-ish (0-255) w x h; box: {x0,y0,x1,y1} -> Float32Array(G*G)
-    const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1, s = (G - 2) / Math.max(bw, bh), out = new Float32Array(G * G);
-    const ox = (G - bw * s) / 2, oy = (G - bh * s) / 2;
-    for (let y = box.y0; y <= box.y1; y++) for (let x = box.x0; x <= box.x1; x++) {
-      const v = px[y * w + x] / 255; if (v < 0.2) continue;
-      const gx = Math.min(G - 1, Math.floor(ox + (x - box.x0 + .5) * s)), gy = Math.min(G - 1, Math.floor(oy + (y - box.y0 + .5) * s));
-      out[gy * G + gx] = Math.min(1, out[gy * G + gx] + v * Math.max(.35, s));
-    }
-    return out;
-  }
-  function shift(grid, dx, dy) { const o = new Float32Array(G * G); for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const sx = x - dx, sy = y - dy; if (sx >= 0 && sy >= 0 && sx < G && sy < G) o[y * G + x] = grid[sy * G + sx]; } return o; }
-  const KEEP_SAMPLES = 3000; // kept samples (oldest dropped first), for repeated training
-  const hexGrid = g => Array.from(g, v => Math.max(0, Math.min(15, Math.round(v * 15))).toString(16)).join('');
-  const unhexGrid = h => Float32Array.from(h, ch => parseInt(ch, 16) / 15);
-  class OCRModel {
-    constructor(saved) {
-      this.classes = {}; this.tilt = new Float32Array(G * G).fill(0.5); this.samples = 0;
-      this.store = []; // [{ c, g, src: 'font' | 'hand' }] — the samples themselves, so they can be trained on again
-      if (saved && saved.g === G) {
-        for (const c in saved.c) this.classes[c] = { n: saved.c[c].n, p: Float32Array.from(saved.c[c].p) };
-        this.tilt = Float32Array.from(saved.t); this.samples = saved.s || 0;
-        this.store = (saved.st || []).map(([c, h, src]) => ({ c, g: unhexGrid(h), src }));
-      }
-    }
-    toJSON() { const c = {}; for (const k in this.classes) c[k] = { n: this.classes[k].n, p: Array.from(this.classes[k].p, v => Math.round(v * 100) / 100) }; return { g: G, c, t: Array.from(this.tilt, v => Math.round(v * 1000) / 1000), s: this.samples, st: this.store.map(x => [x.c, hexGrid(x.g), x.src]) }; }
-    untilt(grid) { // push the grid away from the tilt-weighted centre of its on pixels
-      let sx = 0, sy = 0, sw = 0;
-      for (let i = 0; i < G * G; i++) if (grid[i] > .2) { const w = grid[i] * (this.tilt[i] - .5); sx += w * (i % G - (G - 1) / 2); sy += w * (Math.floor(i / G) - (G - 1) / 2); sw += grid[i]; }
-      if (!sw) return grid;
-      const dx = -Math.round(sx / sw * 2), dy = -Math.round(sy / sw * 2);
-      return dx || dy ? shift(grid, Math.max(-2, Math.min(2, dx)), Math.max(-2, Math.min(2, dy))) : grid;
-    }
-    score(grid) {
-      const g = this.untilt(grid), keys = Object.keys(this.classes), C = keys.length, out = [];
-      if (!C) return out;
-      const tot = new Float32Array(G * G); for (const k of keys) { const p = this.classes[k].p; for (let i = 0; i < G * G; i++) tot[i] += p[i]; }
-      for (const k of keys) {
-        const c = this.classes[k]; let s = 0;
-        for (let i = 0; i < G * G; i++) {
-          const on = g[i];
-          s += on * Math.log((c.p[i] + .5) / (tot[i] + .5 * C)); // P(c | pixel on)
-          s += (1 - on) * Math.log(1 - Math.min(.97, c.p[i] / c.n) + .03) * .35; // the shape's empty pixels
-        }
-        out.push([k, s]);
-      }
-      return out.sort((a, b) => b[1] - a[1]);
-    }
-    /** learn one sample; src ('font' / 'hand') also keeps it for repeated training */
-    learn(grid, ch, src) {
-      if (src) { this.store.push({ c: ch, g: Float32Array.from(grid), src }); if (this.store.length > KEEP_SAMPLES) this.store.splice(0, this.store.length - KEEP_SAMPLES); }
-      let c = this.classes[ch]; if (!c) c = this.classes[ch] = { n: 0, p: new Float32Array(G * G) };
-      // tilt: the shift that best aligns the raw sample with the character's mean shape tells where the input leaned
-      if (c.n >= 2) {
-        let best = [0, 0], bs = -Infinity;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const s2 = shift(grid, dx, dy); let s = 0; for (let i = 0; i < G * G; i++) s += s2[i] * c.p[i] / c.n; if (s > bs) { bs = s; best = [dx, dy]; } }
-        const [bx, by] = best;
-        if (bx || by) for (let i = 0; i < G * G; i++) if (grid[i] > .2) {
-          const ox = i % G - (G - 1) / 2, oy = Math.floor(i / G) - (G - 1) / 2, toward = -(ox * bx + oy * by) > 0 ? 1 : 0; // the input leaned to where it had to be pushed back from
-          this.tilt[i] += 0.08 * (toward - this.tilt[i]);
-        }
-      }
-      for (let i = 0; i < G * G; i++) c.p[i] += grid[i];
-      c.n++; this.samples++;
-    }
-    /**
-     * Repeated training on the kept samples. Each epoch reads every sample once with the current weights; mode
-     * 'errors' learns again only the samples it misread (error-driven: hard samples gain weight until they are read
-     * right), mode 'all' learns every sample again. 'errors' stops early once an epoch reads everything right.
-     * onEpoch({ epoch, right, total, relearned }) after every epoch. -> { epochs: [...], before, after, total }
-     */
-    async retrain(o, onEpoch) {
-      const set = this.store.filter(x => this.classes[x.c] && (!o.handOnly || x.src === 'hand') && (!o.chars || o.chars.includes(x.c)));
-      const read = x => { const t = this.score(x.g)[0]; return !!t && t[0] === x.c; };
-      const pass = async learnIf => {
-        let right = 0, relearned = 0;
-        for (let i = 0; i < set.length; i++) {
-          const ok = read(set[i]); if (ok) right++;
-          if (learnIf && learnIf(ok)) { this.learn(set[i].g, set[i].c); relearned++; }
-          if (i % 40 === 39) await new Promise(r => setTimeout(r, 0)); // keep the page responsive
-        }
-        return { right, relearned };
-      };
-      const epochs = [];
-      for (let e = 1; e <= o.epochs; e++) {
-        const r = await pass(ok => o.mode === 'all' || !ok);
-        const ep = { epoch: e, right: r.right, total: set.length, relearned: r.relearned };
-        epochs.push(ep); if (onEpoch) onEpoch(ep);
-        if (o.mode !== 'all' && r.right === set.length) break;
-        if (o.cancelled && o.cancelled()) break;
-      }
-      const after = set.length ? (await pass(null)).right : 0;
-      return { epochs, before: epochs.length ? epochs[0].right : 0, after, total: set.length };
-    }
-  }
-  /**
-   * split an ink image into characters: rows by horizontal gaps; in each row, connected ink components (8-neighbour),
-   * merged when one sits above the other (the two bars of "=", the dot of "i"); a wide gap before a box = a space
-   */
-  function segment(px, w, h) {
-    const on = (x, y) => px[y * w + x] > 60, rows = [], boxes = [];
-    let y0 = -1;
-    for (let y = 0; y <= h; y++) { let any = false; if (y < h) for (let x = 0; x < w; x++) if (on(x, y)) { any = true; break; } if (any && y0 < 0) y0 = y; if (!any && y0 >= 0) { rows.push([y0, y - 1]); y0 = -1; } }
-    const seen = new Uint8Array(w * h);
-    rows.forEach(([ra, rb], ri) => {
-      const comps = [];
-      for (let y = ra; y <= rb; y++) for (let x = 0; x < w; x++) {
-        if (!on(x, y) || seen[y * w + x]) continue;
-        const b = { x0: x, y0: y, x1: x, y1: y, n: 0 }, stack = [y * w + x]; seen[y * w + x] = 1;
-        while (stack.length) {
-          const i = stack.pop(), cx = i % w, cy = (i - cx) / w; b.n++;
-          if (cx < b.x0) b.x0 = cx; if (cx > b.x1) b.x1 = cx; if (cy < b.y0) b.y0 = cy; if (cy > b.y1) b.y1 = cy;
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-            const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < ra || nx >= w || ny > rb) continue;
-            const j = ny * w + nx; if (!seen[j] && on(nx, ny)) { seen[j] = 1; stack.push(j); }
-          }
-        }
-        if (b.n >= 4) comps.push(b);
-      }
-      comps.sort((a, b) => a.x0 - b.x0);
-      const merged = [];
-      for (const c of comps) {
-        const m = merged.find(p => { const ov = Math.min(p.x1, c.x1) - Math.max(p.x0, c.x0); return ov > 0.5 * Math.min(p.x1 - p.x0 + 1, c.x1 - c.x0 + 1); });
-        if (m) { m.x0 = Math.min(m.x0, c.x0); m.x1 = Math.max(m.x1, c.x1); m.y0 = Math.min(m.y0, c.y0); m.y1 = Math.max(m.y1, c.y1); }
-        else merged.push(Object.assign({}, c));
-      }
-      merged.sort((a, b) => a.x0 - b.x0);
-      const rowH = rb - ra + 1;
-      merged.forEach((b, k) => boxes.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, row: ri, space: k > 0 && b.x0 - merged[k - 1].x1 > Math.max(8, rowH * 0.3) }));
-      boxes.push({ newline: true });
-    });
-    return boxes;
-  }
-  W.apps.ocr = async function (opts) {
-    const win = mount(opts, 'OCR (statistical, adaptive)', '⌘', 860, 620);
-    const saved = await W.load('ocr', null);
-    let model = new OCRModel(saved);
-    win.body.innerHTML = `<div class="vfill"><div class="toolbar">
-      <button data-run>인식</button><button data-clear>지우기</button><button data-img>이미지…</button><span class="sep"></span>
-      pen <input data-pen type="range" min="2" max="14" value="6" style="width:80px"><span class="sep"></span>
-      <button data-teach>글자 가르치기…</button><button data-train>글씨체 가르치기…</button><button data-repeat>반복 학습…</button><button data-gen>샘플 생성…</button><button data-seed>기본 글꼴로 초기화</button><span class="sep"></span><button data-ins>결과 → 편집기</button><span data-info class="muted"></span></div>
-      <div class="grow" style="display:flex;flex-direction:column;overflow:auto">
-      <canvas data-c width="820" height="220" style="margin:6px;border:1px solid #aab;background:#fff;cursor:crosshair;touch-action:none;align-self:flex-start;max-width:calc(100% - 12px)"></canvas>
-      <div class="pad"><b>결과</b> <span data-text class="mono" style="font-size:18px"></span>
-      <div class="muted">로그: 글자를 눌러 고치세요 (후보를 고르거나 직접 입력). 고친 글자와 "모두 확인"한 글자로 가중치가 바뀝니다.</div>
-      <div data-log class="mono" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
-      <p><button class="btn" data-ok>모두 확인 (학습)</button></p></div></div></div>`;
-    const q = s => win.body.querySelector(s), cv = q('[data-c]'), g = cv.getContext('2d');
-    const clear = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); };
-    clear();
-    let drawing = false, last = null, results = [];
-    const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
-    cv.onpointerdown = e => { drawing = true; last = pt(e); cv.setPointerCapture(e.pointerId); };
-    cv.onpointermove = e => { if (!drawing) return; const p = pt(e); g.strokeStyle = '#000'; g.lineWidth = +q('[data-pen]').value; g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p; };
-    cv.onpointerup = () => { drawing = false; };
-    const persist = () => W.save('ocr', model.toJSON());
-    function seedFont(chars) {
-      const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-      const fonts = ['600 52px system-ui, sans-serif', '400 52px Georgia, serif', '600 50px ui-monospace, monospace'];
-      for (const ch of chars) for (const f of fonts) {
-        x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#000'; x.font = f; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(ch, 32, 34);
-        const d = x.getImageData(0, 0, 64, 64).data, px = new Uint8Array(64 * 64); let x0 = 64, y0 = 64, x1 = -1, y1 = -1;
-        for (let i = 0; i < 64 * 64; i++) { px[i] = 255 - d[i * 4]; if (px[i] > 60) { const X = i % 64, Y = i >> 6; x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); } }
-        if (x1 >= 0) model.learn(normalize(px, 64, 64, { x0, y0, x1, y1 }), ch, 'font');
-      }
-    }
-    if (!Object.keys(model.classes).length) { seedFont('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-=*/()[].,:;?!'); persist(); }
-    const info = () => { const n = k => model.store.filter(x => x.src === k).length; q('[data-info]').textContent = ` ${Object.keys(model.classes).length} characters · ${model.samples} learned · kept ${model.store.length} (handwriting ${n('hand')}, generated ${n('gen')})`; };
-    info();
-    function inkPixels() { const d = g.getImageData(0, 0, cv.width, cv.height).data, px = new Uint8Array(cv.width * cv.height); for (let i = 0; i < px.length; i++) px[i] = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); return px; }
-    function run() {
-      const px = inkPixels(), boxes = segment(px, cv.width, cv.height);
-      results = [];
-      for (const b of boxes) {
-        if (b.newline) { results.push({ nl: true }); continue; }
-        if (b.space) results.push({ space: true });
-        const grid = normalize(px, cv.width, cv.height, b), cand = model.score(grid).slice(0, 4);
-        results.push({ grid, box: b, cand, ch: cand.length ? cand[0][0] : '?' });
-      }
-      while (results.length && results[results.length - 1].nl) results.pop();
-      renderLog();
-    }
-    const text = () => results.map(r => r.nl ? '\n' : r.space ? ' ' : r.ch).join('');
-    function renderLog() {
-      q('[data-text]').textContent = text();
-      const log = q('[data-log]'); log.innerHTML = '';
-      results.forEach((r, i) => {
-        if (r.nl) { log.append($('div', '', '')).style.flexBasis = '100%'; return; }
-        if (r.space) return;
-        const cell = $('div'); cell.style.cssText = 'border:1px solid #ccd;border-radius:4px;padding:3px 6px;text-align:center;cursor:pointer;min-width:42px;background:' + (r.fixed ? '#e6fcf5' : '#fff');
-        cell.innerHTML = `<div style="font-size:20px">${esc(r.ch)}</div><div class="muted" style="font-size:10px">${r.cand.slice(1, 4).map(c => esc(c[0])).join(' ')}</div>`;
-        cell.onclick = e => WM.menu(e.clientX, e.clientY, r.cand.map(c => ({ label: `${c[0]}   (${c[1].toFixed(1)})`, fn: () => fix(i, c[0]) })).concat(['-', { label: '직접 입력…', fn: async () => { const v = await W.ask('글자 고치기', '올바른 글자', r.ch); if (v) fix(i, [...v][0]); } }]), '후보');
-        log.append(cell);
-      });
-    }
-    function fix(i, ch) { const r = results[i]; r.ch = ch; r.fixed = true; model.learn(r.grid, ch, 'hand'); persist(); info(); renderLog(); }
-    q('[data-run]').onclick = run;
-    q('[data-clear]').onclick = () => { clear(); results = []; renderLog(); };
-    q('[data-ok]').onclick = () => { let n = 0; for (const r of results) if (r.grid && !r.fixed) { model.learn(r.grid, r.ch, 'hand'); r.fixed = true; n++; } persist(); info(); renderLog(); W.toast(`${n}개 글자로 학습했습니다`); };
-    q('[data-teach]').onclick = async () => { const v = await W.ask('글자 가르치기', '캔버스에 쓴 글자들이 무엇인지 (공백 없이 순서대로)', ''); if (!v) return; run(); const chars = [...v.replace(/\s+/g, '')]; let k = 0; for (const r of results) if (r.grid && k < chars.length) { r.ch = chars[k++]; r.fixed = true; model.learn(r.grid, r.ch, 'hand'); } persist(); info(); renderLog(); };
-    q('[data-seed]').onclick = () => { if (!confirm('학습한 가중치를 모두 지우고 기본 글꼴로 다시 시작할까요?')) return; model = new OCRModel(null); seedFont('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-=*/()[].,:;?!'); persist(); info(); };
-    q('[data-ins]').onclick = () => insertIntoEditor(text());
-    q('[data-img]').onclick = () => { const inp = $('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.onchange = async () => { const bmp = await createImageBitmap(inp.files[0]); clear(); const s = Math.min(cv.width / bmp.width, cv.height / bmp.height, 1); g.drawImage(bmp, 0, 0, bmp.width * s, bmp.height * s); run(); }; inp.click(); };
-    /*
-     * Handwriting training ("글씨체 가르치기"): registered characters are written a chosen number of times, one at a
-     * time on a guide canvas; every confirmed sample is learned as that character (probability and tilt weights alike).
-     * Before learning, the sample is recognised once, so the session also reports how well the model already reads
-     * this hand. Keys: Enter = confirm, Backspace = clear, Tab = skip, Esc = end.
-     */
-    q('[data-train]').onclick = () => trainHand();
-    /* repeated training on the same (kept) samples */
-    q('[data-repeat]').onclick = async () => {
-      const hand = model.store.filter(x => x.src === 'hand').length;
-      if (!model.store.length) return W.toast('저장된 샘플이 없습니다. 로그에서 고치거나 "글씨체 가르치기"로 샘플을 모으세요', 5000);
-      const v = await W.form('반복 학습', [
-        { name: 'epochs', label: '반복 횟수 (1–50)', type: 'number', value: '5' },
-        { name: 'mode', label: '방식', type: 'select', options: [{ value: 'errors', label: '틀리게 읽은 샘플만 다시 학습 (모두 맞히면 멈춤)' }, { value: 'all', label: '모든 샘플을 다시 학습' }] },
-        { name: 'which', label: '샘플', type: 'select', options: [{ value: 'hand', label: `손글씨 샘플만 (${hand}개)` }, { value: 'all', label: `글꼴·생성 샘플 포함 (${model.store.length}개)` }] },
-        { name: 'chars', label: '이 글자들만 (비우면 전부)', value: '' },
-      ], '시작');
-      if (!v) return;
-      const o = { epochs: Math.max(1, Math.min(50, Math.round(+v.epochs) || 5)), mode: v.mode, handOnly: v.which === 'hand', chars: v.chars.replace(/\s+/g, '') ? [...v.chars.replace(/\s+/g, '')] : null };
-      const rw = WM.open({ title: '반복 학습', icon: '⟳', width: 420, height: 420 });
-      let stop = false; rw.onClose = () => { stop = true; };
-      rw.body.innerHTML = `<div class="pad"><div data-st class="muted">학습 중…</div><table class="grid" data-tb><tr><th>회차</th><th>학습 전 정답</th><th>다시 학습</th></tr></table><div data-res></div><p><button class="btn" data-stop>멈추기</button></p></div>`;
-      const r = sel => rw.body.querySelector(sel); r('[data-stop]').onclick = () => { stop = true; };
-      const pct = (a, b) => b ? `${a}/${b} (${Math.round(a / b * 100)}%)` : '0/0';
-      o.cancelled = () => stop;
-      const res = await model.retrain(o, ep => { r('[data-tb]').insertAdjacentHTML('beforeend', `<tr><td>${ep.epoch}</td><td>${pct(ep.right, ep.total)}</td><td>${ep.relearned}</td></tr>`); });
-      persist(); info();
-      if (!res.total) { r('[data-st]').textContent = '조건에 맞는 샘플이 없습니다'; return; }
-      r('[data-st]').textContent = `${res.epochs.length}회 반복${stop ? ' (멈춤)' : res.epochs.length < o.epochs ? ' (모두 맞혀서 일찍 끝남)' : ''}`;
-      r('[data-res]').innerHTML = `<p>같은 샘플을 다시 읽은 정답률: <b>${pct(res.before, res.total)}</b> → <b>${pct(res.after, res.total)}</b></p><p class="muted">같은 샘플을 너무 많이 반복하면 그 샘플에만 맞춰질 수 있습니다. 새 샘플을 함께 모으세요.</p>`;
-      r('[data-stop]').remove();
-    };
-    async function trainHand() {
-      const reg = Object.keys(model.classes);
-      const v = await W.form('글씨체 가르치기', [
-        { name: 'chars', label: `연습할 글자 (등록된 ${reg.length}자 중에서, 비우면 전부)`, value: '0123456789' },
-        { name: 'times', label: '글자마다 써 넣을 횟수 (1–50)', type: 'number', value: '5' },
-        { name: 'order', label: '순서', type: 'select', options: [{ value: 'seq', label: '글자별로 차례대로' }, { value: 'mix', label: '섞어서' }] },
-      ], '시작');
-      if (!v) return;
-      const want = [...new Set([...(v.chars.replace(/\s+/g, '') || reg.join(''))])];
-      const chars = want.filter(c => model.classes[c]), unknown = want.filter(c => !model.classes[c]);
-      if (unknown.length) W.toast(`등록되지 않은 글자는 건너뜁니다: ${unknown.join(' ')}  (먼저 "글자 가르치기"로 등록하세요)`, 5000);
-      if (!chars.length) return;
-      const times = Math.max(1, Math.min(50, Math.round(+v.times) || 5));
-      const queue = []; for (const c of chars) for (let k = 0; k < times; k++) queue.push(c);
-      if (v.order === 'mix') for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
-      const stats = { done: 0, right: 0, skipped: 0, per: {} };
-      const tw = WM.open({ title: '글씨체 가르치기', icon: '✍', width: 420, height: 560 });
-      tw.body.innerHTML = `<div class="pad" tabindex="0" data-box style="outline:none;display:grid;gap:8px;justify-items:center">
-        <div data-prog class="muted"></div>
-        <div style="display:flex;align-items:center;gap:14px"><div data-target style="font:700 64px/1 system-ui, sans-serif;min-width:70px;text-align:center"></div><div data-each class="muted" style="font-size:13px"></div></div>
-        <canvas data-tc width="280" height="280" style="border:1px solid #aab;background:#fff;touch-action:none;cursor:crosshair;max-width:100%"></canvas>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center"><button class="btn" data-ok>✔ 확인 (Enter)</button><button class="btn" data-redo>↺ 다시 쓰기 (Backspace)</button><button class="btn" data-skip>⏭ 건너뛰기 (Tab)</button><button class="btn" data-end>■ 끝내기 (Esc)</button></div>
-        <div data-fb class="muted" style="min-height:20px;text-align:center"></div></div>`;
-      const t = s => tw.body.querySelector(s), tc = t('[data-tc]'), tg = tc.getContext('2d');
-      let pos = 0, drawing = false, last = null, ended = false;
-      const guide = () => {
-        tg.fillStyle = '#fff'; tg.fillRect(0, 0, tc.width, tc.height);
-        tg.strokeStyle = '#e3e8f2'; tg.lineWidth = 1; tg.setLineDash([6, 6]);
-        tg.strokeRect(40, 40, 200, 200); tg.beginPath(); tg.moveTo(140, 40); tg.lineTo(140, 240); tg.moveTo(40, 140); tg.lineTo(240, 140); tg.stroke(); tg.setLineDash([]);
-      };
-      const show = () => {
-        if (pos >= queue.length) return finish();
-        const c = queue[pos], k = queue.slice(0, pos).filter(x => x === c).length + 1;
-        t('[data-target]').textContent = c;
-        t('[data-each]').innerHTML = `이 글자 ${k} / ${times}<br>전체 ${pos + 1} / ${queue.length}`;
-        t('[data-prog]').textContent = `학습 ${stats.done} · 미리 맞힌 것 ${stats.right} · 건너뜀 ${stats.skipped}`;
-        guide(); t('[data-box]').focus({ preventScroll: true });
-      };
-      const pt = e => { const r = tc.getBoundingClientRect(); return [(e.clientX - r.left) * tc.width / r.width, (e.clientY - r.top) * tc.height / r.height]; };
-      tc.onpointerdown = e => { drawing = true; last = pt(e); try { tc.setPointerCapture(e.pointerId); } catch (err) { /* gone */ } };
-      tc.onpointermove = e => { if (!drawing) return; const p = pt(e); tg.strokeStyle = '#000'; tg.lineWidth = 10; tg.lineCap = 'round'; tg.lineJoin = 'round'; tg.beginPath(); tg.moveTo(...last); tg.lineTo(...p); tg.stroke(); last = p; };
-      tc.onpointerup = () => { drawing = false; t('[data-box]').focus({ preventScroll: true }); };
-      /** the ink on the guide canvas -> normalised grid (null when nothing was written) */
-      function sample() {
-        const d = tg.getImageData(0, 0, tc.width, tc.height).data, w = tc.width, px = new Uint8Array(w * tc.height);
-        let x0 = w, y0 = tc.height, x1 = -1, y1 = -1;
-        for (let i = 0; i < px.length; i++) { const v2 = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); px[i] = v2 > 60 ? v2 : 0; if (px[i]) { const x = i % w, y = (i - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
-        return x1 < 0 ? null : normalize(px, w, tc.height, { x0, y0, x1, y1 });
-      }
-      function confirm() {
-        if (ended || pos >= queue.length) return;
-        const grid = sample(); if (!grid) return W.toast('가이드 칸에 글자를 써 주세요');
-        const c = queue[pos], before = model.score(grid)[0], ok = before && before[0] === c;
-        model.learn(grid, c, 'hand'); persist(); info();
-        stats.done++; if (ok) stats.right++; const p = stats.per[c] || (stats.per[c] = { n: 0, right: 0 }); p.n++; if (ok) p.right++;
-        t('[data-fb]').innerHTML = ok ? `✔ 이미 "${esc(c)}"로 읽었습니다 — 샘플을 더했습니다` : `학습 전에는 "${esc(before ? before[0] : '?')}"로 읽었습니다 → "${esc(c)}"로 배웠습니다`;
-        pos++; show();
-      }
-      function finish() {
-        if (ended) return; ended = true;
-        const rows = Object.keys(stats.per).map(c => `<tr><td style="font-size:18px">${esc(c)}</td><td>${stats.per[c].n}</td><td>${stats.per[c].right}/${stats.per[c].n}</td></tr>`).join('');
-        tw.body.innerHTML = `<div class="pad"><h3 style="margin:4px 0">끝났습니다</h3><p>${stats.done}개 샘플을 배웠습니다${stats.skipped ? ` (건너뜀 ${stats.skipped})` : ''}. 학습 전에 이미 맞게 읽은 것: <b>${stats.right}/${stats.done}</b></p>
-          <table class="grid"><tr><th>글자</th><th>샘플</th><th>학습 전 정답</th></tr>${rows}</table><p class="muted">가중치는 이 인스턴스의 저장소에 저장됩니다. 같은 글자를 더 연습할수록 인식이 이 글씨체에 맞춰집니다.</p></div>`;
-      }
-      t('[data-ok]').onclick = confirm;
-      t('[data-redo]').onclick = () => { guide(); t('[data-box]').focus(); };
-      t('[data-skip]').onclick = () => { stats.skipped++; pos++; show(); };
-      t('[data-end]').onclick = finish;
-      t('[data-box]').onkeydown = e => {
-        if (ended) return;
-        if (e.key === 'Enter') { e.preventDefault(); confirm(); }
-        else if (e.key === 'Backspace') { e.preventDefault(); guide(); }
-        else if (e.key === 'Tab') { e.preventDefault(); stats.skipped++; pos++; show(); }
-        else if (e.key === 'Escape') { e.preventDefault(); finish(); }
-      };
-      show();
-    }
-    /*
-     * Sample generation ("샘플 생성"): typed text is drawn as images — every character in each chosen font, several
-     * times with random rotation, slant, weight, size and position — and each image becomes a sample (src 'gen'):
-     * normalised like handwriting, learned, and kept for repeated training. New characters (e.g. Hangul) get
-     * registered this way. A preview shows the images first.
-     */
-    q('[data-gen]').onclick = () => generateSamples();
-    const GEN_FONTS = ['sans-serif', 'serif', 'monospace', 'cursive', 'Malgun Gothic', 'Noto Sans KR', 'Batang', 'Gulim', 'Comic Sans MS', 'Segoe Script', 'Georgia', 'Arial', 'Consolas', 'Impact'];
-    /** is a font installed? (document.fonts.check says yes to any local name) — its text must differ in width from the fallbacks */
-    const fontMemo = new Map();
-    function fontOk(f) {
-      if (['sans-serif', 'serif', 'monospace', 'cursive'].includes(f)) return true;
-      if (fontMemo.has(f)) return fontMemo.get(f);
-      const x = document.createElement('canvas').getContext('2d'), probe = 'mmmmmmmmlli1WQ가나다@#', w = font => { x.font = font; return x.measureText(probe).width; };
-      const ok = ['monospace', 'serif', 'sans-serif'].some(base => w(`72px "${f}", ${base}`) !== w(`72px ${base}`));
-      fontMemo.set(f, ok); return ok;
-    }
-    const fontCss = f => ['sans-serif', 'serif', 'monospace', 'cursive'].includes(f) ? f : `"${f}"`;
-    /** one character as a 96 x 96 image with random variation -> { canvas, grid } (grid null when nothing was drawn) */
-    function renderSample(ch, font, o) {
-      const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d');
-      x.fillStyle = '#fff'; x.fillRect(0, 0, 96, 96);
-      const rnd = (a) => (Math.random() * 2 - 1) * a;
-      const weights = o.weight ? [300, 400, 700, 900] : [400];
-      x.save();
-      x.translate(48 + rnd(o.shift), 50 + rnd(o.shift));
-      x.rotate(rnd(o.rotate) * Math.PI / 180);
-      x.transform(1, 0, rnd(o.slant), 1, 0, 0);
-      x.font = `${weights[Math.floor(Math.random() * weights.length)]} ${Math.round(64 * (1 + rnd(o.size)))}px ${fontCss(font)}`;
-      x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillText(ch, 0, 0);
-      x.restore();
-      const d = x.getImageData(0, 0, 96, 96).data, px = new Uint8Array(96 * 96);
-      let x0 = 96, y0 = 96, x1 = -1, y1 = -1;
-      for (let i = 0; i < px.length; i++) { const v = 255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); px[i] = v > 60 ? v : 0; if (px[i]) { const X = i % 96, Y = (i - X) / 96; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; } }
-      return { canvas: c, grid: x1 < 0 ? null : normalize(px, 96, 96, { x0, y0, x1, y1 }) };
-    }
-    function generateSamples() {
-      const gw = WM.open({ title: '샘플 생성', icon: '⎙', width: 640, height: 620 });
-      gw.body.innerHTML = `<div class="pad" style="display:grid;gap:8px">
-        <label>텍스트 (글자마다 샘플을 만듭니다; 공백·줄바꿈은 무시, 한 번에 300자까지)<textarea data-text rows="3" class="mono" style="width:100%">0123456789 가나다라마바사</textarea></label>
-        <div><b>글꼴</b> <span class="muted">(이 브라우저에 없는 글꼴은 흐리게 표시되고 건너뜁니다)</span><div data-fonts style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px"></div>
-          <input data-custom placeholder="다른 글꼴 이름 (쉼표로 여러 개)" style="width:100%;margin-top:4px"></div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">
-          <label>글꼴마다 <input data-n type="number" min="1" max="20" value="3" style="width:52px"> 장</label>
-          <label>회전 ±<input data-rot type="number" min="0" max="30" value="8" style="width:48px">°</label>
-          <label>기울임 ±<input data-slant type="number" min="0" max="0.6" step="0.05" value="0.2" style="width:56px"></label>
-          <label>크기 ±<input data-size type="number" min="0" max="0.5" step="0.05" value="0.15" style="width:56px"></label>
-          <label><input data-weight type="checkbox" checked> 굵기 섞기</label></div>
-        <div><button class="btn" data-preview>미리 보기</button> <button class="btn" data-go>생성해서 학습</button> <span data-st class="muted"></span></div>
-        <div data-grid style="display:flex;flex-wrap:wrap;gap:3px"></div></div>`;
-      const g = sel => gw.body.querySelector(sel);
-      g('[data-fonts]').innerHTML = GEN_FONTS.map((f, i) => { const ok = fontOk(f); return `<label style="${ok ? '' : 'opacity:.45'}" title="${ok ? '' : '이 브라우저에 없음'}"><input type="checkbox" value="${esc(f)}" ${ok && i < 3 ? 'checked' : ''} ${ok ? '' : 'disabled'}> <span style="font-family:${esc(fontCss(f))}">${esc(f)}</span></label>`; }).join('');
-      const opts = () => ({ rotate: +g('[data-rot]').value || 0, slant: +g('[data-slant]').value || 0, size: +g('[data-size]').value || 0, shift: 4, weight: g('[data-weight]').checked });
-      const plan = () => {
-        const chars = [...new Set([...g('[data-text]').value.replace(/\s+/g, '')])];
-        const fonts = [...g('[data-fonts]').querySelectorAll('input:checked')].map(i => i.value)
-          .concat(g('[data-custom]').value.split(',').map(x => x.trim()).filter(Boolean).filter(f => { const ok = fontOk(f); if (!ok) W.toast(`글꼴 "${f}"이(가) 이 브라우저에 없어 건너뜁니다`); return ok; }));
-        const n = Math.max(1, Math.min(20, Math.round(+g('[data-n]').value) || 1));
-        if (!chars.length) { W.toast('텍스트를 입력하세요'); return null; }
-        if (chars.length > 300) { W.toast('한 번에 300자까지입니다'); return null; }
-        if (!fonts.length) { W.toast('글꼴을 하나 이상 고르세요'); return null; }
-        return { chars, fonts, n };
-      };
-      g('[data-preview]').onclick = () => {
-        const p = plan(); if (!p) return;
-        const grid = g('[data-grid]'); grid.innerHTML = ''; let k = 0;
-        outer: for (const ch of p.chars) for (const f of p.fonts) for (let i = 0; i < p.n; i++) {
-          if (k++ >= 120) break outer;
-          const r = renderSample(ch, f, opts()); r.canvas.style.cssText = 'width:44px;height:44px;border:1px solid #dde'; r.canvas.title = `${ch} · ${f}`; grid.append(r.canvas);
-        }
-        g('[data-st]').textContent = `${p.chars.length}자 × ${p.fonts.length}글꼴 × ${p.n}장 = ${p.chars.length * p.fonts.length * p.n}개 (미리 보기는 120개까지)`;
-      };
-      g('[data-go]').onclick = async () => {
-        const p = plan(); if (!p) return;
-        const total = p.chars.length * p.fonts.length * p.n, newChars = p.chars.filter(c => !model.classes[c]);
-        let made = 0, empty = 0;
-        g('[data-go]').disabled = true;
-        for (const ch of p.chars) {
-          for (const f of p.fonts) for (let i = 0; i < p.n; i++) {
-            const r = renderSample(ch, f, opts());
-            if (!r.grid) { empty++; continue; }
-            model.learn(r.grid, ch, 'gen'); made++;
-          }
-          g('[data-st]').textContent = `${made}/${total} 생성…`;
-          await new Promise(res => setTimeout(res, 0)); // keep the page responsive
-        }
-        persist(); info(); g('[data-go]').disabled = false;
-        g('[data-st]').innerHTML = `<b>${made}개 샘플을 만들어 학습했습니다</b>${empty ? ` (그려지지 않은 것 ${empty})` : ''}${newChars.length ? ` · 새로 등록한 글자 ${newChars.length}개: ${esc(newChars.join(''))}` : ''}. "반복 학습"에서 "글꼴·생성 샘플 포함"으로 다시 학습할 수 있습니다.`;
-      };
-    }
-    W.OCRModel = OCRModel;
-    return win;
   };
 })(window);

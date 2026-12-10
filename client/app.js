@@ -5,7 +5,8 @@
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
-  const menuBtn = document.getElementById('b-menu'); // folds the menu panel (mobile layouts only, see index.src.html)
+  const menuBtn = document.getElementById('b-menu'); // folds the menu (popup modes; side panel on mobile layouts, see index.src.html)
+  const POPUP_MODES = ['integrated', 'synced']; // these show the menu as a foldable popup over the stage
   const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the menu (slit tiles), always on
 
   /* ---------------- config ---------------- */
@@ -31,6 +32,7 @@
   const saveCfg = () => lsSet(CFG_KEY, cfg);
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
+  document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
 
   /* ---------------- state ---------------- */
   const S = {
@@ -1518,7 +1520,7 @@
     if (S.vpPick && S.vpPick.prev && view.feedback !== 'none') outlineViewport(S.vpPick.prev, rect);
     // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
     if (view.feedback === 'live') {
-      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { badgeTop: true }), st, rect, frame);
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { badgeTop: true, badgeRight: POPUP_MODES.includes(cfg.mode) }), st, rect, frame);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
         drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
@@ -1568,7 +1570,7 @@
       : S.authNeeded ? 'login required (password) — tap to sign in' : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
   }
   /* ---------------- side panel: menu ---------------- */
-  function applyModeLayout() { schedule(); } // the layout no longer depends on the pad mode
+  function applyModeLayout() { schedule(); } // render() -> applyPanels() picks the popup or the side-panel menu for the mode
   function menuScreenRect() { return { x: 0, y: 0, w: mscr.width, h: mscr.height, s: 1 }; }
   function renderMenuScreen(dpr) {
     const W = Math.round(mscr.clientWidth * dpr), H = Math.round(mscr.clientHeight * dpr);
@@ -1621,9 +1623,12 @@
     document.getElementById('b-commit').classList.toggle('hot', hasPending() && !S.behind);
     document.getElementById('b-flip').classList.toggle('hot', !!S.behind); // FLIP fetches while the pad is behind
   }
-  /** Drawer and (mobile) menu fold state; runs before anything is sized so both canvases measure the new layout. */
+  /** Drawer, menu presentation and fold state; runs before anything is sized so both canvases measure the new layout.
+   *  integrated / synced: the menu is a foldable popup over the canvas; local-cached / dedicated: the side panel is a
+   *  separate small menu screen next to the input surface (foldable on mobile layouts only). */
   function applyPanels() {
     document.body.classList.toggle('drawer-closed', !cfg.drawer);
+    document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
     drawerBtn.textContent = cfg.drawer ? '﹀' : '︿';
     // a folded menu still opens while the 6-key keyboard or the history explorer needs it
     const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;

@@ -1,16 +1,41 @@
-/* wspc-web window manager: windows (move, resize, minimise, maximise, close, focus), four virtual desks and the
- * per-theme desktop chrome (KDE-style panel, vtwm/ctwm root menu + icon manager, CDE front panel, AfterStep wharf,
- * GNOME 2 top and bottom panels, GNOME 3 top bar with the Activities overview). */
+/* wspc-web window manager: windows (move, resize, minimise, maximise, close, focus), four virtual desks, the
+ * per-theme desktop chrome (KDE 3 Kicker panel, Plasma 4 translucent panel, vtwm/ctwm root menu + icon manager, CDE front
+ * panel, AfterStep wharf, GNOME 2 top and bottom panels with script widgets, GNOME 3 top bar with the Activities
+ * overview) and the alternative hub, a flat web dashboard. Customisation dialogs, the dashboard home page and the
+ * built-in panel widgets live in desk.js (WM.hooks). */
 (function (root) {
   'use strict';
   const $ = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const THEMES = { kde: 'KDE 3/4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
+  const THEMES = { kde3: 'KDE 3 style', plasma4: 'Plasma 4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
+  const THEME_ALIAS = { kde: 'kde3' }; // the earlier combined KDE 3/4 theme
+  const HUBS = { desktop: 'web desktop', dashboard: 'flat dashboard' };
+  /** customisation defaults per theme (stored with the theme in the instance data "desktop") */
+  const PREFS = {
+    kde3: { scale: 1, info: 'normal' }, // UI element scale 0.85-1.4; information shown: minimal | normal | rich
+    plasma4: { detail: 'compact', pos: 'bottom', opacity: 0.72, accent: '#3daee9', glass: true }, // detail: compact | detailed
+    gnome2: { wallpaper: { kind: 'preset', value: 'tango' }, widgets: null }, // widgets: null = the built-in set (desk.js)
+  };
 
   const WM = {
-    THEMES, esc, $,
-    wins: [], z: 10, desk: 1, theme: 'kde', launchers: [], onChange: null,
-    desktop: null, chrome: null,
+    THEMES, HUBS, PREFS, esc, $,
+    wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
+    desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
+    pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
+    /** merge customisation for a theme, persist (onPrefs), re-apply */
+    setPrefs(theme, patch) {
+      this.prefs[theme] = Object.assign({}, this.prefs[theme], patch);
+      if (this.onPrefs) this.onPrefs(this.prefs);
+      this.applyPrefs(); this.renderChrome(); this.fitMax();
+    },
+    applyPrefs() {
+      const b = document.body.style, p = this.pref();
+      b.setProperty('--k3', this.theme === 'kde3' ? p.scale : 1);
+      if (this.theme === 'plasma4') { b.setProperty('--p4-op', p.opacity); b.setProperty('--p4-acc', p.accent); }
+      document.body.classList.toggle('p4-top', this.theme === 'plasma4' && p.pos === 'top');
+      document.body.classList.toggle('p4-noglass', this.theme === 'plasma4' && !p.glass);
+      if (this.hooks.applied) this.hooks.applied(this.hub === 'dashboard' ? 'dashboard' : this.theme, p);
+    },
 
     init(launchers) {
       this.desktop = document.getElementById('desktop'); this.chrome = document.getElementById('chrome');
@@ -24,16 +49,19 @@
       setInterval(() => this.tick(), 15000);
       // GNOME 3: the top-left hot corner and Escape open / close the Activities overview
       document.addEventListener('pointermove', e => {
-        if (this.theme !== 'gnome3' || e.pointerType !== 'mouse') return;
+        if (this.theme !== 'gnome3' || this.hub !== 'desktop' || e.pointerType !== 'mouse') return;
         if (e.clientX <= 1 && e.clientY <= 1) { if (!this.hot) { this.hot = true; this.toggleOverview(); } } else if (e.clientX > 8 || e.clientY > 8) this.hot = false;
       });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } });
       this.setTheme(this.theme);
     },
     setTheme(t) {
-      if (!THEMES[t]) t = 'kde';
+      t = THEME_ALIAS[t] || t;
+      if (!THEMES[t]) t = 'kde3';
       this.theme = t; this.overview = false;
+      if (this.hub === 'dashboard') { this.applyPrefs(); this.renderChrome(); return; } // keeps its flat look; the theme waits
       document.body.className = 'theme-' + t;
+      this.applyPrefs();
       // keep windows out from under the new theme's panels
       const a = this.area();
       for (const w of this.wins) {
@@ -47,10 +75,31 @@
       this.renderChrome();
       this.fitMax(); // after the chrome, so the icon manager can be measured
     },
+    /** switch between the web desktop and the flat dashboard hub (same windows, apps and launchers) */
+    setHub(h, quiet) {
+      if (!HUBS[h]) h = 'desktop';
+      this.hub = h; this.closeMenu();
+      if (h === 'dashboard') { document.body.className = 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
+      else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on'); }
+      this.applyPrefs(); this.changed(); this.fitMax();
+      for (const w of this.wins) if (w.onResize) w.onResize();
+      if (this.onHub && !quiet) this.onHub(h);
+    },
+    /** dashboard: show one window in the content area, or the home page (null) */
+    dashShow(win) {
+      this.dashCur = win || null;
+      if (!win) this.focused = null; // so picking the same window again shows it
+      if (win) { win.min = false; win.el.classList.remove('hidden'); }
+      for (const w of this.wins) w.el.classList.toggle('dash-on', w === this.dashCur);
+      if (this.homeEl) { this.homeEl.hidden = !!this.dashCur; if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
+      if (win && win.onResize) setTimeout(() => win.onResize(), 0);
+    },
     /** usable area for windows (panels excluded) */
     area() {
       const W = innerWidth, H = innerHeight;
-      if (this.theme === 'kde') return { x: 0, y: 0, w: W, h: H - 36 };
+      if (this.hub === 'dashboard') { const side = W <= 800 ? 56 : 220; return { x: side, y: 52, w: W - side, h: H - 52 }; }
+      if (this.theme === 'kde3') { const ph = Math.round(38 * this.pref().scale); return { x: 0, y: 0, w: W, h: H - ph }; }
+      if (this.theme === 'plasma4') return this.pref().pos === 'top' ? { x: 0, y: 40, w: W, h: H - 40 } : { x: 0, y: 0, w: W, h: H - 40 };
       if (this.theme === 'cde') return { x: 0, y: 0, w: W, h: H - 70 };
       if (this.theme === 'afterstep') return { x: 0, y: 0, w: W - 62, h: H };
       if (this.theme === 'gnome2') return { x: 0, y: 26, w: W, h: H - 26 - 26 };
@@ -65,6 +114,7 @@
       return a;
     },
     fitMax() {
+      if (this.hub === 'dashboard') return; // the dashboard lays its one window out with CSS
       const a = this.maxArea();
       for (const w of this.wins) if (w.max) { Object.assign(w.el.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px' }); if (w.onResize) w.onResize(); }
     },
@@ -102,17 +152,24 @@
       for (const w of this.wins) w.el.classList.toggle('focus', w === win);
       win.el.style.zIndex = ++this.z; this.focused = win;
       if (win.desk !== this.desk) this.switchDesk(win.desk);
+      if (this.hub === 'dashboard' && this.dashCur !== win) { this.dashShow(win); }
       this.changed();
     },
     close(win) {
       if (win.onClose && win.onClose() === false) return;
       win.el.remove(); this.wins = this.wins.filter(w => w !== win);
-      if (this.focused === win) { this.focused = null; const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
+      if (this.hub === 'dashboard' && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
+      else if (this.focused === win) { this.focused = null; const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
     },
-    minimize(win) { win.min = true; win.el.classList.add('hidden'); if (this.focused === win) this.focused = null; this.changed(); },
+    minimize(win) {
+      win.min = true; win.el.classList.add('hidden'); if (this.focused === win) this.focused = null;
+      if (this.hub === 'dashboard' && this.dashCur === win) this.dashShow(null);
+      this.changed();
+    },
     restore(win) { win.min = false; win.el.classList.remove('hidden'); if (win.desk !== this.desk) this.switchDesk(win.desk); this.focus(win); this.changed(); },
     toggleMax(win) {
+      if (this.hub === 'dashboard') return; // every dashboard window already fills the content area
       win.max = !win.max; win.el.classList.toggle('max', win.max);
       const st = win.el.style;
       if (win.max) { win.prev = { left: st.left, top: st.top, width: st.width, height: st.height }; this.fitMax(); }
@@ -139,7 +196,7 @@
           if (t - (win.lastTap || 0) < 350) { win.lastTap = 0; win.tapMaxAt = t; this.toggleMax(win); e.preventDefault(); return; }
           win.lastTap = t;
         }
-        if (win.max) return;
+        if (win.max || this.hub === 'dashboard') return;
         const r = win.el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, id = e.pointerId, A = this.area();
         try { handle.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault();
         const mv = ev => {
@@ -154,7 +211,7 @@
     },
     resizeWith(grip, win) {
       grip.addEventListener('pointerdown', e => {
-        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max) return;
+        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || this.hub === 'dashboard') return;
         const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
         try { grip.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault(); e.stopPropagation();
         const mv = ev => { if (ev.pointerId !== id) return; win.el.style.width = Math.max(220, Math.min(innerWidth - r.left, r.width + ev.clientX - sx)) + 'px'; win.el.style.height = Math.max(120, Math.min(innerHeight - r.top, r.height + ev.clientY - sy)) + 'px'; if (win.onResize) win.onResize(); };
@@ -184,17 +241,40 @@
     rootMenu(x, y) {
       this.menu(x, y, this.launchItems().concat(['-',
         { label: '⇆  desk ' + (this.desk % 4 + 1) + ' 로 이동', fn: () => this.switchDesk(this.desk % 4 + 1) },
+      ], this.themeItems(x, y), ['-',
         { label: '✦  테마 바꾸기…', fn: () => this.themeMenu(x, y) },
+        { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') },
       ]), this.theme === 'twm' ? 'Root Menu' : 'wspc');
     },
-    themeMenu(x, y) { this.menu(x, y, Object.keys(THEMES).map(t => ({ label: (t === this.theme ? '● ' : '○ ') + THEMES[t], fn: () => { this.setTheme(t); if (this.onTheme) this.onTheme(t); } })), 'Theme'); },
+    /** theme-specific quick settings for context menus (Plasma 4 detail level, KDE 3 panel size / information, GNOME 2) */
+    themeItems(x, y) {
+      const p = this.pref(), T = this.theme, set = patch => () => this.setPrefs(T, patch), dot = on => on ? '● ' : '○ ';
+      const custom = { label: '⚙  ' + ({ kde3: '제어 센터…', plasma4: '패널·데스크톱 설정…', gnome2: '모양새·패널 위젯…' }[T] || ''), fn: () => this.hooks.customize && this.hooks.customize(T) };
+      if (T === 'plasma4') return ['-',
+        { label: dot(p.detail === 'compact') + '정보 표시: 간단히', fn: set({ detail: 'compact' }) },
+        { label: dot(p.detail === 'detailed') + '정보 표시: 자세히', fn: set({ detail: 'detailed' }) },
+        { label: '⇅  패널 위치: ' + (p.pos === 'top' ? '아래로' : '위로'), fn: set({ pos: p.pos === 'top' ? 'bottom' : 'top' }) }, custom];
+      if (T === 'kde3') return ['-',
+        ...[['minimal', '최소'], ['normal', '보통'], ['rich', '풍부']].map(([v, l]) => ({ label: dot(p.info === v) + '정보 표시: ' + l, fn: set({ info: v }) })),
+        ...[[0.85, '작게'], [1, '보통'], [1.2, '크게'], [1.4, '아주 크게']].map(([v, l]) => ({ label: dot(p.scale === v) + 'UI 크기: ' + l, fn: set({ scale: v }) })), custom];
+      if (T === 'gnome2') return ['-', custom];
+      return [];
+    },
+    themeMenu(x, y) {
+      this.menu(x, y, Object.keys(THEMES).map(t => ({ label: (t === this.theme && this.hub === 'desktop' ? '● ' : '○ ') + THEMES[t], fn: () => { if (this.hub !== 'desktop') this.setHub('desktop'); this.setTheme(t); if (this.onTheme) this.onTheme(t); } }))
+        .concat(['-', { label: (this.hub === 'dashboard' ? '● ' : '○ ') + '플랫 대시보드 (허브)', fn: () => this.setHub('dashboard') }]), 'Theme');
+    },
     desktopClick(e) {
       if (this.theme === 'twm' && e.button === 0) this.rootMenu(e.clientX, e.clientY); // vtwm / ctwm: the root menu lives on the root window
     },
     tick() { const c = this.chrome.querySelector('.clock'); if (c) c.textContent = this.clockText(); },
     clockText() {
-      const d = new Date(), hm = d.toTimeString().slice(0, 5);
-      return this.theme === 'gnome3' ? `${'일월화수목금토'[d.getDay()]} ${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}` : this.theme === 'gnome2' ? `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]}) ${hm}` : hm;
+      const d = new Date(), hm = d.toTimeString().slice(0, 5), day = '일월화수목금토'[d.getDay()], p = this.pref();
+      if (this.hub === 'dashboard') return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
+      if (this.theme === 'gnome3') return `${day} ${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}`;
+      if (this.theme === 'gnome2') return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
+      if ((this.theme === 'kde3' && p.info === 'rich') || (this.theme === 'plasma4' && p.detail === 'detailed')) return `${hm}\n${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} (${day})`;
+      return hm;
     },
     toggleOverview(on) { this.overview = on == null ? !this.overview : on; this.ovQuery = ''; this.renderChrome(); if (this.overview) setTimeout(() => { const i = this.chrome.querySelector('.g3-search'); if (i) i.focus(); }, 0); },
     /** GNOME 2 "show desktop": minimise every window of this desk, or bring back the ones it minimised */
@@ -210,14 +290,53 @@
       const c = this.chrome; c.innerHTML = ''; this.icons.innerHTML = '';
       const clock = () => { const d = $('div', 'clock'); d.textContent = this.clockText(); return d; };
       const desks = (cls, label) => { const d = $('div', cls); for (let n = 1; n <= 4; n++) { const s = $('span', n === this.desk ? 'on' : '', label(n)); s.onclick = () => this.switchDesk(n); d.append(s); } return d; };
-      const winsHere = this.wins.filter(w => w.desk === this.desk);
-      if (this.theme === 'kde') {
-        const p = $('div', 'kde-panel'), k = $('button', 'kbtn', 'K');
-        k.onclick = e => { const r = k.getBoundingClientRect(); this.menu(r.left, r.top - 8 - 30 * (this.launchers.length + 3), this.launchItems().concat(['-', { label: '✦  테마…', fn: () => this.themeMenu(r.left, r.top - 160) }]), 'wspc'); };
+      const winsHere = this.wins.filter(w => w.desk === this.desk), P = this.pref(), st = this.hooks.status ? this.hooks.status() : null;
+      const ctx = el => el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); this.menu(e.clientX, e.clientY, this.themeItems(e.clientX, e.clientY).filter(i => i !== '-').concat(['-', { label: '✦  테마…', fn: () => this.themeMenu(e.clientX, e.clientY) }]), THEMES[this.theme]); });
+      const taskClick = w => () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w));
+      if (this.hub === 'dashboard') { this.renderDash(c, clock, st); return; }
+      if (this.homeEl) this.homeEl.hidden = true;
+      if (this.theme === 'kde3') {
+        // Kicker: K menu, quick launcher, taskbar, pager with window dots, system tray (rich), clock. Information level and
+        // UI element size come from the KDE 3 control centre (desk.js) or the panel's context menu.
+        const rich = P.info === 'rich', min = P.info === 'minimal';
+        const p = $('div', 'k3-panel k3-' + P.info), k = $('button', 'kbtn', '<b>K</b>');
+        k.title = 'K 메뉴';
+        k.onclick = () => { const r = k.getBoundingClientRect(); this.menu(r.left, 0, this.launchItems().concat(['-', { label: '⚙  제어 센터…', fn: () => this.hooks.customize && this.hooks.customize('kde3') }, { label: '✦  테마…', fn: () => this.themeMenu(r.left, r.top - 260) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }]), 'wspc · KDE'); const m = this.menuEl; if (m) m.style.top = Math.max(0, r.top - m.offsetHeight - 2) + 'px'; };
+        p.append(k, $('span', 'k3-grip'));
+        if (!min) { const ql = $('div', 'k3-quick'); for (const l of this.launchers.slice(0, rich ? 6 : 4)) { const b = $('span', '', esc(l.icon)); b.title = l.label; b.onclick = l.fn; ql.append(b); } p.append(ql, $('span', 'k3-grip')); }
         const tasks = $('div', 'tasks');
-        for (const w of winsHere) { const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '')); t.textContent = `${w.icon} ${w.title}`; t.onclick = () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w)); tasks.append(t); }
-        p.append(k, tasks, desks('pager', n => n), clock());
-        c.append(p);
+        for (const w of winsHere) {
+          const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : ''));
+          t.innerHTML = min ? esc(w.icon) : `${esc(w.icon)} ${esc(w.min ? '[' + w.title + ']' : w.title)}${rich ? `<small>desk ${w.desk}${w.max ? ' · 최대화' : ''}</small>` : ''}`;
+          t.title = w.title; t.onclick = taskClick(w); tasks.append(t);
+        }
+        const pager = $('div', 'pager');
+        for (let n = 1; n <= 4; n++) { const k2 = this.wins.filter(w => w.desk === n).length, s2 = $('span', n === this.desk ? 'on' : '', `${n}${rich && k2 ? `<i>${'•'.repeat(Math.min(k2, 4))}</i>` : ''}`); s2.title = `desk ${n}: 창 ${k2}개`; s2.onclick = () => this.switchDesk(n); pager.append(s2); }
+        p.append(tasks, pager);
+        if (rich && st) { const tray = $('div', 'k3-tray', `<span title="워크스페이스">🗂 ${esc(st.ws)}</span><span title="엔트리 / 폴더">${st.entries}e · ${st.folders}f</span><span title="열린 창">▢ ${this.wins.length}</span>`); p.append(tray); }
+        const ck = clock(); if (rich) ck.classList.add('two'); p.append(ck);
+        ctx(p); c.append(p);
+      } else if (this.theme === 'plasma4') {
+        // translucent panel: Kickoff, task manager, pager, system tray, clock and the cashew toolbox. The toolbox (and the
+        // context menu of the panel or the desktop) switches between compact and detailed information.
+        const det = P.detail === 'detailed';
+        const p = $('div', 'p4-panel' + (det ? ' det' : '')), ko = $('button', 'p4-kickoff', '');
+        ko.title = 'Kickoff';
+        ko.onclick = () => { const r = ko.getBoundingClientRect(); this.menu(r.left, P.pos === 'top' ? r.bottom + 4 : 0, this.launchItems().concat(['-', { label: '⚙  패널·데스크톱 설정…', fn: () => this.hooks.customize && this.hooks.customize('plasma4') }, { label: '✦  테마…', fn: () => this.themeMenu(r.left, 60) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }]), 'Kickoff'); const m = this.menuEl; if (m && P.pos !== 'top') m.style.top = Math.max(0, r.top - m.offsetHeight - 4) + 'px'; };
+        const tasks = $('div', 'tasks');
+        for (const w of winsHere) {
+          const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : ''));
+          t.innerHTML = det ? `<span class="i">${esc(w.icon)}</span><span class="t">${esc(w.title)}<small>${w.min ? '최소화됨' : w.max ? '최대화' : '창'} · desk ${w.desk}</small></span>` : `<span class="i">${esc(w.icon)}</span>`;
+          t.title = w.title; t.onclick = taskClick(w); tasks.append(t);
+        }
+        const tray = $('div', 'p4-tray', det && st ? `<span>🗂 ${esc(st.ws)}</span><span>${st.entries} 엔트리</span>` : '<span>🔊</span><span>🔋</span>');
+        const cashew = $('button', 'p4-cashew', det ? '◧' : '◨');
+        cashew.title = det ? '간단히 보기' : '자세히 보기';
+        cashew.onclick = () => this.setPrefs('plasma4', { detail: det ? 'compact' : 'detailed' });
+        const ck = clock(); if (det) ck.classList.add('two');
+        p.append(ko, tasks, desks('pager', n => n), tray, ck, cashew);
+        ctx(p); c.append(p);
+        if (det) this.icons.append(this.plasmoid(winsHere, st));
       } else if (this.theme === 'twm') {
         const m = $('div', 'twm-iconmgr');
         const h = $('div', 'h', `<span>Icon Manager</span><span>${this.wins.length}</span>`); m.append(h);
@@ -241,23 +360,24 @@
         top.append($('div', 'g2-foot', '🦶'),
           drop('프로그램', () => this.launchItems(), 'Applications'),
           drop('위치', () => (places.length ? places : this.launchers.slice(0, 1)).map(l => ({ label: `${l.icon}  ${l.label}`, fn: l.fn })), 'Places'),
-          drop('시스템', () => [{ label: '✦  테마…', fn: () => this.themeMenu(40, 30) }, { label: '⇆  다음 작업 공간', fn: () => this.switchDesk(this.desk % 4 + 1) }, { label: '▭  바탕 화면 보기', fn: () => this.showDesktop() }], 'System'));
+          drop('시스템', () => [{ label: '🖼  기본 설정 ▸ 배경…', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'wallpaper') }, { label: '⚙  기본 설정 ▸ 패널 위젯…', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'widgets') }, { label: '✦  테마…', fn: () => this.themeMenu(40, 30) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }, { label: '⇆  다음 작업 공간', fn: () => this.switchDesk(this.desk % 4 + 1) }, { label: '▭  바탕 화면 보기', fn: () => this.showDesktop() }], 'System'));
         const quick = $('div', 'g2-quick');
         for (const l of this.launchers.slice(0, 4)) { const q = $('span', '', esc(l.icon)); q.title = l.label; q.onclick = l.fn; quick.append(q); }
-        top.append(quick, $('div', 'g2-fill'), clock());
+        top.append(quick, $('div', 'g2-fill'), this.widgetBox('top'), clock());
         const sd = $('div', 'g2-showdesk', '▭'); sd.title = '바탕 화면 보기'; sd.onclick = () => this.showDesktop();
         const tasks = $('div', 'g2-tasks');
-        for (const w of winsHere) { const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : '')); t.textContent = `${w.icon} ${w.min ? '[' + w.title + ']' : w.title}`; t.onclick = () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w)); tasks.append(t); }
-        bot.append(sd, tasks, desks('g2-ws', () => ''));
+        for (const w of winsHere) { const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : '')); t.textContent = `${w.icon} ${w.min ? '[' + w.title + ']' : w.title}`; t.onclick = taskClick(w); tasks.append(t); }
+        bot.append(sd, tasks, this.widgetBox('bottom'), desks('g2-ws', () => ''));
+        for (const pnl of [top, bot]) pnl.addEventListener('contextmenu', e => { if (e.target.closest('.g2-widget')) return; e.preventDefault(); this.menu(e.clientX, e.clientY, [{ label: '＋  패널에 추가… (위젯)', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'widgets') }, { label: '🖼  바탕 화면 배경 바꾸기…', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'wallpaper') }, '-', { label: '✦  테마…', fn: () => this.themeMenu(e.clientX, e.clientY) }], '패널'); });
         c.append(top, bot);
       } else if (this.theme === 'gnome3') {
         // top bar: Activities, the date and time in the middle, a status menu; Activities (or the hot corner) opens the overview
         const bar = $('div', 'g3-bar'), act = $('div', 'g3-act' + (this.overview ? ' on' : ''), '현재 활동');
         act.onclick = () => this.toggleOverview();
         const focus = $('div', 'g3-app', this.focused && !this.overview ? `${esc(this.focused.icon)} ${esc(this.focused.title)}` : '');
-        const st = $('div', 'g3-status', '🔊 🔋 ⏻ ▾');
-        st.onclick = () => { const r = st.getBoundingClientRect(); this.menu(r.right - 200, r.bottom + 4, [{ label: '✦  테마…', fn: () => this.themeMenu(r.right - 200, 40) }, { label: '▦  현재 활동', fn: () => this.toggleOverview(true) }], 'wspc'); };
-        bar.append(act, focus, clock(), $('div', 'g3-fill'), st);
+        const sm = $('div', 'g3-status', '🔊 🔋 ⏻ ▾');
+        sm.onclick = () => { const r = sm.getBoundingClientRect(); this.menu(r.right - 200, r.bottom + 4, [{ label: '✦  테마…', fn: () => this.themeMenu(r.right - 200, 40) }, { label: '▦  현재 활동', fn: () => this.toggleOverview(true) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }], 'wspc'); };
+        bar.append(act, focus, clock(), $('div', 'g3-fill'), sm);
         c.append(bar);
         if (this.overview) c.append(this.overviewEl(winsHere));
       } else {
@@ -269,6 +389,54 @@
         c.append(wh); this.icons.append(bar);
       }
       if (this.theme === 'twm') this.iconify(this.icons);
+    },
+    /** Plasma 4 "detailed": a desktop plasmoid with the workspace status and this desk's windows (in the icon layer) */
+    plasmoid(winsHere, st) {
+      const d = $('div', 'p4-plasmoid');
+      d.innerHTML = `<div class="h">${st ? '🗂 ' + esc(st.ws) : 'wspc'}</div>` + (st ? `<div class="kv"><span>엔트리</span><b>${st.entries}</b><span>폴더</span><b>${st.folders}</b><span>멤버</span><b>${st.members}</b></div>` : '') +
+        `<div class="h2">desk ${this.desk} · 창 ${winsHere.length}개</div>` + (winsHere.map(w => `<div class="w" data-w="${w.id}">${esc(w.icon)} ${esc(w.title)}${w.min ? ' <i>(최소화)</i>' : ''}</div>`).join('') || '<div class="none">열린 창 없음</div>');
+      d.addEventListener('click', e => { const r = e.target.closest('[data-w]'); const w = r && this.wins.find(x => x.id === r.dataset.w); if (w) this.restore(w); });
+      return d;
+    },
+    /** GNOME 2 panel widgets: user scripts (desk.js keeps the list). A widget's element and live instance survive
+     *  re-renders and are rebuilt only when its code changes; errors show inside the widget. */
+    widgetBox(panel) {
+      const box = $('div', 'g2-widgets'), defs = (this.hooks.widgets ? this.hooks.widgets() : []).filter(w => w.on !== false && (w.panel || 'top') === panel);
+      for (const def of defs) {
+        const key = def.id + ':' + def.code;
+        let live = this.widgetLive.get(def.id);
+        if (!live || live.key !== key) { if (live) this.killWidget(live); live = this.startWidget(def, key); this.widgetLive.set(def.id, live); }
+        box.append(live.el);
+      }
+      for (const [id, live] of this.widgetLive) if (!(this.hooks.widgets ? this.hooks.widgets() : []).some(w => w.id === id && w.on !== false)) { this.killWidget(live); this.widgetLive.delete(id); }
+      return box;
+    },
+    startWidget(def, key) {
+      const el = $('div', 'g2-widget'), timers = [], live = { key, el, timers, inst: null };
+      el.title = def.name || def.id;
+      const api = Object.assign({ wm: this, esc, $, every: (ms, fn) => { const t = setInterval(() => { try { fn(); } catch (e) { fail(e); } }, Math.max(250, ms)); timers.push(t); try { fn(); } catch (e) { fail(e); } return t; },
+        menu: (x, y, items, title) => this.menu(x, y, items, title) }, this.hooks.widgetApi ? this.hooks.widgetApi() : {});
+      const fail = e => { el.classList.add('err'); el.textContent = '⚠ ' + (def.name || def.id); el.title = String(e && e.message || e); };
+      try { live.inst = new Function('el', 'api', '"use strict";\n' + def.code)(el, api) || null; } catch (e) { fail(e); }
+      return live;
+    },
+    killWidget(live) { for (const t of live.timers) clearInterval(t); try { if (live.inst && live.inst.destroy) live.inst.destroy(); } catch (e) { /* the widget's own problem */ } },
+    /** flat dashboard hub: side navigation (home, open windows, apps), a top bar, and the home page or one window */
+    renderDash(c, clock, st) {
+      if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
+      this.homeEl.hidden = !!this.dashCur;
+      const side = $('nav', 'dash-side'), top = $('div', 'dash-top');
+      const item = (icon, label, on, fn, extra) => { const d = $('div', 'dash-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = fn; if (extra) d.append(extra); return d; };
+      side.append($('div', 'dash-brand', '<span class="i">◆</span><span class="l">wspc</span>'), item('⌂', '홈', !this.dashCur, () => this.dashShow(null) || this.changed()));
+      if (this.wins.length) side.append($('div', 'dash-sec', '<span class="l">열린 창</span>'));
+      for (const w of this.wins) { const x = $('b', 'dash-x', '×'); x.title = '닫기'; x.onclick = e => { e.stopPropagation(); this.close(w); }; side.append(item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x)); }
+      side.append($('div', 'dash-sec', '<span class="l">앱</span>'));
+      for (const l of this.launchers) side.append(item(l.icon, l.label, false, l.fn));
+      const cur = this.dashCur;
+      top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : '홈')), $('div', 'dash-fill'), clock());
+      const sw = $('button', 'dash-btn', '🖥 데스크톱'); sw.title = '웹 데스크톱 허브로 전환'; sw.onclick = () => this.setHub('desktop');
+      top.append(sw);
+      c.append(side, top);
     },
     /** GNOME 3 Activities overview: dash (launchers), search, the windows of this desk (minimised ones too), app grid,
      *  workspace column. Picking anything closes it. */

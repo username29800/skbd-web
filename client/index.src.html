@@ -14,7 +14,7 @@
   body { display: flex; flex-direction: row; gap: 10px; padding: 10px; }
   #side { flex: none; width: clamp(200px, 24vw, 320px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
   #sidehead { flex: none; display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
-  /* menu fold button: mobile only (portrait, or a short landscape phone screen) */
+  /* menu fold button: popup menus (integrated / synced), and the side panel on mobile layouts (portrait, or a short landscape screen) */
   #b-menu { display: none; flex: none; height: 30px; padding: 0 10px; border: 1px solid #353b48; border-radius: 8px; background: var(--btn);
     color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; touch-action: none; white-space: nowrap; }
   #b-menu.on { background: #2f3a55; border-color: #4a63a8; }
@@ -67,6 +67,25 @@
     #drawer button small { font-size: 8.5px; }
     #b-flip { min-width: 64px; height: 44px; padding: 0 6px; }
     #rev { font-size: 11px; white-space: normal; }
+  }
+  /* integrated / synced: the menu is a popup over the stage that folds to its header on every layout;
+     local-cached / dedicated keep it on the side panel as a separate small screen (see applyPanels) */
+  body.menu-popup { display: block; }
+  body.menu-popup #stage { position: absolute; inset: 10px; }
+  body.menu-popup #side { position: absolute; z-index: 4; left: 22px; top: 22px; bottom: 120px; width: clamp(220px, 26vw, 330px);
+    padding: 8px; border-radius: 16px; background: #15181eee; border: 1px solid #3a4150; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  body.menu-popup #b-menu { display: block; }
+  body.menu-popup.menu-closed #side { bottom: auto; width: auto; max-width: min(360px, 70vw); }
+  body.menu-popup.menu-closed #mscr { display: none; }
+  body.menu-popup.menu-closed #info span:not(:first-child) { display: none; }
+  @media (orientation: portrait) {
+    body.menu-popup #side { left: 18px; right: 18px; top: auto; bottom: 110px; width: auto; height: 44vh; }
+    body.menu-popup.menu-closed #side { height: auto; right: auto; }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    body.menu-popup #side { top: 16px; bottom: 16px; }
+    body.menu-popup.menu-closed #side { bottom: auto; }
+    body.menu-popup.menu-closed #info { display: block; }
   }
   /* text field that opens with the 6-key keyboard: physical / system keyboard, IME (Hangul) composition, paste */
   #kbbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 88vw); z-index: 5;

@@ -351,13 +351,13 @@
 
   /* ================= editor window: split panes holding documents, the workspace explorer and tools =================
    * A pane holds one of: a document (an entry, or an unsaved scratch text), the workspace explorer, or a tool
-   * (calculator, OCR, word cloud, diagram, conversion, templates, clipboards, snippets, document preview).
+   * (calculator, word cloud, diagram, conversion, templates, clipboards, snippets, document preview).
    * Panes split right or down and are resized by dragging the divider. The toolbar acts on the active pane's
    * document (or the last document used). Preferences (theme, dark mode, side panel) live in the instance store.
    */
   const TEXTUAL = ['text', 'markdown', 'xml', 'data'];
   const FORKABLE = TEXTUAL.concat(['canvas', 'pdf', 'image']);
-  const EMBEDS = { explorer: '🗂 workspace explorer', calc: '∑ calculator & graph', ocr: '⌘ OCR', cloud: '☁ word cloud', diagram: '⬡ diagram & knowledge graph', convert: '⇄ data conversion', templates: '⟨⟩ markup templates', clipboard: '📋 clipboards', snippets: '✂ snippets', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat', preview: '👁 document preview' };
+  const EMBEDS = { explorer: '🗂 workspace explorer', calc: '∑ calculator & graph', cloud: '☁ word cloud', diagram: '⬡ diagram & knowledge graph', convert: '⇄ data conversion', templates: '⟨⟩ markup templates', clipboard: '📋 clipboards', snippets: '✂ snippets', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat', preview: '👁 document preview' };
   async function ensureSyntax() { if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; } }
 
   W.apps.editor = async function (opts) {

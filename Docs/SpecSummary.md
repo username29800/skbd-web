@@ -65,10 +65,12 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 - 커밋을 먼저 해야 하는 동작(다른 캔버스 불러오기, 새 캔버스, 새 캔버스에서 계속하기, 히스토리 탐색기 진입, 다른 인스턴스로 이동)은 커밋이 거부되면 멈춥니다.
 - 임시 버퍼는 다시 접속했을 때 기준 버전이 같으면 그대로, 달라졌으면 최신 상태 위에 엔트리를 하나씩 다시 적용해 복구합니다(거부된 뒤 창을 닫은 경우).
 
-- 화면 배치: 왼쪽 **사이드 패널**(위: 현재 세션 정보 `#info`, 아래: 메뉴 캔버스 `#mscr`) | 오른쪽 **스테이지**(캔버스 `#pad`, 그 아래쪽에 겹치는 버튼 드로어 `#drawer`, 캔버스 바로 아래 드로어 손잡이 `#b-drawer`). 세로 화면에서는 스테이지가 위, 사이드 패널이 아래(세션 정보는 한 줄)로 갑니다.
+- 화면 배치: **메뉴 패널** `#side`(위: 현재 세션 정보 `#info`와 접기 단추 `#b-menu`, 아래: 메뉴 캔버스 `#mscr`) + **스테이지**(캔버스 `#pad`, 그 아래쪽에 겹치는 버튼 드로어 `#drawer`, 캔버스 바로 아래 드로어 손잡이 `#b-drawer`).
+  - integrated·synced(`POPUP_MODES`): `body.menu-popup`. 스테이지가 화면 전체를 쓰고, 메뉴 패널은 그 위 왼쪽에 뜨는 **팝업 메뉴**입니다(세로 화면은 드로어 위쪽 가로 전체). 어느 화면에서나 `#b-menu`로 접으며, 접으면 세션 정보 한 줄만 남습니다. 도구 배지는 팝업에 가리지 않게 캔버스 오른쪽 위(`badgeRight`)에 그립니다.
+  - local-cached·dedicated: 메뉴 패널이 스테이지 왼쪽의 **별도 메뉴 화면**(사이드 패널)입니다. 세로 화면에서는 스테이지가 위, 메뉴 화면이 아래(세션 정보는 한 줄)로 갑니다.
   - 버튼 드로어: **commit**(원형), **clear**(원형; 탭: 커밋 전 변경/점 버퍼 폐기, 길게: 캔버스 전체 삭제 — 히스토리에 기록), 리비전(`rev 커서/길이 · v버전 · c압축 횟수`)과 커밋 안 한 변경 수 `#rev`, **FLIP**(사각형; 탭: 플립, 길게: 커밋 후 종료).
   - 드로어 열림/닫힘은 인스턴스별 설정(`cfg.drawer`, 기본 열림)에 저장됩니다. 닫으면 캔버스 전체에 쓸 수 있습니다.
-  - 모바일 레이아웃(`(orientation: portrait), (max-height: 520px)`)에서는 세션 정보 옆 `#b-menu`로 메뉴 패널을 접습니다(`cfg.menuOpen`, 기본 펼침, `body.menu-closed`).
+  - 접기 설정은 `cfg.menuOpen`(기본 펼침, `body.menu-closed`)입니다. 팝업 메뉴는 늘 접을 수 있고, 사이드 패널은 모바일 레이아웃(`(orientation: portrait), (max-height: 520px)`)에서만 접힙니다.
     - 세로 화면은 패널이 세션 정보 한 줄로 줄고, 낮은 가로 화면은 패널이 버튼 폭의 세로 띠가 됩니다.
     - 6칸 키보드(`S.kb`)나 히스토리 탐색기(`S.explorer`)가 열려 있는 동안은 접혀 있어도 펼쳐 보입니다(설정은 그대로).
     - 데스크톱 레이아웃에서는 버튼이 숨겨지고 접힘 설정은 무시됩니다.
@@ -195,7 +197,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 | `local-cached` | 펜이 닿은 궤적만 펜 반지름 굵기의 점·선으로 실시간 표시 (**clear** 탭/길게 누르기로 모두 지움, 커밋해도 유지). 출력단 내용은 동기화하지만 보이지 않음 |
 | `dedicated` | 아무것도 없음 (디지타이저처럼 입력만) |
 
-- 메뉴는 모든 모드에서 사이드 패널에 있습니다(예전의 "캔버스 위 오버레이 / 별도 메뉴 화면" 구분은 없어짐). 그래서 패드 캔버스는 항상 입력만 받습니다.
+- 메뉴 표시: integrated·synced는 접을 수 있는 팝업 메뉴(캔버스 위), local-cached·dedicated는 별도의 작은 메뉴 화면(캔버스 옆, 실시간)입니다. 메뉴는 패드에서 바로 그려지므로 synced 모드에서도 FLIP 없이 바뀝니다. `applyPanels()`가 렌더 시작 때 모드에 맞춰 `menu-popup`을 정합니다.
 - 히스토리 탐색기 미리보기는 integrated/synced 패드에만 그려지고, local-cached/dedicated에서는 FLIP으로 출력단에서 확인합니다.
 
 ### 입력단 인스턴스 (메뉴 패널 → settings → instance)
@@ -312,14 +314,15 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 
 ## wspc-web (workspace-core)
 
-skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`)로 이루어지며, 의존성은 없습니다.
+skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`)로 이루어지며, 의존성은 없습니다.
+- 허브와 도구: 허브는 웹 데스크탑(테마 7종) 또는 플랫 웹 대시보드입니다. 도구 세 가지는 sboard 패드(비정형 데이터), 텍스트 편집기(정형 데이터), 공학·그래핑 계산기(연산·자동화)이고, 나머지 앱은 이들과 함께 쓰는 보조 도구입니다.
 
 - **활성화**: 서버 시작 시 `--wspc` 또는 `SB_WSPC=1`(`npm run start:wspc`). 실행 중에는 바꿀 수 없습니다. 꺼져 있으면 `/wspc` 경로가 없습니다(404). `/api/info`의 `wspc`로 확인합니다.
 - **페이지**: `/wspc`(루트), `/<코드>/wspc`(인스턴스; 비밀번호가 있으면 로그인 페이지). 정적 파일 `/wspc/web/*.js|css`, `/wspc/calc.js`; 공용 라이브러리 `/shared/(core|ui|raster|diff|exchange|shapes).js`.
 - **저장 구조** (`<data>/wspc/`):
   - `<ws>/workspace.json {id, name, owner, created}`, `<ws>/index.json`(인스턴스 인덱스 `{members: {코드|root: {added, by}}}`; 끝난 인스턴스는 읽을 때 빠짐)
   - `<ws>/folders/<fid>/folder.json {id, name, parent}`(루트 폴더 `root`), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
-  - `<ws>/snippets/<이름>.sbml`(공용), `<ws>/instances/<코드|root>/snippets/`, `<ws>/instances/<코드|root>/data/<key>.json`(인스턴스 데이터: 클립보드, OCR 가중치, 템플릿, 데스크탑 설정)
+  - `<ws>/snippets/<이름>.sbml`(공용), `<ws>/instances/<코드|root>/snippets/`, `<ws>/instances/<코드|root>/data/<key>.json`(인스턴스 데이터: `clipboard`, `templates`, `editor`, `syntax`, `calc`(레지스터·기록·스크립트), `desktop` `{theme, hub, prefs}`, `widget-<key>`(GNOME 2 패널 위젯 데이터))
   - 엔트리 id(`e` + 10자리 16진)는 전체에서 고유해서 역할 범위의 단위가 됩니다. `canvas:<eid>` 태그는 `GET /api/roles`에 `kind: 'entry'`로 나옵니다.
 - **권한**: 액터는 패드와 같습니다(`X-SB-Instance`, session 모드면 역할). 워크스페이스는 인스턴스 인덱스에 있어야 하고(루트는 항상), 엔트리는 역할 범위 안이어야 합니다.
   - 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
@@ -373,19 +376,35 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **웹 데스크탑**:
   - 창 관리자: 이동·크기·최소화·최대화·포커스, 가상 데스크 4개
     - 최소화 아이콘(twm, CDE, AfterStep)은 `#desktop` 안의 `.icon-layer`(z-index 0)에 그려 창(z-index 11부터) 뒤에 놓입니다. 패널·메뉴는 `#chrome`(z-index 50000)에 남습니다.
-    - 최대화는 `maxArea()`를 채웁니다. 이는 `area()`(KDE·CDE 아래 패널, AfterStep Wharf 제외)에서 twm은 아이콘 관리자 폭 + 12 px를 더 뺀 영역입니다(남는 폭이 320 px 미만이면 빼지 않음). 창 크기나 테마가 바뀌면 다시 맞추고, 최대화 중에는 크기 조절 모서리를 숨깁니다.
+    - 최대화는 `maxArea()`를 채웁니다. 이는 `area()`(KDE 3·Plasma 4·CDE·GNOME 패널, AfterStep Wharf 제외)에서 twm은 아이콘 관리자 폭 + 12 px를 더 뺀 영역입니다(남는 폭이 320 px 미만이면 빼지 않음). 창 크기나 테마가 바뀌면 다시 맞추고, 최대화 중에는 크기 조절 모서리를 숨깁니다.
     - 이동과 크기 조절은 포인터 이벤트(마우스·펜·터치)에 포인터 캡처를 씁니다. 제목 표시줄과 모서리는 `touch-action: none`입니다.
     - 터치에서는 제목 표시줄 두 번 탭(350 ms 안, 8 px 이상 움직이면 탭이 아님)이 최대화/복원입니다. 마우스는 dblclick입니다.
     - 창은 제목 표시줄 60 px가 테마 패널을 뺀 영역(`area()`) 안에 남게 제한됩니다.
     - `(pointer: coarse)`에서는 제목 표시줄 34 px 이상, 창 버튼 30×26, 크기 조절 모서리 30 px입니다.
-  - 테마 6종(CSS + 테마별 크롬):
-    - KDE 3/4 풍: 아래 패널에 K 메뉴·작업 표시줄·페이저·시계
+  - 테마 7종(CSS + 테마별 크롬). 테마별 꾸미기 설정은 `WM.prefs[테마]`(기본값 `WM.PREFS`)이고, 바뀌면 `onPrefs`로 인스턴스 데이터 `desktop.prefs`에 저장됩니다. 대화 상자와 기본 위젯은 `desk.js`(`WM.hooks`: `customize`, `status`, `widgets`, `widgetApi`, `applied`, `dashHome`)에 있습니다.
+    - KDE 3 풍(`kde3`): 광택·베벨의 입체적인 창과 Kicker 패널(K 메뉴, 빠른 실행, 작업 표시줄, 페이저, 트레이, 시계). `prefs.kde3 = {scale, info}`.
+      - `scale`(0.85 / 1 / 1.2 / 1.4)은 CSS 변수 `--k3`로 제목 표시줄·단추·패널 높이·글자 크기를 곱합니다. `area()`의 패널 높이는 38 × scale입니다.
+      - `info`: `minimal`(아이콘 작업 표시줄), `normal`(+ 빠른 실행 4개, 창 제목), `rich`(+ 빠른 실행 6개, 창의 데스크·최대화 상태, 페이저의 창 점, 트레이(워크스페이스 이름·엔트리·폴더·창 수), 두 줄 시계).
+      - K 메뉴의 "제어 센터"와 패널 우클릭(`themeItems`)으로 바꿉니다.
+    - Plasma 4 풍(`plasma4`): 반투명 블러 패널(Kickoff, 작업 관리자, 페이저, 트레이, 시계, 도구 상자 `.p4-cashew`), 반투명 제목 표시줄, 강조 색 글로 포커스. `prefs.plasma4 = {detail, pos, opacity, accent, glass}`.
+      - `detail`: `compact`(아이콘 작업 관리자, 시각) / `detailed`(창 제목·상태·데스크, 두 줄 시계, 트레이 정보, 바탕의 plasmoid `.p4-plasmoid`: 워크스페이스 상태와 이 데스크의 창 목록, 눌러서 복원). 도구 상자 단추와 패널·바탕 우클릭 메뉴로 바로 바꿉니다.
+      - `pos`(top/bottom, `body.p4-top`), `opacity`(패널 배경 알파, `--p4-op`), `accent`(`--p4-acc`), `glass`(제목 표시줄 `backdrop-filter`, 끄면 `body.p4-noglass`). `area()`는 패널 40 px를 위나 아래에서 뺍니다.
     - vtwm/ctwm 풍: 루트 창 클릭 = 루트 메뉴, Icon Manager, 아이콘화
     - CDE/Motif 풍: 베벨 프레임, 프런트 패널, 워크스페이스 One–Four
     - AfterStep 풍: 오른쪽 wharf, 아이콘 바
-    - GNOME 2 풍(`gnome2`): Clearlooks 풍 제목 표시줄, 위 패널(프로그램·위치·시스템 메뉴, 실행 아이콘, 시계)과 아래 패널(바탕 화면 보기, 창 목록, 작업 공간 전환기). `area()`는 위아래 26 px씩 뺍니다. "바탕 화면 보기"(`showDesktop`)는 보이는 창을 모두 최소화하고 그 목록을 기억했다가 되돌립니다.
+    - GNOME 2 풍(`gnome2`): Clearlooks 풍 제목 표시줄, 위 패널(프로그램·위치·시스템 메뉴, 실행 아이콘, 위젯, 시계)과 아래 패널(바탕 화면 보기, 창 목록, 위젯, 작업 공간 전환기). `area()`는 위아래 26 px씩 뺍니다. "바탕 화면 보기"(`showDesktop`)는 보이는 창을 모두 최소화하고 그 목록을 기억했다가 되돌립니다. `prefs.gnome2 = {wallpaper, widgets}`.
+      - 배경 `wallpaper {kind: preset|color|url|entry, value, fit: cover|center|tile}`: 기본 그림 5가지(CSS 그레이디언트), `#rrggbb`, http/https/`data:image` 주소, 그림 엔트리(`raw`를 Blob URL로). 테마가 gnome2이고 허브가 데스크탑일 때만 `#desktop`에 적용합니다.
+      - 패널 위젯 `widgets [{id, name, panel: top|bottom, on, code}]`(null = 기본 위젯: 워크스페이스 요약, 창 개수, 빠른 메모). `code`는 `new Function('el', 'api', code)`로 실행하는 함수 본문입니다.
+        - `api`: `every(ms, fn)`(250 ms 이상, 즉시 한 번 실행), `wspc`, `wm`, `open(앱)`, `load/save(key)`(인스턴스 데이터 `widget-<key>`), `menu`, `esc`, `$`. 돌려준 `{destroy}`는 위젯을 지우거나 고칠 때 부릅니다.
+        - 위젯 요소와 실행 상태는 `WM.widgetLive`(id → `{key = id + code, el, timers, inst}`)에 남아, 패널을 다시 그려도 새로 만들지 않고 코드가 바뀔 때만 다시 시작합니다. 예외는 위젯 자리에 ⚠ + 이름으로 표시합니다.
+        - 위젯 코드는 이 인스턴스의 페이지에서 이 인스턴스 권한으로 돌고, 그 인스턴스만 쓸 수 있는 인스턴스 데이터에 저장됩니다.
     - GNOME 3 풍(`gnome3`): Adwaita 풍 창(닫기 버튼만, 최대화는 제목 표시줄 두 번 누르기), 28 px 위 막대. 개요(`overview`, `overviewEl`)는 `#chrome` 안에 그리며 대시·검색·창 카드·프로그램 격자·작업 공간 열로 이루어집니다. 마우스 핫 코너(0,0)와 Esc로 열고 닫습니다. 640 px 이하에서는 세로 배치입니다.
-    - 테마를 바꾸면 창을 새 테마의 패널 밖으로 옮깁니다. 테마는 인스턴스 데이터 `desktop`에 저장됩니다.
+      - 투명·블러: 위 막대(알파 0.72 + 블러), 개요 배경(알파 0.62 + 블러 18 px), 대시, 메뉴, 포커스 없는 창의 제목 표시줄.
+    - 테마를 바꾸면 창을 새 테마의 패널 밖으로 옮깁니다. 이전 테마 이름 `kde`는 `kde3`로 엽니다.
+  - **대시보드 허브** (`WM.setHub('dashboard' | 'desktop')`, `desktop.hub`, 주소 `?hub=`는 저장하지 않고 우선):
+    - `body.hub-dash`(테마 클래스 대신). 왼쪽 내비게이션 `.dash-side`(홈, 열린 창(× 닫기), 앱; 800 px 이하는 56 px 아이콘 띠), 위 막대 `.dash-top`(제목, 시계, "🖥 데스크톱").
+    - 창 하나(`dashCur`)만 `.dash-on`으로 내용 영역(`area()` = 사이드 폭 × 52 px 아래)을 CSS로 채웁니다. 창 위치·크기 값은 건드리지 않아 데스크탑으로 돌아가면 그대로입니다. 이동·크기 조절·최대화는 하지 않고, 최소화나 닫기는 홈으로 돌아갑니다.
+    - 홈 `.dash-home`(`hooks.dashHome`): 엔트리 검색(이름·확장자·종류·폴더 경로, Enter = 첫 결과), 통계, 최근에 바뀐 엔트리 12개(`updated` 순), 도구 타일, 최상위 폴더, 종류별 수, 워크스페이스 목록(전환). 목록이 바뀌면 다시 그립니다(검색 칸에 입력 중일 때는 제외).
   - 탐색기: 창 최대 4개, 창 사이 끌어 놓기로 이동, 유틸리티 임베딩(새로 고쳐도 유지)
   - 열기 (`explorer.js` `W.openEntry`):
     - 더블 클릭, Enter(목록에 포커스), ↗ 열기 버튼으로 엽니다. 앱은 엔트리 종류의 연결표 `ASSOC`로 정합니다.
@@ -418,35 +437,16 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 다중 클립보드: 10칸, 인스턴스 데이터 `clipboard`
   - 제자리 분기: 줄 범위별 변형 목록, 세션 한정
   - 마크업 템플릿: `$1…$9`, `$@`, `$*`, `$#`, `[[ … $_ … ]]`. 사용자 템플릿은 인스턴스 데이터 `templates`
-- **OCR**:
-  - 정규화: 글자를 16×16 격자로 맞춥니다(행 → 연결 요소 → 위아래로 겹친 요소 병합).
-  - 확률 가중치: 픽셀 p가 켜졌을 때 글자 c일 확률 `P(c|p)`. 글자별 픽셀 누적, 라플라스 평활
-  - tilt-against 가중치 `t[p]`: 입력이 그 픽셀 쪽으로 치우쳤을 확률. 채점 전에 t로 가중한 중심의 반대 방향으로 격자를 밉니다.
-  - 학습: 확인하거나 고친 샘플마다 누적을 더합니다. 글자 평균과 가장 잘 맞는 이동량으로 t를 갱신합니다.
-  - 시작 가중치는 브라우저 글꼴 3종으로 렌더한 ASCII입니다. 가중치는 인스턴스 데이터 `ocr`에 저장됩니다.
-  - 글씨체 가르치기:
-    - 등록된 글자(모델의 클래스) 중에서 글자 집합과 횟수 n(1–50)을 고르면, 글자 × n개의 대기열을 만듭니다(차례대로 또는 섞어서).
-    - 280×280 안내 캔버스(점선 칸)에 한 샘플씩 씁니다. 확인하면 잉크의 경계 상자를 정규화해, 먼저 `score`로 학습 전 인식 결과를 기록하고 `learn(grid, 목표 글자)`를 합니다(확률·tilt 가중치 모두).
-    - 매 샘플마다 저장합니다(지연 저장). 끝나면 글자별 샘플 수와 학습 전 정답 수를 보여 줍니다. 등록되지 않은 글자는 알리고 건너뜁니다.
-  - 샘플 보관과 반복 학습:
-    - `learn(grid, ch, src)`에 `src`('font' / 'hand')가 있으면 샘플 자체를 `store`에 보관합니다(최근 3000개). 저장 형식은 `st: [[글자, 16단계로 양자화한 격자 256자리 hex, src], …]`입니다.
-    - 반복 학습 `retrain({epochs, mode, handOnly, chars})`:
-      - 회차마다 대상 샘플을 현재 가중치로 한 번씩 읽습니다.
-      - `mode: 'errors'`는 틀린 샘플만 다시 `learn`합니다(오류 기반, 다 맞히면 일찍 종료). `'all'`은 모두 다시 학습합니다.
-      - 40개마다 이벤트 루프에 양보하고, 회차별 `{right, total, relearned}`를 보고합니다. 마지막에 학습 없이 한 번 더 읽어 최종 정답률을 냅니다.
-      - 다시 학습한 샘플은 보관 목록에 또 넣지 않습니다.
-    - 이 변경 전에 저장된 가중치에는 보관된 샘플이 없습니다. 그 뒤에 고치거나 확인하거나 가르친 샘플부터 쌓입니다.
-  - 샘플 생성:
-    - 텍스트의 서로 다른 글자(공백 제외, 300자 이하) × 고른 글꼴 × n장(1–20)을 만듭니다.
-    - 각 장은 96×96 캔버스에 `fillText`로 그립니다. 그릴 때 회전 ±r°, 수평 기울임 ±s, 크기 ±k, 위치 ±4 px, 굵기 300/400/700/900 중 하나를 무작위로 적용합니다.
-    - 잉크의 경계 상자를 손글씨와 같은 방식으로 정규화해 `learn(grid, 글자, 'gen')`을 합니다. 새 글자는 이때 클래스로 등록됩니다.
-    - 글꼴 설치 여부는 `document.fonts.check`가 로컬 이름에 늘 참을 주므로 쓰지 않습니다. 대신 대체 글꼴(monospace / serif / sans-serif)과 글자 폭이 다른지로 판단합니다.
-    - 미리 보기는 120장까지입니다. 생성하는 동안 글자마다 이벤트 루프에 양보합니다. 반복 학습의 "손글씨만"은 `gen` 샘플을 제외합니다.
 - **나머지 도구**:
   - 워드클라우드: 크기 = min + (max−min)·(f/fmax)^k, 나선 배치
   - 다이어그램·지식 그래프: `|op|` 구문, `@t`·`#시나리오` 접두, `//` 주석, 힘 기반 배치 + 중심 인력, 시간 슬라이더·재생, 시나리오별 색과 필터
   - 데이터 변환: 인코딩(cp949 인코드는 브라우저 `euc-kr` 디코더로 역표를 만듦), BigInt 진법 변환, MD5·CRC32·FNV-1a 직접 구현 + SubtleCrypto SHA
-  - 계산기·그래프: `client/calc.js` 공용
+  - 공학·그래핑 계산기 (`tools.js` `W.apps.calc`, 식·그래프는 `client/calc.js` 공용):
+    - 키패드(함수, 숫자, 연산, AC/⌫/±, `=`)가 식 줄을 만들고, 키보드 입력도 받습니다.
+    - 레지스터 R0–R9 + `ans`: 식의 변수 `r0`…`r9`, `ans`. `STO`/`RCL`/`M+`/`M−`는 다음에 누른 레지스터에 적용합니다. 그래프 식에서는 레지스터 값을 상수로 바꿔 넣습니다.
+    - 인스턴스 데이터 `calc {regs, ans, angle, tape(200), script}`.
+    - 엔트리로 내보내기: 레지스터 + 기록 → `text`(.txt), 그래프 → `image`(.png, 캔버스 `toDataURL`), 스크립트 → `text`(.calc). `POST ws/<ws>/entries`로 고른 폴더에 만듭니다.
+    - 스크립트(`W.runCalcScript(src, ctx)`): 줄 단위 문장 `input R "질문"`(팝업 입력 → 레지스터, 입력은 레지스터로만), `R = 식`(R0–R9, ans만), `print "글", 식…`(출력 팝업 창), `label`/`goto`, `if 식 비교 식 goto 라벨`(`<` `<=` `>` `>=` `==` `!=`, 같음은 1e-12 오차), `end`, `#` 주석. 100000단계 제한, 출력 창의 중지 단추·창 닫기로 멈춤. 오류는 행 번호와 함께 보고합니다.
 - **임베딩 앱** (`apps.js`; 창, 또는 `opts.embed`로 편집기·탐색기 pane):
   - 패드 `W.apps.pad({canvas})`: `/<코드>/?canvas=<id>` frame, 캔버스 목록은 `GET /api/canvases`. 캔버스 엔트리의 열기 방식 `pad`는 `POST .../entries/<eid>/pad`로 패드 사본을 만들어 엽니다.
   - 웹 브라우저 `W.apps.browser({url})`: sandbox frame(`allow-scripts allow-same-origin allow-forms allow-popups …`). 앞뒤 기록은 앱이 따로 관리합니다(다른 출처의 frame 주소는 읽을 수 없음). 시작 화면은 `link` 엔트리 목록이고, 링크의 열기 방식 `webview`로도 엽니다.

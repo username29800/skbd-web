@@ -302,9 +302,10 @@
       const w = ctx.measureText(txt).width + fs * 1.4;
       ctx.fillStyle = 'rgba(20,24,32,0.75)';
       const by = ui.badgeTop ? F.y + 8 * u : F.y + F.h - fs * 2.4 - 8 * u; // badgeTop: clear of the pad's button drawer
-      roundRect(ctx, F.x + 8 * u, by, w, fs * 2.2, fs * 0.5); ctx.fill();
+      const bx = ui.badgeRight ? Math.max(F.x + 8 * u, F.x + F.w - 8 * u - w) : F.x + 8 * u; // badgeRight: clear of the pad's popup menu
+      roundRect(ctx, bx, by, w, fs * 2.2, fs * 0.5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-      ctx.fillText(txt, F.x + 8 * u + fs * 0.7, by + fs * 1.1);
+      ctx.fillText(txt, bx + fs * 0.7, by + fs * 1.1);
     }
     ctx.restore();
   }

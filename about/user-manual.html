@@ -116,6 +116,9 @@ npm start</pre>
 <div class="step"><span class="num">STEP 2</span><strong>데스크탑 열기</strong><span class="muted">루트는 <code>/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>. 처음 들어오면 워크스페이스가 하나 만들어집니다.</span></div>
 <div class="step"><span class="num">STEP 3</span><strong>엔트리 만들기</strong><span class="muted">탐색기의 📄+ entry 또는 ⤒ upload. 파일을 올리면 맞는 종류의 엔트리가 됩니다.</span></div>
 <div class="step"><span class="num">STEP 4</span><strong>편집하고 커밋</strong><span class="muted">열어서 고친 뒤 ⬆ Commit(Ctrl+S). 커밋해야 저장되고 다른 사람에게 보입니다.</span></div></div>
+<h3 style="margin-top:28px">허브와 테마</h3>
+<ul><li>허브는 웹 데스크탑 또는 <strong>플랫 대시보드</strong>입니다. 바탕 우클릭(또는 시작 메뉴)의 "대시보드 허브로 전환"과 대시보드의 "🖥 데스크톱"으로 오갑니다. 대시보드 홈에서 엔트리를 검색하고 최근 엔트리·도구·폴더를 바로 엽니다.</li>
+<li>데스크탑 테마는 KDE 3, Plasma 4, vtwm/ctwm, CDE/Motif, AfterStep, GNOME 2, GNOME 3 풍 일곱 가지입니다. KDE 3은 제어 센터에서 UI 크기와 패널 정보량을, Plasma 4는 ◨ 단추나 우클릭으로 간단히/자세히, 패널 위치·불투명도·강조 색을, GNOME 2는 배경과 JavaScript 패널 위젯을 꾸밉니다.</li></ul>
 <h3 style="margin-top:28px">탐색기와 열기</h3>
 <ul><li>◫ split으로 창을 4개까지 나눠 여러 폴더를 함께 열고, 엔트리를 끌어 다른 폴더로 옮깁니다. ⚒ embed로 창 하나에 계산기·변환기·클립보드를 넣을 수 있습니다.</li>
 <li>엔트리는 <strong>더블 클릭</strong>, <strong>Enter</strong>, <strong>↗ 열기</strong>로 엽니다. 종류에 맞는 앱이 열립니다: 텍스트류는 편집기, 캔버스·PDF·이미지는 보기, 웹 링크는 새 탭, 참조는 그 대상.</li>
@@ -146,8 +149,7 @@ npm start</pre>
 <tr><td>Ctrl+S</td><td>커밋</td></tr></tbody></table>
 <h3>도구</h3>
 <div class="grid two">
-<div class="card"><h3>계산기 · 그래프</h3><p>패드 계산기와 같은 문법의 공학용 계산과 함수 그래프, 정적분.</p></div>
-<div class="card"><h3>OCR</h3><p>캔버스에 쓰거나 이미지를 불러와 인식합니다. 로그에서 글자를 고치면 배웁니다. <strong>글씨체 가르치기</strong>(정한 글자를 정한 횟수만큼 쓰기), <strong>반복 학습</strong>(모은 샘플로 다시 학습), <strong>샘플 생성</strong>(입력한 글자를 여러 글꼴로 그려 학습)으로 정확도를 높입니다.</p></div>
+<div class="card"><h3>공학용 · 그래핑 계산기</h3><p>키패드로 식을 만들고, 레지스터 R0–R9에 <strong>STO</strong>/<strong>RCL</strong>/<strong>M+</strong>/<strong>M−</strong>로 값을 둡니다. 함수 그래프와 정적분, 레지스터·기록·그래프·스크립트를 <strong>엔트리로 내보내기</strong>. <strong>스크립트</strong>는 <code>input R1 "질문"</code>(팝업 입력 → 레지스터), <code>R2 = 식</code>, <code>print</code>(출력 팝업), <code>if … goto</code>로 짧은 계산 절차를 자동화합니다.</p></div>
 <div class="card"><h3>워드클라우드</h3><p>빈도에 따라 글자 크기를 정하고, 크기 지수로 빈도와 크기의 관계를 조절합니다.</p></div>
 <div class="card"><h3>다이어그램 · 지식 그래프</h3><p><code>A |-&gt;| B</code>처럼 관계를 적으면 그래프가 됩니다. <code>@2</code>(시간)와 <code>#plan-b</code>(시나리오)로 진행형 4차원 그래프를 만들고, 시간 슬라이더로 펼쳐 봅니다.</p></div>
 <div class="card"><h3>데이터 변환</h3><p>문자열 ↔ 바이트(utf-8, cp949 등), 2–36진법, MD5·SHA·CRC32 해시.</p></div>

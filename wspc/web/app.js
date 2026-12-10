@@ -118,7 +118,6 @@
         launch('🗂', 'Workspace explorer', 'explorer', () => W.apps.explorer()),
         launch('✎', 'Text editor (scratch)', 'editor', () => W.apps.editor({ scratch: true })),
         launch('∑', 'Calculator & graph', 'calc', () => W.apps.calc()),
-        launch('⌘', 'OCR', 'OCR', () => W.apps.ocr()),
         launch('☁', 'Word cloud', 'cloud', () => W.apps.cloud()),
         launch('⬡', 'Diagram & knowledge graph', 'graph', () => W.apps.diagram()),
         launch('⇄', 'Data conversion', 'convert', () => W.apps.convert()),
@@ -130,7 +129,6 @@
         launch('💬', 'Workspace chat', 'chat', () => W.apps.chat()),
         launch('⚙', 'Workspace settings', 'settings', () => W.apps.settings()),
       ]);
-      WM.onTheme = t => W.save('desktop', Object.assign({}, W.data.desktop, { theme: t }));
       const boot = document.getElementById('boot');
       try {
         W.info = await W.api('GET', '/wspc/api/info');
@@ -151,7 +149,10 @@
       localStorage.setItem('wspc.ws@' + (INST || 'root'), id);
       await W.refresh();
       const desk = await W.load('desktop', {});
-      WM.setTheme(desk.theme || 'kde');
+      WM.prefs = desk.prefs || {};
+      WM.setTheme(desk.theme || 'kde3');
+      const urlHub = new URLSearchParams(location.search).get('hub'); // ?hub=dashboard | desktop (not saved)
+      WM.setHub(urlHub || desk.hub || 'desktop', !!urlHub);
       W.clip = await W.load('clipboard', []);
       document.title = `wspc · ${W.listing.name}${INST ? ' · ' + INST : ''}`;
     },

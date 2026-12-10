@@ -509,7 +509,7 @@ module.exports = function mountWspc(ctx) {
     unlinkQuiet(path.join(storeDir(w, st), name + '.sbml'));
     send(res, 200, { ok: true });
   });
-  /** instance store: small JSON documents per instance (clipboards, OCR weights, templates, desktop settings) */
+  /** instance store: small JSON documents per instance (clipboards, templates, desktop settings) */
   wsRoute('GET', '\\/me\\/([a-z][a-z0-9-]{0,30})', (req, res, m) => {
     const a = actorOf(req, null), w = access(a, m[1]);
     send(res, 200, { key: m[2], value: readJSON(dataFile(w, a, m[2]), null) });
