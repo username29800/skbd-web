@@ -64,14 +64,14 @@
       this.desktop.append(el);
       win.titleEl = title;
       this.dragTo(tb, win); this.resizeWith(grip, win);
-      tb.addEventListener('dblclick', e => { if (e.target === tb || e.target === title) this.toggleMax(win); });
-      el.addEventListener('mousedown', () => this.focus(win), true);
+      tb.addEventListener('dblclick', e => { if ((e.target === tb || e.target === title) && Date.now() - (win.tapMaxAt || 0) > 600) this.toggleMax(win); });
+      el.addEventListener('pointerdown', () => this.focus(win), true); // mouse, pen and touch
       this.wins.push(win);
       if (o.content) o.content(body, win);
       this.focus(win); this.changed();
       return win;
     },
-    btn(cls, txt, fn) { const b = $('button', cls, txt); b.addEventListener('click', e => { e.stopPropagation(); fn(); }); b.addEventListener('mousedown', e => e.stopPropagation()); return b; },
+    btn(cls, txt, fn) { const b = $('button', cls, txt); b.addEventListener('click', e => { e.stopPropagation(); fn(); }); b.addEventListener('pointerdown', e => e.stopPropagation()); return b; },
     setTitle(win, t) { win.title = t; win.titleEl.textContent = t; this.changed(); },
     focus(win) {
       if (this.focused === win && win.el.style.zIndex == this.z) return;
@@ -102,21 +102,40 @@
       this.changed();
     },
     sendToDesk(win, n) { win.desk = n; this.switchDesk(this.desk); },
+    /**
+     * Pointer events (mouse, pen and touch): the title bar moves a window, the corner grip resizes it. The pointer is
+     * captured, so a finger may leave the bar while dragging. A window always keeps 60 px of its title bar inside the usable area (not under a panel).
+     * Touch: a double tap on the title bar maximises / restores (dblclick does it for the mouse).
+     */
     dragTo(handle, win) {
-      handle.addEventListener('mousedown', e => {
-        if (e.button !== 0 || win.max || e.target.tagName === 'BUTTON') return;
-        const r = win.el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-        const mv = ev => { win.el.style.left = Math.max(-r.width + 60, ev.clientX - dx) + 'px'; win.el.style.top = Math.max(0, ev.clientY - dy) + 'px'; };
-        const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
-        addEventListener('mousemove', mv); addEventListener('mouseup', up); e.preventDefault();
+      handle.addEventListener('pointerdown', e => {
+        if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button')) return;
+        if (e.pointerType !== 'mouse') {
+          const t = Date.now();
+          if (t - (win.lastTap || 0) < 350) { win.lastTap = 0; win.tapMaxAt = t; this.toggleMax(win); e.preventDefault(); return; }
+          win.lastTap = t;
+        }
+        if (win.max) return;
+        const r = win.el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, id = e.pointerId, A = this.area();
+        try { handle.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault();
+        const mv = ev => {
+          if (ev.pointerId !== id) return;
+          const x = Math.max(A.x - r.width + 60, Math.min(A.x + A.w - 60, ev.clientX - dx)), y = Math.max(A.y, Math.min(A.y + A.h - 32, ev.clientY - dy)); // the title bar stays above the theme's panels
+          win.el.style.left = x + 'px'; win.el.style.top = y + 'px';
+          if (Math.abs(ev.clientX - e.clientX) + Math.abs(ev.clientY - e.clientY) > 8) win.lastTap = 0; // a drag is not a tap
+        };
+        const up = ev => { if (ev.pointerId !== id) return; handle.removeEventListener('pointermove', mv); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); };
+        handle.addEventListener('pointermove', mv); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
       });
     },
     resizeWith(grip, win) {
-      grip.addEventListener('mousedown', e => {
-        const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
-        const mv = ev => { win.el.style.width = Math.max(220, r.width + ev.clientX - sx) + 'px'; win.el.style.height = Math.max(120, r.height + ev.clientY - sy) + 'px'; if (win.onResize) win.onResize(); };
-        const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); if (win.onResize) win.onResize(); };
-        addEventListener('mousemove', mv); addEventListener('mouseup', up); e.preventDefault(); e.stopPropagation();
+      grip.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
+        try { grip.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault(); e.stopPropagation();
+        const mv = ev => { if (ev.pointerId !== id) return; win.el.style.width = Math.max(220, Math.min(innerWidth - r.left, r.width + ev.clientX - sx)) + 'px'; win.el.style.height = Math.max(120, Math.min(innerHeight - r.top, r.height + ev.clientY - sy)) + 'px'; if (win.onResize) win.onResize(); };
+        const up = ev => { if (ev.pointerId !== id) return; grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); if (win.onResize) win.onResize(); };
+        grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
       });
     },
     changed() { this.renderChrome(); if (this.onChange) this.onChange(); },

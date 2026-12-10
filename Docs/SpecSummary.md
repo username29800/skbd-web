@@ -365,6 +365,10 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **diff** (`shared/diff.js`): Myers 줄 diff → 헝크 `{at, del, add}`. 적용할 때 지울 줄의 내용을 확인해서, 다른 기준 버전에서 만든 diff는 거부합니다. 역변환이 가능하고, `.sbml` 인코딩은 `<sbml kind="diff" entry from to at by message><hunk at><del/>…<add/>…</hunk>` 또는 `<replace encoding="base64">`입니다.
 - **웹 데스크탑**:
   - 창 관리자: 이동·크기·최소화·최대화·포커스, 가상 데스크 4개
+    - 이동과 크기 조절은 포인터 이벤트(마우스·펜·터치)에 포인터 캡처를 씁니다. 제목 표시줄과 모서리는 `touch-action: none`입니다.
+    - 터치에서는 제목 표시줄 두 번 탭(350 ms 안, 8 px 이상 움직이면 탭이 아님)이 최대화/복원입니다. 마우스는 dblclick입니다.
+    - 창은 제목 표시줄 60 px가 테마 패널을 뺀 영역(`area()`) 안에 남게 제한됩니다.
+    - `(pointer: coarse)`에서는 제목 표시줄 34 px 이상, 창 버튼 30×26, 크기 조절 모서리 30 px입니다.
   - 테마 4종(CSS + 테마별 크롬):
     - KDE 3/4 풍: 아래 패널에 K 메뉴·작업 표시줄·페이저·시계
     - vtwm/ctwm 풍: 루트 창 클릭 = 루트 메뉴, Icon Manager, 아이콘화

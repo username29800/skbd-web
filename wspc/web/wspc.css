@@ -19,6 +19,15 @@ button, input, select, textarea { font: inherit; }
 .win .tb .btns button { padding: 0; width: 18px; height: 16px; line-height: 14px; font-size: 11px; cursor: pointer; }
 .win .body { flex: 1; overflow: auto; position: relative; background: #fff; color: #111; }
 .win .grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.win .tb, .win .grip { touch-action: none; } /* the browser must not scroll or zoom while a finger drags a window */
+/* touch screens: larger title bars, buttons and resize grip */
+@media (pointer: coarse) {
+  .win .tb { min-height: 34px; }
+  .win .tb .btns { gap: 8px; }
+  .win .tb .btns button { width: 30px; height: 26px; font-size: 15px; }
+  .win .grip { width: 30px; height: 30px; background: linear-gradient(135deg, transparent 55%, rgba(0,0,0,.28) 55% 62%, transparent 62% 72%, rgba(0,0,0,.28) 72% 79%, transparent 79%); }
+  .toolbar button { min-height: 30px; }
+}
 .win.max { left: 0 !important; top: 0 !important; width: 100% !important; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #ccd; background: #f2f4f8; position: sticky; top: 0; z-index: 3; }
 .toolbar button, .btn { padding: 2px 8px; border: 1px solid #9aa3b5; background: linear-gradient(#fff, #e6e9f0); border-radius: 3px; cursor: pointer; }
