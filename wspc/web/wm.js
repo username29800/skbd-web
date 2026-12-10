@@ -57,16 +57,25 @@
       if (this.theme === 'gnome3') return { x: 0, y: 28, w: W, h: H - 28 };
       return { x: 0, y: 0, w: W, h: H };
     },
-    /** area a maximised window fills: vtwm/ctwm also keep the icon manager (top right) uncovered; AfterStep's wharf is
-     *  already outside area(). On a screen too narrow to spare the column the window takes the full width. */
+    /** area a maximised window fills: area() (panels and AfterStep's wharf excluded), and for vtwm/ctwm the part below the
+     *  icon manager */
     maxArea() {
       const a = this.area();
-      if (this.theme === 'twm') { const m = this.chrome && this.chrome.querySelector('.twm-iconmgr'), off = (m ? m.offsetWidth : 194) + 12; if (a.w - off >= 320) a.w -= off; }
+      if (this.theme === 'twm') {
+        // vtwm / ctwm: the window starts below the icon manager (top right) and keeps the full width; its height follows the
+        // icon manager, which grows with the window count. When less than 200 px would be left it takes the full height.
+        const m = this.chrome && this.chrome.querySelector('.twm-iconmgr'), off = Math.ceil(m ? m.getBoundingClientRect().bottom : 0) + 6;
+        if (m && a.h - (off - a.y) >= 200) { a.h -= off - a.y; a.y = off; }
+      }
       return a;
     },
     fitMax() {
       const a = this.maxArea();
-      for (const w of this.wins) if (w.max) { Object.assign(w.el.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px' }); if (w.onResize) w.onResize(); }
+      const g = { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px' };
+      for (const w of this.wins) {
+        if (!w.max || Object.keys(g).every(k => w.el.style[k] === g[k])) continue; // only when the area moved
+        Object.assign(w.el.style, g); if (w.onResize) w.onResize();
+      }
     },
 
     /* ---------- windows ---------- */
@@ -162,7 +171,7 @@
         grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
       });
     },
-    changed() { this.renderChrome(); if (this.onChange) this.onChange(); },
+    changed() { this.renderChrome(); if (this.theme === 'twm') this.fitMax(); if (this.onChange) this.onChange(); }, // twm: the icon manager's height follows the windows
 
     /* ---------- menus ---------- */
     menu(x, y, items, title) {
