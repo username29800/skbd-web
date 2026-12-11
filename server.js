@@ -1033,7 +1033,18 @@ route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
  *     removed from the queue as well.
  * Approvals are bound to the version they were issued for and to the instance that asked; after a commit the
  * remaining ones are stale (their clients are behind now) and are dropped when validSyncHead is next evaluated.
+ *
+ * Batched transfer: a client sends a commit's entries COMMIT_BATCH (24) at a time, in a wait - compress - send loop.
+ *  3a. Every batch but the last: POST .../commit/part { approval, part: n (0, 1, ...), entries (1-24 lines) }, gzipped.
+ *      The server stages the lines on the approval (which must be validSyncHead and this instance's) and answers
+ *      { received, staged }; the client waits for that answer before compressing and sending the next batch. Each part
+ *      restarts the approval's timeout, so a long upload keeps its turn while other clients' approvals wait behind it.
+ *  3b. The last batch goes to POST .../commit with staged: <number of parts sent>; the staged lines and the last batch
+ *      are applied as ONE commit (one version, one history step, all or nothing). A refused or timed-out approval drops
+ *      what was staged on it: the client starts over with a new approval.
+ * A commit without "staged" still carries all its entries in one request (older clients, MCP one-offs).
  */
+const COMMIT_BATCH = 24, MAX_PARTS = 4096;
 const APPROVAL_MS = +process.env.SB_APPROVAL_MS || 60000;
 const openSyncCurrent = c => c.openSyncCurrent || (c.openSyncCurrent = []);
 function validSyncHead(c) {
@@ -1071,9 +1082,39 @@ route('POST', /^\/api\/canvases\/([^/]+)\/approval$/, async (req, res, m) => {
   send(res, 200, { approval: ap.id, expiresAt: ap.at + APPROVAL_MS, queue: openSyncCurrent(c).length,
     head: { id: c.id, version: c.model.version, length: c.model.length, cursor: c.model.cursor } });
 });
+/** The approval a batched commit stages on: validSyncHead, issued to this instance (not used up here). */
+function stagingApproval(c, a, approval) {
+  const head = validSyncHead(c);
+  if (!head || typeof approval !== 'string' || head.id !== approval || head.inst !== (a.inst || null))
+    throw new SBError(`commit refused: approval unknown, timed out (over ${APPROVAL_MS / 1000} s) or not current (validSyncHead) — request a new one`, 'approval');
+  return head;
+}
+const batchOf = (b, what) => {
+  const lines = Array.isArray(b.entries) ? b.entries : [];
+  if (lines.length > COMMIT_BATCH || !lines.every(l => typeof l === 'string')) throw new SBError(`${what}: up to ${COMMIT_BATCH} entry lines per batch`);
+  return lines;
+};
+route('POST', /^\/api\/canvases\/([^/]+)\/commit\/part$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  const a = need(actorOf(req, b), 'sync/write'), c = canvasFor(a, m), ap = stagingApproval(c, a, b.approval);
+  const lines = batchOf(b, 'commit part');
+  if (!lines.length) throw new SBError('commit part: no entries');
+  const staged = ap.staged || (ap.staged = { parts: 0, lines: [] });
+  if (b.part !== staged.parts) throw new SBError(`commit part ${b.part} out of order: part ${staged.parts} is next`);
+  if (staged.parts >= MAX_PARTS) throw new SBError(`a commit has at most ${MAX_PARTS} parts`, 'too-large');
+  for (const l of lines) core.parseEntry(l); // a bad line is refused now, not after the whole upload
+  staged.parts++; staged.lines.push(...lines);
+  ap.at = Date.now(); // keeps the turn while the upload goes on
+  send(res, 200, { received: b.part, staged: staged.parts, lines: staged.lines.length, expiresAt: ap.at + APPROVAL_MS });
+});
 route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const a = actorOf(req, b), c0 = canvasFor(a, m);
+  if (b.staged) { // the last batch of a batched commit: the staged lines come first
+    const ap = stagingApproval(c0, a, b.approval), st = ap.staged || { parts: 0, lines: [] };
+    if (st.parts !== b.staged) throw new SBError(`batched commit: ${b.staged} part(s) announced, ${st.parts} staged`);
+    b.entries = st.lines.concat(batchOf(b, 'the last batch'));
+  }
   // capability checks run after the approval is matched, so a refused attempt uses its approval up too
   const c = withApproval(c0, a, b.approval, () => { need(a, ...commitCaps(c0.model, b)); return commit(c0, Object.assign({}, b, { instance: a.inst })); });
   send(res, 200, modelPayload(c));

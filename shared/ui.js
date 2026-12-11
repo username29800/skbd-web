@@ -81,10 +81,11 @@
      Commits and other JSON bodies of COMPRESS_MIN bytes or more travel gzipped (Content-Encoding: gzip); the server
      decodes them, and gzips its JSON / text answers for us (the browser unpacks those by itself). */
   const COMPRESS_MIN = 1024;
-  /** fetch options for a JSON body: { headers, body }, gzipped when large and the browser can (CompressionStream) */
-  async function jsonBody(obj, headers) {
+  const COMMIT_BATCH = 24; // a commit's entries travel this many at a time (server.js "batched transfer")
+  /** fetch options for a JSON body: { headers, body }, gzipped when large (or always: force) and the browser can (CompressionStream) */
+  async function jsonBody(obj, headers, force) {
     const text = JSON.stringify(obj), h = Object.assign({ 'Content-Type': 'application/json' }, headers || {});
-    if (text.length < COMPRESS_MIN || typeof CompressionStream === 'undefined') return { headers: h, body: text };
+    if ((!force && text.length < COMPRESS_MIN) || typeof CompressionStream === 'undefined') return { headers: h, body: text };
     try {
       const z = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
       return { headers: Object.assign(h, { 'Content-Encoding': 'gzip' }), body: z };
@@ -395,7 +396,7 @@
     ctx.restore();
   }
 
-  root.SBUI = { COMPRESS_MIN, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
+  root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
     THEMES, THEME_MODES: MODES, palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);

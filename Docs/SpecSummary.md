@@ -61,7 +61,12 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
    - 서버의 버전 검사(409 `conflict`)는 이중 확인으로 남아 있습니다. 자동 리베이스는 하지 않습니다.
    - 패드: `approval` 거부를 받으면 새 approval로 3번까지 다시 시도합니다(0.4·0.8·1.2초 간격). 그래도 안 되면 "another commit holds the turn"을 알리고 변경은 패드와 임시 버퍼에 남깁니다. `behind` 거부는 2단계로 처리합니다.
    - MCP: 캔버스를 다시 읽고 approval부터 다시 받아 최대 3번 재시도합니다.
-- **전송 압축**: 커밋과 동기화 데이터는 압축해서 주고받습니다(패드, wspc-web, MCP 공통).
+- **나누어 보내기**: 커밋의 엔트리는 24개(`COMMIT_BATCH`)씩 나누어 **대기 → 압축 → 전송** 루프로 보냅니다(패드, MCP).
+  - approval을 받은 뒤, 마지막 묶음을 뺀 각 묶음을 `POST /api/canvases/<id>/commit/part {approval, part: 0,1,…, entries(1–24줄)}`로 gzip으로 보내고, 서버의 응답(`{received, staged, lines}`)을 기다린 뒤 다음 묶음을 압축해 보냅니다.
+  - 서버는 줄을 그 approval에 쌓아 둡니다. approval은 validSyncHead이고 그 인스턴스의 것이어야 하며, 묶음은 순서대로(`part`) 와야 하고, 받은 줄은 바로 파싱해 잘못된 줄을 일찍 거부합니다. 묶음을 받을 때마다 approval의 타임아웃을 다시 시작해, 오래 걸리는 업로드도 차례를 지킵니다. 최대 4096묶음.
+  - 마지막 묶음은 `POST …/commit {…, entries: 마지막 묶음, staged: 보낸 묶음 수}`로 보냅니다. 쌓인 줄과 마지막 묶음을 **한 번의 커밋**(버전 하나, 전부 적용되거나 전부 거부)으로 적용합니다. 묶음 수가 맞지 않으면 400, approval이 거부되거나 시간이 지나면 쌓인 줄도 버려지고 클라이언트는 새 approval로 처음부터 보냅니다.
+  - 패드는 묶음이 4개를 넘으면 "sending n/N changes…"를 표시합니다. `staged` 없는 커밋은 전처럼 한 요청에 모든 엔트리를 담을 수 있습니다(이전 클라이언트용).
+- **전송 압축**: 커밋과 동기화 데이터는 압축해서 주고받습니다(패드, wspc-web, MCP 공통). 커밋 묶음은 크기와 상관없이 늘 gzip입니다.
   - 요청: 1 KiB(`COMPRESS_MIN`) 이상인 JSON 본문은 클라이언트가 gzip으로 보내고 `Content-Encoding: gzip`을 붙입니다. 브라우저는 `SBUI.jsonBody`(`CompressionStream`, 없으면 평문), MCP는 `zlib.gzipSync`를 씁니다.
   - 서버의 `readBody`는 `gzip`·`deflate`·`br`을 풀고, 크기 제한은 푼 뒤의 크기에 적용합니다(압축 폭탄 방지). 모르는 인코딩은 415 `encoding`, 깨진 본문은 400입니다. CORS 허용 헤더에 `Content-Encoding`을 넣었습니다.
   - 응답: `Accept-Encoding: gzip`을 보낸 클라이언트(브라우저, fetch)에는 1 KiB 이상인 JSON·텍스트 응답(캔버스 상태·히스토리, 엔트리 본문, 페이지)을 gzip으로 보냅니다(`Vary: Accept-Encoding`). 이미 압축된 래스터 블롭, PNG, 파일 내려받기, 이벤트 스트림은 그대로 보냅니다.

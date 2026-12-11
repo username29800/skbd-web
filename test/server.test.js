@@ -117,6 +117,52 @@ async function main() {
     assert.strictEqual(r.status, 400, 'a corrupt body is refused');
     assert.ok(/corrupt/.test(JSON.parse(r.body).error));
 
+    {
+    // batched commits: the entries go 24 at a time (commit/part, gzipped), the last batch commits them all as one
+    await api('POST', '/api/canvases', { id: 'tb', width: 200, height: 100 });
+    const dot = blobB64(raster(4, 4, [0, 0, 0, 255]));
+    const many = [L('p', 'NEW', [0, 0, 4, 4, 'b64:' + dot])].concat(Array.from({ length: 59 }, (_, i) => L('p', 'POS', [i + 1, 2])));
+    const gz = (url, body) => raw('POST', url, zlib.gzipSync(JSON.stringify(body)), { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' });
+    const approve = async () => (await api('POST', '/api/canvases/tb/approval', { version: (await api('GET', '/api/canvases/tb')).data.version })).data.approval;
+    let ap = await approve();
+    r = await gz('/api/canvases/tb/commit/part', { approval: ap, part: 0, entries: many.slice(0, 25) });
+    assert.strictEqual(r.status, 400, 'at most 24 lines per batch');
+    r = await gz('/api/canvases/tb/commit/part', { approval: ap, part: 1, entries: many.slice(0, 24) });
+    assert.ok(r.status === 400 && /out of order/.test(r.body), 'parts arrive in order');
+    r = await gz('/api/canvases/tb/commit/part', { approval: 'nope', part: 0, entries: many.slice(0, 24) });
+    assert.strictEqual(r.status, 409, 'only the current approval stages');
+    for (let k = 0; k < 2; k++) {
+      r = await gz('/api/canvases/tb/commit/part', { approval: ap, part: k, entries: many.slice(k * 24, (k + 1) * 24) });
+      assert.strictEqual(r.status, 200, String(r.body));
+      assert.deepStrictEqual([JSON.parse(r.body).staged, JSON.parse(r.body).lines], [k + 1, (k + 1) * 24]);
+      await new Promise(res => setTimeout(res, 1200)); // SB_APPROVAL_MS is 2 s here: every part restarts the timeout
+    }
+    r = await gz('/api/canvases/tb/commit', { approval: ap, version: 0, keep: 0, cursor: 60, entries: many.slice(48), staged: 3 });
+    assert.ok(r.status === 400 && /3 part\(s\) announced, 2 staged/.test(r.body), 'the staged count must match');
+    r = await gz('/api/canvases/tb/commit', { approval: ap, version: 0, keep: 0, cursor: 60, entries: many.slice(48), staged: 2 });
+    assert.strictEqual(r.status, 200, String(r.body));
+    let tb = JSON.parse(r.body);
+    assert.strictEqual(tb.version, 1, 'one commit, one version'); // (history is compacted to SB_HIST_SIZE here)
+    const segP = (await api('GET', '/api/display')).data.state.segs.p;
+    assert.deepStrictEqual([segP.x, segP.y], [59, 2]);
+    // only the approval the parts were staged on can commit them (own canvas: the 60-entry commit may have continued tb elsewhere)
+    await api('POST', '/api/canvases', { id: 'tc', width: 200, height: 100 });
+    r = await api('POST', '/api/canvases/tc/commit', { version: 0, keep: 0, cursor: 1, entries: [L('q', 'NEW', [0, 0, 4, 4, 'b64:' + dot])] });
+    assert.strictEqual(r.status, 200);
+    const apC = (await api('POST', '/api/canvases/tc/approval', { version: 1 })).data.approval;
+    r = await gz('/api/canvases/tc/commit/part', { approval: apC, part: 0, entries: [L('q', 'POS', [5, 5])] });
+    assert.strictEqual(r.status, 200, String(r.body));
+    const apOther = (await api('POST', '/api/canvases/tc/approval', { version: 1 })).data.approval; // queued behind apC
+    r = await gz('/api/canvases/tc/commit', { approval: apOther, version: 1, keep: 1, cursor: 2, entries: [L('q', 'POS', [6, 6])], staged: 1 });
+    assert.strictEqual(r.status, 409, 'only the current approval commits staged parts');
+    r = await gz('/api/canvases/tc/commit', { approval: apC, version: 1, keep: 1, cursor: 3, entries: [L('q', 'POS', [7, 7])], staged: 1 });
+    assert.strictEqual(r.status, 200, String(r.body));
+    const tc = JSON.parse(r.body);
+    assert.deepStrictEqual([tc.version, tc.cursor], [2, 3]);
+    const segQ = (await api('GET', '/api/display')).data.state.segs.q;
+    assert.deepStrictEqual([segQ.x, segQ.y], [7, 7], 'the staged line and the last batch both applied');
+    }
+
     // SUB: cut blue square out of a
     r = await api('POST', '/api/canvases/t1/commit', { version: 1, keep: 3, cursor: 5, entries: [
       L('e', 'NEW', [0, 0, 10, 10, 'b64:' + blue]), L('a', 'SUB', ['e']),

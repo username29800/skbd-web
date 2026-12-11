@@ -63,9 +63,9 @@
   /* ---------------- server api ---------------- */
   // every request names its instance; the server checks it against the session cookie and the instance's capabilities
   const instHeaders = h => INST ? Object.assign({ 'X-SB-Instance': INST }, h) : h;
-  async function api(method, p, body) {
-    // commits and other large JSON bodies go gzipped (UI.jsonBody); answers come back gzipped too (the browser unpacks them)
-    const b = body ? await UI.jsonBody(body) : null;
+  async function api(method, p, body, gzip) {
+    // commits and other large JSON bodies go gzipped (UI.jsonBody; gzip: always); answers come back gzipped too (the browser unpacks them)
+    const b = body ? await UI.jsonBody(body, null, gzip) : null;
     const r = await fetch(cfg.server.replace(/\/$/, '') + p, { method, headers: instHeaders(b ? b.headers : {}), body: b ? b.body : undefined });
     const d = await r.json().catch(() => ({}));
     if (r.status === 410 && INST) instanceGone();
@@ -191,9 +191,17 @@
       try {
         const approval = await requestApproval(); // 1
         if (!approval) { refuseBehind(); return false; } // 2
-        const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, { // 3 (4 happens on the server)
-          version: m.version, keep: S.syncedLen, entries: lines, cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
-        });
+        // 3: the entries go UI.COMMIT_BATCH (24) at a time — wait for the previous batch's answer, compress, send — and the
+        // last batch commits them all at once (4 happens on the server)
+        const B = UI.COMMIT_BATCH, url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = Math.max(0, Math.ceil(lines.length / B) - 1);
+        for (let k = 0; k < parts; k++) {
+          await api('POST', url + '/part', { approval, part: k, entries: lines.slice(k * B, (k + 1) * B) }, true);
+          if (lines.length > 4 * B) toast(`sending ${(k + 1) * B}/${lines.length} changes…`);
+        }
+        const p = await api('POST', url, {
+          version: m.version, keep: S.syncedLen, entries: lines.slice(parts * B), cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
+          staged: parts,
+        }, true);
         const moved = p.id !== S.canvasId;
         loadPayload(p); lsSet(STASH_KEY, null);
         toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
