@@ -97,6 +97,31 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
 
 필요 없습니다. 권한·비밀번호는 여러 사람이 같은 서버에 접속할 때를 위한 기능입니다. 다만 노트북을 카페 와이파이처럼 남과 같이 쓰는 네트워크에 연결한 채 서버를 켜 둔다면, 같은 네트워크의 누구나 패드 주소로 들어올 수 있으므로 [루트 비밀번호](#3-루트-인스턴스에-비밀번호-걸기)를 걸어 두세요.
 
+### (선택) node.js 없이 실행하기: 단일 실행 파일 만들기
+
+node.js가 없는 컴퓨터에서도 쓰도록 **skbd-web(패드·출력 화면), skbd-session, wspc-web, MCP 서버를 실행 파일 하나로** 만들 수 있습니다. 실행 파일은 저장소에 들어 있지 않습니다. 이 저장소의 파일로 직접 만들어 배포하세요.
+
+1. node.js가 있는 컴퓨터에서 저장소 폴더를 열고 빌드합니다.
+
+   ```
+   npm run build:exe
+   ```
+
+   `dist/sboard-win-x64.exe`(Windows 기준, 약 90 MB)가 생깁니다. 만드는 데 쓴 node와 같은 버전의 node가 안에 들어갑니다.
+2. 그 파일 하나를 node.js가 없는 컴퓨터로 옮겨 실행합니다.
+
+   ```
+   sboard-win-x64.exe
+   ```
+
+   - wspc-web이 켜진 채로 시작합니다(`--no-wspc`로 끄기). 주소는 `npm start`와 같습니다: 패드 `/`, 출력 화면 `/display`, 워크스페이스 `/wspc`.
+   - 데이터는 실행 파일 옆의 `data` 폴더에 저장됩니다. `--data <폴더>`로 바꾸고, `--port <번호>`로 포트를 바꿉니다. `--help`로 옵션을 봅니다.
+   - LLM(MCP) 연결: `claude mcp add sboard -- <경로>\sboard-win-x64.exe mcp`처럼 `mcp`를 붙여 실행하면 MCP 서버로 동작합니다(`SB_URL`로 서버 주소 지정).
+3. 알아 둘 점
+   - 서명되지 않은 파일이라 Windows SmartScreen이나 백신이 처음 실행을 막거나 경고할 수 있습니다. 조직에서 배포한다면 코드 서명(`signtool`)을 하세요.
+   - 빌드한 운영체제·CPU용 파일만 만들어집니다(Windows에서 빌드하면 Windows용). macOS·Linux에서는 `npm run build:exe -- --postject`로 빌드합니다. 이때 `npx`로 postject를 내려받아 씁니다.
+   - 옵션: `--out <경로>`(출력 위치), `--node <node 실행 파일>`(감쌀 node), `--list`(넣을 파일만 보기), `--keep`(중간 파일 `build/sea` 남기기).
+
 ## 소규모 팀 (5–8인)
 
 스터디, 세미나, 작은 회의처럼 한 공간에서 한 화면을 함께 보며, 몇 사람이 번갈아 또는 동시에 쓰는 경우입니다.

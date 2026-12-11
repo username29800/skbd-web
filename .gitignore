@@ -1,3 +1,6 @@
 data/
 node_modules/
 *.tmp
+# single-executable builder (tools/build-exe.js): artifacts are built by users, never committed
+dist/
+build/

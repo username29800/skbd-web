@@ -10,6 +10,7 @@
 | 소개 페이지 | `about/index.html`, `about/user-manual.html`, `about/use-cases.html` | `/about`, `/about/manual`, `/about/recommend` (공개, 로그인 불필요). 페이지끼리의 `*.html` 링크는 서버가 보낼 때 이 경로로 바꾸고, 파일 이름 주소(`/about/index.html` 등)는 301로 이 경로에 보냄. 색은 sboard 테마(`about/sboard-theme.css`, 라이트·다크·시스템은 `sboard-theme.js`, `localStorage['sboard.about.theme']`), 스크린샷은 `about/img/*.webp`(`/about/img/…`로 공개). `img[data-shot]`은 페이지 모드에 맞는 `-light`/`-dark` 그림을 보임. 스크린샷은 `node about/make-shots.js [이름 필터]`로 다시 만듦(임시 서버 + MCP로 예제 내용을 채우고 헤드리스 Edge/Chrome을 DevTools 프로토콜로 조작, `SB_BROWSER`로 브라우저 지정) |
 | 워크스페이스 (wspc-web, 시작 시 선택) | `wspc/server.js`, `wspc/web/`, `shared/diff.js` | `npm run start:wspc` → `http://localhost:8080/wspc` |
 | LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
+| 단일 실행 파일 빌더 | `tools/build-exe.js`, `tools/sea-pe.js` | `npm run build:exe` → `dist/sboard-<os>-<arch>[.exe]` (저장소에는 넣지 않음, `dist/`·`build/`는 gitignore). 테스트: `npm run test:exe`(선택, 실행 파일을 만들어 서버·MCP로 실행해 봄) |
 | 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
 
 ```
@@ -624,3 +625,24 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
   - MCP는 루트로 동작하므로 인스턴스 인덱스와 역할 범위에 걸리지 않습니다.
 - MCP로 skbd-web, skbd-session, wspc-web의 기능을 모두 씁니다. 화면에만 있는 기능은 이렇게 대신합니다: 뷰포트는 `sboard_flip`의 `viewport`, 커밋/플립/클리어 버튼은 각 도구의 커밋과 `sboard_flip`, 히스토리 탐색기는 `sboard_history`/`sboard_undo`.
 - 브라우저가 필요한 것만 패드에서 합니다: jpeg·webp 내보내기(브라우저 인코더 사용).
+
+## 단일 실행 파일 빌더 (`tools/build-exe.js`)
+
+- skbd-web(패드·출력 화면), skbd-session, wspc-web, MCP 서버를 실행 파일 하나로 만듭니다. 실행 파일은 빌드할 때 이 저장소의 파일로 만들어지며, 저장소에는 빌드 결과물을 넣지 않습니다(`dist/`, `build/`는 gitignore). 사용자가 `npm run build:exe`로 직접 만들어 배포합니다.
+- Node의 단일 실행 애플리케이션(SEA)을 씁니다. 순서:
+  1. `node build.js`: 패드를 HTML 한 파일로(`public/index.html`).
+  2. 번들: `server.js`, `mcp/server.js`에서 `require('./…' | '../…')`를 따라가며 찾은 로컬 모듈(지금 11개)을 저장소 경로를 키로 한 스크립트 하나로 묶고, 작은 모듈 로더와 런처를 붙입니다. SEA 스크립트는 Node 내장 모듈만 `require`할 수 있기 때문입니다. `node --check`로 문법을 확인합니다.
+  3. 에셋: 서버가 내보내는 파일을 저장소에서 찾아 넣습니다(`public/index.html`, `display/display.html`, `client/calc.js`, `shared/*.js`, `about/*.html|css|js`(`make-shots.js` 제외), `about/img/*.webp`, `wspc/web/*`). 지금 87개, 2.1 MiB.
+  4. `node --experimental-sea-config`로 SEA blob(번들 + 에셋)을 만듭니다.
+  5. Node 실행 파일(기본: 빌드에 쓴 node, `--node`로 지정) 사본에 blob을 넣습니다.
+     - Windows(PE): `tools/sea-pe.js`가 외부 도구 없이 넣습니다. Authenticode 서명을 떼고(더는 맞지 않음), 새 섹션 `.sbsea`에 기존 리소스(아이콘, 버전 정보, 매니페스트 — 데이터도 복사)와 `RT_RCDATA/NODE_SEA_BLOB/0`(blob)을 담은 완전한 리소스 섹션을 만들어 리소스 데이터 디렉터리가 그 섹션 전체를 가리키게 합니다. 그다음 퓨즈 `NODE_SEA_FUSE_…:0`을 `:1`로 바꾸고, 이미지 크기와 체크섬을 고칩니다. 기존 섹션은 옮기지 않습니다.
+       - 리소스 데이터가 디렉터리 범위 밖(옛 `.rsrc`)에 남으면 Windows가 "올바른 Win32 응용 프로그램이 아님"으로 거부하므로, 데이터를 모두 새 섹션으로 옮깁니다.
+     - macOS·Linux: `--postject`가 있을 때만 `npx --yes postject`로 넣습니다(내려받음). macOS는 그 전후로 `codesign --remove-signature` / `codesign --sign -`. 이 경로는 아직 시험하지 않았습니다.
+- 런처(실행 파일 안):
+  - `<exe> [--port N] [--data DIR] [--no-wspc] [서버 옵션]`: 서버. wspc-web은 기본으로 켜집니다(`--no-wspc` 또는 `SB_WSPC`가 있으면 그것을 따름).
+  - `<exe> mcp`: MCP 서버(stdio). `SB_URL`로 서버 주소를 정합니다.
+  - `<exe> --help` / `--version`(버전, 빌드 날짜, node 버전).
+  - 모듈의 `__dirname` 기준은 실행 파일이 있는 폴더입니다. 그래서 데이터 기본값은 실행 파일 옆 `data/`이고, `--data` / `SB_DATA`로 바꿉니다.
+  - 에셋 파일 경로(실행 파일 폴더 기준)를 읽는 `fs.readFileSync` / `fs.readFile` / `fs.existsSync`는 `node:sea`의 에셋으로 응답합니다. 그 밖의 경로(데이터)는 실제 파일 시스템입니다. 서버 코드는 바꾸지 않았습니다.
+- 결과물은 서명되지 않았습니다(SmartScreen·백신 경고 가능, 필요하면 `signtool`로 서명). 빌드한 운영체제·CPU용만 만들어집니다.
+- 테스트 `test/exe.test.js`(`npm run test:exe`, `npm test`에는 넣지 않음 — 약 90 MB 파일을 만듦): 퓨즈와 리소스 확인, `--version`/`--help`, `--port`·`--data`로 서버 실행, 내장 파일(패드, 출력 화면, shared, wspc-web, 소개 페이지와 그림) 응답, 데이터 폴더에 캔버스 저장, `mcp` 하위 명령으로 MCP 초기화·도구 목록·도구 호출.
