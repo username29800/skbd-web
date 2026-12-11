@@ -8,7 +8,7 @@
     "build": "node build.js",
     "start": "node build.js && node server.js",
     "start:wspc": "node build.js && node server.js --wspc",
-    "test": "node test/shapes.test.js && node test/dynamics.test.js && node test/wspc.test.js && node test/exchange.test.js && node test/server.test.js && node test/mcp.test.js",
+    "test": "node test/shapes.test.js && node test/dynamics.test.js && node test/theme.test.js && node test/wspc.test.js && node test/exchange.test.js && node test/server.test.js && node test/mcp.test.js",
     "mcp": "node mcp/server.js"
   },
   "engines": { "node": ">=18" }

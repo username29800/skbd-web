@@ -46,7 +46,13 @@ function syntaxUnit() {
   assert.throws(() => S.compile({ name: 'x', rules: [{ token: 'bogus', pattern: 'a' }] }), /token must be one of/);
   assert.throws(() => S.compile({ name: 'x', rules: [{ token: 'string', pattern: '(' }] }), /rules\[0\]\.pattern/);
   assert.strictEqual(S.highlight(null, '<b>', null).html, '&lt;b&gt;', 'plain text is escaped');
-  assert.strictEqual(Object.keys(S.THEMES).length, 5);
+  assert.strictEqual(Object.keys(S.THEMES).length, 14);
+  assert.deepStrictEqual(Object.keys(S.THEMES).filter(k => S.THEMES[k].ide), ['solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin']);
+  for (const k of Object.keys(S.THEMES)) for (const m of ['light', 'dark']) { // every scheme colours every token in both modes
+    const vars = S.themeVars(k, m === 'dark');
+    for (const t of S.TOKENS) assert.ok(/^#[0-9a-f]{6}$/.test(vars['--tk-' + t]), `${k} ${m} ${t}: ${vars['--tk-' + t]}`);
+    for (const x of ['--ed-bg', '--ed-fg', '--ed-gut-bg', '--ed-gut-fg', '--ed-sel', '--ed-caret', '--ed-cur']) assert.ok(vars[x], `${k} ${m} ${x}`);
+  }
   console.log('wspc syntax: ok');
 }
 

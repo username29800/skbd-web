@@ -6,7 +6,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>sboard pad</title>
 <style>
-  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --fg: #e8ecf4; --mute: #8b95a8; --line: #2a2e37; }
+  /* colours come from the pad's colour theme (shared/ui.js THEMES, applied by app.js); these are the sboard dark defaults */
+  :root { color-scheme: dark; --bg: #16181d; --surface: #0f1115; --btn: #262a33; --btn-hi: #3d6df2; --btn-hi-fg: #fff; --fg: #e8ecf4; --mute: #8b95a8;
+    --line: #2a2e37; --btn-line: #353b48; --btn-line2: #4a5161; --btn-down: #39404d; --on: #2f3a55; --on-line: #4a63a8; --hi-line: #7b9bff;
+    --hi-mute: #dfe6ff; --sess: #9db4ff; --warn: #ffb84d; --panel: #15181eee; --toast: #2b3242ee; --shadow: rgba(0,0,0,.55); }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
@@ -15,33 +18,33 @@
   #side { flex: none; width: clamp(200px, 24vw, 320px); display: flex; flex-direction: column; gap: 8px; min-height: 0; }
   #sidehead { flex: none; display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
   /* menu fold button: popup menus (integrated / synced), and the side panel on mobile layouts (portrait, or a short landscape screen) */
-  #b-menu { display: none; flex: none; height: 30px; padding: 0 10px; border: 1px solid #353b48; border-radius: 8px; background: var(--btn);
+  #b-menu { display: none; flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--btn-line); border-radius: 8px; background: var(--btn);
     color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; touch-action: none; white-space: nowrap; }
-  #b-menu.on { background: #2f3a55; border-color: #4a63a8; }
+  #b-menu.on { background: var(--on); border-color: var(--on-line); }
   #info { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
   #info span { display: block; }
   #info b { color: var(--fg); font-size: 12.5px; }
-  #info .sess { color: #9db4ff; }
+  #info .sess { color: var(--sess); }
   #mscr { flex: 1 1 0; min-height: 0; width: 100%; display: block; touch-action: none; border: 1px solid var(--line); border-radius: 14px; }
   #stage { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
   #padwrap { position: relative; flex: 1 1 0; min-height: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
   #pad { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   /* commit / clear / revision / FLIP drawer, over the bottom of the canvas */
   #drawer { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 78px; display: flex; align-items: center; gap: 14px;
-    padding: 0 16px; border-radius: 16px; background: #1c2029ee; border: 1px solid #353b48; transition: transform .18s ease, opacity .18s ease; }
+    padding: 0 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--btn-line); transition: transform .18s ease, opacity .18s ease; }
   body.drawer-closed #drawer { transform: translateY(calc(100% + 16px)); opacity: 0; pointer-events: none; }
   #drawer button { border: 0; background: var(--btn); color: var(--fg); font: 700 14px system-ui, sans-serif; touch-action: none; cursor: pointer; flex: none; }
   #drawer button small { display: block; font-weight: 500; font-size: 9.5px; color: var(--mute); margin-top: 2px; }
-  #drawer button.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid #4a5161; }
-  #drawer button.down { background: #39404d; }
-  #drawer button.hot { background: var(--btn-hi); border-color: #7b9bff; }
-  #drawer button.hot small { color: #dfe6ff; }
-  #b-flip { margin-left: auto; height: 50px; min-width: 104px; border-radius: 10px; border: 2px solid #4a5161 !important; letter-spacing: .06em; }
+  #drawer button.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid var(--btn-line2); }
+  #drawer button.down { background: var(--btn-down); }
+  #drawer button.hot { background: var(--btn-hi); border-color: var(--hi-line); color: var(--btn-hi-fg); }
+  #drawer button.hot small { color: var(--hi-mute); }
+  #b-flip { margin-left: auto; height: 50px; min-width: 104px; border-radius: 10px; border: 2px solid var(--btn-line2) !important; letter-spacing: .06em; }
   #rev { flex: 1; min-width: 0; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #rev b { color: var(--fg); }
-  #rev .pend { color: #ffb84d; }
+  #rev .pend { color: var(--warn); }
   #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 86%; padding: 6px 12px; border-radius: 8px;
-    background: #2b3242ee; color: #fff; font-size: 13px; pointer-events: none; }
+    background: var(--toast); color: var(--fg); font-size: 13px; pointer-events: none; }
   #toast:empty { display: none; }
   #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
     font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
@@ -73,7 +76,7 @@
   body.menu-popup { display: block; }
   body.menu-popup #stage { position: absolute; inset: 10px; }
   body.menu-popup #side { position: absolute; z-index: 4; left: 22px; top: 22px; bottom: 120px; width: clamp(220px, 26vw, 330px);
-    padding: 8px; border-radius: 16px; background: #15181eee; border: 1px solid #3a4150; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+    padding: 8px; border-radius: 16px; background: var(--panel); border: 1px solid var(--btn-line); box-shadow: 0 10px 30px var(--shadow); }
   body.menu-popup #b-menu { display: block; }
   body.menu-popup.menu-closed #side { bottom: auto; width: auto; max-width: min(360px, 70vw); }
   body.menu-popup.menu-closed #mscr { display: none; }
@@ -89,11 +92,11 @@
   }
   /* text field that opens with the 6-key keyboard: physical / system keyboard, IME (Hangul) composition, paste */
   #kbbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 88vw); z-index: 5;
-    display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: #11151cee; border: 1px solid #3d6df2; }
+    display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--btn-hi); }
   #kbbar[hidden] { display: none; }
   #kblabel { font-size: 12px; color: var(--mute); }
-  #kbin { font: 18px system-ui, -apple-system, "Segoe UI", sans-serif; padding: 6px 8px; border-radius: 8px; border: 1px solid #333a48;
-    background: #0b0e13; color: #fff; outline: none; width: 100%; -webkit-user-select: text; user-select: text; }
+  #kbin { font: 18px system-ui, -apple-system, "Segoe UI", sans-serif; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--btn-line);
+    background: var(--surface); color: var(--fg); outline: none; width: 100%; -webkit-user-select: text; user-select: text; }
 </style>
 </head>
 <body>
@@ -571,6 +574,77 @@
   'use strict';
   const core = root.SBCore;
 
+  /* ---------------- colour themes (pad, display): every theme has a dark and a light palette ----------------
+     base keys: bg (page / around the canvas), surface (menu screen), btn, fg, mute, line, accent (+ accentFg on it), sess (session text),
+     warn (pending), paper (canvas stand-in when the pad shows no ink), trail (pen trail on the paper). The rest is derived in palette(). */
+  const pal = (bg, surface, btn, fg, mute, line, accent, sess, warn, paper, trail, accentFg) =>
+    ({ bg, surface, btn, fg, mute, line, accent, sess, warn, paper, trail, accentFg: accentFg || '#ffffff' });
+  const THEMES = {
+    sboard: { label: 'sboard',
+      dark: pal('#16181d', '#0f1115', '#262a33', '#e8ecf4', '#8b95a8', '#2a2e37', '#3d6df2', '#9db4ff', '#ffb84d', '#f3f0e8', '#2b2f36'),
+      light: pal('#eceef2', '#fbfbfd', '#dde1e8', '#1d2330', '#5d687b', '#c8ced8', '#3d6df2', '#2f55c9', '#b86a00', '#f3f0e8', '#2b2f36') },
+    ocean: { label: 'ocean',
+      dark: pal('#0e1c28', '#0a1520', '#17304a', '#d8ecfa', '#7f9db5', '#1d3650', '#1f9fd6', '#7cc8ff', '#ffc070', '#eef5f8', '#1d3a52'),
+      light: pal('#e6f0f6', '#f7fbfd', '#d3e3ee', '#12304a', '#557590', '#bcd2e2', '#0b7fc0', '#0b6bcb', '#a35c00', '#f2f8fb', '#1d3a52') },
+    forest: { label: 'forest',
+      dark: pal('#141a12', '#0f140d', '#24301f', '#e0ead6', '#8a9a7d', '#273322', '#4f9a2e', '#a3d65c', '#f6c26b', '#f2f1e6', '#2a3424'),
+      light: pal('#e9efe3', '#f8faf5', '#d7e2cc', '#22301b', '#5f6e52', '#c4d2b6', '#3f7f1f', '#3f6212', '#9a5a00', '#f6f4ea', '#2a3424') },
+    ember: { label: 'ember',
+      dark: pal('#1d1512', '#160f0c', '#33251e', '#f3e4d8', '#a68b78', '#36281f', '#e0621c', '#ffab73', '#fcd34d', '#f6efe6', '#3a2a21'),
+      light: pal('#f6ece4', '#fffaf6', '#ecdccf', '#3a2418', '#85634f', '#dcc6b5', '#c2410c', '#b0400c', '#9a5a00', '#f8f1e8', '#3a2a21') },
+    dusk: { label: 'dusk',
+      dark: pal('#18152a', '#110f1f', '#2a2545', '#e7e3fb', '#958fb8', '#2c2748', '#7c5cf0', '#c4b5fd', '#fbbf6a', '#f3f1f8', '#2d2846'),
+      light: pal('#eeebf8', '#fbfaff', '#ddd7f2', '#251f45', '#665f8d', '#cbc4e6', '#6a46e0', '#5b3fd0', '#9a5a00', '#f5f3fa', '#2d2846') },
+    solarized: { label: 'solarized',
+      dark: pal('#002b36', '#00212b', '#073642', '#eee8d5', '#839496', '#0b4251', '#268bd2', '#2aa198', '#b58900', '#fdf6e3', '#073642'),
+      light: pal('#eee8d5', '#fdf6e3', '#e4ddc8', '#073642', '#657b83', '#d6cfb9', '#268bd2', '#2aa198', '#cb4b16', '#fdf6e3', '#073642') },
+    nord: { label: 'nord',
+      dark: pal('#2e3440', '#272c36', '#3b4252', '#eceff4', '#8d96a8', '#434c5e', '#5e81ac', '#88c0d0', '#ebcb8b', '#eceff4', '#3b4252'),
+      light: pal('#e5e9f0', '#eceff4', '#d8dee9', '#2e3440', '#5c667a', '#c9d0dc', '#5e81ac', '#5e81ac', '#b07a1f', '#f4f6f9', '#3b4252') },
+    mono: { label: 'mono',
+      dark: pal('#141414', '#0c0c0c', '#262626', '#ececec', '#8f8f8f', '#2b2b2b', '#e0e0e0', '#cfcfcf', '#e0e0e0', '#f4f4f4', '#2b2b2b', '#111111'),
+      light: pal('#ececec', '#fafafa', '#dcdcdc', '#1a1a1a', '#666666', '#cfcfcf', '#222222', '#333333', '#555555', '#f6f6f6', '#2b2b2b', '#ffffff') },
+  };
+  const MODES = ['dark', 'light', 'system'];
+  const rgbOf = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const mix = (a, b, t) => '#' + rgbOf(a).map((c, k) => Math.round(c + (rgbOf(b)[k] - c) * t).toString(16).padStart(2, '0')).join('');
+  const rgba = (h, a) => `rgba(${rgbOf(h).join(',')},${a})`;
+  /** 'system' follows the browser / OS colour scheme */
+  function systemDark() { try { return !root.matchMedia || !root.matchMedia('(prefers-color-scheme: light)').matches; } catch (e) { return true; } }
+  /** The full palette of a theme in a mode (dark | light | system). */
+  function palette(name, mode) {
+    const t = THEMES[name] || THEMES.sboard, dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
+    const b = t[dark ? 'dark' : 'light'];
+    return Object.assign({ name: THEMES[name] ? name : 'sboard', mode: MODES.includes(mode) ? mode : 'dark', dark }, b, {
+      btnLine: mix(b.btn, b.fg, 0.12), btnLine2: mix(b.btn, b.fg, 0.2), btnDown: mix(b.btn, b.fg, 0.08),
+      on: mix(b.btn, b.accent, 0.3), onLine: mix(b.btn, b.accent, 0.6), hiLine: mix(b.accent, '#ffffff', 0.35), hiMute: mix(b.accentFg, b.accent, 0.15),
+      panel: b.surface + 'ee', toast: mix(b.surface, b.fg, 0.14) + 'ee', menuBg: mix(b.surface, b.bg, 0.5),
+      margin: rgba(b.fg, 0.06), tile: rgba(b.fg, 0.13), tileInfo: rgba(b.fg, 0.04), tileInfoLine: rgba(b.fg, 0.25), infoText: mix(b.fg, b.mute, 0.4),
+      badge: rgba(b.surface, 0.8), shadow: dark ? 'rgba(0,0,0,.55)' : 'rgba(30,40,60,.22)',
+    });
+  }
+  let P = palette('sboard', 'dark');
+  /** Switch the colour theme used by drawMenu / drawOverlay; returns the palette. */
+  function setTheme(name, mode) { P = palette(name, mode); return P; }
+  /** CSS custom properties of a palette (the pad / display stylesheets use these names). */
+  function themeCss(p) {
+    return { '--bg': p.bg, '--surface': p.surface, '--btn': p.btn, '--btn-hi': p.accent, '--btn-hi-fg': p.accentFg, '--fg': p.fg, '--mute': p.mute,
+      '--line': p.line, '--btn-line': p.btnLine, '--btn-line2': p.btnLine2, '--btn-down': p.btnDown, '--on': p.on, '--on-line': p.onLine,
+      '--hi-line': p.hiLine, '--hi-mute': p.hiMute, '--sess': p.sess, '--warn': p.warn, '--panel': p.panel, '--toast': p.toast, '--shadow': p.shadow };
+  }
+  /** Put a palette on the page: CSS variables, color-scheme (form controls, scrollbars) and the browser's theme colour. */
+  function applyThemeCss(p, doc) {
+    doc = doc || root.document; if (!doc) return;
+    const st = doc.documentElement.style, v = themeCss(p);
+    for (const k of Object.keys(v)) st.setProperty(k, v[k]);
+    st.colorScheme = p.dark ? 'dark' : 'light';
+    let m = doc.querySelector('meta[name="theme-color"]');
+    if (!m) { m = doc.createElement('meta'); m.name = 'theme-color'; doc.head.append(m); }
+    m.content = p.bg;
+  }
+  /** Calls fn when the OS colour scheme changes (for the 'system' mode). */
+  function onSystemTheme(fn) { try { root.matchMedia('(prefers-color-scheme: light)').addEventListener('change', fn); } catch (e) { /* no matchMedia */ } }
+
   /* ---------------- raster codec (CompressionStream 'deflate' == zlib) ---------------- */
   async function streamBytes(bytes, stream) {
     const out = await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
@@ -773,10 +847,10 @@
     opts = opts || {};
     const lay = layoutMenu(menu, rect);
     ctx.save();
-    ctx.fillStyle = opts.alpha != null ? `rgba(20,24,32,${opts.alpha})` : 'rgba(20,24,32,0.86)';
+    ctx.fillStyle = rgba(P.menuBg, opts.alpha != null ? opts.alpha : 0.86);
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
     // margins
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillStyle = P.margin;
     ctx.fillRect(lay.top.x, lay.top.y, lay.top.w, lay.top.h);
     ctx.fillRect(lay.bottom.x, lay.bottom.y, lay.bottom.w, lay.bottom.h);
     ctx.textBaseline = 'middle';
@@ -786,10 +860,10 @@
     let hint = lay.scroll > 0 ? '▲ scroll' : menu.root ? '' : '◀ back';
     if (hint && ctx.measureText(hint).width > lay.top.w * 0.2) hint = hint.slice(0, 1);
     const hintW = hint ? ctx.measureText(hint).width : 0;
-    ctx.fillStyle = '#e8ecf4'; ctx.textAlign = 'center';
+    ctx.fillStyle = P.fg; ctx.textAlign = 'center';
     fitText(ctx, menu.title || '', hint ? lay.top.w - 2 * (hintW + 2 * edge) : lay.top.w * 0.8, th, 600);
     ctx.fillText(menu.title || '', lay.top.x + lay.top.w / 2, cy);
-    ctx.fillStyle = '#8b95a8'; ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
+    ctx.fillStyle = P.mute; ctx.font = `500 ${th * 0.7}px system-ui, sans-serif`;
     if (hint) {
       const right = lay.scroll > 0;
       ctx.textAlign = right ? 'right' : 'left';
@@ -807,10 +881,10 @@
       ctx.lineTo(lx(t1) + c.w - 2 * pad, c.y + c.h - pad); ctx.lineTo(lx(t1), c.y + c.h - pad);
       ctx.closePath();
       const x = c.x + c.sl / 2 + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad; // label box (slit centre line)
-      ctx.fillStyle = it.info ? 'rgba(255,255,255,0.04)' : it.active ? '#3d6df2' : 'rgba(255,255,255,0.13)';
+      ctx.fillStyle = it.info ? P.tileInfo : it.active ? P.accent : P.tile;
       ctx.fill();
-      if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke(); ctx.setLineDash([]); }
-      ctx.fillStyle = it.info ? '#b9c2d3' : '#ffffff';
+      if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = P.tileInfoLine; ctx.stroke(); ctx.setLineDash([]); }
+      ctx.fillStyle = it.info ? P.infoText : it.active ? P.accentFg : P.fg;
       const lines = String(it.label).split('\n');
       const base = menu.layout === 'wide' ? h * 0.38 : Math.min(w, h) * (lines[0].length <= 2 ? 0.42 : 0.2);
       const lh = Math.min(base, h / (lines.length + 0.6));
@@ -865,18 +939,19 @@
       const fs = 13 * u;
       ctx.font = `600 ${fs}px system-ui, sans-serif`;
       const w = ctx.measureText(txt).width + fs * 1.4;
-      ctx.fillStyle = 'rgba(20,24,32,0.75)';
+      ctx.fillStyle = P.badge;
       const by = ui.badgeTop ? F.y + 8 * u : F.y + F.h - fs * 2.4 - 8 * u; // badgeTop: clear of the pad's button drawer
       const bx = ui.badgeRight ? Math.max(F.x + 8 * u, F.x + F.w - 8 * u - w) : F.x + 8 * u; // badgeRight: clear of the pad's popup menu
       roundRect(ctx, bx, by, w, fs * 2.2, fs * 0.5); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillStyle = P.fg; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       ctx.fillText(txt, bx + fs * 0.7, by + fs * 1.1);
     }
     ctx.restore();
   }
 
   root.SBUI = { encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
-    layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText };
+    layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
+    THEMES, THEME_MODES: MODES, palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);
 
 </script>
@@ -1454,6 +1529,7 @@
     lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true, menuOpen: true,
     dynamics: true, defaultSeg: true, smallSeg: 64, // segment dynamics: on; default segment auto-selected; "small" = longest side <= smallSeg px
     shape: { kind: 'circle', angle: 60, unit: 'deg' }, // shape tool: current shape; angle (and its unit) for the angle tool
+    theme: 'sboard', themeMode: 'dark', // colour theme (shared/ui.js THEMES) and its mode: dark | light | system (follows the OS)
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -1465,6 +1541,10 @@
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
   document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
+  /** Colour theme: CSS variables for the page, the palette for the canvas-drawn menu, overlays and pad surround. */
+  function applyTheme() { UI.applyThemeCss(UI.setTheme(cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  applyTheme(); // before the first paint
+  UI.onSystemTheme(() => { if (cfg.themeMode === 'system') { applyTheme(); schedule(); } });
 
   /* ---------------- state ---------------- */
   const S = {
@@ -2677,11 +2757,23 @@
       it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
+      it(`theme:  ${UI.THEMES[UI.pal.name].label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
+      it(`light / dark:  ${UI.pal.dark ? 'dark → light' : 'light → dark'}`, () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it('reconnect', () => enqueue(connect)),
       it(`instance ▸   (${instLabel()})`, () => openMenu(instanceMenu)),
     ],
+  });
+  const themeModeLabel = () => cfg.themeMode === 'system' ? `system (${UI.pal.dark ? 'dark' : 'light'})` : UI.pal.mode;
+  /** Colour theme: the mode (dark / light / follow the system), then the theme */
+  const themeMenu = () => ({
+    title: `theme · ${UI.THEMES[UI.pal.name].label} · ${themeModeLabel()}`, layout: 'square', items: [
+      it('◀', back),
+      it('◐\ndark', () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
+      it('☀\nlight', () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
+      it('⚙\nsystem', () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
+    ].concat(Object.keys(UI.THEMES).map(k => it(`${UI.pal.name === k ? '◆' : '◇'}\n${UI.THEMES[k].label}`, () => { cfg.theme = k; saveCfg(); applyTheme(); }, { active: UI.pal.name === k }))),
   });
   const instLabel = () => isRoot ? 'root' : INST + (S.instName ? ` · ${S.instName}` : '');
   const capsLabel = caps => caps.length ? caps.join(' · ') : 'no capabilities';
@@ -2932,7 +3024,7 @@
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
-    ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = UI.pal.bg; ctx.fillRect(0, 0, W, H);
     const view = modeView();
     renderMenuScreen(dpr);
     renderStatus();
@@ -2965,7 +3057,7 @@
     // local-cached: pen contact trail only — dots and lines at the pen radius, updated live
     if (view.feedback === 'trail') {
       const polys = S.trail.slice(); if (S.stroke && S.stroke.pts.length) polys.push({ pts: S.stroke.pts, r: strokeRadius(S.stroke.tool) });
-      for (const t of polys) drawPolys([t.pts], t.r, TRAIL_COLOR, rect);
+      for (const t of polys) drawPolys([t.pts], t.r, UI.pal.trail, rect);
     }
     ctx.restore(); // frame clip
     if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
@@ -2987,14 +3079,13 @@
     'local-cached': { ink: 'none', feedback: 'trail' },
     dedicated: { ink: 'none', feedback: 'none' },
   };
-  const TRAIL_COLOR = '#2b2f36';
   function modeView() {
     const v = MODE_VIEW[cfg.mode] || MODE_VIEW.integrated;
     return S.explorer && v.ink === 'committed' ? Object.assign({}, v, { feedback: 'none' }) : v; // explorer previews stay output-only
   }
   /** Pen contact radius of a tool: the brush / eraser / modify-eraser radius for strokes, the line radius for taps. */
   function strokeRadius(t) { return t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : t === 'modify' ? cfg.modify.erase : cfg.lineR; }
-  function paper(rect) { ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
+  function paper(rect) { ctx.fillStyle = UI.pal.paper; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
   function endedNotice(g, r, dpr) {
     g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.min(20, r.w / 18) * dpr}px system-ui`;
@@ -3009,7 +3100,7 @@
     if (!W || !H) return;
     if (mscr.width !== W || mscr.height !== H) { mscr.width = W; mscr.height = H; }
     const r = menuScreenRect(), menu = currentMenu();
-    mctx.fillStyle = '#0f1115'; mctx.fillRect(0, 0, W, H);
+    mctx.fillStyle = UI.pal.surface; mctx.fillRect(0, 0, W, H);
     UI.drawMenu(mctx, menu, r);
     if (S.ended || S.instGone || S.authNeeded) endedNotice(mctx, r, dpr);
   }

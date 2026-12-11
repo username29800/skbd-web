@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>sboard display</title>
 <style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #2a2e36; overflow: hidden; font-family: system-ui, sans-serif; }
+  /* colours follow the display's colour theme (shared/ui.js THEMES; Theme / ◐ buttons, ?theme=<name>&mode=dark|light|system) */
+  :root { color-scheme: dark; --btn: #262a33; --btn-hi: #3d6df2; --btn-hi-fg: #fff; --fg: #e8ecf4; --mute: #8b95a8; }
+  html, body { margin: 0; height: 100%; background: var(--btn); overflow: hidden; font-family: system-ui, sans-serif; }
   canvas { display: block; width: 100vw; height: 100vh; }
   #ctl { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 8px; opacity: .25; transition: opacity .2s; }
   #ctl:hover { opacity: 1; }
-  #ctl button { font: 600 13px system-ui; padding: 8px 12px; border-radius: 8px; border: 0; background: #e8ecf4; color: #111; cursor: pointer; }
-  #ctl button.on { background: #3d6df2; color: #fff; }
-  #msg { position: fixed; left: 12px; top: 10px; color: #c9d1e0; font: 500 12px system-ui; opacity: .6; }
+  #ctl button { font: 600 13px system-ui; padding: 8px 12px; border-radius: 8px; border: 0; background: var(--fg); color: var(--btn); cursor: pointer; }
+  #ctl button.on { background: var(--btn-hi); color: var(--btn-hi-fg); }
+  #msg { position: fixed; left: 12px; top: 10px; color: var(--mute); font: 500 12px system-ui; opacity: .6; }
 </style>
 </head>
 <body>
@@ -22,6 +23,8 @@
   <button id="flip" title="Flip: show the latest committed state (F)">Flip</button>
   <button id="auto" title="Auto-flip after every commit">Auto-flip</button>
   <button id="ovl" class="on" title="Show the input pad's UI overlay">Overlay</button>
+  <button id="theme" title="Colour theme (T)">Theme</button>
+  <button id="mode" title="Dark / light / follow the system (L)">◐</button>
 </div>
 <script src="/shared/core.js"></script>
 <script src="/shared/ui.js"></script>
@@ -31,6 +34,18 @@ const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 const msg = document.getElementById('msg');
 let front = null, showOverlay = true, settings = { autoFlip: true };
 let cache = null, cacheCanvas = null;
+/* colour theme of this screen: kept in this browser; ?theme=<name>&mode=<dark|light|system> overrides it */
+const THEME_KEY = 'sboard.display.theme';
+const theme = Object.assign({ name: 'sboard', mode: 'dark' }, (() => { try { return JSON.parse(localStorage.getItem(THEME_KEY)) || {}; } catch (e) { return {}; } })());
+{ const q = new URLSearchParams(location.search); if (q.get('theme')) theme.name = q.get('theme'); if (q.get('mode')) theme.mode = q.get('mode'); }
+function applyTheme(save) {
+  const p = SBUI.setTheme(theme.name, theme.mode); SBUI.applyThemeCss(p);
+  theme.name = p.name; theme.mode = p.mode;
+  document.getElementById('theme').textContent = SBUI.THEMES[p.name].label;
+  document.getElementById('mode').textContent = { dark: '◐ dark', light: '☀ light', system: '⚙ system' }[p.mode];
+  if (save) try { localStorage.setItem(THEME_KEY, JSON.stringify(theme)); } catch (e) { /* private mode */ }
+  schedule();
+}
 
 function cacheFor(id) {
   if (cacheCanvas !== id) {
@@ -54,9 +69,9 @@ function render() {
   const dpr = window.devicePixelRatio || 1;
   const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  ctx.fillStyle = '#2a2e36'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = SBUI.pal.btn; ctx.fillRect(0, 0, W, H);
   if (!front || !front.canvasId) {
-    ctx.fillStyle = '#c9d1e0'; ctx.font = `500 ${18 * dpr}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillStyle = SBUI.pal.mute; ctx.font = `500 ${18 * dpr}px system-ui`; ctx.textAlign = 'center';
     ctx.fillText('waiting for a flip from the input pad…', W / 2, H / 2);
     return;
   }
@@ -109,7 +124,15 @@ document.getElementById('auto').onclick = async () => {
   settings = await r.json(); syncButtons();
 };
 document.getElementById('ovl').onclick = () => { showOverlay = !showOverlay; syncButtons(); schedule(); };
-addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') manualFlip(); if (e.key === 'o') document.getElementById('ovl').click(); });
+document.getElementById('theme').onclick = () => { const k = Object.keys(SBUI.THEMES); theme.name = k[(k.indexOf(theme.name) + 1) % k.length]; applyTheme(true); };
+document.getElementById('mode').onclick = () => { const m = SBUI.THEME_MODES; theme.mode = m[(m.indexOf(theme.mode) + 1) % m.length]; applyTheme(true); };
+SBUI.onSystemTheme(() => { if (theme.mode === 'system') applyTheme(); });
+addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') manualFlip();
+  if (e.key === 'o') document.getElementById('ovl').click();
+  if (e.key === 't' || e.key === 'T') document.getElementById('theme').click();
+  if (e.key === 'l' || e.key === 'L') document.getElementById('mode').click();
+});
 addEventListener('resize', schedule);
 
 function connect() {
@@ -123,7 +146,7 @@ function connect() {
     try { if ((await fetch('/api/display')).status === 401) { es.close(); locked(); } } catch (e) { /* offline: keep retrying */ }
   };
 }
-syncButtons(); connect(); load();
+applyTheme(); syncButtons(); connect(); load();
 </script>
 </body>
 </html>

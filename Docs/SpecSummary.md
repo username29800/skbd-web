@@ -74,6 +74,14 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
     - 세로 화면은 패널이 세션 정보 한 줄로 줄고, 낮은 가로 화면은 패널이 버튼 폭의 세로 띠가 됩니다.
     - 6칸 키보드(`S.kb`)나 히스토리 탐색기(`S.explorer`)가 열려 있는 동안은 접혀 있어도 펼쳐 보입니다(설정은 그대로).
     - 데스크톱 레이아웃에서는 버튼이 숨겨지고 접힘 설정은 무시됩니다.
+- **색 테마** (`shared/ui.js` `THEMES`, 패드와 출력 화면이 같이 씀):
+  - 테마 8종(sboard 기본, ocean, forest, ember, dusk, solarized, nord, mono) × 다크/라이트. 모드는 `dark | light | system`이고, `system`은 `prefers-color-scheme`을 따르며 바뀌면 바로 다시 적용합니다(`onSystemTheme`).
+  - 테마마다 기본 색 12개(bg, surface, btn, fg, mute, line, accent, accentFg, sess, warn, paper, trail)를 두고, 나머지(테두리, 눌림, 강조 테두리, 반투명 패널, 메뉴 칸 등)는 `palette()`가 섞어 만듭니다.
+  - `setTheme(name, mode)`가 메뉴·오버레이 그리기(`drawMenu`, `drawOverlay` 배지)에 쓰는 팔레트를 바꾸고, `applyThemeCss`가 CSS 변수(`--bg`, `--btn`, `--panel` 등), `color-scheme`, `meta[name=theme-color]`를 페이지에 넣습니다.
+  - 패드: `cfg.theme`(기본 `sboard`), `cfg.themeMode`(기본 `dark`). settings의 `theme ▸`(모드 3칸 + 테마 칸)와 `light / dark`(한 번에 전환). 첫 화면을 그리기 전에 적용합니다.
+  - 바뀌는 것은 UI 색뿐입니다. 캔버스 바탕(흰색), 잉크, 선택·기준점 마커 색은 그대로라서 판서 내용과 출력 화면은 테마의 영향을 받지 않습니다. 잉크가 없는 모드의 종이(`paper`)와 펜 궤적(`trail`)은 늘 밝은 종이 위 어두운 궤적입니다.
+  - 출력 화면: 단추 Theme(테마 순환, `T`)·◐(모드 순환, `L`), `localStorage['sboard.display.theme']`에 저장, `?theme=<이름>&mode=<모드>`가 우선합니다.
+  - 테스트(`test/theme.test.js`): 모든 테마·모드에서 글자 대비 7:1 이상, 강조 위 글자 3:1 이상, 종이 위 궤적 7:1 이상, 기본값은 원래 색(`#16181d`) 유지.
     - 접힘 상태는 렌더 시작 시(`applyPanels`) 먼저 적용한 뒤 두 캔버스의 크기를 잽니다.
   - 안내 메시지는 캔버스 위 가운데 `#toast`, 도구 배지는 캔버스 왼쪽 위(드로어에 가리지 않도록 `badgeTop`)에 표시합니다.
 - 메뉴는 사이드 패널에 **늘 열려 있습니다**(MENU 버튼 없음). 메뉴 스택이 비면 루트 메뉴(draw, line, segment, calc, shape, text, history, canvas, viewport, exchange, dynamics(켜져 있을 때), settings; `root: true`라 뒤로 안내 없음)를 보여 줍니다.
@@ -454,13 +462,17 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 툴바는 활성 pane의 문서(없으면 마지막 문서)에 작용합니다.
   - 열기 위치: 지금 pane이 비었거나 저장 안 한 내용이 없으면 그 pane, 아니면 오른쪽으로 나눈 새 pane입니다. 이미 열린 엔트리는 그 pane으로 갑니다.
   - 포크: 현재 텍스트(바이너리·캔버스는 현재 본문)로 같은 종류의 새 엔트리를 만들고, 그 pane을 새 엔트리로 바꿉니다. 스크래치 문서에서는 "엔트리로 저장"이고, 확장자로 종류를 정합니다. 참조·링크·코멘트는 포크하지 않습니다.
-  - 설정은 인스턴스 데이터 `editor {theme, dark, side}`에 저장합니다.
+  - 설정은 인스턴스 데이터 `editor {theme, dark, side}`에 저장합니다. 🎨 메뉴는 기본 테마, 구분선, IDE 컬러스킴(`THEMES[k].ide`), 구분선, 모드 전환 순입니다.
 - **문법 강조** (`syntax.js`):
   - 규칙 파일(JSON): `name`, `extensions`, `ignoreCase`, `multiline: [{token, begin, end}]`, `rules: [{token, pattern, flags?}]`, `keywords: {token: [단어]}`
   - 각 위치에서 시도하는 순서: 열린 여러 줄 구간 → 키워드(단어 전체) → 규칙(차례대로, sticky 정규식, `^`는 줄 시작) → 일반 텍스트
   - 여러 줄 구간의 상태는 다음 줄로 넘어갑니다. 토큰은 17종이며 색만 바꿔 고정폭이 유지됩니다.
   - 내장 규칙 10개. 사용자 규칙은 인스턴스 데이터 `syntax`에 저장하고, 같은 이름이면 내장 규칙을 대신합니다. 잘못된 토큰이나 정규식은 위치를 밝혀 거부합니다.
-  - 색 테마 5종 × 라이트/다크를 CSS 변수(`--ed-*`, `--tk-*`)로 편집기 창에 적용합니다.
+  - 색 테마 14종 × 라이트/다크를 CSS 변수(`--ed-*`, `--tk-*`)로 편집기 창에 적용합니다.
+    - 기본 5종: paper, ocean, forest, ember, mono.
+    - IDE 컬러스킴 9종(`ide: true`): solarized, monokai, dracula, nord, gruvbox, one, github, tokyonight, catppuccin. 공식 라이트 판이 없는 스킴은 어울리는 라이트 판을 둡니다. 가독성을 위해 일부 라이트 판 색은 원래 값보다 조금 진하게 맞췄습니다.
+    - `v()`가 빠진 토큰 색을 관련 토큰 색으로 채웁니다(builtin→type, punctuation→operator, heading→function 등).
+    - 테스트(`test/theme.test.js`): 모든 테마·모드에서 본문 대비 4.5:1 이상, 주석·메타·구두점을 뺀 토큰 대비 3:1 이상.
 - **편집기** (`editor.js` `TextEditor`, 직접 그리는 편집기):
   - 구조: 줄 배열, 커서 `{l, c, al, ac, dir, ow}` 목록, 숨은 textarea로 IME와 붙여넣기를 받음
   - 모든 편집은 커서별 오프셋 연산으로 한 번에 적용하고, 분기 영역의 줄 번호를 함께 고침

@@ -618,7 +618,12 @@
     B('embed', '⚒ 넣기 ▾', e => menuAt(e, Object.keys(EMBEDS).map(k => ({ label: EMBEDS[k], fn: () => embed(k) })), '새 pane에 넣기'), 'embed the explorer or a tool in a new pane');
     sep();
     B('lang', '문법 ▾', e => { const d = doc(); if (!d || !d.ed) return W.toast('텍스트 문서가 아닙니다'); menuAt(e, [{ label: (d.lang ? '○' : '●') + ' plain text', fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? ' (my rules)' : ''}`, fn: () => d.setLang(l) })), ['-', { label: '⚙ 문법 규칙 파일…', fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), '문법 강조'); });
-    B('theme', '🎨 테마 ▾', e => menuAt(e, Object.keys(W.Syntax.THEMES).map(k => ({ label: `${prefs.theme === k ? '●' : '○'} ${W.Syntax.THEMES[k].label}`, fn: () => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); } })), '색 테마'));
+    B('theme', '🎨 테마 ▾', e => {
+      const T = W.Syntax.THEMES, item = k => ({ label: `${prefs.theme === k ? '●' : '○'} ${T[k].label}`, fn: () => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); } });
+      const keys = Object.keys(T); // the basic themes, then the code-editor / IDE colour schemes
+      menuAt(e, keys.filter(k => !T[k].ide).map(item).concat(['-'], keys.filter(k => T[k].ide).map(item),
+        ['-', { label: prefs.dark ? '☀ 라이트 모드로' : '◐ 다크 모드로', fn: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); } }]), '색 테마');
+    });
     B('dark', '◐', () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); }, 'dark / light mode');
     B('side', '≡', () => { prefs.side = !prefs.side; savePrefs(); for (const d of docs()) if (d.side) d.side.style.display = prefs.side ? '' : 'none'; updateUI(); }, 'side panel: branches, clipboards, snippets');
     sep();

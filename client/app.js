@@ -22,6 +22,7 @@
     lineR: 2, textSize: 36, autoClearLines: true, inkTarget: 'auto', lastCanvas: null, drawer: true, menuOpen: true,
     dynamics: true, defaultSeg: true, smallSeg: 64, // segment dynamics: on; default segment auto-selected; "small" = longest side <= smallSeg px
     shape: { kind: 'circle', angle: 60, unit: 'deg' }, // shape tool: current shape; angle (and its unit) for the angle tool
+    theme: 'sboard', themeMode: 'dark', // colour theme (shared/ui.js THEMES) and its mode: dark | light | system (follows the OS)
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -33,6 +34,10 @@
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
   document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
+  /** Colour theme: CSS variables for the page, the palette for the canvas-drawn menu, overlays and pad surround. */
+  function applyTheme() { UI.applyThemeCss(UI.setTheme(cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  applyTheme(); // before the first paint
+  UI.onSystemTheme(() => { if (cfg.themeMode === 'system') { applyTheme(); schedule(); } });
 
   /* ---------------- state ---------------- */
   const S = {
@@ -1245,11 +1250,23 @@
       it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
+      it(`theme:  ${UI.THEMES[UI.pal.name].label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
+      it(`light / dark:  ${UI.pal.dark ? 'dark → light' : 'light → dark'}`, () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it('reconnect', () => enqueue(connect)),
       it(`instance ▸   (${instLabel()})`, () => openMenu(instanceMenu)),
     ],
+  });
+  const themeModeLabel = () => cfg.themeMode === 'system' ? `system (${UI.pal.dark ? 'dark' : 'light'})` : UI.pal.mode;
+  /** Colour theme: the mode (dark / light / follow the system), then the theme */
+  const themeMenu = () => ({
+    title: `theme · ${UI.THEMES[UI.pal.name].label} · ${themeModeLabel()}`, layout: 'square', items: [
+      it('◀', back),
+      it('◐\ndark', () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
+      it('☀\nlight', () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
+      it('⚙\nsystem', () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
+    ].concat(Object.keys(UI.THEMES).map(k => it(`${UI.pal.name === k ? '◆' : '◇'}\n${UI.THEMES[k].label}`, () => { cfg.theme = k; saveCfg(); applyTheme(); }, { active: UI.pal.name === k }))),
   });
   const instLabel = () => isRoot ? 'root' : INST + (S.instName ? ` · ${S.instName}` : '');
   const capsLabel = caps => caps.length ? caps.join(' · ') : 'no capabilities';
@@ -1500,7 +1517,7 @@
     const dpr = window.devicePixelRatio || 1;
     const W = Math.round(pad.clientWidth * dpr), H = Math.round(pad.clientHeight * dpr);
     if (pad.width !== W || pad.height !== H) { pad.width = W; pad.height = H; }
-    ctx.fillStyle = '#16181d'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = UI.pal.bg; ctx.fillRect(0, 0, W, H);
     const view = modeView();
     renderMenuScreen(dpr);
     renderStatus();
@@ -1533,7 +1550,7 @@
     // local-cached: pen contact trail only — dots and lines at the pen radius, updated live
     if (view.feedback === 'trail') {
       const polys = S.trail.slice(); if (S.stroke && S.stroke.pts.length) polys.push({ pts: S.stroke.pts, r: strokeRadius(S.stroke.tool) });
-      for (const t of polys) drawPolys([t.pts], t.r, TRAIL_COLOR, rect);
+      for (const t of polys) drawPolys([t.pts], t.r, UI.pal.trail, rect);
     }
     ctx.restore(); // frame clip
     if (S.ended || S.instGone || S.authNeeded) endedNotice(ctx, { x: 0, y: 0, w: W, h: H }, dpr);
@@ -1555,14 +1572,13 @@
     'local-cached': { ink: 'none', feedback: 'trail' },
     dedicated: { ink: 'none', feedback: 'none' },
   };
-  const TRAIL_COLOR = '#2b2f36';
   function modeView() {
     const v = MODE_VIEW[cfg.mode] || MODE_VIEW.integrated;
     return S.explorer && v.ink === 'committed' ? Object.assign({}, v, { feedback: 'none' }) : v; // explorer previews stay output-only
   }
   /** Pen contact radius of a tool: the brush / eraser / modify-eraser radius for strokes, the line radius for taps. */
   function strokeRadius(t) { return t === 'draw' ? cfg.brush.outer : t === 'erase' ? cfg.erase.outer : t === 'modify' ? cfg.modify.erase : cfg.lineR; }
-  function paper(rect) { ctx.fillStyle = '#f3f0e8'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
+  function paper(rect) { ctx.fillStyle = UI.pal.paper; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
   function endedNotice(g, r, dpr) {
     g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.min(20, r.w / 18) * dpr}px system-ui`;
@@ -1577,7 +1593,7 @@
     if (!W || !H) return;
     if (mscr.width !== W || mscr.height !== H) { mscr.width = W; mscr.height = H; }
     const r = menuScreenRect(), menu = currentMenu();
-    mctx.fillStyle = '#0f1115'; mctx.fillRect(0, 0, W, H);
+    mctx.fillStyle = UI.pal.surface; mctx.fillRect(0, 0, W, H);
     UI.drawMenu(mctx, menu, r);
     if (S.ended || S.instGone || S.authNeeded) endedNotice(mctx, r, dpr);
   }

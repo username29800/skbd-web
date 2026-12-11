@@ -126,6 +126,63 @@
     mono: { label: 'Mono', light: { bg: '#ffffff', fg: '#1a1a1a', gutBg: '#f4f4f4', gutFg: '#a0a0a0', sel: 'rgba(0,0,0,.14)', caret: '#000000', cur: 'rgba(0,0,0,.04)', keyword: '#000000', type: '#333333', constant: '#444444', builtin: '#333333', string: '#666666', number: '#444444', comment: '#a3a3a3', operator: '#555555', punctuation: '#777777', function: '#222222', tag: '#000000', attr: '#555555', heading: '#000000', emphasis: '#333333', link: '#444444', meta: '#888888', variable: '#333333' },
       dark: { bg: '#141414', fg: '#e5e5e5', gutBg: '#101010', gutFg: '#5a5a5a', sel: 'rgba(255,255,255,.18)', caret: '#ffffff', cur: 'rgba(255,255,255,.04)', keyword: '#ffffff', type: '#d4d4d4', constant: '#cfcfcf', builtin: '#d4d4d4', string: '#a8a8a8', number: '#cfcfcf', comment: '#6b6b6b', operator: '#bdbdbd', punctuation: '#9a9a9a', function: '#f0f0f0', tag: '#ffffff', attr: '#bdbdbd', heading: '#ffffff', emphasis: '#d4d4d4', link: '#cfcfcf', meta: '#8a8a8a', variable: '#d4d4d4' } },
   };
+  /* code-editor / IDE colour schemes (each a dark and a light variant; schemes with only one official variant get a matching
+     counterpart). v(): editor surface + token colours; tokens left out fall back to a related one. */
+  const v = (bg, fg, gutBg, gutFg, sel, caret, cur, t) => {
+    const o = Object.assign({ bg, fg, gutBg, gutFg, sel, caret, cur }, t);
+    const fb = { builtin: 'type', punctuation: 'operator', function: 'keyword', tag: 'keyword', attr: 'constant', heading: 'function',
+      emphasis: 'keyword', link: 'string', meta: 'comment', variable: 'fg' };
+    for (const k of Object.keys(fb)) if (!o[k]) o[k] = o[fb[k]];
+    return o;
+  };
+  Object.assign(THEMES, {
+    solarized: { label: 'Solarized',
+      light: v('#fdf6e3', '#586e75', '#eee8d5', '#93a1a1', 'rgba(147,161,161,.28)', '#586e75', 'rgba(238,232,213,.6)',
+        { keyword: '#7a8c00', type: '#a67d00', constant: '#238f88', builtin: '#cb4b16', string: '#238f88', number: '#d33682', comment: '#93a1a1', operator: '#586e75', punctuation: '#93a1a1', function: '#268bd2', tag: '#268bd2', attr: '#a67d00', heading: '#cb4b16', emphasis: '#6c71c4', link: '#6c71c4', meta: '#cb4b16', variable: '#dc322f' }),
+      dark: v('#002b36', '#839496', '#073642', '#586e75', 'rgba(147,161,161,.20)', '#93a1a1', 'rgba(7,54,66,.7)',
+        { keyword: '#859900', type: '#b58900', constant: '#2aa198', builtin: '#cb4b16', string: '#2aa198', number: '#d33682', comment: '#586e75', operator: '#839496', punctuation: '#657b83', function: '#268bd2', tag: '#268bd2', attr: '#b58900', heading: '#cb4b16', emphasis: '#6c71c4', link: '#6c71c4', meta: '#cb4b16', variable: '#dc322f' }) },
+    monokai: { label: 'Monokai',
+      light: v('#fafafa', '#272822', '#f0f0ec', '#a0a097', 'rgba(180,180,160,.35)', '#272822', 'rgba(0,0,0,.04)',
+        { keyword: '#d01b5c', type: '#0089b3', constant: '#7c4dff', builtin: '#0089b3', string: '#8a7f00', number: '#7c4dff', comment: '#9a9784', operator: '#d01b5c', punctuation: '#4a4a40', function: '#4f8a00', tag: '#d01b5c', attr: '#4f8a00', heading: '#0089b3', emphasis: '#d4700c', link: '#0089b3', variable: '#d4700c' }),
+      dark: v('#272822', '#f8f8f2', '#2f302a', '#90908a', 'rgba(73,72,62,.9)', '#f8f8f0', 'rgba(62,61,50,.6)',
+        { keyword: '#f92672', type: '#66d9ef', constant: '#ae81ff', builtin: '#66d9ef', string: '#e6db74', number: '#ae81ff', comment: '#75715e', operator: '#f92672', punctuation: '#f8f8f2', function: '#a6e22e', tag: '#f92672', attr: '#a6e22e', heading: '#66d9ef', emphasis: '#fd971f', link: '#66d9ef', variable: '#fd971f' }) },
+    dracula: { label: 'Dracula',
+      light: v('#fffbeb', '#1f1f1f', '#f5f0dc', '#8f8a7a', 'rgba(207,207,222,.8)', '#1f1f1f', 'rgba(207,207,222,.25)',
+        { keyword: '#a3144d', type: '#036a96', constant: '#644ac9', builtin: '#036a96', string: '#846e15', number: '#644ac9', comment: '#635d97', operator: '#a3144d', punctuation: '#3a3a3a', function: '#14710a', tag: '#a3144d', attr: '#14710a', heading: '#644ac9', emphasis: '#a34d14', link: '#036a96', variable: '#a34d14' }),
+      dark: v('#282a36', '#f8f8f2', '#21222c', '#6272a4', 'rgba(68,71,90,.9)', '#f8f8f2', 'rgba(68,71,90,.4)',
+        { keyword: '#ff79c6', type: '#8be9fd', constant: '#bd93f9', builtin: '#8be9fd', string: '#f1fa8c', number: '#bd93f9', comment: '#6272a4', operator: '#ff79c6', punctuation: '#f8f8f2', function: '#50fa7b', tag: '#ff79c6', attr: '#50fa7b', heading: '#bd93f9', emphasis: '#ffb86c', link: '#8be9fd', variable: '#ffb86c' }) },
+    nord: { label: 'Nord',
+      light: v('#eceff4', '#2e3440', '#e5e9f0', '#9aa3b5', 'rgba(94,129,172,.22)', '#2e3440', 'rgba(46,52,64,.04)',
+        { keyword: '#5e81ac', type: '#4c8f8c', constant: '#9a6f93', builtin: '#3f7f97', string: '#6c8f4e', number: '#9a6f93', comment: '#8a93a6', operator: '#5e81ac', punctuation: '#4c566a', function: '#3f7f97', tag: '#5e81ac', attr: '#4c8f8c', heading: '#3f7f97', emphasis: '#b07a1f', link: '#4c8f8c', meta: '#7b88a1', variable: '#b4593f' }),
+      dark: v('#2e3440', '#d8dee9', '#2b303b', '#616e88', 'rgba(67,76,94,.85)', '#d8dee9', 'rgba(59,66,82,.6)',
+        { keyword: '#81a1c1', type: '#8fbcbb', constant: '#b48ead', builtin: '#88c0d0', string: '#a3be8c', number: '#b48ead', comment: '#616e88', operator: '#81a1c1', punctuation: '#eceff4', function: '#88c0d0', tag: '#81a1c1', attr: '#8fbcbb', heading: '#88c0d0', emphasis: '#ebcb8b', link: '#8fbcbb', meta: '#5e81ac', variable: '#d08770' }) },
+    gruvbox: { label: 'Gruvbox',
+      light: v('#fbf1c7', '#3c3836', '#f2e5bc', '#a89984', 'rgba(213,196,161,.7)', '#3c3836', 'rgba(235,219,178,.5)',
+        { keyword: '#9d0006', type: '#b57614', constant: '#8f3f71', builtin: '#af3a03', string: '#79740e', number: '#8f3f71', comment: '#928374', operator: '#3c3836', punctuation: '#7c6f64', function: '#427b58', tag: '#9d0006', attr: '#b57614', heading: '#af3a03', emphasis: '#8f3f71', link: '#076678', variable: '#076678' }),
+      dark: v('#282828', '#ebdbb2', '#32302f', '#7c6f64', 'rgba(102,92,84,.6)', '#ebdbb2', 'rgba(60,56,54,.6)',
+        { keyword: '#fb4934', type: '#fabd2f', constant: '#d3869b', builtin: '#fe8019', string: '#b8bb26', number: '#d3869b', comment: '#928374', operator: '#ebdbb2', punctuation: '#a89984', function: '#8ec07c', tag: '#fb4934', attr: '#fabd2f', heading: '#fe8019', emphasis: '#d3869b', link: '#83a598', variable: '#83a598' }) },
+    one: { label: 'One',
+      light: v('#fafafa', '#383a42', '#f0f0f1', '#9d9d9f', 'rgba(210,210,215,.7)', '#526fff', 'rgba(56,58,66,.05)',
+        { keyword: '#a626a4', type: '#c18401', constant: '#986801', builtin: '#0184bc', string: '#50a14f', number: '#986801', comment: '#a0a1a7', operator: '#0184bc', punctuation: '#383a42', function: '#4078f2', tag: '#e45649', attr: '#986801', heading: '#e45649', emphasis: '#a626a4', link: '#4078f2', variable: '#e45649' }),
+      dark: v('#282c34', '#abb2bf', '#21252b', '#636d83', 'rgba(62,68,81,.9)', '#528bff', 'rgba(44,49,60,.8)',
+        { keyword: '#c678dd', type: '#e5c07b', constant: '#d19a66', builtin: '#56b6c2', string: '#98c379', number: '#d19a66', comment: '#5c6370', operator: '#56b6c2', punctuation: '#abb2bf', function: '#61afef', tag: '#e06c75', attr: '#d19a66', heading: '#e06c75', emphasis: '#c678dd', link: '#61afef', meta: '#7f848e', variable: '#e06c75' }) },
+    github: { label: 'GitHub',
+      light: v('#ffffff', '#1f2328', '#f6f8fa', '#8c959f', 'rgba(84,174,255,.3)', '#1f2328', 'rgba(234,238,242,.5)',
+        { keyword: '#cf222e', type: '#953800', constant: '#0550ae', builtin: '#8250df', string: '#0a3069', number: '#0550ae', comment: '#6e7781', operator: '#cf222e', punctuation: '#1f2328', function: '#8250df', tag: '#116329', attr: '#0550ae', heading: '#0550ae', emphasis: '#8250df', link: '#0a3069', variable: '#953800' }),
+      dark: v('#0d1117', '#e6edf3', '#010409', '#6e7681', 'rgba(56,139,253,.3)', '#e6edf3', 'rgba(110,118,129,.1)',
+        { keyword: '#ff7b72', type: '#ffa657', constant: '#79c0ff', builtin: '#d2a8ff', string: '#a5d6ff', number: '#79c0ff', comment: '#8b949e', operator: '#ff7b72', punctuation: '#e6edf3', function: '#d2a8ff', tag: '#7ee787', attr: '#79c0ff', heading: '#79c0ff', emphasis: '#d2a8ff', link: '#a5d6ff', variable: '#ffa657' }) },
+    tokyonight: { label: 'Tokyo Night',
+      light: v('#e1e2e7', '#3760bf', '#d5d6db', '#a8aecb', 'rgba(153,167,223,.35)', '#3760bf', 'rgba(196,200,218,.5)',
+        { keyword: '#9854f1', type: '#007197', constant: '#b15c00', builtin: '#007197', string: '#587539', number: '#b15c00', comment: '#848cb5', operator: '#006a83', punctuation: '#6172b0', function: '#2e7de9', tag: '#f52a65', attr: '#9854f1', heading: '#2e7de9', emphasis: '#8c6c3e', link: '#387068', variable: '#8c6c3e' }),
+      dark: v('#1a1b26', '#c0caf5', '#16161e', '#545c7e', 'rgba(40,52,87,.9)', '#c0caf5', 'rgba(41,46,66,.6)',
+        { keyword: '#bb9af7', type: '#2ac3de', constant: '#ff9e64', builtin: '#7dcfff', string: '#9ece6a', number: '#ff9e64', comment: '#565f89', operator: '#89ddff', punctuation: '#9aa5ce', function: '#7aa2f7', tag: '#f7768e', attr: '#bb9af7', heading: '#7aa2f7', emphasis: '#e0af68', link: '#73daca', variable: '#e0af68' }) },
+    catppuccin: { label: 'Catppuccin',
+      light: v('#eff1f5', '#4c4f69', '#e6e9ef', '#9ca0b0', 'rgba(124,127,147,.25)', '#dc8a78', 'rgba(204,208,218,.4)',
+        { keyword: '#8839ef', type: '#b87510', constant: '#d14f06', builtin: '#d20f39', string: '#348a22', number: '#d14f06', comment: '#8c8fa1', operator: '#0284bd', punctuation: '#7c7f93', function: '#1e66f5', tag: '#8839ef', attr: '#b87510', heading: '#d20f39', emphasis: '#e64553', link: '#5468e8', meta: '#ea76cb', variable: '#c25b5b' }),
+      dark: v('#1e1e2e', '#cdd6f4', '#181825', '#6c7086', 'rgba(88,91,112,.5)', '#f5e0dc', 'rgba(49,50,68,.6)',
+        { keyword: '#cba6f7', type: '#f9e2af', constant: '#fab387', builtin: '#f38ba8', string: '#a6e3a1', number: '#fab387', comment: '#7f849c', operator: '#89dceb', punctuation: '#9399b2', function: '#89b4fa', tag: '#cba6f7', attr: '#f9e2af', heading: '#f38ba8', emphasis: '#eba0ac', link: '#b4befe', meta: '#f5c2e7', variable: '#f2cdcd' }) },
+  });
+  for (const k of ['solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin']) THEMES[k].ide = true;
   /** CSS custom properties for a theme + mode (set on the editor window) */
   function themeVars(name, dark) {
     const t = (THEMES[name] || THEMES.paper)[dark ? 'dark' : 'light'];
