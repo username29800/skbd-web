@@ -46,7 +46,7 @@ const L = (seg, op, params) => core.formatEntry(core.makeEntry(seg, op, params))
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2', SB_APPROVAL_MS: '2000' }),
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2', SB_APPROVAL_MS: '2000', SB_APPLY_MS: '0' }),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   srv.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d));
@@ -549,7 +549,7 @@ async function main() {
   }
   // restart -> recovery
   const srv2 = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2' }), stdio: 'ignore' });
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '2', SB_APPLY_MS: '0' }), stdio: 'ignore' });
   await new Promise(r => setTimeout(r, 600));
   try {
     const r = await api('GET', '/api/canvases/t1~1');

@@ -705,7 +705,7 @@
           back.onclick = async () => {
             try {
               const ap = await W.wsApi('POST', `/entries/${d.meta.id}/approval`, { stamp: d.base.stamp });
-              const r = await W.wsApi('POST', `/entries/${d.meta.id}/from-pad`, { approval: ap.approval, stamp: d.base.stamp });
+              const r = await W.wsApi('POST', `/entries/${d.meta.id}/from-pad`, { approval: ap.approval, stamp: d.base.stamp }, false, true);
               await W.refresh(); await d.reload(); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del} lines of .sbml)`);
             } catch (e) { W.toast(e.message, 5000); }
           };

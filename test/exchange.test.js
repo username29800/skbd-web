@@ -75,7 +75,7 @@ function unit() {
 async function main() {
   unit();
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '50' }),
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_HIST_SIZE: '8', SB_KEEP: '3', SB_MAX_COMPRESS: '50', SB_APPLY_MS: '0' }),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise(r => setTimeout(r, 600));

@@ -53,14 +53,22 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 2. 최신이 아니면 1단계가 409 `behind`로 거부되어 approval이 없고, 커밋하지 못합니다. 커밋 안 한 변경은 패드와 임시 버퍼(stash)에 그대로 두고, **FLIP**으로 변경 사항을 받아오기 전까지 커밋을 받지 않습니다.
    - FLIP은 최신이 아니면(또는 직전 확인에서 뒤처진 것으로 기록됐으면 `S.behind`) 디스플레이를 넘기지 않고, 서버의 최신 캔버스를 불러와(마이그레이션도 따라감) 커밋 안 한 엔트리를 그 위에 다시 적용합니다. 더는 적용되지 않는 엔트리는 버리고 알립니다.
    - 드로어는 뒤처진 동안 FLIP을 강조하고 "server has vN — FLIP to fetch"를 표시합니다.
-3. 최신이면 새 변경 사항을 히스토리 로그 엔트리 형식(`<seg>+<OP>:<params>` 줄, 새 래스터는 `b64:` 인라인)과 approval id를 함께 `POST /api/canvases/<id>/commit {version, keep, entries, cursor, approval}`에 보냅니다.
-4. approval id가 `validSyncHead`와 일치하고 발급받은 인스턴스가 보낸 것이면, 변경 사항을 적용하고 current 원소를 큐에서 지웁니다. 그러면 다음 원소가 current가 되어 `validSyncHead`가 그것을 가리킵니다.
+3. 최신이면 새 변경 사항을 히스토리 로그 엔트리 형식(`<seg>+<OP>:<params>` 줄, 새 래스터는 `b64:` 인라인)과 approval id를 함께 **압축해** `POST /api/canvases/<id>/commit {version, keep, entries, cursor, approval}`에 보냅니다. 엔트리는 24개씩 나누어 대기 → 압축 → 전송 루프로 보냅니다(아래 "나누어 보내기").
+4. approval id가 `validSyncHead`와 일치하고 발급받은 인스턴스가 보낸 것이면, 변경 사항을 출력단(서버)에 **임시 저장**하고 current 원소를 큐에서 지웁니다. 그러면 다음 원소가 current가 되어 `validSyncHead`가 그것을 가리킵니다.
+   - 임시 저장: 히스토리 로그에 덧붙이고, 새 래스터 원본을 저장하고, 버전·커서·메타를 올리고, 임시 버퍼 상태를 COMMITTED로 둡니다. 그래서 다음 클라이언트의 최신성 검사와 모든 읽기(캔버스, 히스토리, 원본)는 이 커밋을 바로 봅니다.
    - 일치하지 않으면 409 `approval`로 거부합니다. approval이 없거나, 모르는 것이거나, 타임아웃됐거나, current가 아닌 경우입니다.
    - 거부된 approval도 큐에서 지웁니다. 큐 뒤에서 기다리던 다른 클라이언트를 막지 않게 하기 위해서입니다.
    - 권한 검사는 approval이 일치한 뒤에 합니다. 그래서 권한 부족으로 거부돼도 approval은 사용된 것으로 처리됩니다.
    - 서버의 버전 검사(409 `conflict`)는 이중 확인으로 남아 있습니다. 자동 리베이스는 하지 않습니다.
    - 패드: `approval` 거부를 받으면 새 approval로 3번까지 다시 시도합니다(0.4·0.8·1.2초 간격). 그래도 안 되면 "another commit holds the turn"을 알리고 변경은 패드와 임시 버퍼에 남깁니다. `behind` 거부는 2단계로 처리합니다.
    - MCP: 캔버스를 다시 읽고 approval부터 다시 받아 최대 3번 재시도합니다.
+5. 그 캔버스에 **2초 동안 새 커밋 요청**(approval, 커밋 묶음, 커밋)**이 없으면 변경 사항을 최종 적용**합니다(`server.js` "final apply", `pendApply` / `touchApply` / `settleApply`).
+   - 최종 적용: 현재 상태의 파생 래스터(합치기·빼기·캡처 결과)를 만들어 저장하고, 루트 인스턴스의 커밋이었으면 출력 화면을 자동 플립합니다(그 커밋의 UI 스냅샷과 함께). 인스턴스 커밋은 플립하지 않습니다.
+   - 2초 안에 새 커밋 요청이 오면 기다림을 다시 시작합니다. 그래서 연달아 들어온 커밋은 마지막에 한 번만 최종 적용되고, 플립도 한 번입니다.
+   - 그 사이에도 원본(`GET …/src/<id>`)과 렌더(`render.png`)는 필요할 때 만들어 보냅니다.
+   - 명시적 FLIP(`POST /api/flip`)은 그 캔버스의 대기 중인 최종 적용을 먼저 끝내고 넘기며, 자동 플립은 하지 않습니다. 캔버스를 지우면 대기 중인 최종 적용도 버립니다. 서버를 Ctrl+C로 멈추면 대기 중인 것을 모두 최종 적용한 뒤 끝납니다.
+   - `SB_APPLY_MS`로 기다리는 시간을 바꿉니다(0 = 바로 적용, 테스트용). 기본 2000.
+   - 최종 적용 자체(파생 래스터 만들기)는 서버의 실행 흐름을 막으므로, 그동안 다른 요청은 기다립니다. 커밋 응답은 이 작업을 기다리지 않습니다.
 - **나누어 보내기**: 커밋의 엔트리는 24개(`COMMIT_BATCH`)씩 나누어 **대기 → 압축 → 전송** 루프로 보냅니다(패드, MCP).
   - approval을 받은 뒤, 마지막 묶음을 뺀 각 묶음을 `POST /api/canvases/<id>/commit/part {approval, part: 0,1,…, entries(1–24줄)}`로 gzip으로 보내고, 서버의 응답(`{received, staged, lines}`)을 기다린 뒤 다음 묶음을 압축해 보냅니다.
   - 서버는 줄을 그 approval에 쌓아 둡니다. approval은 validSyncHead이고 그 인스턴스의 것이어야 하며, 묶음은 순서대로(`part`) 와야 하고, 받은 줄은 바로 파싱해 잘못된 줄을 일찍 거부합니다. 묶음을 받을 때마다 approval의 타임아웃을 다시 시작해, 오래 걸리는 업로드도 차례를 지킵니다. 최대 4096묶음.
@@ -399,10 +407,14 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **커밋** (리비전 없이 커밋 = 버전):
   - 엔트리 메타는 `{stamp, latest, head}`를 가집니다. `stamp`는 approval용 동기화 번호이고, 모든 커밋·head 이동마다 1씩 늘어납니다.
   - 1단계: `POST .../entries/<eid>/approval {stamp}` → `{approval, expiresAt, queue, stamp}`. 캔버스와 같은 규칙입니다: 엔트리별 `openSyncCurrent` 큐, `validSyncHead`, 1분 타임아웃(`SB_APPROVAL_MS`), 거부된 approval 제거, 인스턴스·stamp에 묶임. stamp가 다르면 409 `behind`.
-  - 3단계: `POST .../entries/<eid>/commit {approval, stamp, diff, message}`. `diff`는 클라이언트의 기준 버전에 대한 `.sbml` diff(`shared/diff.js` `toSBML`)입니다. `{…, replace}`는 본문 전체를 보냅니다(바이너리는 replace만 가능).
+  - 3단계: `POST .../entries/<eid>/commit {approval, stamp, diff, message}`. 나누지 않고 한 요청으로, 늘 gzip으로 압축해 보냅니다(wspc-web, MCP). `diff`는 클라이언트의 기준 버전에 대한 `.sbml` diff(`shared/diff.js` `toSBML`)입니다. `{…, replace}`는 본문 전체를 보냅니다(바이너리는 replace만 가능).
     - 서버는 현재 head 본문에 diff를 적용합니다. 맞지 않으면 409 `behind`입니다.
     - 그다음 종류별 검증을 하고, head 뒤의 버전(redo 꼬리)을 지운 뒤 `versions/<head+1>.sbml`을 씁니다.
     - 결과: `{meta, version, stats: {add, del} | {replaced}}`
+  - 4·5단계(캔버스와 같음): 커밋(과 head 이동)은 `versions/<n>.sbml`(스냅샷 포함)과 메타(`head`, `stamp`, `size`)를 바로 써서 임시 저장하고, 새 본문은 메모리에 둡니다(`staged`). 그 엔트리에 2초 동안 새 커밋 요청(approval, 커밋)이 없으면 `content.<ext>`에 씁니다(최종 적용).
+    - 그동안 읽기(`headBody`: 본문, raw, pad, 채팅)는 메모리의 본문을 봅니다. 바쁜 채팅 채널처럼 커밋이 이어지면 파일은 마지막에 한 번만 씁니다.
+    - `meta.applied`는 대기 중에 `content.<ext>`가 담고 있는 버전입니다. 최종 적용 전에 서버가 멈췄으면, 다음 읽기 때 버전 로그로 본문을 다시 만들어 씁니다.
+    - 이름 바꾸기·옮기기는 대기 중인 본문을 먼저 쓰고, 삭제는 버립니다. 서버를 멈출 때도 모두 씁니다.
   - 히스토리·undo/redo: `{approval, stamp, head: n}`은 head를 버전 n으로 옮기는 커밋입니다. 버전 n의 본문은 가장 가까운 스냅샷에 diff를 적용해 만듭니다.
   - `GET .../entries/<eid>?version=n` → `{meta, version, body}`(바이너리는 base64), `GET .../raw?version=n`(원본 파일과 MIME)
   - `GET .../versions` → `{head, latest, stamp, versions: [{n, at, by, message, stats}]}`

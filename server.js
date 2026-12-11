@@ -612,7 +612,7 @@ function commit(c, body) {
   const pin = cv => { for (const [id, b] of blobs) { cv.putBlob(id, b); cv.pinned.add(id); } if (touched.indexOf(cv) < 0) touched.push(cv); };
   pin(c);
   try { c = applyCommit(c, body, keep, entries, pin); } finally { for (const cv of touched) cv.pinned.clear(); }
-  if (settings.autoFlip && !inst) flip(c, body.ui || null); // only the root instance drives the display
+  pendApply(c, settings.autoFlip && !inst, body.ui || null); // step 5; only the root instance drives the display
   return c;
 }
 function applyCommit(c, body, keep, entries, pin) {
@@ -637,10 +637,45 @@ function applyCommit(c, body, keep, entries, pin) {
     : Math.max(0, Math.min(mm.length, want));
   mm.version += 1;
   c.meta.cursor = mm.cursor; c.meta.version = mm.version; c.writeMeta();
-  c.materializeState(mm.current());
-  c.saveTemp(STATUS.COMMITTED);
+  c.saveTemp(STATUS.COMMITTED); // step 4: stored on the output end; the derived rasters and the flip wait for step 5
   return c;
 }
+
+/* ---------------- final apply (commit step 5) ----------------
+ * A commit is stored at once (step 4: history log, version, temp buffer status COMMITTED), so the next client's
+ * freshness check and every read already see it. The heavy part waits until the canvas has had no new commit request
+ * (approval, commit part or commit) for APPLY_MS (2 s): the state's derived rasters (merges, cuts, captures) are
+ * rendered and stored, and a root commit flips the display (auto-flip). A burst of commits is applied once, at its
+ * end. An explicit FLIP applies a canvas's pending commits first; sources and renders are made on demand meanwhile.
+ * SB_APPLY_MS overrides the delay (0 = apply at once, used by the tests).
+ */
+const APPLY_MS = process.env.SB_APPLY_MS != null ? Math.max(0, +process.env.SB_APPLY_MS) : 2000;
+const pendingApply = new Map(); // canvas id -> { timer, flip, ui }
+function pendApply(c, doFlip, ui) {
+  const p = pendingApply.get(c.id) || { timer: null, flip: false, ui: null };
+  if (doFlip) { p.flip = true; p.ui = ui; }
+  pendingApply.set(c.id, p);
+  if (!APPLY_MS) return settleApply(c.id);
+  armApply(c.id, p);
+}
+function armApply(id, p) {
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => { try { settleApply(id); } catch (e) { console.error(`[${id}] final apply failed: ${e.message}`); } }, APPLY_MS);
+}
+/** a new commit request restarts the canvas's quiet period */
+function touchApply(id) { const p = pendingApply.get(id); if (p && APPLY_MS) armApply(id, p); }
+/** Step 5 now: render the derived rasters of the current state, then the deferred auto-flip (unless noFlip). */
+function settleApply(id, noFlip) {
+  const p = pendingApply.get(id); if (!p) return null;
+  clearTimeout(p.timer); pendingApply.delete(id);
+  const c = getCanvas(id);
+  c.materializeState(c.model.current());
+  if (p.flip && !noFlip) flip(c, p.ui);
+  return c;
+}
+function dropApply(id) { const p = pendingApply.get(id); if (p) { clearTimeout(p.timer); pendingApply.delete(id); } }
+/** apply everything pending (shutdown) */
+function settleAll() { for (const id of Array.from(pendingApply.keys())) { try { settleApply(id); } catch (e) { console.error(`[${id}] final apply failed: ${e.message}`); } } }
 
 /**
  * Canvas resize, recorded in the history: a temporary empty 1x1 segment is created, used as the segment id of the
@@ -1013,6 +1048,7 @@ route('GET', /^\/api\/canvases\/([^/]+)\/head$/, (req, res, m) => {
 });
 route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sys/destructive'), m);
+  dropApply(c.id);
   canvases.delete(c.id);
   fs.rmSync(c.dir, { recursive: true, force: true });
   if (!listCanvases().some(x => canvasKey(x.id) === canvasKey(c.id))) revokeCanvas(c.id);
@@ -1078,6 +1114,7 @@ function withApproval(c, a, approval, apply) {
 route('POST', /^\/api\/canvases\/([^/]+)\/approval$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const a = need(actorOf(req, b), 'sync/write'), c = canvasFor(a, m);
+  touchApply(c.id);
   const ap = issueApproval(c, b.version, a.inst);
   send(res, 200, { approval: ap.id, expiresAt: ap.at + APPROVAL_MS, queue: openSyncCurrent(c).length,
     head: { id: c.id, version: c.model.version, length: c.model.length, cursor: c.model.cursor } });
@@ -1097,6 +1134,7 @@ const batchOf = (b, what) => {
 route('POST', /^\/api\/canvases\/([^/]+)\/commit\/part$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const a = need(actorOf(req, b), 'sync/write'), c = canvasFor(a, m), ap = stagingApproval(c, a, b.approval);
+  touchApply(c.id);
   const lines = batchOf(b, 'commit part');
   if (!lines.length) throw new SBError('commit part: no entries');
   const staged = ap.staged || (ap.staged = { parts: 0, lines: [] });
@@ -1110,6 +1148,7 @@ route('POST', /^\/api\/canvases\/([^/]+)\/commit\/part$/, async (req, res, m) =>
 route('POST', /^\/api\/canvases\/([^/]+)\/commit$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const a = actorOf(req, b), c0 = canvasFor(a, m);
+  touchApply(c0.id);
   if (b.staged) { // the last batch of a batched commit: the staged lines come first
     const ap = stagingApproval(c0, a, b.approval), st = ap.staged || { parts: 0, lines: [] };
     if (st.parts !== b.staged) throw new SBError(`batched commit: ${b.staged} part(s) announced, ${st.parts} staged`);
@@ -1169,6 +1208,7 @@ route('POST', /^\/api\/flip$/, async (req, res) => {
   if (b.ended && !b.canvasId) { front = Object.assign({}, front, { seq: front.seq + 1, ui: Object.assign({}, front.ui, { ended: true }) }); broadcast('flip', { seq: front.seq }); return send(res, 200, front); }
   const id = b.canvasId || front.canvasId;
   if (!id) throw new SBError('no canvas to flip');
+  settleApply(id, true); // pending commits of this canvas are applied first; this flip replaces their auto-flip
   const c = getCanvas(id);
   send(res, 200, flip(c, b.ui || null, b.previewCursor));
 });
@@ -1510,5 +1550,10 @@ if (require.main === module) {
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
     console.log(WSPC ? `  wspc-web  : http://localhost:${PORT}/wspc   (instances: /<code>/wspc)` : '  wspc-web  : off (start with --wspc or SB_WSPC=1 to enable; needs a restart)');
   });
+  // Ctrl+C / stop: commits still in their quiet period get their final apply first (step 5)
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
+    settleAll(); if (wspcApi && wspcApi.flush) wspcApi.flush();
+    process.exit(0);
+  });
 }
-module.exports = { server, commit, flip, getCanvas, createCanvas, settings, instances, createInstance, CAPS };
+module.exports = { server, commit, flip, settleApply, settleAll, getCanvas, createCanvas, settings, instances, createInstance, CAPS };

@@ -333,13 +333,64 @@ module.exports = function mountWspc(ctx) {
     return hit[0];
   }
   const contentFile = e => path.join(e.dir, 'content.' + e.meta.ext);
-  const headBody = e => TYPES[e.meta.type].binary ? fs.readFileSync(contentFile(e)).toString('base64') : fs.readFileSync(contentFile(e), 'utf8');
   const writeContent = (e, body) => fs.writeFileSync(contentFile(e), TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : body);
   const verFile = (e, n, x) => path.join(e.dir, 'versions', `${n}.${x}`);
+  const bodySize = (e, body) => TYPES[e.meta.type].binary ? Buffer.from(body, 'base64').length : Buffer.byteLength(body);
+
+  /* ---------------- final apply (commit step 5) ----------------
+   * A commit is recorded at once (step 4: its version file and the meta — head, stamp — so freshness checks, history
+   * and reads see it), and its new body is held here (staged). content.<ext> is written once the entry has had no new
+   * commit request (approval or commit) for APPLY_MS (2 s), so a burst of commits (a busy chat channel, quick saves)
+   * writes the file once. meta.applied = the version content.<ext> holds while a body is staged; a server stopped
+   * before the write is repaired from the version log on the next read. SB_APPLY_MS overrides the delay (0 = at once).
+   */
+  const APPLY_MS = process.env.SB_APPLY_MS != null ? Math.max(0, +process.env.SB_APPLY_MS) : 2000;
+  const staged = new Map(); // eid -> { body, timer }
+  function headBody(e) {
+    const p = staged.get(e.meta.id);
+    if (p) return p.body;
+    if (e.meta.applied != null && e.meta.applied !== e.meta.head) { // stopped before the final apply: rebuild it
+      const body = replay(e, e.meta.head);
+      writeContent(e, body); delete e.meta.applied; writeMeta(e.dir, e.meta);
+      return body;
+    }
+    return TYPES[e.meta.type].binary ? fs.readFileSync(contentFile(e)).toString('base64') : fs.readFileSync(contentFile(e), 'utf8');
+  }
+  /** step 4 for the body: hold it (the meta written by the caller records the version); call before changing meta.head */
+  function stageBody(e, body) {
+    const id = e.meta.id;
+    if (!staged.has(id)) e.meta.applied = e.meta.head; // what content.<ext> holds until the final apply
+    const p = staged.get(id) || { body: null, timer: null };
+    p.body = body; staged.set(id, p);
+    e.meta.size = bodySize(e, body);
+  }
+  function armEntry(id) {
+    const p = staged.get(id); if (!p) return;
+    clearTimeout(p.timer);
+    if (!APPLY_MS) return settleEntry(id);
+    p.timer = setTimeout(() => { try { settleEntry(id); } catch (err) { console.error(`[wspc ${id}] final apply failed: ${err.message}`); } }, APPLY_MS);
+  }
+  /** a new commit request restarts the entry's quiet period */
+  const touchEntry = id => { if (staged.has(id) && APPLY_MS) armEntry(id); };
+  /** step 5 now: write the staged body to content.<ext>; returns the fresh entry (or null when nothing was staged) */
+  function settleEntry(id) {
+    const p = staged.get(id); if (!p) return null;
+    clearTimeout(p.timer); staged.delete(id);
+    let e; try { e = entryOf(id); } catch (err) { return null; } // deleted meanwhile
+    writeContent(e, p.body);
+    delete e.meta.applied; e.meta.size = fs.statSync(contentFile(e)).size;
+    writeMeta(e.dir, e.meta);
+    return e;
+  }
+  const dropEntry = id => { const p = staged.get(id); if (p) { clearTimeout(p.timer); staged.delete(id); } };
+
   /** The body at commit version n: the nearest snapshot below it plus the diffs after it. */
   function bodyAt(e, n) {
     if (!Number.isInteger(n) || n < 0 || n > e.meta.latest) throw bad(`version must be 0-${e.meta.latest}`);
     if (n === e.meta.head) return headBody(e);
+    return replay(e, n);
+  }
+  function replay(e, n) {
     let k = n - (n % SNAP_EVERY);
     while (k > 0 && !fs.existsSync(verFile(e, k, 'snap'))) k -= SNAP_EVERY;
     let body = fs.readFileSync(verFile(e, k, 'snap'), 'utf8');
@@ -415,9 +466,9 @@ module.exports = function mountWspc(ctx) {
     if (b.head != null) {
       const n = b.head;
       const body = bodyAt(e, n);
-      writeContent(e, body);
-      Object.assign(m, { head: n, stamp: m.stamp + 1, updated: now(), size: fs.statSync(contentFile(e)).size });
-      writeMeta(e.dir, m);
+      stageBody(e, body);
+      Object.assign(m, { head: n, stamp: m.stamp + 1, updated: now() });
+      writeMeta(e.dir, m); armEntry(m.id);
       return { moved: n };
     }
     const cur = headBody(e);
@@ -435,9 +486,9 @@ module.exports = function mountWspc(ctx) {
     const n = m.head + 1;
     fs.writeFileSync(verFile(e, n, 'sbml'), D.toSBML(Object.assign({ entry: m.id, from: m.head, to: n, at: now(), by: who(a), message: String(b.message || '').slice(0, 300) }, rec)));
     if (n % SNAP_EVERY === 0) fs.writeFileSync(verFile(e, n, 'snap'), next);
-    writeContent(e, next);
-    Object.assign(m, { head: n, latest: n, stamp: m.stamp + 1, updated: now(), size: fs.statSync(contentFile(e)).size });
-    writeMeta(e.dir, m);
+    stageBody(e, next); // step 4: recorded (version file + meta); content.<ext> follows in step 5
+    Object.assign(m, { head: n, latest: n, stamp: m.stamp + 1, updated: now() });
+    writeMeta(e.dir, m); armEntry(m.id);
     return { version: n, stats: rec.hunks ? D.stats(rec.hunks) : { replaced: true } };
   }
 
@@ -670,6 +721,7 @@ module.exports = function mountWspc(ctx) {
   });
   eRoute('POST', '', (req, res, { a, w, e, b, list }) => { // rename / move
     mayEntry(a, w, list, e, 'sys/canvas', 'rename or move it');
+    const fresh = settleEntry(e.meta.id); if (fresh) e.meta = fresh.meta; // the staged body is written before the entry moves
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad entry name'); e.meta.name = n; e.meta.updated = now(); writeMeta(e.dir, e.meta); }
     if (b.folder != null && b.folder !== e.fid) {
       const f = folderOf(w.id, b.folder), to = entryDir(w.id, f.id, e.meta.id);
@@ -680,6 +732,7 @@ module.exports = function mountWspc(ctx) {
   }, 'struct');
   eRoute('DELETE', '', (req, res, { a, w, e, list }) => {
     mayEntry(a, w, list, e, 'sys/destructive', 'delete it');
+    dropEntry(e.meta.id);
     removeEntry(e);
     send(res, 200, { ok: true });
   }, 'struct');
@@ -706,6 +759,7 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, doc, 'application/xml; charset=utf-8');
   });
   eRoute('POST', '\\/approval', (req, res, { a, e, b }) => {
+    touchEntry(e.meta.id);
     const ap = issueApproval(e, b.stamp, a);
     send(res, 200, { approval: ap.id, expiresAt: ap.at + APPROVAL_MS, queue: openSyncCurrent(e.meta.id).length, stamp: e.meta.stamp });
   }, 'write');
@@ -1098,6 +1152,8 @@ module.exports = function mountWspc(ctx) {
   route('GET', /^\/wspc\/calc\.js$/, (req, res) => send(res, 200, fs.readFileSync(path.join(ROOT, 'client', 'calc.js'), 'utf8'), STATIC.js));
 
   return {
+    /** write every staged body now (server shutdown) */
+    flush: () => { for (const id of Array.from(staged.keys())) { try { settleEntry(id); } catch (err) { console.error(`[wspc ${id}] final apply failed: ${err.message}`); } } },
     /** is k a scope unit (entry, folder, workspace)? */
     unitExists: k => !!locate(k) || !!folderHome(k) || listWs().indexOf(k) >= 0,
     /** a notation (ws: / fd: / en:) or id -> unit id (throws when unknown or ambiguous) */

@@ -10,9 +10,9 @@
     apps: {}, // filled by explorer.js / editor.js / tools.js: name -> (opts) => window
 
     /* ---------- HTTP ---------- */
-    async api(method, p, body, raw) {
-      // commits and other large JSON bodies go gzipped (SBUI.jsonBody, shared with the pad); answers come back gzipped
-      const b = body ? await root.SBUI.jsonBody(body) : { headers: {} };
+    async api(method, p, body, raw, gzip) {
+      // large JSON bodies go gzipped (SBUI.jsonBody, shared with the pad), commits always (gzip); answers come back gzipped
+      const b = body ? await root.SBUI.jsonBody(body, null, gzip) : { headers: {} };
       if (INST) b.headers['X-SB-Instance'] = INST;
       const r = await fetch(p, { method, headers: b.headers, body: b.body });
       if (r.status === 401) { location.reload(); throw new Error('login required'); }
@@ -21,7 +21,7 @@
       if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; e.code = d.code; throw e; }
       return d;
     },
-    wsApi(method, sub, body, raw) { return W.api(method, `/wspc/api/ws/${W.ws}${sub}`, body, raw); },
+    wsApi(method, sub, body, raw, gzip) { return W.api(method, `/wspc/api/ws/${W.ws}${sub}`, body, raw, gzip); },
     async text(sub) { return (await W.wsApi('GET', sub, null, true)).text(); },
     /** the raw file of an entry as a plain URL (links and <img> cannot send the instance header: ?inst= instead) */
     rawUrl(eid, extra) { const q = [W.INST ? 'inst=' + W.INST : '', extra || ''].filter(Boolean).join('&'); return `/wspc/api/ws/${W.ws}/entries/${eid}/raw${q ? '?' + q : ''}`; },
@@ -64,7 +64,8 @@
       W['_t' + key] = setTimeout(() => W.wsApi('POST', '/me/' + key, { value }).catch(e => W.toast('saving ' + key + ' failed: ' + e.message)), 400);
     },
 
-    /* ---------- commits: approval (step 1) -> diff against the base version (step 3); refused turns retried ---------- */
+    /* ---------- commits: approval (step 1) -> diff against the base version (step 3), in one gzipped request (not split
+       like the pad's); refused turns retried. The server writes the file after 2 s without new commits (step 5). ---------- */
     async commit(eid, base, next, message) {
       const meta = W.entry(eid) || {};
       for (let attempt = 0; ; attempt++) {
@@ -73,7 +74,7 @@
           const body = { approval: ap.approval, stamp: base.stamp, message };
           if (meta.type === 'pdf' || meta.type === 'image') body.replace = next;
           else body.diff = SBDiff.toSBML({ entry: eid, from: base.version, to: base.version + 1, hunks: SBDiff.diffText(base.body, next) });
-          const r = await W.wsApi('POST', `/entries/${eid}/commit`, body);
+          const r = await W.wsApi('POST', `/entries/${eid}/commit`, body, false, true);
           W.refresh();
           return r;
         } catch (e) {
@@ -85,7 +86,7 @@
     },
     async moveHead(eid, stamp, head) {
       const ap = await W.wsApi('POST', `/entries/${eid}/approval`, { stamp });
-      const r = await W.wsApi('POST', `/entries/${eid}/commit`, { approval: ap.approval, stamp, head });
+      const r = await W.wsApi('POST', `/entries/${eid}/commit`, { approval: ap.approval, stamp, head }, false, true);
       W.refresh(); return r;
     },
 

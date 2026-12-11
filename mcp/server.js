@@ -1283,8 +1283,8 @@ function chatFile(name, bytes) {
   if (!kind) throw new ToolError(`cannot embed ${name}: text, markdown, sbml, skbd or an image (png, jpg, webp)`);
   return kind === 'image' ? { name, b64: bytes.toString('base64') } : { name, text: bytes.toString('utf8') };
 }
-async function wsHttp(method, p, body) {
-  try { return await http(method, p, body); }
+async function wsHttp(method, p, body, gzip) {
+  try { return await http(method, p, body, false, false, gzip); }
   catch (e) { if (e.status === 404 && /no route/.test(e.message)) throw new ToolError('wspc-web is off on this server: start it with "npm run start:wspc" (or node server.js --wspc / SB_WSPC=1)'); throw e; }
 }
 /** wspc name notation in tool arguments (ws: / fd: / en:) -> ids, through the server (GET /wspc/api/resolve) */
@@ -1368,7 +1368,8 @@ async function wsCommit(B, eid, make, route) {
     const fields = make({ body: cur.body, version: cur.version, stamp: cur.meta.stamp });
     try {
       const ap = await wsHttp('POST', `${B}/entries/${eid}/approval`, { stamp: cur.meta.stamp });
-      return await wsHttp('POST', `${B}/entries/${eid}/${route || 'commit'}`, Object.assign({ approval: ap.approval, stamp: cur.meta.stamp }, fields));
+      // a wspc-web commit goes in one gzipped request (not split like canvas commits)
+      return await wsHttp('POST', `${B}/entries/${eid}/${route || 'commit'}`, Object.assign({ approval: ap.approval, stamp: cur.meta.stamp }, fields), true);
     } catch (e) {
       if (e.status === 409 && attempt < 3) { await new Promise(r => setTimeout(r, 250 * (attempt + 1))); continue; }
       throw e;
