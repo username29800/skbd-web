@@ -314,7 +314,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 
 ## wspc-web (workspace-core)
 
-skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`)로 이루어지며, 의존성은 없습니다.
+skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`, `console.js`)로 이루어지며, 의존성은 없습니다.
 - 허브와 도구: 허브는 웹 데스크탑(테마 7종) 또는 플랫 웹 대시보드입니다. 도구 세 가지는 sboard 패드(비정형 데이터), 텍스트 편집기(정형 데이터), 공학·그래핑 계산기(연산·자동화)이고, 나머지 앱은 이들과 함께 쓰는 보조 도구입니다.
 
 - **활성화**: 서버 시작 시 `--wspc` 또는 `SB_WSPC=1`(`npm run start:wspc`). 실행 중에는 바꿀 수 없습니다. 꺼져 있으면 `/wspc` 경로가 없습니다(404). `/api/info`의 `wspc`로 확인합니다.
@@ -440,6 +440,10 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - 연결표: text·markdown·xml·data → 텍스트 편집기, canvas → 캔버스 보기, pdf / image → 보기, comment → 코멘트 편집, link → `window.open(url, noopener)`(http/https만), entryref → 대상을 그 종류대로 다시 열기(깊이 8 제한; 다른 워크스페이스면 전환), folderref → 연 창에서 그 폴더로 이동
     - "열기 방식"(▾, 우클릭)은 기본 앱 외에 링크·참조의 엔트리 편집, 히스토리, 원본 파일을 고릅니다.
     - 목록은 포커스를 받고(↑/↓ 선택, Enter 열기, Backspace·Alt+↑ 상위 폴더), 다시 그려도 포커스와 스크롤이 유지됩니다.
+- **인스턴스·권한 관리 콘솔** (`console.js` `W.apps.console`): 루트 인스턴스의 데스크탑에만 실행 아이콘이 생기고(`app.js`, `INST`가 없을 때), 인스턴스 페이지에서 열면 거부 문구만 보입니다. 서버의 `/api/*`를 그대로 씁니다.
+  - 인스턴스: `GET /api/instances`(session 모드면 `parent`로 트리), `POST /api/instances {name, parent?, role?}`, `POST /api/instances/<코드> {name}`, `…/role {role}`, `…/parent {parent}`, `…/caps {caps}`(일반 모드), `…/password {password|null}`(루트는 `root`), `…/term {force: true}`.
+  - 역할(session 모드): `GET /api/roles`(source tag와 프리셋), 커밋 단위로 고른 태그 목록 + override `{add: {caps, scope}, remove: {caps, scope}}`로 `POST /api/roles/preview`와 `POST /api/roles`, `DELETE /api/roles/<id>`.
+  - 설정: `GET|POST /api/settings {sessionMode, instanceCaps, autoFlip}`.
 - **편집기 창** (`editor.js` `W.apps.editor`):
   - pane 트리: 잎은 pane이고, 분할 노드는 `{dir: 'h'|'v', a, b, ratio}`입니다. 경계를 끌면 0.12–0.88 범위로 조절됩니다.
   - pane 내용:

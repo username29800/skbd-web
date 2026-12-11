@@ -165,7 +165,7 @@
         launch('🌐', 'Web browser', 'web', () => W.apps.browser()),
         launch('💬', 'Workspace chat', 'chat', () => W.apps.chat()),
         launch('⚙', 'Workspace settings', 'settings', () => W.apps.settings()),
-      ]);
+      ].concat(INST ? [] : [launch('🛡', 'Instance & permission console', 'console', () => W.apps.console())])); // root only
       const boot = document.getElementById('boot');
       try {
         W.info = await W.api('GET', '/wspc/api/info');

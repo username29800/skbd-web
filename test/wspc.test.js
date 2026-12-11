@@ -68,7 +68,7 @@ async function main() {
     assert.strictEqual((await root('GET', '/api/info')).data.wspc, true);
     let r = await root('GET', '/wspc');
     assert.strictEqual(r.status, 200); assert.ok(r.data.includes('wspc'), 'desktop page');
-    for (const f of ['app', 'wm', 'explorer', 'editor', 'tools', 'syntax', 'apps']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
+    for (const f of ['app', 'wm', 'explorer', 'editor', 'tools', 'syntax', 'apps', 'desk', 'console']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
     assert.strictEqual((await root('GET', '/shared/diff.js')).status, 200);
     const info = (await root('GET', '/wspc/api/info')).data;
     assert.deepStrictEqual(info.types.map(t => t.type), ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment', 'cloudobj']);
