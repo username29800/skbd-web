@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="sboard — 작성은 자유롭게, 공유는 원하는 순간에. 입력과 출력 화면을 분리한 웹 기반 디지털 판서 도구.">
-<title>sboard — 작성은 자유롭게, 공유는 원하는 순간에</title><style>
+<meta name="description" content="sboard — 판서 보드(skbd-web)를 코어로, 협업 워크스페이스(wspc-web)를 더한 자체 서버형 판서·협업 도구.">
+<title>sboard — 판서 보드와 협업 워크스페이스</title><style>
 :root{--ink:#172033;--muted:#64748b;--line:#e5eaf1;--paper:#fff;--soft:#f5f8fc;--blue:#356ae6;--green:#0f9f79;--violet:#7657d5}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;color:var(--ink);background:var(--paper);line-height:1.7}
 a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1120px;margin:auto;padding:0 24px}
@@ -66,37 +66,28 @@ code{overflow-wrap:anywhere}
 }
 </style>
 <link rel="stylesheet" href="sboard-theme.css"><script src="sboard-theme.js"></script></head><body>
-<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#features">주요 기능</a><a href="#workflow">사용 흐름</a><a href="#scenarios">활용 사례</a><a href="#wspc">워크스페이스</a><a href="#screens">화면</a><a href="#themes">테마</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#stack">구성</a><a href="#wspc">워크스페이스</a><a href="#concept">판서</a><a href="#screens">화면</a><a href="#scenarios">활용 사례</a><a href="#themes">테마</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
 <main>
-<section class="hero"><div class="wrap"><div class="eyebrow">A revision-based web sketchboard</div>
-<h1>작성은 자유롭게,<br>공유는 원하는 순간에.</h1>
-<p class="lead">sboard는 태블릿과 노트북에서 손글씨와 도식을 작성하고, 완성한 결과를 프로젝터나 별도 모니터에 전달하는 웹 기반 디지털 판서 도구입니다. 작성 화면과 발표 화면을 분리해 공개 시점을 직접 제어할 수 있습니다.</p>
-<div class="actions"><a class="btn" href="user-manual.html">사용자 매뉴얼 보기</a><a class="btn secondary" href="use-cases.html">활용 사례 보기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">GitHub 저장소</a></div>
-<p class="small muted">핵심 개념: Draw → Commit → Flip</p>
+<section class="hero"><div class="wrap"><div class="eyebrow">Sketchboard core · Collaborative workspace</div>
+<h1>판서는 자유롭게,<br>협업은 한 공간에서.</h1>
+<p class="lead">sboard는 입력 패드에서 쓰고 원하는 순간에 출력 화면으로 넘기는 판서 보드 <strong>skbd-web</strong>을 코어로, 판서와 자료를 정리하고 함께 편집하고 이야기 나누는 협업 워크스페이스 <strong>wspc-web</strong>을 더한 자체 서버형 도구입니다.</p>
+<div class="actions"><a class="btn" href="#start">시작하기</a><a class="btn secondary" href="user-manual.html">사용자 매뉴얼</a><a class="btn secondary" href="use-cases.html">활용 사례</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">GitHub 저장소</a></div>
+<p class="small muted">판서: Draw → Commit → Flip · 정리·공유·협업: wspc-web</p>
 <figure class="shot hero-shot"><a href="img/feat-pad.webp" target="_blank" rel="noopener"><img src="img/feat-pad.webp" alt="sboard 입력 패드에 그린 포물선 운동 판서" width="1280" height="800" loading="eager" decoding="async"></a><figcaption>입력 패드: 손글씨, 그래프 도구, 도형, 텍스트로 만든 판서. 아래 드로어에서 commit과 FLIP을 누릅니다.</figcaption></figure></div></section>
-<section id="concept"><div class="wrap"><div class="eyebrow">Why sboard</div><h2>판서 화면과 발표 화면을 분리합니다.</h2><p class="muted">작업 중인 내용이 곧바로 청중에게 보이지 않도록, 작성·저장·공개 단계를 나누어 운영합니다.</p>
-<div class="grid two">
-<div class="card"><div class="icon">✍️</div><h3>입력 패드</h3><p>태블릿이나 노트북에서 글씨, 선, 도형, 텍스트 등을 작성하고 편집하는 작업 공간입니다. 색 테마 8종을 다크·라이트(또는 기기 설정 따르기)로 고릅니다.</p><figure class="shot"><a href="img/theme-pad-sboard-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-sboard-light.webp" data-shot="theme-pad-sboard" alt="메뉴를 연 입력 패드" width="640" height="400" loading="lazy" decoding="async"></a></figure></div>
-<div class="card"><div class="icon">▣</div><h3>출력 화면</h3><p>프로젝터나 대형 모니터에 연결해 청중에게 보여 주는 화면입니다. 저장된 내용을 원하는 시점에 갱신합니다.</p><figure class="shot"><a href="img/feat-display.webp" target="_blank" rel="noopener"><img src="img/feat-display.webp" alt="출력 화면" width="960" height="600" loading="lazy" decoding="async"></a></figure></div></div>
-<div class="callout"><strong>Commit과 Flip은 다릅니다.</strong><br>Commit은 변경 내용을 서버에 저장하는 작업이고, Flip은 저장된 내용을 출력 화면에 반영하는 작업입니다.</div></div></section>
-<section id="workflow"><div class="wrap"><div class="eyebrow">Simple workflow</div><h2>네 단계로 진행하는 판서</h2><div class="flow">
-<div class="step"><span class="num">01 / CONNECT</span><strong>입력 패드 접속</strong><span class="muted">운영자가 제공한 주소로 접속합니다.</span></div>
-<div class="step"><span class="num">02 / DRAW</span><strong>작성 및 편집</strong><span class="muted">펜, 도형, 선, 텍스트 등으로 내용을 만듭니다.</span></div>
-<div class="step"><span class="num">03 / COMMIT</span><strong>변경 내용 저장</strong><span class="muted">작업 결과를 서버에 저장합니다.</span></div>
-<div class="step"><span class="num">04 / FLIP</span><strong>출력 화면 갱신</strong><span class="muted">완성한 내용을 발표 화면에 보여 줍니다.</span></div></div></div></section>
-<section id="features"><div class="wrap"><div class="eyebrow">Features</div><h2>판서부터 협업까지</h2><div class="grid">
-<div class="card"><div class="icon">✏️</div><h3>자유 필기와 도형</h3><p>펜, 지우개, 직선, 원, 타원, 사각형, 삼각형 등으로 설명 자료를 작성합니다.</p></div>
-<div class="card"><div class="icon">◫</div><h3>세그먼트 편집</h3><p>판서 요소를 객체 단위로 이동, 크기 조정, 복제, 삭제하거나 순서를 조정합니다.</p></div>
-<div class="card"><div class="icon">↶</div><h3>Revision History</h3><p>변경 이력을 기반으로 이전 작업 상태를 확인하고 편집 흐름을 관리합니다.</p></div>
-<div class="card"><div class="icon">▤</div><h3>여러 캔버스</h3><p>주제나 팀별로 작업 공간을 나누어 결과를 정리할 수 있습니다.</p></div>
-<div class="card"><div class="icon">♙</div><h3>인스턴스와 권한</h3><p>사용자별 인스턴스와 Capability, Session Mode를 이용해 협업 역할을 구분합니다.</p></div>
-<div class="card"><div class="icon">✧</div><h3>MCP 연동</h3><p>MCP를 지원하는 AI 클라이언트와 연결해 캔버스 기반 작업을 확장할 수 있습니다. 워크스페이스의 문서 읽기·편집·커밋도 맡길 수 있습니다.</p></div></div></div></section>
-<section id="scenarios"><div class="wrap"><div class="eyebrow">Use cases</div><h2>이런 환경에 잘 맞습니다.</h2><div class="grid">
-<div class="card"><h3>교육과 강의</h3><p>풀이를 미리 작성하고 정리한 뒤 학생에게 공개합니다. 설명 흐름을 유지하면서 다음 내용을 준비할 수 있습니다.</p><span class="pill">강사</span><span class="pill">교사</span><span class="pill">튜터</span></div>
-<div class="card"><h3>스터디와 회의</h3><p>참여자는 각자 작업하고 진행자는 제출된 결과를 확인해 발표 화면에 전달합니다.</p><span class="pill">소규모 팀</span><span class="pill">스터디</span></div>
-<div class="card"><h3>워크숍</h3><p>조별 캔버스와 역할을 구성해 결과물을 분리하고, 진행자가 결과를 취합해 공유합니다.</p><span class="pill">조별 활동</span><span class="pill">세미나</span></div></div><p style="margin-top:22px"><a href="use-cases.html">구체적인 활용 예시와 확장 아이디어 더 보기 →</a></p></div></section>
+<section id="stack"><div class="wrap"><div class="eyebrow">Core + extension</div><h2>판서 코어 위에 협업 플랫폼을 더했습니다.</h2><p class="muted">skbd-web만으로도 판서와 발표가 됩니다. wspc-web을 함께 켜면 판서가 보관되고, 자료와 함께 정리되고, 팀이 같은 공간에서 이어서 작업합니다.</p>
+<div class="grid">
+<div class="card"><div class="icon">✍️</div><h3>skbd-web <span class="pill">코어</span></h3><p>입력 패드에서 펜으로 쓰고, 커밋으로 저장한 뒤 원하는 순간 플립으로 출력 화면에 보여 주는 판서 보드입니다. 도형, 선, 텍스트, 계산·그래프, 세그먼트 편집, 히스토리, 뷰포트, 내보내기를 갖췄습니다.</p></div>
+<div class="card"><div class="icon">🗂</div><h3>wspc-web <span class="pill">권장 확장</span></h3><p>판서 캔버스와 문서·PDF·이미지·대용량 파일을 폴더로 정리하고, 편집기·계산기·다이어그램·채널 채팅으로 함께 일하는 협업 플랫폼입니다. 판서도 같은 커밋·버전 체계의 엔트리가 됩니다.</p></div>
+<div class="card"><div class="icon">♙</div><h3>skbd-session <span class="pill">운영 계층</span></h3><p>진행자 → 조장 → 조원으로 인스턴스를 묶고, 권한과 범위를 담은 역할로 관리합니다. 역할 범위는 캔버스뿐 아니라 워크스페이스·폴더·엔트리에도 적용됩니다.</p></div></div>
+<div class="table-wrap"><table class="stack"><thead><tr><th>판서만 (skbd-web)</th><th>wspc-web과 함께</th></tr></thead><tbody>
+<tr><td data-label="판서만">캔버스 목록에서 id로 골라 불러옴</td><td data-label="wspc-web과 함께">판서를 폴더에 이름 붙여 정리하고, 검색·최근 목록으로 찾음</td></tr>
+<tr><td data-label="판서만">판서와 자료(문서, PDF, 그림)는 따로 관리</td><td data-label="wspc-web과 함께">같은 워크스페이스에 함께 두고, 캔버스 엔트리를 패드에서 열어 고친 뒤 새 버전으로 커밋</td></tr>
+<tr><td data-label="판서만">다른 사람과는 출력 화면으로만 공유</td><td data-label="wspc-web과 함께">채널 채팅으로 이야기하고, 판서·문서를 메시지에 넣어 미리 보기로 공유</td></tr>
+<tr><td data-label="판서만">인스턴스 권한은 패드 메뉴에서 하나씩</td><td data-label="wspc-web과 함께">관리 콘솔에서 인스턴스·역할을 한 화면으로, 폴더·엔트리마다 공개·화이트리스트·블랙리스트</td></tr>
+<tr><td data-label="판서만">LLM은 캔버스에 그림을 그림</td><td data-label="wspc-web과 함께">LLM이 문서를 읽고 고쳐 커밋하고, 채팅·권한까지 다룸</td></tr></tbody></table></div>
+<div class="callout" id="start"><strong>권장 구성: wspc-web과 함께 시작하세요.</strong><pre>npm run start:wspc</pre><p class="small">워크스페이스 <code>/wspc</code>, 입력 패드 <code>/</code>, 출력 화면 <code>/display</code>가 함께 열립니다. 판서만 필요하면 <code>npm start</code>로도 됩니다. node.js 없이 쓰려면 저장소의 빌더(<code>npm run build:exe</code>)로 단일 실행 파일을 만들 수 있고, 이 실행 파일은 wspc-web이 켜진 채로 시작합니다.</p></div></div></section>
 <section id="wspc"><div class="wrap"><div class="eyebrow">Workspace · wspc-web</div><h2>판서 너머, 함께 쓰는 작업 공간</h2>
-<p class="muted">wspc-web은 sboard 서버에 선택해서 켜는 워크스페이스입니다. 문서, 마크다운, HTML, PDF, 이미지, 판서 캔버스를 폴더로 정리하고, 웹 데스크탑에서 편집하며, session 모드의 인스턴스 계층과 역할로 접근 범위를 나눕니다.</p>
+<p class="muted">wspc-web은 sboard의 핵심 확장이자 협업 플랫폼입니다. 판서를 중심에 두고, 그 둘레의 일 — 자료 정리, 문서 편집, 계산과 시각화, 대화, 권한 관리 — 을 웹 데스크탑이나 대시보드 한곳에서 합니다.</p>
 <div class="grid">
 <div class="card"><div class="icon">🗂</div><h3>워크스페이스 · 폴더 · 엔트리</h3><p>텍스트, 마크다운, XML/HTML, 캔버스, PDF, 이미지, 링크, 참조, 코멘트 등 11가지 엔트리를 폴더 계층으로 관리합니다. 탐색기는 창을 나눠 여러 폴더를 함께 엽니다.</p></div>
 <div class="card"><div class="icon">⬆</div><h3>커밋 단위 버전</h3><p>패드와 같은 approval 절차로 커밋하고, 변경 사항은 .sbml diff로 남습니다. 히스토리와 되돌리기·다시 실행도 커밋 단위로 동작합니다.</p></div>
@@ -106,6 +97,11 @@ code{overflow-wrap:anywhere}
 <div class="card"><div class="icon">🖥</div><h3>웹 데스크탑</h3><p>KDE 3·Plasma 4·vtwm/ctwm·CDE/Motif·AfterStep·GNOME 2·GNOME 3을 모티브로 한 일곱 가지 테마(UI 크기·정보량·반투명·배경·스크립트 패널 위젯 꾸미기), 가상 데스크, 창 관리. 플랫 웹 대시보드 허브로도 씁니다. 휴대폰과 태블릿에서도 손가락으로 창을 옮깁니다.</p></div>
 <div class="card"><div class="icon">✎</div><h3>개발자용 편집기</h3><p>다중 커서와 양방향 입력, 커서별 덮어쓰기, 키워드 자동완성, 스니펫 오버레이, 다중 클립보드, 제자리 분기 diff, 마크업 템플릿 변환을 지원합니다. Solarized·Monokai·Dracula·Nord 등 IDE 풍 컬러스킴을 다크·라이트로 고릅니다.</p></div>
 <div class="card"><div class="icon">⌘</div><h3>정보처리 도구</h3><p>버튼 중심 공학용·그래핑 계산기(레지스터, 엔트리로 내보내기, 팝업 입출력 스크립트), 워드클라우드, 진행형 4차원 지식 그래프, 인코딩·진법·해시 변환을 함께 씁니다.</p></div></div>
+<h3 style="margin-top:36px">판서와 함께 쓰기</h3><div class="flow">
+<div class="step"><span class="num">01 / KEEP</span><strong>판서 보관</strong><span class="muted">패드 캔버스를 워크스페이스의 캔버스 엔트리로 저장합니다(📄+ entry → 캔버스 → 기존 패드 캔버스).</span></div>
+<div class="step"><span class="num">02 / EDIT</span><strong>이어서 고치기</strong><span class="muted">캔버스 엔트리를 ✎ 패드에서 편집하고, ⬆ 패드 상태를 커밋해 새 버전을 만듭니다.</span></div>
+<div class="step"><span class="num">03 / GATHER</span><strong>자료 함께 두기</strong><span class="muted">수업 노트, PDF, 그림을 같은 폴더에 올리고 참조로 서로 잇습니다.</span></div>
+<div class="step"><span class="num">04 / SHARE</span><strong>팀과 나누기</strong><span class="muted">채널 메시지에 판서를 넣으면 미리 보기로 보이고, 패드에서 열어 이어 씁니다.</span></div></div>
 <h3 id="screens" style="margin-top:40px">화면 둘러보기</h3><p class="muted">wspc-web을 플랫 대시보드 허브로 연 화면입니다(<code>/wspc?hub=dashboard</code>). 그림을 누르면 원래 크기로 봅니다.</p>
 <div class="gallery"><figure class="shot"><a href="img/feat-dashboard.webp" target="_blank" rel="noopener"><img src="img/feat-dashboard.webp" alt="대시보드 홈" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>플랫 대시보드 허브: 엔트리 검색, 최근 엔트리, 도구, 폴더</figcaption></figure>
 <figure class="shot"><a href="img/feat-explorer.webp" target="_blank" rel="noopener"><img src="img/feat-explorer.webp" alt="워크스페이스 탐색기" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>탐색기: 폴더와 엔트리, 권한·표기·히스토리 도구</figcaption></figure>
@@ -116,6 +112,28 @@ code{overflow-wrap:anywhere}
 <figure class="shot"><a href="img/feat-chat.webp" target="_blank" rel="noopener"><img src="img/feat-chat.webp" alt="채널 채팅" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>채널 채팅: 마크다운, 엔트리 참조 임베드, 입장·퇴장 기록</figcaption></figure>
 <figure class="shot"><a href="img/feat-console.webp" target="_blank" rel="noopener"><img src="img/feat-console.webp" alt="인스턴스·권한 관리 콘솔" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>루트 전용 관리 콘솔: 인스턴스, 역할, 설정</figcaption></figure></div>
 <div class="callout"><strong>켜는 방법</strong><pre>npm run start:wspc</pre><p class="small">서버를 시작할 때 선택합니다(실행 중에는 바꿀 수 없습니다). 주소는 <code>http://localhost:8080/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>입니다. 자세한 사용법은 <a href="user-manual.html#wspc">사용자 매뉴얼의 워크스페이스 장</a>을 보세요.</p></div></div></section>
+<section id="concept"><div class="wrap"><div class="eyebrow">Core · skbd-web</div><h2>판서 화면과 발표 화면을 분리합니다.</h2><p class="muted">작업 중인 내용이 곧바로 청중에게 보이지 않도록, 작성·저장·공개 단계를 나누어 운영합니다. 이 판서 흐름이 sboard의 코어입니다.</p>
+<div class="grid two">
+<div class="card"><div class="icon">✍️</div><h3>입력 패드</h3><p>태블릿이나 노트북에서 글씨, 선, 도형, 텍스트 등을 작성하고 편집하는 작업 공간입니다. 색 테마 8종을 다크·라이트(또는 기기 설정 따르기)로 고릅니다.</p><figure class="shot"><a href="img/theme-pad-sboard-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-sboard-light.webp" data-shot="theme-pad-sboard" alt="메뉴를 연 입력 패드" width="640" height="400" loading="lazy" decoding="async"></a></figure></div>
+<div class="card"><div class="icon">▣</div><h3>출력 화면</h3><p>프로젝터나 대형 모니터에 연결해 청중에게 보여 주는 화면입니다. 저장된 내용을 원하는 시점에 갱신합니다.</p><figure class="shot"><a href="img/feat-display.webp" target="_blank" rel="noopener"><img src="img/feat-display.webp" alt="출력 화면" width="960" height="600" loading="lazy" decoding="async"></a></figure></div></div>
+<div class="callout"><strong>Commit과 Flip은 다릅니다.</strong><br>Commit은 변경 내용을 서버에 저장하는 작업이고, Flip은 저장된 내용을 출력 화면에 반영하는 작업입니다. 자동 플립을 켜 두면 마지막 커밋 2초 뒤 출력 화면이 바뀝니다.</div></div></section>
+<section id="workflow"><div class="wrap"><div class="eyebrow">Simple workflow</div><h2>네 단계로 진행하는 판서</h2><div class="flow">
+<div class="step"><span class="num">01 / CONNECT</span><strong>입력 패드 접속</strong><span class="muted">운영자가 제공한 주소로 접속합니다. 워크스페이스의 🖊 패드 앱에서도 열립니다.</span></div>
+<div class="step"><span class="num">02 / DRAW</span><strong>작성 및 편집</strong><span class="muted">펜, 도형, 선, 텍스트 등으로 내용을 만듭니다.</span></div>
+<div class="step"><span class="num">03 / COMMIT</span><strong>변경 내용 저장</strong><span class="muted">작업 결과를 서버에 저장합니다. 많은 변경도 묶어서 압축해 빠르게 보냅니다.</span></div>
+<div class="step"><span class="num">04 / FLIP</span><strong>출력 화면 갱신</strong><span class="muted">완성한 내용을 발표 화면에 보여 줍니다.</span></div></div>
+<p style="margin-top:20px">발표가 끝나면 판서를 워크스페이스에 캔버스 엔트리로 남겨 두세요. 다음 시간에 열어 이어 쓰고, 버전으로 바뀐 점을 비교할 수 있습니다.</p></div></section>
+<section id="features"><div class="wrap"><div class="eyebrow">Core features</div><h2>판서 코어의 기능</h2><div class="grid">
+<div class="card"><div class="icon">✏️</div><h3>자유 필기와 도형</h3><p>펜, 지우개, 직선, 원, 타원, 사각형, 삼각형 등으로 설명 자료를 작성합니다.</p></div>
+<div class="card"><div class="icon">◫</div><h3>세그먼트 편집</h3><p>판서 요소를 객체 단위로 이동, 크기 조정, 복제, 삭제하거나 순서를 조정합니다.</p></div>
+<div class="card"><div class="icon">↶</div><h3>Revision History</h3><p>변경 이력을 기반으로 이전 작업 상태를 확인하고 편집 흐름을 관리합니다.</p></div>
+<div class="card"><div class="icon">▤</div><h3>여러 캔버스</h3><p>주제나 팀별로 작업 공간을 나누어 결과를 정리할 수 있습니다.</p></div>
+<div class="card"><div class="icon">♙</div><h3>인스턴스와 권한</h3><p>사용자별 인스턴스와 Capability, Session Mode를 이용해 협업 역할을 구분합니다.</p></div>
+<div class="card"><div class="icon">✧</div><h3>MCP 연동</h3><p>MCP를 지원하는 AI 클라이언트와 연결해 캔버스 기반 작업을 확장할 수 있습니다. 워크스페이스의 문서 읽기·편집·커밋도 맡길 수 있습니다.</p></div></div></div></section>
+<section id="scenarios"><div class="wrap"><div class="eyebrow">Use cases</div><h2>이런 환경에 잘 맞습니다.</h2><div class="grid">
+<div class="card"><h3>교육과 강의</h3><p>풀이를 단계별로 판서해 원하는 순간에 공개하고, 차시별 판서와 강의 자료를 과목 워크스페이스에 모아 다음 학기에 다시 씁니다.</p><span class="pill">강사</span><span class="pill">교사</span><span class="pill">튜터</span></div>
+<div class="card"><h3>스터디와 회의</h3><p>참여자는 각자 패드에서 작업하고 진행자가 결과를 발표 화면에 넘깁니다. 자료와 질문은 워크스페이스 채널에서 나누고, 회의 판서는 기록으로 남습니다.</p><span class="pill">소규모 팀</span><span class="pill">스터디</span></div>
+<div class="card"><h3>워크숍과 프로젝트 수업</h3><p>조마다 폴더와 채널을 역할 범위로 나누고, 조장이 조원을 관리합니다. 진행자는 관리 콘솔과 히스토리로 전체 진행을 봅니다.</p><span class="pill">조별 활동</span><span class="pill">세미나</span></div></div><p style="margin-top:22px"><a href="use-cases.html">구체적인 활용 예시와 확장 아이디어 더 보기 →</a></p></div></section>
 
 <section id="themes"><div class="wrap"><div class="eyebrow">Themes</div><h2>색 테마</h2>
 <p class="muted">패드와 출력 화면, 텍스트 편집기, 웹 데스크탑이 각자 색 테마를 가집니다. 이 페이지도 sboard 기본 테마의 색을 씁니다.</p>
@@ -155,17 +173,18 @@ code{overflow-wrap:anywhere}
 <figure class="shot"><a href="img/theme-desk-afterstep.webp" target="_blank" rel="noopener"><img src="img/theme-desk-afterstep.webp" alt="웹 데스크탑 AfterStep 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>AfterStep</strong> 풍</figcaption></figure>
 <figure class="shot"><a href="img/theme-desk-gnome2.webp" target="_blank" rel="noopener"><img src="img/theme-desk-gnome2.webp" alt="웹 데스크탑 GNOME 2 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>GNOME 2</strong> 풍</figcaption></figure>
 <figure class="shot"><a href="img/theme-desk-gnome3.webp" target="_blank" rel="noopener"><img src="img/theme-desk-gnome3.webp" alt="웹 데스크탑 GNOME 3 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>GNOME 3</strong> 풍</figcaption></figure></div></div></section>
-<section id="tech"><div class="wrap"><div class="eyebrow">Deployment & technology</div><h2>자체 서버 기반으로 운영</h2><p class="muted">프로젝트는 Node.js 서버, 브라우저 클라이언트, 출력 화면, 공용 코어 및 MCP 구성요소로 이루어집니다.</p>
+<section id="tech"><div class="wrap"><div class="eyebrow">Deployment & technology</div><h2>자체 서버 기반으로 운영</h2><p class="muted">외부 패키지 없는 Node.js 서버 하나가 판서 코어, 워크스페이스, MCP 연동을 함께 제공합니다.</p>
 <table><thead><tr><th>구성 요소</th><th>역할</th></tr></thead><tbody>
-<tr><td>Node.js 서버</td><td>클라이언트 제공, API, 데이터 및 권한 관리</td></tr>
-<tr><td>Client</td><td>입력 패드와 판서 편집 인터페이스</td></tr>
-<tr><td>Display</td><td>별도 모니터·프로젝터용 출력 화면</td></tr>
-<tr><td>Shared</td><td>히스토리, 렌더링, 래스터 처리 등 공용 로직</td></tr>
-<tr><td>MCP</td><td>호환 AI 클라이언트와의 연동 (워크스페이스 도구 포함)</td></tr>
-<tr><td>wspc-web (선택)</td><td>서버 시작 시 켜는 워크스페이스 서버 모듈과 웹 데스크탑</td></tr></tbody></table>
+<tr><td>Node.js 서버</td><td>클라이언트 제공, API, 데이터 및 권한 관리 (커밋 차례·압축 전송·지연 적용)</td></tr>
+<tr><td>skbd-web Client · Display</td><td>입력 패드(판서 코어)와 별도 모니터·프로젝터용 출력 화면</td></tr>
+<tr><td>wspc-web (권장 확장)</td><td>서버 시작 시 켜는 워크스페이스 모듈과 웹 데스크탑·대시보드</td></tr>
+<tr><td>skbd-session</td><td>인스턴스 계층, 역할(권한 + 범위), 마스킹</td></tr>
+<tr><td>Shared</td><td>히스토리, 렌더링, 래스터, diff 등 공용 로직</td></tr>
+<tr><td>MCP</td><td>호환 AI 클라이언트와의 연동 (판서·워크스페이스·채팅·관리 도구)</td></tr>
+<tr><td>단일 실행 파일 빌더</td><td><code>npm run build:exe</code>로 node.js 없이 실행되는 파일을 직접 만들어 배포 (빌드 결과물은 저장소에 없음)</td></tr></tbody></table>
 <div class="callout"><strong>시작하기</strong><pre>git clone https://github.com/username29800/skbd-web.git
 cd skbd-web
-npm start</pre><p class="small">기본 안내 주소는 <code>http://localhost:8080/</code> (입력 패드), <code>http://localhost:8080/display</code> (출력 화면)입니다. 실제 실행 환경과 저장소의 최신 README를 확인하세요.</p></div>
+npm run start:wspc</pre><p class="small">기본 주소는 <code>http://localhost:8080/wspc</code>(워크스페이스), <code>http://localhost:8080/</code>(입력 패드), <code>http://localhost:8080/display</code>(출력 화면)입니다. 판서만 쓰려면 <code>npm start</code>를 씁니다. 자세한 절차는 저장소의 최신 README를 확인하세요.</p></div>
 <div class="notice"><strong>운영상 유의사항</strong><br>저장소는 비상용 프로젝트로 소개되어 있습니다. 기본 서버는 HTTPS를 직접 제공하지 않으며, 인터넷에 그대로 공개하는 운영 방식은 권장되지 않습니다. 실제 수업·회의에 적용하기 전 백업, 접근 통제, 네트워크 보안을 점검하고 테스트 환경에서 충분히 검증하세요.</div>
 <p style="margin-top:26px"><a class="btn" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">소스 코드와 문서 확인</a> <a class="btn secondary" href="user-manual.html">사용자 매뉴얼</a></p></div></section>
-</main><footer><div class="wrap"><nav class="pagelinks" aria-label="sboard 소개 페이지"><a href="index.html" aria-current="page">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 및 아이디어</a></nav>sboard · Revision-based web sketchboard · <a href="https://github.com/username29800/skbd-web">GitHub</a><br><span class="small">이 페이지는 프로젝트 소개용으로 작성된 안내 자료이며, 저장소의 기능·운영 조건은 버전에 따라 달라질 수 있습니다.</span></div></footer></body></html>
+</main><footer><div class="wrap"><nav class="pagelinks" aria-label="sboard 소개 페이지"><a href="index.html" aria-current="page">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 및 아이디어</a></nav>sboard · Sketchboard core + collaborative workspace · <a href="https://github.com/username29800/skbd-web">GitHub</a><br><span class="small">이 페이지는 프로젝트 소개용으로 작성된 안내 자료이며, 저장소의 기능·운영 조건은 버전에 따라 달라질 수 있습니다.</span></div></footer></body></html>

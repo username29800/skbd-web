@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="sboard 처음 사용자를 위한 설치, 접속, 판서, 저장, 출력 및 협업 안내.">
+<meta name="description" content="sboard 사용자 매뉴얼 — 판서 코어(skbd-web)와 협업 워크스페이스(wspc-web) 사용법. sboard 처음 사용자를 위한 설치, 접속, 판서, 저장, 출력 및 협업 안내.">
 <title>sboard 사용자 매뉴얼</title><style>
 :root{--ink:#172033;--muted:#64748b;--line:#e5eaf1;--paper:#fff;--soft:#f5f8fc;--blue:#356ae6;--green:#0f9f79;--violet:#7657d5}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;color:var(--ink);background:var(--paper);line-height:1.7}
@@ -66,28 +66,30 @@ code{overflow-wrap:anywhere}
 }
 </style>
 <link rel="stylesheet" href="sboard-theme.css"><script src="sboard-theme.js"></script></head><body>
-<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">기본 조작</a><a href="#team">협업</a><a href="#wspc">워크스페이스</a><a href="index.html#themes">테마</a><a href="#trouble">문제 해결</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">판서</a><a href="#wspc">워크스페이스</a><a href="#team">협업</a><a href="index.html#themes">테마</a><a href="#trouble">문제 해결</a></nav></div></header>
 <main>
-<section class="hero"><div class="wrap"><div class="eyebrow">User guide</div><h1>sboard 사용자 매뉴얼</h1><p class="lead">처음 접속하는 사용자부터 서버를 준비하는 운영자까지, 입력 패드에서 판서를 작성하고 출력 화면에 공유하는 기본 절차를 안내합니다.</p><div class="actions"><a class="btn" href="#quickstart">바로 시작하기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">최신 README 확인</a></div></div></section>
-<section id="overview"><div class="wrap"><h2>먼저 알아둘 개념</h2><div class="grid two">
-<div class="card"><h3>입력 패드</h3><p>판서를 작성하고 수정하는 브라우저 화면입니다. 태블릿, 노트북, 데스크톱에서 접속할 수 있습니다.</p></div>
-<div class="card"><h3>출력 화면</h3><p>프로젝터나 별도 모니터에 표시하는 화면입니다. 일반적으로 운영자가 디스플레이용 주소를 열어 둡니다.</p></div></div>
+<section class="hero"><div class="wrap"><div class="eyebrow">User guide</div><h1>sboard 사용자 매뉴얼</h1><p class="lead">판서 코어(skbd-web)로 판서를 작성하고 출력 화면에 공유하는 기본 절차와, 협업 워크스페이스(wspc-web)에서 판서와 자료를 정리하고 팀과 함께 일하는 방법을 안내합니다.</p><div class="actions"><a class="btn" href="#quickstart">바로 시작하기</a><a class="btn secondary" href="#wspc">워크스페이스 안내</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">최신 README 확인</a></div></div></section>
+<section id="overview"><div class="wrap"><h2>먼저 알아둘 개념</h2><div class="grid">
+<div class="card"><h3>입력 패드</h3><p>판서를 작성하고 수정하는 브라우저 화면입니다(skbd-web, 코어). 태블릿, 노트북, 데스크톱에서 접속합니다.</p></div>
+<div class="card"><h3>출력 화면</h3><p>프로젝터나 별도 모니터에 표시하는 화면입니다. 운영자가 디스플레이용 주소를 열어 둡니다.</p></div>
+<div class="card"><h3>워크스페이스 <span class="pill">권장</span></h3><p>판서와 자료를 폴더로 정리하고 편집·대화·권한 관리를 하는 협업 공간입니다(wspc-web).</p></div></div>
 <table><thead><tr><th>용어</th><th>뜻</th></tr></thead><tbody>
 <tr><td>Canvas</td><td>판서 내용을 담는 작업 공간</td></tr><tr><td>Instance</td><td>사용자 또는 작업 환경을 구분하는 인스턴스</td></tr>
-<tr><td>Commit</td><td>입력 화면의 변경 내용을 서버에 저장하는 동작</td></tr><tr><td>Flip</td><td>저장된 내용을 출력 화면에 반영하는 동작</td></tr>
-<tr><td>Revision</td><td>저장된 변경 이력의 단위</td></tr><tr><td>Segment</td><td>캔버스에서 독립적으로 편집할 수 있는 그래픽 요소 묶음</td></tr></tbody></table>
+<tr><td>Commit</td><td>변경 내용을 서버에 저장하는 동작 (패드와 워크스페이스 공통)</td></tr><tr><td>Flip</td><td>저장된 내용을 출력 화면에 반영하는 동작</td></tr>
+<tr><td>Revision</td><td>저장된 변경 이력의 단위</td></tr><tr><td>Segment</td><td>캔버스에서 독립적으로 편집할 수 있는 그래픽 요소 묶음</td></tr>
+<tr><td>Workspace · Entry</td><td>워크스페이스 → 폴더 → 엔트리(판서 캔버스, 문서, PDF, 이미지, 링크 등)</td></tr><tr><td>Member</td><td>워크스페이스의 인스턴스 인덱스에 든 인스턴스</td></tr></tbody></table>
 <div class="callout"><strong>가장 중요한 차이:</strong> Commit은 저장, Flip은 공개입니다. Commit했다고 해서 반드시 출력 화면이 즉시 바뀌는 것은 아닙니다.</div></div></section>
 <section id="quickstart"><div class="wrap"><div class="eyebrow">Quick start</div><h2>3분 빠른 시작</h2><div class="flow">
-<div class="step"><span class="num">STEP 1</span><strong>접속 주소 받기</strong><span class="muted">운영자에게 입력 패드 주소와 필요한 인증 정보를 받습니다.</span></div>
-<div class="step"><span class="num">STEP 2</span><strong>캔버스 열기</strong><span class="muted">브라우저에서 주소를 열고 작업할 캔버스를 선택합니다.</span></div>
+<div class="step"><span class="num">STEP 1</span><strong>접속 주소 받기</strong><span class="muted">운영자에게 입력 패드·워크스페이스 주소와 필요한 인증 정보를 받습니다.</span></div>
+<div class="step"><span class="num">STEP 2</span><strong>캔버스 열기</strong><span class="muted">패드 주소를 열거나, 워크스페이스에서 캔버스 엔트리를 ✎ 패드에서 편집으로 엽니다.</span></div>
 <div class="step"><span class="num">STEP 3</span><strong>판서하기</strong><span class="muted">펜·터치·마우스로 글씨와 도형을 작성합니다.</span></div>
-<div class="step"><span class="num">STEP 4</span><strong>저장하고 공유</strong><span class="muted">Commit으로 저장한 뒤 권한이 있다면 Flip으로 공개합니다.</span></div></div>
-<h3 style="margin-top:32px">사용자 접속과 운영자 접속</h3><p>일반 사용자는 운영자가 안내한 URL을 사용하세요. 서버를 직접 실행하는 운영자는 프로젝트 루트에서 다음 절차를 따릅니다.</p>
+<div class="step"><span class="num">STEP 4</span><strong>저장하고 공유</strong><span class="muted">Commit으로 저장한 뒤 권한이 있다면 Flip으로 공개하고, 워크스페이스에 보관합니다.</span></div></div>
+<h3 style="margin-top:32px">사용자 접속과 운영자 접속</h3><p>일반 사용자는 운영자가 안내한 URL을 사용하세요. 서버를 직접 실행하는 운영자는 프로젝트 루트에서 워크스페이스와 함께 시작하는 것을 권장합니다.</p>
 <pre>git clone https://github.com/username29800/skbd-web.git
 cd skbd-web
-npm start</pre>
-<table><thead><tr><th>기본 경로 예시</th><th>용도</th></tr></thead><tbody><tr><td><code>http://localhost:8080/</code></td><td>입력 패드</td></tr><tr><td><code>http://localhost:8080/display</code></td><td>출력 화면</td></tr></tbody></table>
-<p class="small muted">다른 기기에서 접속할 때는 localhost가 아니라 서버 컴퓨터의 네트워크 주소를 사용해야 합니다. 포트와 경로는 실제 배포 설정에 따라 달라질 수 있습니다.</p></div></section>
+npm run start:wspc</pre>
+<table><thead><tr><th>기본 경로 예시</th><th>용도</th></tr></thead><tbody><tr><td><code>http://localhost:8080/wspc</code></td><td>워크스페이스 (wspc-web)</td></tr><tr><td><code>http://localhost:8080/</code></td><td>입력 패드</td></tr><tr><td><code>http://localhost:8080/display</code></td><td>출력 화면</td></tr></tbody></table>
+<p class="small muted">판서만 쓸 때는 <code>npm start</code>로 시작합니다(워크스페이스 꺼짐). 다른 기기에서 접속할 때는 localhost가 아니라 서버 컴퓨터의 네트워크 주소를 사용해야 합니다. node.js 없이 쓰려면 <code>npm run build:exe</code>로 단일 실행 파일을 만들 수 있습니다.</p></div></section>
 <section id="basics"><div class="wrap"><div class="eyebrow">Everyday operations</div><h2>기본 판서 작업</h2>
 <figure class="shot"><a href="img/feat-pad.webp" target="_blank" rel="noopener"><img src="img/feat-pad.webp" alt="입력 패드 화면" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>입력 패드: 위 왼쪽 ☰ menu로 메뉴를 펼치고, 아래 드로어에서 commit · clear · FLIP을 누릅니다.</figcaption></figure>
 <h3>1. 펜으로 작성하기</h3><p>Draw 또는 펜 도구를 선택한 뒤 캔버스에 획을 입력합니다. 터치 기기에서는 손가락이나 스타일러스, 데스크톱에서는 마우스 또는 펜 입력 장치를 사용할 수 있습니다. 펜 색상과 굵기 등 도구 옵션은 화면의 도구 메뉴에서 확인합니다.</p>
@@ -104,26 +106,21 @@ npm start</pre>
 <figure class="shot"><a href="img/theme-pad-nord-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-nord-light.webp" data-shot="theme-pad-nord" alt="sboard 패드 nord 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>nord</strong><span class="swatches" aria-hidden="true"><i style="background:#2e3440"></i><i style="background:#5e81ac"></i><i style="background:#e5e9f0"></i><i style="background:#2e3440"></i></span></figcaption></figure></div>
 <p class="small muted">테마 8종 전체는 <a href="index.html#themes">제품 소개의 색 테마</a>에서 볼 수 있습니다. 그림은 이 페이지의 색 모드를 따릅니다.</p>
 <div class="callout"><strong>발표 팁</strong><br>자동 Flip이 설정되어 있지 않다면 Commit만으로 청중 화면이 바뀌지 않습니다. 발표 전에 운영자와 공개 권한 및 자동 전환 설정을 확인하세요.</div></div></section>
-<section id="files"><div class="wrap"><h2>파일 가져오기와 내보내기</h2><p>Exchange 기능을 통해 프로젝트에서 지원하는 파일 형식으로 작업을 가져오거나 내보낼 수 있습니다.</p>
-<table><thead><tr><th>형식</th><th>안내</th></tr></thead><tbody>
-<tr><td><code>.skbd</code>, <code>.sbml</code></td><td>sboard 자체 데이터 형식. 가져오기 및 내보내기 지원</td></tr>
-<tr><td><code>.png</code>, <code>.jpg</code>, <code>.webp</code></td><td>이미지 내보내기. 가져오기는 첨부 자료 방식으로 처리될 수 있음</td></tr>
-<tr><td><code>.pdf</code></td><td>PDF 내보내기</td></tr></tbody></table>
-<p class="muted small">지원 범위와 가져오기 방식은 설치된 버전의 Exchange 메뉴 및 최신 문서를 기준으로 확인하세요. 중요한 작업은 원본 프로젝트 형식으로도 별도 보관하는 것을 권장합니다.</p></div></section>
-<section id="team"><div class="wrap"><h2>여러 명이 함께 사용할 때</h2><div class="grid two">
-<div class="card"><h3>인스턴스</h3><p>참여자별 작업 환경을 구분하는 데 사용합니다. 운영자가 사용자별 주소 또는 접속 방법을 안내할 수 있습니다.</p></div>
-<div class="card"><h3>Capability</h3><p>읽기, 쓰기, 캔버스 관리, 세그먼트 관리, 파괴적 작업 등 권한을 구분합니다. 사용자는 자신에게 부여된 권한 범위에서만 작업할 수 있습니다.</p></div>
-<div class="card"><h3>Session Mode</h3><p>역할과 캔버스 접근 범위를 조합해 진행자, 조장, 참여자 등 계층형 운영 구조를 구성할 수 있습니다.</p></div>
-<div class="card"><h3>동시 편집 주의</h3><p>동기화는 Commit 중심입니다. 다른 사용자의 변경이 먼저 저장되면 내 Commit이 거부될 수 있으므로 최신 상태를 동기화한 뒤 다시 작업해야 합니다.</p></div></div>
-<h3 style="margin-top:28px">추천 운영 절차</h3><ol><li>진행자가 캔버스와 참여자 인스턴스를 준비합니다.</li><li>참여자에게 각자의 접속 주소와 권한을 전달합니다.</li><li>참여자는 작업 후 Commit합니다.</li><li>진행자는 결과를 확인하고 출력할 내용을 Flip합니다.</li><li>세션 종료 후 필요한 결과물을 파일로 내보내고 백업합니다.</li></ol></div></section>
-<section id="wspc"><div class="wrap"><div class="eyebrow">Workspace</div><h2>워크스페이스 (wspc-web)</h2>
-<p>wspc-web은 판서와 문서를 폴더로 정리하고 함께 편집하는 워크스페이스입니다. 서버를 시작할 때 켜야 쓸 수 있습니다.</p>
+<section id="wspc"><div class="wrap"><div class="eyebrow">Workspace · 권장</div><h2>워크스페이스 (wspc-web)</h2>
+<p>wspc-web은 sboard의 핵심 확장이자 협업 플랫폼입니다. 판서 캔버스와 문서·PDF·이미지·대용량 파일을 폴더로 정리하고, 편집기·도구·채널 채팅으로 함께 일합니다. 판서도 워크스페이스의 엔트리로 남아 패드와 같은 커밋·버전 체계로 관리됩니다. <strong>sboard를 쓸 때는 wspc-web을 함께 켜는 것을 권장합니다.</strong></p>
 <h3>시작하기</h3>
 <div class="flow">
-<div class="step"><span class="num">STEP 1</span><strong>서버를 워크스페이스와 함께 시작</strong><span class="muted"><code>npm run start:wspc</code> (또는 <code>node server.js --wspc</code>). 켜고 끄려면 서버를 다시 시작합니다.</span></div>
+<div class="step"><span class="num">STEP 1</span><strong>서버를 워크스페이스와 함께 시작</strong><span class="muted"><code>npm run start:wspc</code> (또는 <code>node server.js --wspc</code>). 단일 실행 파일은 처음부터 켜져 있습니다. 켜고 끄려면 서버를 다시 시작합니다.</span></div>
 <div class="step"><span class="num">STEP 2</span><strong>데스크탑 열기</strong><span class="muted">루트는 <code>/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>. 처음 들어오면 워크스페이스가 하나 만들어집니다.</span></div>
 <div class="step"><span class="num">STEP 3</span><strong>엔트리 만들기</strong><span class="muted">탐색기의 📄+ entry 또는 ⤒ upload. 파일을 올리면 맞는 종류의 엔트리가 됩니다.</span></div>
 <div class="step"><span class="num">STEP 4</span><strong>편집하고 커밋</strong><span class="muted">열어서 고친 뒤 ⬆ Commit(Ctrl+S). 커밋해야 저장되고 다른 사람에게 보입니다.</span></div></div>
+<h3 style="margin-top:28px">판서와 함께 쓰기</h3>
+<table class="stack"><thead><tr><th>하고 싶은 일</th><th>방법</th></tr></thead><tbody>
+<tr><td data-label="하고 싶은 일">패드 캔버스를 워크스페이스에 보관</td><td data-label="방법">📄+ entry → 캔버스 → "기존 패드 캔버스에서"에 캔버스 id(패드 왼쪽 위에 보임)</td></tr>
+<tr><td data-label="하고 싶은 일">보관한 판서를 이어서 고치기</td><td data-label="방법">캔버스 엔트리 → <strong>✎ 패드에서 편집</strong> → 패드에서 쓰고 커밋 → <strong>⬆ 패드 상태를 커밋</strong> (새 버전)</td></tr>
+<tr><td data-label="하고 싶은 일">워크스페이스 안에서 패드 쓰기</td><td data-label="방법">🖊 sboard 패드 앱(창 또는 pane), 캔버스 엔트리의 "열기 방식 → sboard 패드"</td></tr>
+<tr><td data-label="하고 싶은 일">판서를 팀에 보여 주며 이야기</td><td data-label="방법">채널 메시지에 🗂로 캔버스 엔트리를 넣으면 미리 보기가 그려지고, "🖊 패드에서 열기"로 가져와 엽니다</td></tr></tbody></table>
+<p class="small muted">출력 화면으로 넘기는 것(Flip)은 여전히 패드에서 합니다. 워크스페이스는 판서를 보관하고 고치고 나누는 곳입니다.</p>
 <figure class="shot"><a href="img/feat-dashboard.webp" target="_blank" rel="noopener"><img src="img/feat-dashboard.webp" alt="wspc-web 대시보드 홈" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>플랫 대시보드 허브(<code>/wspc?hub=dashboard</code>)의 홈</figcaption></figure>
 <h3 style="margin-top:28px">허브와 테마</h3>
 <ul><li>허브는 웹 데스크탑 또는 <strong>플랫 대시보드</strong>입니다. 바탕 우클릭(또는 시작 메뉴)의 "대시보드 허브로 전환"과 대시보드의 "🖥 데스크톱"으로 오갑니다. 대시보드 홈에서 엔트리를 검색하고 최근 엔트리·도구·폴더를 바로 엽니다.</li>
@@ -190,7 +187,19 @@ npm start</pre>
 <tr><td><code>canvas:&lt;워크스페이스 id&gt;</code></td><td>워크스페이스 전체</td></tr></tbody></table>
 <p class="small muted">엔트리·폴더를 만들거나 옮기려면 대상 폴더가 범위 안이어야 합니다. 범위 밖 폴더는 🔒 표시로 경로만 보입니다.</p>
 <div class="callout"><strong>AI와 함께</strong><br>MCP로 연결한 AI도 워크스페이스를 다룰 수 있습니다. 문서를 읽고 고쳐서 커밋하고, 히스토리를 보고, 캔버스 엔트리에 그림을 그리도록 맡길 수 있습니다.</div></div></section>
-
+<section id="team"><div class="wrap"><div class="eyebrow">Collaboration</div><h2>여러 명이 함께 사용할 때</h2><div class="grid two">
+<div class="card"><h3>인스턴스</h3><p>참여자별 작업 환경을 구분합니다. 팀원은 <code>/inst</code>로 자기 인스턴스를 만들고, 그 주소(<code>/&lt;코드&gt;</code>)와 워크스페이스 주소(<code>/&lt;코드&gt;/wspc</code>)를 즐겨찾기합니다.</p></div>
+<div class="card"><h3>워크스페이스 멤버</h3><p>워크스페이스에는 인스턴스 인덱스(멤버)에 있는 인스턴스만 들어옵니다. 진행자나 워크스페이스 소유자가 👥 members에서 팀원을 추가합니다.</p></div>
+<div class="card"><h3>Capability · Session Mode</h3><p>읽기, 쓰기, 세그먼트, 캔버스, 파괴적 작업 권한을 구분합니다. session 모드에서는 권한과 범위(캔버스·워크스페이스·폴더·엔트리)를 담은 역할로 진행자·조장·참여자 계층을 만듭니다.</p></div>
+<div class="card"><h3>채널 채팅 · 권한 모드</h3><p>채널에서 질문과 자료를 나누고, 폴더·엔트리마다 공개·화이트리스트·블랙리스트로 볼 수 있는 사람을 정합니다. 루트는 🛡 관리 콘솔에서 인스턴스와 역할을 한 화면으로 관리합니다.</p></div></div>
+<div class="callout"><strong>동시 편집 주의</strong><br>동기화는 Commit 중심입니다. 다른 사용자의 변경이 먼저 저장되면 내 Commit이 거부되므로, 패드는 FLIP으로, 워크스페이스는 ⟳ Reload로 최신 상태를 받은 뒤 다시 커밋합니다.</div>
+<h3 style="margin-top:28px">추천 운영 절차</h3><ol><li>진행자가 <code>npm run start:wspc</code>로 서버를 열고 루트 비밀번호를 겁니다.</li><li>참여자 인스턴스를 만들고 워크스페이스 멤버로 넣습니다. 조별 활동이면 조 폴더를 범위로 가진 역할을 나눠 줍니다.</li><li>참여자는 패드에서 판서하고 Commit하며, 자료와 질문은 워크스페이스 채널에서 나눕니다.</li><li>진행자는 결과를 확인하고 출력할 내용을 Flip합니다.</li><li>세션이 끝나면 판서를 캔버스 엔트리로 보관하고, 필요하면 파일로 내보내 백업합니다.</li></ol></div></section>
+<section id="files"><div class="wrap"><h2>파일 가져오기와 내보내기</h2><p>Exchange 기능을 통해 프로젝트에서 지원하는 파일 형식으로 작업을 가져오거나 내보낼 수 있습니다.</p>
+<table><thead><tr><th>형식</th><th>안내</th></tr></thead><tbody>
+<tr><td><code>.skbd</code>, <code>.sbml</code></td><td>sboard 자체 데이터 형식. 가져오기 및 내보내기 지원</td></tr>
+<tr><td><code>.png</code>, <code>.jpg</code>, <code>.webp</code></td><td>이미지 내보내기. 가져오기는 첨부 자료 방식으로 처리될 수 있음</td></tr>
+<tr><td><code>.pdf</code></td><td>PDF 내보내기</td></tr></tbody></table>
+<p class="muted small">지원 범위와 가져오기 방식은 설치된 버전의 Exchange 메뉴 및 최신 문서를 기준으로 확인하세요. 중요한 작업은 원본 프로젝트 형식으로도 별도 보관하는 것을 권장합니다.</p></div></section>
 <section id="trouble"><div class="wrap"><div class="eyebrow">Troubleshooting</div><h2>문제 해결</h2>
 <h3>서버에 접속할 수 없습니다.</h3><ul><li>서버 프로세스가 실행 중인지 확인합니다.</li><li>서버 주소와 포트가 정확한지 확인합니다.</li><li>다른 기기에서는 서버 컴퓨터의 IP 주소를 사용했는지 확인합니다.</li><li>방화벽이나 네트워크 정책이 해당 포트를 차단하지 않는지 확인합니다.</li></ul>
 <h3>Commit이 실패하거나 최신 내용이 반영되지 않습니다.</h3><ul><li>다른 사용자가 먼저 Commit했는지 확인합니다.</li><li>최신 캔버스 상태를 동기화하거나 다시 불러옵니다.</li><li>충돌 상태를 확인한 뒤 필요한 변경을 다시 적용하고 Commit합니다.</li></ul>

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="sboard를 교육, 회의, 워크숍, AI 판서 등에 활용하는 구체적인 예시와 확장 아이디어.">
+<meta name="description" content="sboard 판서 코어와 wspc-web 협업 워크스페이스를 교육, 회의, 워크숍, AI 보조 등에 활용하는 구체적인 예시와 확장 아이디어.">
 <title>sboard 활용 사례 및 아이디어</title><style>
 :root{--ink:#172033;--muted:#64748b;--line:#e5eaf1;--paper:#fff;--soft:#f5f8fc;--blue:#356ae6;--green:#0f9f79;--violet:#7657d5;--amber:#a66b12}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;color:var(--ink);background:var(--paper);line-height:1.7}
@@ -68,60 +68,60 @@ code{overflow-wrap:anywhere}
 }
 </style>
 <link rel="stylesheet" href="sboard-theme.css"><script src="sboard-theme.js"></script></head><body>
-<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="#examples">활용 예시</a><a href="#wspc">워크스페이스</a><a href="#ideas">확장 아이디어</a><a href="#patterns">운영 패턴</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="#examples">활용 예시</a><a href="#wspc">워크스페이스 사례</a><a href="#ideas">확장 아이디어</a><a href="#patterns">운영 패턴</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">Use cases & inspiration</div>
-<h1>판서를 더 잘 준비하고,<br>더 명확하게 공유하는 방법.</h1>
-<p class="lead">sboard의 핵심인 입력·저장·출력 분리, Revision History, 여러 캔버스, 인스턴스 및 권한 구조를 바탕으로 실제 활용 예시와 확장 아이디어를 정리했습니다.</p>
+<h1>판서는 또렷하게 공유하고,<br>작업은 워크스페이스에서 함께.</h1>
+<p class="lead">판서 코어(skbd-web)의 입력·저장·출력 분리와, 협업 워크스페이스(wspc-web)의 폴더·버전·채팅·권한을 함께 쓰는 실제 활용 예시와 확장 아이디어를 정리했습니다. 대부분의 사례는 wspc-web을 켠 구성(<code>npm run start:wspc</code>)을 권장합니다.</p>
 <div class="actions"><a class="btn" href="#examples">사례 살펴보기</a><a class="btn secondary" href="user-manual.html">사용자 매뉴얼</a></div>
 <p class="small muted">사례는 제품에 문서화된 기능을 활용하는 운영 예시이며, 일부 확장 아이디어는 별도 개발이나 추가 검증이 필요할 수 있습니다.</p></div></section>
 
-<section><div class="wrap"><div class="eyebrow">Start with the core</div><h2>활용의 출발점은 세 가지 동작입니다.</h2>
+<section><div class="wrap"><div class="eyebrow">Start with the core</div><h2>활용의 출발점: 판서 코어와 워크스페이스</h2>
 <div class="flow">
 <div class="step"><span class="num">01 · CREATE</span><strong>작성</strong><span class="muted">입력 패드에서 손글씨, 도형, 선, 텍스트를 만듭니다.</span></div>
 <div class="step"><span class="num">02 · COMMIT</span><strong>저장</strong><span class="muted">변경 내용을 서버에 저장하고 작업 상태를 남깁니다.</span></div>
 <div class="step"><span class="num">03 · REVIEW</span><strong>검토</strong><span class="muted">저장된 내용을 확인하고 필요한 경우 수정합니다.</span></div>
 <div class="step"><span class="num">04 · FLIP</span><strong>공개</strong><span class="muted">출력 화면에 보여 줄 내용을 전환합니다.</span></div></div>
-<div class="callout"><strong>활용 설계 팁</strong><br>작업자가 자유롭게 초안을 만드는 공간과 청중이 보는 화면을 분리하면, 발표 중 정리되지 않은 메모나 다음 단계의 풀이가 노출되는 상황을 줄일 수 있습니다.</div></div></section>
+<div class="callout"><strong>활용 설계 팁</strong><br>작업자가 자유롭게 초안을 만드는 공간과 청중이 보는 화면을 분리하면, 발표 중 정리되지 않은 메모나 다음 단계의 풀이가 노출되는 상황을 줄일 수 있습니다. 공개한 판서는 워크스페이스에 캔버스 엔트리로 보관해 두면 다음 시간에 이어 쓰고, 자료·대화와 함께 팀이 다시 찾을 수 있습니다.</div></div></section>
 
 <section id="examples"><div class="wrap"><div class="eyebrow">Practical examples</div><h2>바로 적용해 볼 수 있는 활용 사례</h2><p class="muted">각 사례는 현재 문서화된 기본 기능으로 구성할 수 있는 운영 시나리오입니다. 규모와 동시 접속 조건은 실제 환경에서 먼저 시험해 보세요.</p>
 
 <div class="scenario"><div class="scenario-head"><div><span class="tag green">추천 활용</span><h3>1. 수학·과학 강의에서 풀이를 단계적으로 공개하기</h3><div class="meta">대상: 교사, 강사, 튜터 · 구성: 입력 태블릿 1대 + 프로젝터 1대</div></div></div>
 <p><strong>상황</strong> 강사가 문제 풀이를 진행하는 동안 다음 단계의 계산이나 보충 설명을 미리 준비하고 싶습니다.</p>
-<h4>진행 방법</h4><ol><li>프로젝터에는 출력 화면을 열어 둡니다.</li><li>강사는 입력 패드에서 문제, 식, 그래프를 작성합니다.</li><li>한 단계가 완성될 때마다 Commit합니다.</li><li>설명할 준비가 되면 Flip하여 해당 내용을 공개합니다.</li><li>다음 풀이를 준비하는 동안 출력 화면에는 직전 설명을 유지합니다.</li></ol>
+<h4>진행 방법</h4><ol><li>프로젝터에는 출력 화면을 열어 둡니다.</li><li>강사는 입력 패드에서 문제, 식, 그래프를 작성합니다.</li><li>한 단계가 완성될 때마다 Commit합니다.</li><li>설명할 준비가 되면 Flip하여 해당 내용을 공개합니다.</li><li>다음 풀이를 준비하는 동안 출력 화면에는 직전 설명을 유지합니다.</li><li>수업이 끝나면 판서를 과목 워크스페이스의 차시 폴더에 캔버스 엔트리로 보관합니다.</li></ol>
 <h4>얻을 수 있는 효과</h4><ul><li>판서 준비 시간과 설명 시간을 분리할 수 있습니다.</li><li>완성되지 않은 풀이가 화면에 노출되는 일을 줄일 수 있습니다.</li><li>Revision을 활용해 앞선 작업 상태를 확인할 수 있습니다.</li></ul>
-<span class="tag">Commit / Flip</span><span class="tag">Revision History</span><span class="tag">Viewport</span></div>
+<span class="tag">Commit / Flip</span><span class="tag">Revision History</span><span class="tag">Viewport</span><span class="tag">wspc-web</span></div>
 
 <div class="scenario"><div class="scenario-head"><div><span class="tag green">추천 활용</span><h3>2. 회의에서 정리된 결론만 화면에 공유하기</h3><div class="meta">대상: 소규모 팀 · 구성: 진행자 1명 + 참여자별 작업 인스턴스</div></div></div>
 <p><strong>상황</strong> 회의 중에는 아이디어가 빠르게 쌓이지만, 대형 화면에는 정리된 핵심 내용만 보여 주고 싶습니다.</p>
-<h4>진행 방법</h4><ol><li>진행자는 회의용 캔버스를 준비합니다.</li><li>참여자는 각자 할당된 인스턴스에서 메모나 도식을 작성합니다.</li><li>각 참여자가 작업을 Commit합니다.</li><li>진행자는 제출된 결과를 검토하고 필요한 내용을 정리합니다.</li><li>정리된 결과를 Flip하여 전체 참석자와 공유합니다.</li></ol>
-<h4>얻을 수 있는 효과</h4><ul><li>초안 메모와 공식 발표 내용을 구분할 수 있습니다.</li><li>아이디어를 정리한 후 공유하는 회의 흐름을 만들 수 있습니다.</li><li>작업 권한을 구분해 발표 화면의 변경을 통제할 수 있습니다.</li></ul>
-<span class="tag">Instances</span><span class="tag">Capabilities</span><span class="tag">Commit / Flip</span></div>
+<h4>진행 방법</h4><ol><li>진행자는 회의용 캔버스를 준비합니다.</li><li>참여자는 각자 할당된 인스턴스에서 메모나 도식을 작성합니다.</li><li>각 참여자가 작업을 Commit합니다.</li><li>진행자는 제출된 결과를 검토하고 필요한 내용을 정리합니다.</li><li>정리된 결과를 Flip하여 전체 참석자와 공유합니다.</li><li>회의 판서를 워크스페이스에 보관하고, 후속 질문과 자료는 회의 채널에서 이어 갑니다.</li></ol>
+<h4>얻을 수 있는 효과</h4><ul><li>초안 메모와 공식 발표 내용을 구분할 수 있습니다.</li><li>아이디어를 정리한 후 공유하는 회의 흐름을 만들 수 있습니다.</li><li>작업 권한을 구분해 발표 화면의 변경을 통제할 수 있습니다.</li><li>결론 판서와 채팅 기록이 한 워크스페이스에 남습니다.</li></ul>
+<span class="tag">Instances</span><span class="tag">Capabilities</span><span class="tag">Commit / Flip</span><span class="tag">Channel Chat</span></div>
 
 <div class="scenario"><div class="scenario-head"><div><span class="tag green">추천 활용</span><h3>3. 조별 워크숍 결과를 캔버스별로 취합하기</h3><div class="meta">대상: 워크숍 운영자 · 구성: 진행자 + 조장 + 참여자</div></div></div>
 <p><strong>상황</strong> 여러 조가 동시에 토론하고, 마지막에 각 조의 결과를 발표해야 합니다.</p>
-<h4>진행 방법</h4><ol><li>조별로 구분된 캔버스를 준비합니다.</li><li>Session Mode를 활용할 경우 진행자·조장·참여자 역할과 접근 범위를 구성합니다.</li><li>각 조는 해당 작업 공간에서 결과를 작성하고 Commit합니다.</li><li>조장은 팀 결과를 검토하고 진행자에게 공유합니다.</li><li>진행자는 조별 결과를 순서대로 출력 화면에 보여 줍니다.</li></ol>
+<h4>진행 방법</h4><ol><li>조별로 구분된 캔버스와 워크스페이스의 조 폴더·조 채널을 준비합니다.</li><li>Session Mode로 진행자·조장·참여자 역할과 접근 범위(캔버스, 조 폴더)를 구성합니다. 루트는 🛡 관리 콘솔에서 한 번에 관리합니다.</li><li>각 조는 해당 작업 공간에서 결과를 작성하고 Commit합니다.</li><li>조장은 팀 결과를 검토하고 진행자에게 공유합니다.</li><li>진행자는 조별 결과를 순서대로 출력 화면에 보여 줍니다.</li></ol>
 <h4>얻을 수 있는 효과</h4><ul><li>조별 산출물이 한 작업 공간에 뒤섞이지 않습니다.</li><li>진행자 중심으로 발표 순서를 관리할 수 있습니다.</li><li>역할별 권한을 통해 작업 범위를 나눌 수 있습니다.</li></ul>
-<span class="tag">Multiple Canvases</span><span class="tag">Session Mode</span><span class="tag">Capabilities</span></div>
+<span class="tag">Multiple Canvases</span><span class="tag">Session Mode</span><span class="tag">Folder Scope</span><span class="tag">Admin Console</span></div>
 
 <div class="scenario"><div class="scenario-head"><div><span class="tag green">추천 활용</span><h3>4. 세미나에서 도식과 설명을 함께 진행하기</h3><div class="meta">대상: 발표자, 기술 강연자 · 구성: 노트북 또는 태블릿 + 대형 디스플레이</div></div></div>
 <p><strong>상황</strong> 시스템 구조, 알고리즘 흐름, 개념 간 관계를 설명하면서 다이어그램을 즉석에서 수정해야 합니다.</p>
-<h4>진행 방법</h4><ol><li>도형과 연결선을 이용해 기본 구조를 작성합니다.</li><li>세그먼트 단위로 관련 요소를 이동하거나 크기를 조정합니다.</li><li>Viewport로 설명할 영역을 확대합니다.</li><li>설명 단위가 완성될 때 Commit하고 Flip합니다.</li><li>필요한 결과는 이미지 또는 PDF 등으로 내보내 보관합니다.</li></ol>
+<h4>진행 방법</h4><ol><li>도형과 연결선을 이용해 기본 구조를 작성합니다.</li><li>세그먼트 단위로 관련 요소를 이동하거나 크기를 조정합니다.</li><li>Viewport로 설명할 영역을 확대합니다.</li><li>설명 단위가 완성될 때 Commit하고 Flip합니다.</li><li>필요한 결과는 이미지 또는 PDF 등으로 내보내거나, 워크스페이스에 캔버스 엔트리로 보관합니다. 관계가 복잡하면 워크스페이스의 다이어그램·지식 그래프로 정리합니다.</li></ol>
 <h4>얻을 수 있는 효과</h4><ul><li>정적인 슬라이드보다 유연하게 도식을 구성할 수 있습니다.</li><li>설명 순서에 맞춰 특정 영역을 강조할 수 있습니다.</li><li>완성한 시각 자료를 별도 파일로 보관할 수 있습니다.</li></ul>
 <span class="tag">Shape / Line</span><span class="tag">Segment</span><span class="tag">Viewport</span><span class="tag">Export</span></div>
 
 <div class="scenario"><div class="scenario-head"><div><span class="tag green">추천 활용</span><h3>5. AI와 사람이 함께 판서 자료 만들기</h3><div class="meta">대상: AI 도구 사용자, 개발자 · 구성: sboard + MCP 지원 클라이언트</div></div></div>
 <p><strong>상황</strong> AI에게 개념도나 설명용 그래프 초안을 만들게 하고, 사람이 결과를 검토·수정하고 싶습니다.</p>
-<h4>진행 방법</h4><ol><li>운영자가 MCP 연동 환경을 준비합니다.</li><li>AI 클라이언트에 캔버스 작업을 요청합니다.</li><li>AI가 만든 결과를 사용자가 검토합니다.</li><li>필요한 부분을 직접 수정하고 작업 상태를 저장합니다.</li><li>완성된 결과를 Flip하여 발표하거나 파일로 내보냅니다.</li></ol>
+<h4>진행 방법</h4><ol><li>운영자가 MCP 연동 환경을 준비합니다.</li><li>AI 클라이언트에 캔버스 작업이나, 워크스페이스 문서의 요약·수정안 커밋을 요청합니다.</li><li>AI가 만든 결과를 사용자가 검토합니다.</li><li>필요한 부분을 직접 수정하고 작업 상태를 저장합니다.</li><li>완성된 결과를 Flip하여 발표하거나 파일로 내보냅니다.</li></ol>
 <h4>얻을 수 있는 효과</h4><ul><li>도식 초안 작성에 드는 반복 작업을 줄일 가능성이 있습니다.</li><li>AI 생성 결과를 사람이 같은 작업 공간에서 다듬을 수 있습니다.</li><li>캔버스 기반의 AI 활용 방식을 실험할 수 있습니다.</li></ul>
 <span class="tag">MCP</span><span class="tag">Canvas</span><span class="tag">Revision History</span>
 <p class="small muted">AI가 실제로 수행할 수 있는 작업은 연결된 MCP 도구와 권한, 구현 버전에 따라 달라집니다.</p></div>
 
-<div class="scenario"><div class="scenario-head"><div><span class="tag">개인 활용</span><h3>6. 개인 학습 노트와 문제 풀이 기록 관리</h3><div class="meta">대상: 학생, 연구자, 개인 사용자 · 구성: 단일 사용자</div></div></div>
+<div class="scenario"><div class="scenario-head"><div><span class="tag">개인 활용</span><h3>6. 개인 학습 노트와 문제 풀이 기록 관리</h3><div class="meta">대상: 학생, 연구자, 개인 사용자 · 구성: 단일 사용자 + wspc-web</div></div></div>
 <p><strong>상황</strong> 손으로 정리한 개념도나 풀이를 주제별로 나누고, 나중에 이미지나 PDF로 보관하고 싶습니다.</p>
-<h4>진행 방법</h4><ol><li>과목이나 주제별 캔버스를 만듭니다.</li><li>수식, 도형, 개념 연결도를 작성합니다.</li><li>작업 단위로 Commit해 저장합니다.</li><li>필요한 결과를 이미지 또는 PDF로 내보냅니다.</li></ol>
+<h4>진행 방법</h4><ol><li>워크스페이스에 과목·주제별 폴더를 만들고, 판서는 캔버스 엔트리로 둡니다.</li><li>수식, 도형, 개념 연결도를 작성하고, 풀이 설명은 마크다운 엔트리로 곁에 둡니다.</li><li>작업 단위로 Commit해 저장하고, 히스토리로 이전 풀이를 다시 봅니다.</li><li>필요한 결과를 이미지 또는 PDF로 내보냅니다.</li></ol>
 <h4>얻을 수 있는 효과</h4><ul><li>주제별 판서 공간을 분리할 수 있습니다.</li><li>손글씨 중심의 시각적 노트를 만들 수 있습니다.</li><li>완성본을 다른 문서나 학습 자료에 활용할 수 있습니다.</li></ul>
-<span class="tag">Multiple Canvases</span><span class="tag">Export</span></div>
+<span class="tag">wspc-web</span><span class="tag">Canvas Entry</span><span class="tag">Export</span></div>
 
 <div class="scenario" id="wspc"><div class="scenario-head"><div><span class="tag green">추천 활용</span><h3>7. 수업 자료와 판서를 한 워크스페이스에서 관리하기</h3><div class="meta">대상: 교사, 강사 · 구성: wspc-web을 켠 서버 + 입력 패드 + 출력 화면</div></div></div>
 <p><strong>상황</strong> 강의 노트, 슬라이드용 PDF, 예제 이미지, 판서 캔버스가 여기저기 흩어져 있어 다음 학기에 다시 쓰기 어렵습니다.</p>
@@ -154,17 +154,17 @@ code{overflow-wrap:anywhere}
 
 <section id="patterns"><div class="wrap"><div class="eyebrow">Operating patterns</div><h2>목적에 따라 운영 방식을 선택하세요.</h2>
 <table class="stack"><thead><tr><th>운영 패턴</th><th>권장 구성</th><th>잘 맞는 상황</th><th>주의할 점</th></tr></thead><tbody>
-<tr><td data-label="운영 패턴">개인 판서</td><td data-label="권장 구성">입력 패드 1개 + 출력 화면 선택</td><td data-label="잘 맞는 상황">개인 강의 준비, 학습 노트</td><td data-label="주의할 점">저장과 내보내기 상태 확인</td></tr>
+<tr><td data-label="운영 패턴"><strong>워크스페이스 협업 (권장)</strong></td><td data-label="권장 구성">wspc-web + 멤버·채널 + 폴더·워크스페이스 범위 역할</td><td data-label="잘 맞는 상황">판서와 자료 공동 관리, 회의 기록, 학기 단위 수업 자료</td><td data-label="주의할 점"><code>npm run start:wspc</code>로 시작, 폴더 구조와 범위를 먼저 설계</td></tr>
+<tr><td data-label="운영 패턴">개인 판서</td><td data-label="권장 구성">입력 패드 1개 + 출력 화면 선택 (+ wspc-web으로 판서 보관)</td><td data-label="잘 맞는 상황">개인 강의 준비, 학습 노트</td><td data-label="주의할 점">저장과 내보내기 상태 확인</td></tr>
 <tr><td data-label="운영 패턴">진행자 중심</td><td data-label="권장 구성">진행자 인스턴스 + 참여자 인스턴스</td><td data-label="잘 맞는 상황">회의, 스터디, 발표</td><td data-label="주의할 점">Commit과 Flip 권한 구분</td></tr>
 <tr><td data-label="운영 패턴">조별 운영</td><td data-label="권장 구성">팀별 캔버스 + 역할 설정</td><td data-label="잘 맞는 상황">워크숍, 조별 수업</td><td data-label="주의할 점">캔버스 접근 범위 사전 점검</td></tr>
 <tr><td data-label="운영 패턴">AI 보조</td><td data-label="권장 구성">MCP 클라이언트 + 제한된 권한</td><td data-label="잘 맞는 상황">도식 초안, 시각화 실험</td><td data-label="주의할 점">AI 출력 검토 및 권한 최소화</td></tr>
-<tr><td data-label="운영 패턴">워크스페이스 협업</td><td data-label="권장 구성">wspc-web + 폴더·워크스페이스 범위 역할</td><td data-label="잘 맞는 상황">자료·보고서 공동 관리, 학기 단위 수업 자료</td><td data-label="주의할 점">서버를 --wspc로 시작, 폴더 구조와 범위를 먼저 설계</td></tr>
 </tbody></table>
 <div class="callout"><strong>동시 편집 관련 팁</strong><br>sboard는 실시간 공동 필기보다는 Commit 단위의 동기화 흐름에 가깝습니다. 여러 사용자가 같은 작업 상태를 동시에 바꾸는 운영보다, 사용자별 작업 공간을 나누고 진행자가 결과를 취합하는 방식이 이해하기 쉽습니다.</div></div></section>
 
 <section><div class="wrap"><div class="eyebrow">Planning checklist</div><h2>활용을 시작하기 전 확인할 것</h2><div class="grid two">
 <div class="card"><h3>기기와 공간</h3><ul><li>입력용 태블릿 또는 노트북</li><li>출력용 모니터 또는 프로젝터</li><li>안정적인 로컬 네트워크</li><li>브라우저와 화면 비율 확인</li></ul></div>
-<div class="card"><h3>운영과 권한</h3><ul><li>누가 캔버스를 관리하는가?</li><li>누가 Commit하고 Flip할 수 있는가?</li><li>팀별 작업 공간이 필요한가?</li><li>종료 후 누가 파일을 백업하는가?</li></ul></div></div>
+<div class="card"><h3>운영과 권한</h3><ul><li>누가 캔버스와 워크스페이스를 관리하는가?</li><li>누가 Commit하고 Flip할 수 있는가?</li><li>워크스페이스 멤버와 조별 폴더·채널이 필요한가?</li><li>종료 후 판서를 어디에 보관하고 누가 백업하는가?</li></ul></div></div>
 <div class="notice" style="margin-top:22px"><strong>중요한 제한과 보안</strong><br>저장소는 비상용 프로젝트로 안내되어 있습니다. 기본 서버의 HTTPS, 인증 정보 전달, 세션 및 백업 특성을 검토하지 않은 채 인터넷에 직접 공개하지 마세요. 인원과 동시 접속 규모도 프로젝트 문서의 권장 범위를 참고해 실제 환경에서 검증해야 합니다. 원격 운영이나 대규모 수업에 사용하려면 별도 보안·성능 설계가 필요합니다.</div>
 <div class="actions"><a class="btn" href="user-manual.html">사용 방법 자세히 보기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">프로젝트 문서 확인</a></div></div></section>
 </main><footer><div class="wrap"><nav class="pagelinks" aria-label="sboard 소개 페이지"><a href="index.html">제품 소개</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html" aria-current="page">활용 사례 및 아이디어</a></nav>sboard · 활용 사례 및 아이디어<br><span class="small">현재 프로젝트의 공개 문서에 기반한 운영 예시와, 추가 검토가 필요한 확장 아이디어를 구분해 작성했습니다.</span></div></footer></body></html>
