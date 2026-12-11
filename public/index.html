@@ -748,6 +748,45 @@
     const dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
     return Object.assign({ name: key, label: t.label, mood: t.mood, alter: t.alter, mode: MODES.includes(mode) ? mode : 'dark', dark }, derive(t, dark));
   }
+  /* ---------------- sboard themes in the wspc-web text editor (opt-in) ----------------
+     The editor keeps its own schemes by default; an sboard preset can be picked there instead. Same roles as on the pad:
+       secondary  the editor background (the menu-screen step), the gutter (the page step), quiet tokens (comment, meta,
+                  punctuation, operator)
+       accent     structure tokens (keyword, function, heading, tag, type, builtin, link) as hue steps of the accent,
+                  the caret and the selection
+       point      literal / emphasis tokens (number, constant, string, attr, emphasis, variable) as hue steps of the point
+     Token colours are pushed until they read on the background (4.5:1; quiet ones 3:1). */
+  const hslOf = h => {
+    const [r, g, b] = rgbOf(h).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return [0, 0, l];
+    const s = d / (1 - Math.abs(2 * l - 1)), hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(hh * 60 + 360) % 360, s, l];
+  };
+  const hexOfHsl = (h, s, l) => {
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+    const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return '#' + [r, g, b].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+  };
+  /** c with its hue turned by deg (greys stay grey) */
+  const turn = (c, deg) => { const [h, s, l] = hslOf(c); return hexOfHsl((h + deg + 360) % 360, s, l); };
+  const ED_TOKENS = {
+    accent: { keyword: 0, function: 35, heading: 0, tag: -25, type: -55, builtin: 70, link: 100 },
+    point: { number: 0, constant: 25, string: -80, attr: 45, emphasis: -30, variable: 60 },
+  };
+  /** Editor colours of an sboard preset (key or definition) in a mode: { bg, fg, gutBg, gutFg, sel, caret, cur, <token>… } */
+  function editorScheme(name, dark) {
+    const p = palette(name, dark ? 'dark' : 'light'), t = name && typeof name === 'object' ? normTheme(name) : (THEMES[name] || THEMES.sboard);
+    const bg = p.surface, read = (c, r) => fit(c, bg, r || 4.5);
+    const o = { bg, fg: read(p.fg, 7), gutBg: p.bg, gutFg: fit(p.mute, [p.bg, bg], 3), sel: rgba(p.accent, dark ? 0.32 : 0.24), caret: read(p.accent, 3),
+      cur: rgba(p.btn, dark ? 0.35 : 0.3) };
+    for (const [role, map] of Object.entries(ED_TOKENS)) {
+      const src = role === 'accent' ? p.accent : t.point;
+      for (const k of Object.keys(map)) o[k] = read(turn(src, map[k]));
+    }
+    o.comment = fit(mix(p.mute, t.secondary, 0.25), bg, 3); o.meta = fit(mix(p.mute, t.secondary, 0.4), bg, 3);
+    o.punctuation = fit(mix(p.fg, p.mute, 0.5), bg, 3); o.operator = read(mix(p.fg, p.accent, 0.3));
+    return o;
+  }
   let P = palette('sboard', 'dark');
   /** Switch the colour theme used by drawMenu / drawOverlay; returns the palette. */
   function setTheme(name, mode) { P = palette(name, mode); return P; }
@@ -1109,7 +1148,7 @@
 
   root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
-    THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, normTheme, setCustomThemes, themeGroups, contrast: ratio,
+    THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
     palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);
 

@@ -4,7 +4,8 @@
  *
  * Starts a throwaway sboard server (wspc on, temp data dir), fills it with sample content through the MCP server and the
  * HTTP API, then drives headless Microsoft Edge / Chrome over the DevTools protocol and saves each shot as WebP.
- * Set SB_BROWSER to the browser executable when it is not found. [filter] keeps only the shots whose name contains it.
+ * Set SB_BROWSER to the browser executable when it is not found. [filter] keeps only the shots whose name contains it
+ * (several: comma-separated, e.g. node about/make-shots.js theme-pad,feat-pad,feat-display,theme-editor-sb).
  * Nothing touches the real data directory.
  */
 'use strict';
@@ -18,7 +19,8 @@ const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'img');
 const PORT = 18600 + Math.floor(Math.random() * 300), CDP_PORT = PORT + 1000;
 const BASE = `http://127.0.0.1:${PORT}`;
-const FILTER = process.argv[2] || '';
+const FILTERS = (process.argv[2] || '').split(',').map(f => f.trim()).filter(Boolean);
+const keep = name => !FILTERS.length || FILTERS.some(f => name.includes(f));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function findBrowser() {
@@ -163,7 +165,7 @@ async function cdpPage() {
       return r.result.value;
     },
     async shot(name, clip, scale) {
-      if (FILTER && !name.includes(FILTER)) return;
+      if (!keep(name)) return;
       const params = { format: 'webp', quality: 82 };
       if (clip || scale) {
         const vp = clip || await P.js('return { x: 0, y: 0, width: innerWidth, height: innerHeight }');
@@ -180,10 +182,12 @@ async function cdpPage() {
 }
 
 /* ---------------- shots ---------------- */
-const PAD_THEMES = ['sboard', 'ocean', 'forest', 'ember', 'dusk', 'solarized', 'nord', 'mono'];
+require('../shared/core.js'); require('../shared/ui.js');
+const PAD_THEMES = Object.keys(globalThis.SBUI.THEMES); // every built-in sboard preset (shared/ui.js), mood by mood
+const SB_ED_THEMES = ['ember', 'sboard', 'neon', 'forest', 'paper']; // sboard presets in the text editor (opt-in), one per mood
 const ED_THEMES = ['paper', 'ocean', 'forest', 'ember', 'mono', 'solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin'];
 const DESK_THEMES = ['kde3', 'plasma4', 'twm', 'cde', 'afterstep', 'gnome2', 'gnome3'];
-const want = prefix => !FILTER || prefix.includes(FILTER) || FILTER.includes(prefix);
+const want = prefix => !FILTERS.length || FILTERS.some(f => prefix.includes(f) || f.includes(prefix));
 
 async function shots(P, s) {
   const dash = '/wspc?hub=dashboard';
@@ -197,7 +201,7 @@ async function shots(P, s) {
     // feat-pad: the board with the menu folded; theme-pad-*: every theme and mode with the menu open
     const list = [['feat-pad', 'sboard', 'dark', false, 1]].concat(...PAD_THEMES.map(t => ['dark', 'light'].map(m => [`theme-pad-${t}-${m}`, t, m, true, 0.5])));
     for (const [name, t, mode, menu, scale] of list) {
-      if (FILTER && !name.includes(FILTER)) continue;
+      if (!keep(name)) continue;
       await P.js(`localStorage.setItem('sboard.cfg', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('sboard.cfg') || '{}'), { theme: '${t}', themeMode: '${mode}', lastCanvas: 'lesson', mode: 'integrated', menuOpen: ${menu}, drawer: true })));`);
       await P.go('/', 1500);
       await P.shot(name, null, scale);
@@ -220,6 +224,11 @@ async function shots(P, s) {
       await P.js(`const root = document.querySelector('.edwin'), v = WSPC.Syntax.themeVars('${t}', ${dark}); for (const k in v) root.style.setProperty(k, v[k]); root.classList.toggle('dark', ${dark}); await new Promise(r => setTimeout(r, 120));`);
       const clip = await P.js(`const r = document.querySelector('.edarea').getBoundingClientRect(); return { x: r.x, y: r.y, width: Math.min(r.width, 760), height: Math.min(r.height, 430) };`);
       await P.shot(`theme-editor-${t}-${dark ? 'dark' : 'light'}`, clip, 0.75);
+    }
+    for (const t of SB_ED_THEMES) for (const dark of [true, false]) {
+      await P.js(`const root = document.querySelector('.edwin'), v = WSPC.Syntax.themeVars('sb:${t}', ${dark}); for (const k in v) root.style.setProperty(k, v[k]); root.classList.toggle('dark', ${dark}); await new Promise(r => setTimeout(r, 120));`);
+      const clip = await P.js(`const r = document.querySelector('.edarea').getBoundingClientRect(); return { x: r.x, y: r.y, width: Math.min(r.width, 760), height: Math.min(r.height, 430) };`);
+      await P.shot(`theme-editor-sb-${t}-${dark ? 'dark' : 'light'}`, clip, 0.75);
     }
   }
   if (want('feat-calc')) {
