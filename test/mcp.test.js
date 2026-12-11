@@ -61,7 +61,7 @@ async function main() {
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     const names = list.result.tools.map(t => t.name);
-    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_wspc_chat']) assert.ok(names.includes(n), n);
+    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_wspc_chat', 'sboard_canvas', 'sboard_snippet', 'sboard_settings']) assert.ok(names.includes(n), n);
     for (const t of list.result.tools) assert.strictEqual(t.inputSchema.type, 'object');
     assert.strictEqual((await rpc('nope', {})).error.code, -32601);
 
@@ -286,6 +286,26 @@ async function main() {
       assert.ok(r.isError && /not an sboard file/.test(txt(r)));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 
+    // canvas-level operations, snippets, viewport flips, settings, instance passwords
+    assert.match(await ok('sboard_canvas', { canvas: 'mx', action: 'to_snippet', name: 'whole' }), /saved snippet "whole" in the public store \(\d+ x \d+, all segments of mx merged\)/);
+    assert.match(await ok('sboard_snippet', { action: 'list' }), /whole  \[public\] \d+x\d+/);
+    assert.match(await ok('sboard_snippet', { canvas: 'mx', action: 'load', name: 'whole', x: 5, y: 5 }), /placed snippet whole as segment p[a-z0-9]+/);
+    assert.match(await ok('sboard_snippet', { canvas: 'mx', action: 'save', name: 'def', segment: 'default' }), /saved segment default of mx as snippet "def"/);
+    assert.match(await ok('sboard_snippet', { action: 'delete', name: 'def' }), /deleted/);
+    assert.match(await ok('sboard_canvas', { canvas: 'mx', action: 'resize', width: 500, height: 320 }), /mx is now 500 x 320/);
+    assert.strictEqual((await fetch(`${BASE}/api/canvases/mx`).then(x => x.json())).width, 500);
+    assert.match(await ok('sboard_flip', { canvas: 'mx', viewport: [10, 10, 200, 100] }), /viewport 10,10 200x100/);
+    assert.deepStrictEqual((await fetch(`${BASE}/api/display`).then(x => x.json())).ui.viewport, { x: 10, y: 10, w: 200, h: 100 });
+    assert.match(await ok('sboard_canvas', { canvas: 'mx', action: 'cleanup' }), /removed \d+ unreferenced sources/);
+    assert.match(await ok('sboard_canvas', { canvas: 'mx', action: 'continue' }), /continued mx on the new canvas mx~1/);
+    assert.match(await ok('sboard_settings', {}), /auto flip (on|off) · session mode (on|off)/);
+    assert.match(await ok('sboard_settings', { instance_caps: ['sync/read', 'sync/write'] }), /new-instance capabilities: sync\/read, sync\/write/);
+    const pwCode = /created ([a-z]+\d{4})/.exec(await ok('sboard_instance', { action: 'create' }))[1];
+    assert.match(await ok('sboard_instance', { action: 'password', code: pwCode, password: 'secret' }), /password set/);
+    assert.strictEqual((await fetch(`${BASE}/${pwCode}`)).status, 401, 'the instance now asks for its password');
+    assert.match(await ok('sboard_instance', { action: 'password', code: pwCode, password: null }), /removed/);
+    assert.match(await ok('sboard_canvas', { canvas: 'mx~1', action: 'delete' }), /deleted canvas mx~1/);
+
     // ---- wspc-web ----
     const wtmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-mcpw-'));
     try {
@@ -336,25 +356,41 @@ async function main() {
       assert.match(await ok('sboard_wspc_snippet', { action: 'list' }), /sig  \(text\)/);
       assert.strictEqual(await ok('sboard_wspc_snippet', { action: 'get', name: 'sig' }), 'Best,\n${1:name}');
       assert.match(await ok('sboard_wspc_snippet', { action: 'delete', name: 'sig' }), /deleted/);
-      // workspace chat
+      // name notation and permission modes
+      assert.match(await ok('sboard_wspc_workspace', { action: 'resolve', notation: 'fd:notes++Docs' }), /= folder f[0-9a-f]+/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'en:plan.md++Docs+notes' }), /# Plan/, 'entries by notation');
+      assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'wspc-alwlist', list: ['mango1234'] }), /mode wspc-alwlist \(effective wspc-alwlist\) \[mango1234\]/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan' }), /en:plan\.md\+\+Docs\+notes: mode wspc-alwlist/);
+      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_perm', folder: 'fd:old++Docs', perm: 'wspc-public' }), /notes\/old: mode wspc-public/);
+      await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'inherit' });
+      // workspace chat: channels as entries, messages as commits
+      assert.match(await ok('sboard_wspc_chat', { action: 'channels' }), /no channels yet/);
+      assert.match(await ok('sboard_wspc_chat', { action: 'create', name: 'team' }), /opened #team  e[0-9a-f]+  en:team\.sbml\+\+Docs\+chat  mode inherit→wspc-public/);
       let j = await ok('sboard_wspc_chat', { action: 'join', nick: 'helper' });
       const ctx1 = /\[helper-root:([0-9a-f]{6})\]/.exec(j)[1];
       fs.writeFileSync(path.join(wtmp, 'memo.md'), '# memo\nhello');
       let sent = await ok('sboard_wspc_chat', { action: 'send', text: '**hi** all', format: 'markdown', files: [path.join(wtmp, 'memo.md')], entries: ['dot.png'] });
-      assert.match(sent, new RegExp(`sent #\\d+ as \\[helper-root:${ctx1}\\] with memo.md \\(markdown\\), dot.png \\(image\\)`));
+      assert.match(sent, new RegExp(`sent #\\d+ to #team as \\[helper-root:${ctx1}\\] \\(committed to channel entry e[0-9a-f]+\\) with memo.md \\(markdown, entry e[0-9a-f]+\\), dot.png \\(image, entry e[0-9a-f]+\\)`));
       let rd = await ok('sboard_wspc_chat', { action: 'read', after: 0 });
       assert.match(rd, new RegExp(`\\[helper-root:${ctx1}\\] joined[\\s\\S]*\\[helper-root:${ctx1}\\] \\(markdown\\): \\*\\*hi\\*\\* all`));
       assert.match(rd, /online: \[helper-root:/);
-      assert.match(await ok('sboard_wspc_chat', { action: 'read' }), /^no new messages/, 'read continues from the last read');
-      const mdId = /memo\.md \(markdown, \d+ B, file (f[0-9a-f]+)\)/.exec(rd)[1], imgId = /dot\.png \(image, \d+ B, file (f[0-9a-f]+)\)/.exec(rd)[1];
+      assert.match(rd, /dot\.png \(image, \d+ B, entry e[0-9a-f]+, reference e[0-9a-f]+\)/, 'an entry from outside the channel folder gets a reference there');
+      assert.match(await ok('sboard_wspc_chat', { action: 'read' }), /no new messages/, 'read continues from the last read');
+      const mdId = /memo\.md \(markdown, \d+ B, entry (e[0-9a-f]+)\)/.exec(rd)[1], imgId = /dot\.png \(image, \d+ B, entry (e[0-9a-f]+)/.exec(rd)[1];
       assert.match(await ok('sboard_wspc_chat', { action: 'file', file: mdId }), /----\n# memo\nhello$/);
       r = await call('sboard_wspc_chat', { action: 'file', file: imgId, save_to: path.join(wtmp, 'out', 'chat.png') });
       assert.strictEqual(r.content[0].type, 'image'); assert.ok(fs.existsSync(path.join(wtmp, 'out', 'chat.png')));
+      assert.match(await ok('sboard_wspc_commit', { action: 'history', entry: 'en:team.sbml++Docs+chat' }), /message/, 'the channel entry has a version per message');
       r = await call('sboard_wspc_chat', { action: 'send', text: 'x', files: [pngFile.replace(/png$/, 'exe')] });
       assert.ok(r.isError, 'unreadable / unsupported files are refused');
       assert.match(await ok('sboard_wspc_chat', { action: 'leave' }), new RegExp(`context ${ctx1} ended`));
       sent = await ok('sboard_wspc_chat', { action: 'send', text: 'back' });
       assert.ok(!sent.includes(ctx1), 'sending after leaving joins again with a new context id');
+      assert.match(await ok('sboard_wspc_chat', { action: 'create', name: 'side', folder: 'notes', password: 'pw' }), /🔒side  e[0-9a-f]+  en:side\.sbml\+\+Docs\+notes/);
+      assert.match(await ok('sboard_wspc_chat', { action: 'protect', channel: 'side', perm: 'wspc-blklist', list: ['mango1234'], password: '' }), /mode wspc-blklist .*\[mango1234\], password removed/);
+      assert.match(await ok('sboard_wspc_chat', { action: 'hide', channel: 'side' }), /hidden now/, 'the only participant is a majority');
+      assert.match(await ok('sboard_wspc_chat', { action: 'unhide', channel: 'side' }), /listed again/);
+      assert.match(await ok('sboard_wspc_chat', { action: 'delete', channel: 'side' }), /deleted #side for good/);
       let tree = await ok('sboard_wspc_workspace', { action: 'show' });
       assert.match(tree, /notes\/[\s\S]*old\/[\s\S]*plan\.md  markdown · v0\/2/);
       assert.match(await ok('sboard_wspc_entry', { action: 'move', entry: 'plan', folder: 'notes/old' }), /into notes\/old/);
@@ -366,7 +402,7 @@ async function main() {
       assert.match(await ok('sboard_wspc_workspace', { action: 'create', name: 'Second' }), /Second/);
       r = await call('sboard_wspc_workspace', { action: 'show' });
       assert.ok(r.isError && /several workspaces/.test(txt(r)), 'several workspaces: name one');
-      assert.match(await ok('sboard_wspc_workspace', { action: 'show', workspace: 'Second' }), /"Second"[\s\S]*\(empty\)/);
+      assert.match(await ok('sboard_wspc_workspace', { action: 'show', workspace: 'Second' }), /"Second" \(ws:Second\)[\s\S]*chat\/  \(f[0-9a-f]+ · wspc-public\) fd:chat\+\+Second/, 'a new workspace has only its public chat/ folder');
     } finally { fs.rmSync(wtmp, { recursive: true, force: true }); }
 
     console.log('all mcp tests passed');

@@ -30,15 +30,16 @@
   };
   const MORE = { link: ['webview'], canvas: ['pad'] }; // further apps offered by "open with"
   const APP_LABEL = { editor: '✎ text editor', canvas: '🖌 canvas viewer', pdf: '📕 PDF viewer', image: '🖼 image viewer', comment: '💬 comment editor',
-    browser: '🌐 web browser (new tab)', webview: '🌐 wspc web browser', pad: '🖊 sboard pad (this canvas)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)' };
-  const appsFor = type => [ASSOC[type]].concat(MORE[type] || [], ['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
+    browser: '🌐 web browser (new tab)', webview: '🌐 wspc web browser', pad: '🖊 sboard pad (this canvas)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)', chat: '💬 workspace chat (enter the channel)' };
+  const appsFor = (type, chat) => (chat ? ['chat', 'editor'] : [ASSOC[type]]).concat(MORE[type] || [], ['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
   /** open an entry with the app for its type (or `via`); opts.showFolder(folderId) shows a folder in the caller's pane */
   W.openEntry = async function (eid, opts, via, depth) {
     opts = opts || {}; depth = depth || 0;
     const e = W.entry(eid); if (!e) return W.toast('엔트리를 찾을 수 없거나 범위 밖입니다');
-    const app = via || ASSOC[e.type] || 'editor';
+    const app = via || (e.chat === 'channel' ? 'chat' : ASSOC[e.type]) || 'editor';
     const ref = async () => SBExchange.parseXML((await W.wsApi('GET', `/entries/${e.id}`)).body).children.find(c => c.name === 'ref' || c.name === 'link').attrs;
     try {
+      if (app === 'chat') return W.apps.chat({ channel: e.id });
       if (app === 'history') return W.apps.history(e.id, () => {});
       if (app === 'raw') return window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank', 'noopener');
       if (app === 'browser') {
@@ -65,9 +66,30 @@
       return W.apps.editor({ eid: e.id }); // editor, viewers and the entry editor ("props") share the entry window
     } catch (err) { W.toast(err.message, 5000); }
   };
-  W.openWith = (eid, x, y, opts) => { const e = W.entry(eid); if (e) WM.menu(x, y, appsFor(e.type).map((a, k) => ({ label: APP_LABEL[a] + (k === 0 ? '   (기본)' : ''), fn: () => W.openEntry(eid, opts, a) })), '열기 방식'); };
+  W.openWith = (eid, x, y, opts) => { const e = W.entry(eid); if (e) WM.menu(x, y, appsFor(e.type, e.chat === 'channel').map((a, k) => ({ label: APP_LABEL[a] + (k === 0 ? '   (기본)' : ''), fn: () => W.openEntry(eid, opts, a) })), '열기 방식'); };
   const UTILS = { calc: '∑ calculator', convert: '⇄ data conversion', clipboard: '📋 clipboards', templates: '⟨⟩ markup templates', snippets: '✂ snippets', cloud: '☁ word cloud', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat' };
 
+  const PERM_ICON = { 'wspc-public': '🌐', 'wspc-alwlist': '✅', 'wspc-blklist': '⛔' };
+  const PERM_TEXT = { 'wspc-public': '🌐 공개', 'wspc-alwlist': '✅ 화이트리스트', 'wspc-blklist': '⛔ 블랙리스트', session: 'session' };
+  const PERM_OPTS = [['inherit', '상위 폴더를 따름'], ['session', 'session — skbd-session 역할 범위'], ['wspc-public', 'wspc-public — 모든 인스턴스에게 개방'], ['wspc-alwlist', 'wspc-alwlist — 지정한 인스턴스에게만 개방'], ['wspc-blklist', 'wspc-blklist — 지정한 인스턴스만 차단']];
+  /** permission mode of an entry (kind 'e') or a folder ('f'); creator, workspace owner (folders), root or sys/destructive */
+  W.permDialog = async function (kind, id) {
+    const x = kind === 'e' ? W.entry(id) : W.folder(id);
+    if (!x) return;
+    let cur = { perm: x.perm || 'inherit', effective: x.effective, list: [] };
+    if (kind === 'e') try { cur = await W.wsApi('GET', `/entries/${id}/perm`); } catch (e) { W.toast(e.message, 5000); return; }
+    else cur.list = String(x.plist || '').split(',').filter(Boolean);
+    const name = id === 'root' ? W.listing.notation : x.notation;
+    const v = await W.form('권한 모드 · ' + (kind === 'e' ? `${x.name}.${x.ext}` : x.name), [
+      { type: 'note', label: `표기: ${name}` },
+      { type: 'note', label: `지금 적용: ${cur.effective}${cur.perm === 'inherit' && cur.from ? ' (상위 폴더에서)' : ''}. session 외의 모드는 역할 범위·sync 권한 없이 읽기와 커밋을 정합니다. 만들기·이름·이동·삭제는 session 규칙 그대로입니다.` },
+      { name: 'perm', label: '모드', type: 'select', value: cur.perm, options: PERM_OPTS.filter(o => !(id === 'root' && o[0] !== 'session' && o[0] !== 'inherit')).map(([v2, l]) => ({ value: v2, label: l })) },
+      { name: 'list', label: '인스턴스 코드 (쉼표로; 화이트리스트·블랙리스트)', value: (cur.list || []).join(', ') },
+    ], '저장', 520);
+    if (!v) return;
+    try { await W.wsApi('POST', kind === 'e' ? `/entries/${id}/perm` : `/folders/${id}/perm`, { perm: v.perm, list: v.list }); await W.refresh(); W.toast('권한 모드를 저장했습니다'); }
+    catch (e) { W.toast(e.message, 5000); }
+  };
   W.apps.explorer = function (opts) {
     opts = opts || {};
     // opts.embed: draw into that element (an editor pane) instead of a window; opts.onOpen(eid): open documents there
@@ -89,6 +111,9 @@
     B('✎ rename', rename); B('🗑 delete', remove);
     B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); });
     B('⇩ raw', () => { const e = selEntry(); if (e) window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank'); });
+    const selUnit = () => { const s = cur().sel; return s ? s : { kind: 'f', id: cur().folder }; }; // nothing selected: the folder shown
+    B('🔐 권한', () => { const u = selUnit(); W.permDialog(u.kind, u.id); }, 'permission mode of the selected entry or folder (session / public / allowlist / blocklist)');
+    B('⧉ 표기', () => { const u = selUnit(), x = u.kind === 'e' ? W.entry(u.id) : W.folder(u.id); if (!x) return; const n = u.id === 'root' ? W.listing.notation : x.notation; (navigator.clipboard ? navigator.clipboard.writeText(n) : Promise.reject()).then(() => W.toast('복사했습니다: ' + n), () => W.ask('이름 표기', '복사하세요', n)); }, 'copy the name notation (ws: / fd: / en:)');
     tb.append($('span', 'sep'));
     B('◫ split', () => { if (panes.length >= 4) return W.toast('창 분할은 4개까지'); panes.push({ folder: cur().folder, sel: null, util: null }); act = panes.length - 1; render(); }, 'open another pane');
     B('✕ pane', () => { if (panes.length < 2) return; panes.splice(act, 1); act = Math.max(0, act - 1); render(); });
@@ -169,10 +194,10 @@
           const subs = W.listing.folders.filter(x => x.parent === f.id).sort((a, b) => a.name.localeCompare(b.name));
           const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
           // a folder outside the role scope is listed only as the way to something inside it
-          const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.inScope === false ? '🔒' : '📁', name: x.name, info: x.inScope === false ? '범위 밖 (경로만)' : '', size: '' }))
-            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}`, size: e.size, when: e.updated })));
+          const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.open ? PERM_ICON[x.effective] || '📁' : x.inScope === false ? '🔒' : '📁', name: x.name, info: (x.inScope === false && !x.open ? '범위 밖 (경로만)' : '') + (x.effective && x.effective !== 'session' ? PERM_TEXT[x.effective] : ''), size: '', title: x.notation }))
+            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? 'chat channel' : e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.writable === false ? ' · 읽기 전용' : ''}`, size: e.size, when: e.updated, title: e.notation })));
           list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
-            `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
+            `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}" title="${esc(r.title || '')}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
             (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');
           list.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; act = i; keepFocus = true; render(); };
           list.ondblclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; openSelected(p); };

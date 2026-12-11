@@ -95,7 +95,7 @@
   };
 
   /* ================= workspace chat ================= */
-  const KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image' };
+  const KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image' };
   const kindOf = name => KINDS[((/\.([A-Za-z0-9]+)$/.exec(name) || [])[1] || '').toLowerCase()];
   const KIND_ICON = { text: '📄', markdown: '📝', sbml: '⟨⟩', skbd: '{}', image: '🖼' };
   const fileB64 = file => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
@@ -137,49 +137,97 @@
   /** the identifier shown with every message */
   W.chatId = m => `[${m.nick}-${m.inst}:${m.ctx}]`;
 
+  /**
+   * Workspace chat: a lobby of channels (open one, enter one), then the channel room. A channel is a .sbml data entry and
+   * every message is a commit of it (the server does both). Files dropped into a message become entries in the
+   * channel's folder; workspace entries are embedded by reference, and a participant who may not read one sees it locked.
+   */
   W.apps.chat = function (opts) {
     opts = opts || {};
-    const win = mount(opts, `chat · ${W.listing ? W.listing.name : ''}`, '💬', 560, 620); column(win.body);
+    const win = mount(opts, `chat · ${W.listing ? W.listing.name : ''}`, '💬', 620, 640); column(win.body);
     win.body.classList.add('chat');
-    const ws = W.ws;
-    let me = null, seq = 0, alive = true, pending = [];
-    const blobs = new Map(); // file id -> Blob (files are fetched with the instance header, so <img src> cannot load them directly)
+    const ws = W.ws, CH = `/wspc/api/ws/${ws}/chat`;
+    let me = null, chan = null, seq = 0, alive = true, pending = [], embeds = [];
+    const blobs = new Map(); // entry id -> Blob (fetched with the instance header, so <img src> cannot load them directly)
+    const PERM_LABEL = { inherit: '폴더를 따름', session: 'session (역할 범위)', 'wspc-public': '공개', 'wspc-alwlist': '화이트리스트', 'wspc-blklist': '블랙리스트' };
+    const isAdmin = () => !W.INST || W.can('sys/destructive');
 
     async function enter() {
+      me = null; chan = null; seq = 0;
       const pref = await W.load('chat', {});
-      win.body.innerHTML = `<form class="pad dialog" data-join>
-        <h3 style="margin:4px 0">💬 ${esc(W.listing.name)} 채널</h3>
-        <p class="muted">워크스페이스의 모든 멤버가 한 채널을 함께 씁니다. 들어올 때마다 새 컨텍스트 ID가 발급되고, 메시지에는 [닉네임-인스턴스:컨텍스트] 식별자가 붙습니다.</p>
-        <label><span>닉네임</span><input name="nick" maxlength="24" required></label>
-        <div style="display:flex;justify-content:flex-end"><button class="btn">입장</button></div></form>`;
-      const fm = win.body.querySelector('form'); fm.nick.value = pref.nick || (W.INST || 'root');
-      setTimeout(() => fm.nick.focus(), 0);
-      fm.onsubmit = async e => {
-        e.preventDefault();
+      win.body.innerHTML = `<div class="pad chat-lobby">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:4px 0;flex:1">💬 ${esc(W.listing.name)} 채널</h3>
+          <label>닉네임 <input data-nick maxlength="24" style="width:130px"></label><button class="btn" data-new>＋ 새 채널</button><button class="btn" data-re>⟳</button></div>
+        <p class="muted" style="margin:4px 0 8px">채널은 누구나 엽니다. 들어갈 때마다 새 컨텍스트 ID가 발급되고, 메시지에는 [닉네임-인스턴스:컨텍스트] 식별자가 붙습니다. 메시지는 채널 엔트리(.sbml)에 커밋됩니다.</p>
+        <table class="grid" style="width:100%" data-list><tr><td class="muted">불러오는 중…</td></tr></table></div>`;
+      const q = s => win.body.querySelector(s), nick = q('[data-nick]');
+      nick.value = pref.nick || (W.INST || 'root');
+      q('[data-re]').onclick = enter;
+      q('[data-new]').onclick = () => createChannel();
+      let list;
+      try { list = await W.api('GET', `${CH}/channels`); } catch (e) { q('[data-list]').innerHTML = `<tr><td class="err">${esc(e.message)}</td></tr>`; return; }
+      q('[data-list]').innerHTML = list.length ? list.map(c => `<tr data-c="${c.id}" class="${c.hidden ? 'muted' : ''}">
+          <td>${c.password ? '🔒' : '#'}</td><td><b>${esc(c.name)}</b>${c.hidden ? ' <span class="chip">숨김</span>' : ''}<br><span class="muted mono" style="font-size:11px">${esc(c.notation)}</span></td>
+          <td class="muted">${esc(PERM_LABEL[c.perm.perm] || c.perm.perm)}${c.perm.perm === 'inherit' ? ' → ' + esc(c.perm.effective) : ''}<br>${c.online}명 · 메시지 ${c.messages}</td>
+          <td style="white-space:nowrap"><button class="btn small" data-join>입장</button>${c.hidden && isAdmin() ? ' <button class="btn small" data-unhide>다시 보이기</button>' : ''}${W.can('sys/destructive') || !W.INST ? ' <button class="btn small" data-del>삭제</button>' : ''}</td></tr>`).join('')
+        : '<tr><td class="muted">아직 채널이 없습니다. ＋ 새 채널로 여세요.</td></tr>';
+      if (opts.channel) { const want = list.find(c => c.id === opts.channel); opts.channel = null; if (want) return join(want, nick.value.trim()); } // opened from the channel's entry
+      q('[data-list]').onclick = async e => {
+        const tr = e.target.closest('[data-c]'); if (!tr) return;
+        const c = list.find(x => x.id === tr.dataset.c);
         try {
-          me = await W.wsApi('POST', '/chat/join', { nick: fm.nick.value.trim() });
-          W.save('chat', Object.assign({}, pref, { nick: me.nick }));
-          room(); poll();
+          if (e.target.closest('[data-del]')) { if (confirm(`채널 ${c.name}을(를) 완전히 지울까요? 메시지 기록(채널 엔트리)이 사라지며 되돌릴 수 없습니다.`)) { await W.api('DELETE', `${CH}/${c.id}`); enter(); } return; }
+          if (e.target.closest('[data-unhide]')) { await W.api('POST', `${CH}/${c.id}/unhide`, {}); enter(); return; }
+          if (e.target.closest('[data-join]') || e.target.closest('td')) join(c, nick.value.trim());
         } catch (err) { W.toast(err.message, 5000); }
       };
     }
+    async function createChannel() {
+      const folders = W.listing.folders.filter(f => f.inScope !== false || f.open);
+      const v = await W.form('새 채널', [
+        { name: 'name', label: '채널 이름', value: '' },
+        { name: 'folder', label: '연결할 폴더 (없으면 chat/ 폴더에 저장)', type: 'select', options: [{ value: '', label: '— 연결 안 함 (chat/)' }].concat(folders.filter(f => !f.chat).map(f => ({ value: f.id, label: W.folderPath(f.id) || '/' }))) },
+        { name: 'password', label: '비밀번호 (선택)', type: 'password' },
+        { name: 'perm', label: '보호', type: 'select', options: [{ value: '', label: '폴더를 따름 (chat/은 공개)' }, { value: 'wspc-public', label: '공개' }, { value: 'wspc-alwlist', label: '화이트리스트 (아래 인스턴스만)' }, { value: 'wspc-blklist', label: '블랙리스트 (아래 인스턴스 차단)' }] },
+        { name: 'list', label: '인스턴스 코드 (쉼표로)', value: '' },
+      ], '열기');
+      if (!v) return;
+      try {
+        const body = { name: v.name.trim(), folder: v.folder || undefined, password: v.password || undefined };
+        if (v.perm) { body.perm = v.perm; body.list = v.list; }
+        await W.api('POST', `${CH}/channels`, body); await W.refresh(); enter();
+      } catch (e) { W.toast(e.message, 5000); }
+    }
+    async function join(c, nick, password) {
+      try {
+        if (c.password && password == null && W.INST !== c.by && W.INST) { const p = await W.ask(`#${c.name} 비밀번호`, '비밀번호'); if (p == null) return; password = p; }
+        me = await W.api('POST', `${CH}/${c.id}/join`, { nick, password });
+        chan = c;
+        W.save('chat', Object.assign({}, W.data.chat, { nick: me.nick }));
+        room(); poll();
+      } catch (err) { W.toast(err.message, 5000); }
+    }
 
-    let list, who, input, chips, fmt;
+    let list, who, input, chips, fmt, note;
     function room() {
       win.body.innerHTML = '';
       const head = $('div', 'toolbar');
       who = $('span', 'muted'); who.style.flex = '1';
-      const leave = $('button', 'btn', '나가기'); leave.onclick = () => { quit(); enter(); };
-      head.append($('b', '', `#${esc(W.listing.name)}`), $('span', 'mono', esc(W.chatId(me))), who, leave);
+      const back = $('button', 'btn', '◀ 채널'); back.title = '나가서 채널 목록으로'; back.onclick = () => { quit(); enter(); };
+      const hide = $('button', 'btn', '🙈 숨기기 투표'); hide.title = '지금 참가자의 과반수가 동의하면 채널이 숨겨집니다';
+      hide.onclick = async () => { try { const r = await W.api('POST', `${CH}/${chan.id}/hide`, { ctx: me.ctx }); W.toast(r.hidden ? '채널이 숨겨졌습니다' : `숨기기 투표 ${r.votes}/${r.participants} (필요 ${r.needed})`); } catch (e) { W.toast(e.message, 5000); } };
+      head.append(back, $('b', '', `${chan.password ? '🔒' : '#'}${esc(chan.name)}`), $('span', 'mono', esc(W.chatId(me))), who, hide);
+      if (!W.INST || W.INST === chan.by) { const set = $('button', 'btn', '⚙'); set.title = '채널 보호: 화이트리스트 / 블랙리스트, 비밀번호 (채널을 연 인스턴스)'; set.onclick = settings; head.append(set); }
+      note = $('div', 'chat-sys'); note.hidden = true;
       list = $('div', 'chat-log');
       const comp = $('div', 'chat-comp');
       chips = $('div', 'chat-chips');
       input = $('textarea'); input.rows = 2; input.placeholder = '메시지 (Enter 보내기, Shift+Enter 줄바꿈) — 파일을 끌어다 놓아도 됩니다';
       fmt = $('select'); fmt.innerHTML = '<option value="text">텍스트</option><option value="markdown">마크다운</option>'; fmt.title = 'message format';
-      const file = $('input'); file.type = 'file'; file.multiple = true; file.accept = '.txt,.md,.markdown,.sbml,.skbd,.png,.jpg,.jpeg,.webp,.gif'; file.style.display = 'none';
+      const file = $('input'); file.type = 'file'; file.multiple = true; file.accept = '.txt,.md,.markdown,.sbml,.skbd,.png,.jpg,.jpeg,.webp'; file.style.display = 'none';
       file.onchange = () => { addFiles([...file.files]); file.value = ''; };
-      const att = $('button', 'btn', '📎'); att.title = 'embed files: text, markdown, sbml, skbd, image'; att.onclick = () => file.click();
-      const ent = $('button', 'btn', '🗂'); ent.title = 'embed a workspace entry'; ent.onclick = e => pickEntry(e);
+      const att = $('button', 'btn', '📎'); att.title = 'upload files (text, markdown, sbml, skbd, image): they become entries in the channel folder'; att.onclick = () => file.click();
+      const ent = $('button', 'btn', '🗂'); ent.title = 'embed a workspace entry (by reference; readers need access to it)'; ent.onclick = e => pickEntry(e);
       const go = $('button', 'btn', '보내기'); go.onclick = sendMsg;
       input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(); } };
       input.addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
@@ -188,53 +236,69 @@
       const row = $('div', 'chat-row'), side = $('div', 'chat-side'), btns = $('div');
       btns.append(att, ent); side.append(fmt, btns); row.append(input, side, go);
       comp.append(chips, row, file);
-      win.body.append(head, list, comp);
-      if (!win.embedded) WM.setTitle(win, `chat · ${W.listing.name} · ${me.nick}`);
+      if (!me.writable) { input.disabled = true; input.placeholder = '이 채널에 쓸 권한이 없습니다 (읽기만)'; }
+      win.body.append(head, note, list, comp);
+      if (!win.embedded) WM.setTitle(win, `chat · #${chan.name} · ${me.nick}`);
       input.focus();
+    }
+    async function settings() {
+      const v = await W.form(`#${chan.name} 보호`, [
+        { name: 'perm', label: '권한 모드 (채널 엔트리)', type: 'select', value: chan.perm.perm, options: Object.keys(PERM_LABEL).map(k => ({ value: k, label: PERM_LABEL[k] })) },
+        { name: 'list', label: '인스턴스 코드 (쉼표로)', value: (chan.perm.list || []).join(', ') },
+        { name: 'pw', label: '비밀번호', type: 'select', options: [{ value: 'keep', label: chan.password ? '그대로 두기 (있음)' : '그대로 두기 (없음)' }, { value: 'set', label: '새로 정하기' }, { value: 'clear', label: '없애기' }] },
+        { name: 'password', label: '새 비밀번호', type: 'password' },
+      ], '저장');
+      if (!v) return;
+      try {
+        const p = await W.api('POST', `${CH}/${chan.id}/perm`, { perm: v.perm, list: v.list });
+        chan.perm = Object.assign({}, chan.perm, p, { perm: v.perm });
+        if (v.pw === 'set' && v.password) { await W.api('POST', `${CH}/${chan.id}/password`, { password: v.password }); chan.password = true; }
+        if (v.pw === 'clear') { await W.api('POST', `${CH}/${chan.id}/password`, { password: null }); chan.password = false; }
+        W.toast('채널 보호 설정을 저장했습니다');
+      } catch (e) { W.toast(e.message, 5000); }
     }
     function renderChips() {
       chips.innerHTML = '';
       pending.forEach((f, k) => { const c = $('span', 'chip', `${KIND_ICON[f.kind]} ${esc(f.name)} <b>✕</b>`); c.querySelector('b').onclick = () => { pending.splice(k, 1); renderChips(); }; chips.append(c); });
+      embeds.forEach((x, k) => { const c = $('span', 'chip', `🗂 ${esc(x.name + '.' + x.ext)} <b>✕</b>`); c.querySelector('b').onclick = () => { embeds.splice(k, 1); renderChips(); }; chips.append(c); });
     }
+    const tooMany = () => { if (pending.length + embeds.length > 5) { W.toast('한 메시지에 파일은 5개까지입니다'); return true; } return false; };
     async function addFiles(files) {
       for (const fl of files) {
-        const kind = kindOf(fl.name) || (/^image\/(png|jpeg|webp|gif)$/.test(fl.type) ? 'image' : null);
+        const kind = kindOf(fl.name) || (/^image\/(png|jpeg|webp)$/.test(fl.type) ? 'image' : null);
         if (!kind) { W.toast(`${fl.name}: 텍스트, 마크다운, sbml, skbd, 이미지 파일만 넣을 수 있습니다`, 4000); continue; }
         if (fl.size > 4 * 1024 * 1024) { W.toast(`${fl.name}: 4 MiB를 넘습니다`); continue; }
         const name = kindOf(fl.name) ? fl.name : `pasted.${fl.type.split('/')[1].replace('jpeg', 'jpg')}`;
         pending.push(kind === 'image' ? { name, kind, b64: await fileB64(fl) } : { name, kind, text: await fl.text() });
+        if (tooMany()) { pending.pop(); break; }
       }
-      if (pending.length > 5) { pending = pending.slice(0, 5); W.toast('한 메시지에 파일은 5개까지입니다'); }
       renderChips();
     }
     function pickEntry(e) {
-      const ents = (W.listing ? W.listing.entries : []).filter(x => kindOf('.' + x.ext));
-      if (!ents.length) return W.toast('넣을 수 있는 엔트리(텍스트, 마크다운, sbml, skbd, 이미지)가 없습니다');
-      WM.menu(e.clientX, e.clientY - 20 - Math.min(10, ents.length) * 28, ents.slice(0, 40).map(x => ({
-        label: `${W.iconOf ? W.iconOf(x.type) : ''} ${x.name}.${x.ext}`,
-        fn: async () => {
-          try {
-            const r = await W.wsApi('GET', `/entries/${x.id}/raw`, null, true), name = `${x.name}.${x.ext}`, kind = kindOf(name);
-            pending.push(kind === 'image' ? { name, kind, b64: b64of(await r.arrayBuffer()) } : { name, kind, text: await r.text() });
-            renderChips();
-          } catch (err) { W.toast(err.message, 5000); }
-        },
-      })), '엔트리 넣기');
+      const ents = (W.listing ? W.listing.entries : []).filter(x => x.chat !== 'channel');
+      if (!ents.length) return W.toast('넣을 수 있는 엔트리가 없습니다');
+      WM.menu(e.clientX, e.clientY - 20 - Math.min(10, ents.length) * 28, ents.slice(0, 60).map(x => ({
+        label: `${W.iconOf ? W.iconOf(x.type) : ''} ${W.folderPath(x.folder)} / ${x.name}.${x.ext}`,
+        fn: () => { embeds.push(x); if (tooMany()) embeds.pop(); renderChips(); },
+      })), '엔트리 넣기 (참조)');
     }
     async function sendMsg() {
       const text = input.value;
-      if (!text.trim() && !pending.length) return;
+      if (!text.trim() && !pending.length && !embeds.length) return;
       try {
-        await W.api('POST', `/wspc/api/ws/${ws}/chat/messages`, { ctx: me.ctx, text, format: fmt.value, files: pending });
-        input.value = ''; pending = []; renderChips();
+        const made = pending.length > 0 || embeds.length > 0; // uploads and outside references add entries
+        await W.api('POST', `${CH}/${chan.id}/messages`, { ctx: me.ctx, text, format: fmt.value, files: pending, entries: embeds.map(x => x.id) });
+        input.value = ''; pending = []; embeds = []; renderChips();
+        if (made) W.refresh();
       } catch (err) { if (err.code === 'gone') return lost(); W.toast(err.message, 5000); }
     }
 
     const time = t => new Date(t).toTimeString().slice(0, 5);
+    const SYS = { join: '입장', leave: '퇴장', hidden: '— 투표로 채널이 숨겨졌습니다' };
     function add(m) {
       if (!list) return;
       const near = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-      if (m.sys) { list.append($('div', 'chat-sys', `${time(m.t)} · <span class="mono">${esc(W.chatId(m))}</span> ${m.sys === 'join' ? '입장' : '퇴장'}`)); }
+      if (m.sys) list.append($('div', 'chat-sys', `${time(m.t)} · <span class="mono">${esc(W.chatId(m))}</span> ${esc(SYS[m.sys] || m.sys)}`));
       else {
         const mine = me && m.ctx === me.ctx && m.inst === me.inst;
         const box = $('div', 'chat-msg' + (mine ? ' mine' : ''));
@@ -247,14 +311,15 @@
     }
     function fileView(f) {
       const box = $('div', 'chat-file');
-      const head = $('div', '', `${KIND_ICON[f.kind] || '📄'} <b>${esc(f.name)}</b> <span class="muted">${f.size < 1024 ? f.size + ' B' : (f.size / 1024).toFixed(1) + ' KiB'}</span> `);
+      if (f.denied) { box.innerHTML = `🔒 <span class="muted">${esc(KIND_ICON[f.kind] || '')} 이 엔트리를 볼 권한이 없습니다</span>`; return box; }
+      const head = $('div', '', `${KIND_ICON[f.kind] || '🗂'} <b>${esc(f.name)}</b> <span class="muted">${f.size < 1024 ? f.size + ' B' : (f.size / 1024).toFixed(1) + ' KiB'}${f.up ? '' : ' · 참조'}</span> `);
       const body = $('div', 'chat-fbody');
-      const url = `/wspc/api/ws/${ws}/chat/files/${f.id}.${f.ext}`;
-      const get = async () => { if (!blobs.has(f.id)) blobs.set(f.id, await (await W.api('GET', url, null, true)).blob()); return blobs.get(f.id); };
+      const get = async () => { if (!blobs.has(f.entry)) blobs.set(f.entry, await W.wsApi('GET', `/entries/${f.entry}/raw`, null, true).then(r => r.blob())); return blobs.get(f.entry); };
       const B = (t, fn, title) => { const b = $('button', 'btn small', t); b.title = title || ''; b.onclick = fn; head.append(b); };
+      B('↗', () => W.openEntry(f.entry, {}), 'open the entry');
       B('⇩', async () => { const a = $('a'); a.href = URL.createObjectURL(await get()); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'download');
-      if (f.kind !== 'image') B('✎', async () => W.apps.editor({ scratch: true, text: await (await get()).text(), ext: f.ext }), 'open in the text editor');
       box.append(head, body);
+      if (f.kind === 'entry') return box; // other entry types: open or download
       const raw = t => { const pre = $('pre', 'mono'); pre.textContent = t.length > 200000 ? t.slice(0, 200000) + '\n… (⇩ 로 전체 파일)' : t; pre.title = '눌러서 펼치기 / 접기'; pre.onclick = () => pre.classList.toggle('open'); return pre; };
       (async () => {
         try {
@@ -285,33 +350,36 @@
       })();
       return box;
     }
-    function lost() {
+    function lost(msg) {
       if (!alive) return;
       me = null; seq = 0;
-      win.body.innerHTML = '<div class="pad"><p>채팅 컨텍스트가 끝났습니다 (서버가 다시 시작되었거나 오래 비어 있었습니다).</p></div>';
-      const b = $('button', 'btn', '다시 입장'); b.onclick = enter; win.body.firstChild.append(b);
+      win.body.innerHTML = `<div class="pad"><p>${esc(msg || '채팅 컨텍스트가 끝났습니다 (서버가 다시 시작되었거나 오래 비어 있었습니다).')}</p></div>`;
+      const b = $('button', 'btn', '채널 목록'); b.onclick = enter; win.body.firstChild.append(b);
     }
     async function poll() {
       const ctx = me && me.ctx;
       while (alive && me && me.ctx === ctx) {
         try {
-          const r = await W.api('GET', `/wspc/api/ws/${ws}/chat?after=${seq}&wait=${seq ? 1 : 0}&ctx=${ctx}`);
+          const r = await W.api('GET', `${CH}/${chan.id}?after=${seq}&wait=${seq ? 1 : 0}&ctx=${ctx}`);
           if (!me || me.ctx !== ctx) return;
+          if (r.gone) return lost('채널이 삭제되었습니다.');
           for (const m of r.messages) add(m);
           seq = r.seq;
-          who.textContent = `${r.online.length}명 접속 · ` + r.online.map(o => o.nick).join(', ');
+          if (r.info) chan = Object.assign(chan, r.info);
+          who.textContent = `${r.online.length}명 접속 · ` + r.online.map(o => o.nick).join(', ') + (r.votes ? ` · 숨기기 투표 ${r.votes}` : '');
           who.title = r.online.map(W.chatId).join('\n');
+          note.hidden = !r.hidden; note.textContent = r.hidden ? '이 채널은 숨겨졌습니다 (루트·sys/destructive만 목록에서 봅니다).' : '';
         } catch (e) {
-          if (e.code === 'gone') return lost();
+          if (e.code === 'gone') return lost(e.message);
           await new Promise(r => setTimeout(r, 2500));
         }
       }
     }
     function quit() {
       if (!me) return;
-      const ctx = me.ctx; me = null; seq = 0;
+      const ctx = me.ctx, cid = chan && chan.id; me = null; seq = 0;
       const headers = { 'Content-Type': 'application/json' }; if (W.INST) headers['X-SB-Instance'] = W.INST;
-      fetch(`/wspc/api/ws/${ws}/chat/leave`, { method: 'POST', headers, body: JSON.stringify({ ctx }), keepalive: true }).catch(() => {});
+      if (cid) fetch(`${CH}/${cid}/leave`, { method: 'POST', headers, body: JSON.stringify({ ctx }), keepalive: true }).catch(() => {});
     }
     const unload = () => quit();
     addEventListener('pagehide', unload);

@@ -155,7 +155,9 @@ npm start</pre>
 <div class="card"><h3>데이터 변환</h3><p>문자열 ↔ 바이트(utf-8, cp949 등), 2–36진법, MD5·SHA·CRC32 해시.</p></div>
 <div class="card"><h3>스니펫 · 템플릿</h3><p>공용·인스턴스 스니펫 저장소(.sbml), 공백으로 나눈 단어를 마크업으로 바꾸는 템플릿.</p></div></div>
 <h3 style="margin-top:28px">권한</h3>
-<p>워크스페이스에는 인스턴스 인덱스(멤버)에 있는 인스턴스만 들어옵니다. 인덱스는 루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 관리합니다(⚙ settings). session 모드에서는 역할의 범위 태그가 볼 수 있는 곳을 정합니다.</p>
+<p>워크스페이스에는 인스턴스 인덱스(멤버)에 있는 인스턴스만 들어옵니다. 인덱스는 루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 관리합니다(⚙ settings). session 모드에서는 역할의 범위 태그가 볼 수 있는 곳을 정합니다. 태그에는 id 대신 이름 표기(<code>ws:Team</code>, <code>fd:notes++Team</code>, <code>en:plan.txt++Team+docs</code>)를 써도 됩니다.</p>
+<p><strong>권한 모드</strong>: 탐색기의 🔐 권한으로 엔트리나 폴더(그 아래 전체)에 <code>session</code>(역할 범위), <code>wspc-public</code>(모든 멤버), <code>wspc-alwlist</code>(지정한 인스턴스만), <code>wspc-blklist</code>(지정한 인스턴스만 차단)을 정합니다. session 외의 모드는 읽기와 커밋을 그 모드로만 정하고, 이름·이동·삭제는 session 규칙을 따릅니다.</p>
+<p><strong>채팅</strong>: 💬 Workspace chat에서 채널을 고르거나 새로 엽니다. 연결하지 않은 채널은 공개 폴더 <code>chat/</code>에, 연결한 채널은 그 폴더에 <code>.sbml</code> 엔트리로 저장되고, 메시지를 보낼 때마다 커밋됩니다. 올린 파일은 채널 폴더의 엔트리가 되고, 넣은 엔트리는 읽을 권한이 있는 사람에게만 보입니다. 채널을 연 인스턴스가 ⚙에서 화이트리스트·블랙리스트·비밀번호를 정하고, "숨기기 투표"는 참가자 과반수가 누르면 채널을 숨깁니다. 완전히 지우는 것은 sys/destructive만 할 수 있습니다.</p>
 <table><thead><tr><th>범위 태그</th><th>범위</th></tr></thead><tbody>
 <tr><td><code>canvas:&lt;엔트리 id&gt;</code></td><td>엔트리 하나</td></tr>
 <tr><td><code>canvas:&lt;폴더 id&gt;</code></td><td>그 폴더 안의 모든 엔트리와 하위 폴더</td></tr>

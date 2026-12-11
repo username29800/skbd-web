@@ -102,7 +102,7 @@ async function main() {
     const pdf = await mk({ type: 'pdf', name: 'doc', b64: Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64') });
     let listing = (await root('GET', W)).data;
     assert.strictEqual(listing.entries.length, 10);
-    assert.strictEqual(listing.folders.length, 3);
+    assert.strictEqual(listing.folders.length, 4, 'docs, notes, root and the chat/ folder');
     r = await root('GET', `${W}/entries/${img.id}/raw`);
     assert.strictEqual(r.headers.get('content-type'), 'image/png');
     assert.strictEqual((await root('GET', `${W}/entries/${eref.id}`)).data.body.includes(`entry="${txt.id}"`), true);
@@ -116,6 +116,11 @@ async function main() {
       const ap = (await root('POST', `${W}/entries/${id}/approval`, { stamp: cur.meta.stamp })).data;
       const diff = D.toSBML({ entry: id, from: cur.version, to: cur.version + 1, hunks: D.diffText(cur.body, next) });
       return root('POST', `${W}/entries/${id}/commit`, Object.assign({ approval: ap.approval, stamp: cur.meta.stamp, diff, message: msg }, extra));
+    };
+    const commit2 = async (cl, id, next) => {
+      const cur = (await cl('GET', `${W}/entries/${id}`)).data;
+      const ap2 = (await cl('POST', `${W}/entries/${id}/approval`, { stamp: cur.meta.stamp })).data;
+      return cl('POST', `${W}/entries/${id}/commit`, { approval: ap2.approval, stamp: cur.meta.stamp, diff: D.toSBML({ hunks: D.diffText(cur.body, next) }) });
     };
     r = await commit(txt.id, 'one\nTWO\nthree\nfour', 'edit');
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
@@ -235,14 +240,15 @@ async function main() {
 
     // folders and workspaces are scope units too: a folder covers its entries and every folder below it
     r = await root('GET', '/api/roles');
-    assert.ok(r.data.some(t => t.id === 'canvas:' + docs.id && t.kind === 'folder' && t.label === 'Team/docs'), 'folders are role tags');
-    assert.ok(r.data.some(t => t.id === 'canvas:' + sub.id && t.kind === 'folder' && t.label === 'Team/docs/notes'));
+    assert.ok(r.data.some(t => t.id === 'canvas:' + docs.id && t.kind === 'folder' && t.label === 'fd:docs++Team'), 'folders are role tags');
+    assert.ok(r.data.some(t => t.id === 'canvas:' + sub.id && t.kind === 'folder' && t.label === 'fd:notes++Team'));
     assert.ok(r.data.some(t => t.id === 'canvas:' + ws && t.kind === 'workspace'), 'workspaces are role tags');
     const role = async (name, tags) => { assert.strictEqual((await root('POST', '/api/roles', { name, commits: [['cap:sync/read', 'cap:sync/write', 'cap:sys/canvas', 'cap:sys/destructive'].concat(tags)] })).status, 201); return 'root_' + name; };
     await root('POST', `/api/instances/${member}/role`, { role: await role('docs', ['canvas:' + docs.id]) });
     listing = (await M('GET', W)).data;
     assert.deepStrictEqual(listing.entries.map(x => x.id).sort(), [txt.id, md.id].sort(), 'the entries of docs (and below)');
-    assert.deepStrictEqual(listing.folders.map(f => `${f.id}:${f.inScope}`).sort(), [`${docs.id}:true`, `${sub.id}:true`, 'root:false'].sort(), 'root only as the path to docs');
+    assert.deepStrictEqual(listing.folders.filter(f => !f.chat).map(f => `${f.id}:${f.inScope}`).sort(), [`${docs.id}:true`, `${sub.id}:true`, 'root:false'].sort(), 'root only as the path to docs');
+    assert.ok(listing.folders.some(f => f.chat && f.open && !f.inScope), 'the public chat/ folder is open without scope');
     assert.strictEqual(listing.inScope, false);
     const inSub = (await M('POST', `${W}/entries`, { folder: sub.id, type: 'text', name: 'deep', body: 'y' })).data;
     assert.ok(inSub.id, 'creates below a folder in scope');
@@ -270,47 +276,130 @@ async function main() {
     assert.ok(!(await M('GET', '/api/whoami')).data.scope.includes(inSub.id));
     assert.strictEqual((await root('DELETE', `${W}/folders/${docs.id}`)).status, 400, 'non-empty folder stays');
 
-    // workspace chat: one channel per workspace, a fresh context id on every entry, never repeated for a user within 24 h
+    // name notation: ws:<name>, fd:<name>++<ws>[+<parents>], en:<name.ext>++<ws>+<folder path>
+    const res = async n => (await root('GET', `/wspc/api/resolve?name=${encodeURIComponent(n)}`)).data;
+    assert.strictEqual((await res('ws:Team')).id, ws);
+    assert.strictEqual((await res('fd:notes++Team')).id, sub.id);
+    assert.strictEqual((await res('en:plan.txt++Team+notes')).status, undefined);
+    const planE = (await root('GET', W)).data.entries.find(x => x.id === txt.id);
+    assert.ok(planE.notation.startsWith('en:plan.txt++Team+'), planE.notation);
+    assert.strictEqual((await res(planE.notation)).id, txt.id, 'an entry by its notation');
+    assert.strictEqual((await res(planE.notation.replace('plan.txt', 'plan'))).id, txt.id, 'the extension may be left out when unique');
+    assert.strictEqual((await root('GET', '/wspc/api/resolve?name=en:nope++Team')).status, 404);
+    r = await root('POST', '/api/roles', { name: 'bynote', commits: [['cap:sync/read', 'canvas:fd:notes++Team']] });
+    assert.deepStrictEqual([r.status, r.data.scope], [201, [sub.id]], 'role tags take the notation');
+    r = await root('POST', `${W}/entries`, { folder: 'fd:notes++Team', type: 'text', name: 'odd', ext: 'c++', body: 'x' });
+    assert.deepStrictEqual([r.status, r.data.folder, r.data.ext], [201, sub.id, 'c++'], 'folders by notation; any ASCII extension');
+    assert.strictEqual((await root('POST', `${W}/entries`, { type: 'text', name: 'bad', ext: 'a/b', body: 'x' })).status, 400);
+
+    // permission modes: session (scope), wspc-public, wspc-alwlist, wspc-blklist; inherit from the nearest folder
+    await root('POST', `/api/instances/${member}/role`, { role: 'root_writer' }); // scope: txt only
+    const pub = (await root('POST', `${W}/entries`, { type: 'markdown', name: 'open', body: '# all' })).data;
+    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 403, 'session mode: outside the scope');
+    assert.strictEqual((await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-public' })).status, 200);
+    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 200, 'public: open without scope');
+    assert.ok((await M('GET', W)).data.entries.some(x => x.id === pub.id && x.effective === 'wspc-public'), 'listed');
+    assert.strictEqual((await commit2(M, pub.id, '# all\nmore')).status, 200, 'public: commits too');
+    assert.strictEqual((await M('DELETE', `${W}/entries/${pub.id}`)).status, 403, 'deleting keeps the session rules');
+    assert.strictEqual((await M('POST', `${W}/entries/${pub.id}/perm`, { perm: 'session' })).status, 403, 'only the creator / root sets the mode');
+    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-alwlist', list: [lead] });
+    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 403, 'allowlist: not listed');
+    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-alwlist', list: [lead, member] });
+    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 200, 'allowlist: listed');
+    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-blklist', list: [member] });
+    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 403, 'blocklist: listed');
+    assert.strictEqual((await L('GET', `${W}/entries/${pub.id}`)).status, 200, 'blocklist: others are in');
+    const shared = (await root('POST', `${W}/folders`, { name: 'shared' })).data;
+    await root('POST', `${W}/folders/${shared.id}/perm`, { perm: 'wspc-public' });
+    const inherited = (await root('POST', `${W}/entries`, { folder: shared.id, type: 'text', name: 'inh', body: 'i' })).data;
+    assert.strictEqual((await M('GET', `${W}/entries/${inherited.id}/perm`)).data.effective, 'wspc-public', 'entries inherit the folder mode');
+    r = await M('POST', `${W}/entries`, { folder: shared.id, type: 'text', name: 'by member', body: 'm' });
+    assert.strictEqual(r.status, 201, 'an open folder takes new entries from anyone it lets in');
+    assert.strictEqual((await root('POST', `${W}/folders/root/perm`, { perm: 'wspc-public' })).status, 400, 'the root folder stays in session mode');
+
+    // workspace chat: channels are .sbml data entries; a message is a commit
     const C = `${W}/chat`, ctxFile = path.join(data, 'wspc', 'chat-ctx.json');
     fs.writeFileSync(ctxFile, JSON.stringify({ root: [['aaaaaa', Date.now() - 25 * 3600 * 1000]], [member]: [['bbbbbb', Date.now() - 3600 * 1000]] }));
-    assert.strictEqual((await O('POST', `${C}/join`, { nick: 'x' })).status, 403, 'only members of the instance index');
-    assert.strictEqual((await root('POST', `${C}/join`, { nick: 'a[b]' })).status, 400, 'no brackets in a nickname');
-    const j1 = (await root('POST', `${C}/join`, { nick: 'boss' })).data, j2 = (await root('POST', `${C}/join`, { nick: 'boss' })).data;
+    const chatF = (await root('GET', W)).data.folders.find(f => f.chat);
+    assert.deepStrictEqual([chatF.name, chatF.parent, chatF.perm], ['chat', 'root', 'wspc-public'], 'chat/ under the root, public');
+    assert.strictEqual((await O('POST', `${C}/channels`, { name: 'x' })).status, 403, 'only members of the instance index');
+    let ch = (await M('POST', `${C}/channels`, { name: 'general' })).data;
+    assert.ok(/^e[0-9a-f]{10}$/.test(ch.id) && ch.folder === chatF.id && ch.by === member, 'anyone opens a channel; unlinked -> chat/');
+    assert.strictEqual((await M('POST', `${C}/channels`, { name: 'general' })).status, 409);
+    const CH = `${C}/${ch.id}`;
+    assert.strictEqual((await root('POST', `${CH}/join`, { nick: 'a[b]' })).status, 400, 'no brackets in a nickname');
+    const j1 = (await root('POST', `${CH}/join`, { nick: 'boss' })).data, j2 = (await root('POST', `${CH}/join`, { nick: 'boss' })).data;
     assert.ok(/^[0-9a-f]{6}$/.test(j1.ctx) && j1.ctx !== j2.ctx && j1.inst === 'root', 'every entry gets its own context id');
-    const jm = (await M('POST', `${C}/join`, { nick: 'kim' })).data;
+    const jm = (await M('POST', `${CH}/join`, { nick: 'kim' })).data;
     assert.strictEqual(jm.inst, member);
     let buf = JSON.parse(fs.readFileSync(ctxFile, 'utf8'));
     assert.deepStrictEqual(buf.root.map(x => x[0]), [j1.ctx, j2.ctx], 'oldCtxId: ids older than 24 h are dropped');
     assert.deepStrictEqual(buf[member].map(x => x[0]), ['bbbbbb', jm.ctx], 'oldCtxId: recent ids are kept per user');
-    assert.ok(buf.root.every(x => typeof x[1] === 'number'), 'with their timestamps');
-    const many = new Set(); for (let k = 0; k < 30; k++) many.add((await root('POST', `${C}/join`, { nick: 'n' + k })).data.ctx);
+    const many = new Set(); for (let k = 0; k < 30; k++) many.add((await root('POST', `${CH}/join`, { nick: 'n' + k })).data.ctx);
     assert.strictEqual(many.size, 30);
-    assert.strictEqual((await M('POST', `${C}/messages`, { ctx: j1.ctx, text: 'hi' })).status, 403, 'a context belongs to its instance');
-    assert.strictEqual((await root('POST', `${C}/messages`, { ctx: 'zzzzzz', text: 'hi' })).status, 410, 'unknown context');
-    const before = (await M('GET', `${C}?after=0`)).data.seq;
-    const waiting = M('GET', `${C}?after=${before}&wait=1&ctx=${jm.ctx}`);
+    assert.strictEqual((await M('POST', `${CH}/messages`, { ctx: j1.ctx, text: 'hi' })).status, 403, 'a context belongs to its instance');
+    assert.strictEqual((await root('POST', `${CH}/messages`, { ctx: 'zzzzzz', text: 'hi' })).status, 410, 'unknown context');
+    const before = (await M('GET', `${CH}?after=0`)).data.seq;
+    const waiting = M('GET', `${CH}?after=${before}&wait=1&ctx=${jm.ctx}`);
     await sleep(150);
-    r = await root('POST', `${C}/messages`, { ctx: j1.ctx, text: '**hello** team', format: 'markdown', files: [
-      { name: 'notes.md', text: '# notes' }, { name: 'shot.png', b64: png.toString('base64') },
-      { name: 'doc.sbml', text: '<?xml version="1.0"?><sbml format="sbml" version="1"/>' }, { name: 'st.skbd', text: '{"format":"skbd"}' }] });
+    const chanBefore = (await root('GET', `${W}/entries/${ch.id}`)).data.meta.latest;
+    const sdoc = X.encode({ format: 'skbd', version: 1, kind: 'snippet', app: 'sboard', snippet: { name: 's' }, raster: core.b64encode(core.blobPack(4, 4, zlib.deflateSync(Buffer.alloc(64, 9)))) }, 'sbml');
+    r = await root('POST', `${CH}/messages`, { ctx: j1.ctx, text: '**hello**\nteam', format: 'markdown', files: [
+      { name: 'notes.md', text: '# notes' }, { name: 'shot.png', b64: png.toString('base64') }, { name: 'doc.sbml', text: sdoc }],
+      entries: [md.id, pub.id] });
     assert.strictEqual(r.status, 201, JSON.stringify(r.data));
     const got = (await waiting).data;
     assert.strictEqual(got.messages.length, 1, 'the long poll answers with the new message');
     const msg = got.messages[0];
-    assert.deepStrictEqual([msg.nick, msg.inst, msg.ctx, msg.format, msg.files.map(f => f.kind)], ['boss', 'root', j1.ctx, 'markdown', ['markdown', 'image', 'sbml', 'skbd']]);
+    assert.deepStrictEqual([msg.nick, msg.inst, msg.ctx, msg.format, msg.text], ['boss', 'root', j1.ctx, 'markdown', '**hello**\nteam']);
+    assert.deepStrictEqual(msg.files.map(f => f.denied ? 'denied:' + f.kind : f.kind), ['markdown', 'image', 'sbml', 'denied:markdown', 'denied:markdown'], 'entries the viewer cannot read are denied');
     assert.ok(got.online.some(o => o.ctx === jm.ctx && o.nick === 'kim'));
-    r = await M('GET', `${C}/files/${msg.files[1].id}.png`);
-    assert.strictEqual(r.headers.get('content-type'), 'image/png');
-    r = await M('GET', `${C}/files/${msg.files[0].id}.md`);
-    assert.strictEqual(r.data, '# notes'); assert.ok(r.headers.get('content-type').startsWith('text/plain'), 'text files are served as plain text');
-    assert.strictEqual((await O('GET', `${C}/files/${msg.files[0].id}.md`)).status, 403);
+    const chanE = (await root('GET', `${W}/entries/${ch.id}`)).data;
+    assert.strictEqual(chanE.meta.latest, chanBefore + 1, 'one message = one commit of the channel entry');
+    assert.ok(/<m [^\n]*nick="boss"[^\n]*><t>\*\*hello\*\*&#10;team<\/t>/.test(chanE.body), 'one line per message in the .sbml document');
+    const v = (await root('GET', `${W}/entries/${ch.id}/versions`)).data.versions.slice(-1)[0];
+    assert.deepStrictEqual([v.message, v.stats.add], ['message', 1], 'the diff is the appended line');
+    const up = msg.files[0].entry, upE = (await root('GET', `${W}/entries/${up}`)).data.meta;
+    assert.deepStrictEqual([upE.folder, upE.type, upE.name], [chatF.id, 'markdown', 'notes'], 'uploads become entries in the channel folder');
+    assert.strictEqual((await M('GET', `${W}/entries/${up}/raw`)).data, '# notes');
+    const rootView = (await root('GET', `${CH}?after=0`)).data.messages.slice(-1)[0].files;
+    assert.ok(rootView[3].ref && rootView[3].entry === md.id, 'an entry from outside the folder gets a named reference in it');
+    assert.strictEqual((await root('GET', `${W}/entries/${rootView[3].ref}`)).data.meta.type, 'entryref');
     for (const bad of [[{ name: 'x.exe', text: 'a' }], [{ name: 'x.skbd', text: 'not json' }], [{ name: 'x.sbml', text: '<a' }], [{ name: 'e.md', text: '' }], Array(6).fill({ name: 'a.txt', text: 'a' })])
-      assert.strictEqual((await root('POST', `${C}/messages`, { ctx: j1.ctx, text: 'f', files: bad })).status, 400, JSON.stringify(bad[0]));
-    assert.strictEqual((await M('POST', `${C}/leave`, { ctx: jm.ctx })).status, 200);
-    assert.strictEqual((await M('POST', `${C}/messages`, { ctx: jm.ctx, text: 'gone?' })).status, 410, 'a context ends when it leaves');
-    const log = (await root('GET', `${C}?after=0`)).data.messages;
-    assert.deepStrictEqual(log.slice(-2).map(m => m.sys || 'msg'), ['msg', 'leave']);
-    assert.ok(fs.readFileSync(path.join(data, 'wspc', ws, 'chat', 'log.jsonl'), 'utf8').includes('**hello** team'), 'the channel log is kept');
+      assert.strictEqual((await root('POST', `${CH}/messages`, { ctx: j1.ctx, text: 'f', files: bad })).status, 400, JSON.stringify(bad[0]));
+    assert.strictEqual((await M('POST', `${CH}/messages`, { ctx: jm.ctx, text: 'x', entries: [link.id] })).status, 403, 'embedding needs read access');
+    // linked channel: data in the folder, entries inside it are referenced as they are
+    ch = (await root('POST', `${C}/channels`, { name: 'docs talk', folder: 'fd:shared++Team' })).data;
+    assert.deepStrictEqual([ch.folder, ch.linked], [shared.id, true]);
+    const jr = (await root('POST', `${C}/${ch.id}/join`, { nick: 'boss' })).data;
+    r = await root('POST', `${C}/${ch.id}/messages`, { ctx: jr.ctx, text: 'see', entries: [inherited.id] });
+    assert.ok(!r.data.files[0].ref, 'inside the folder: referenced as is');
+    // protection: allowlist / blocklist by the opener, password
+    const priv = (await M('POST', `${C}/channels`, { name: 'private', password: 'pw1' })).data;
+    assert.strictEqual(priv.password, true);
+    assert.strictEqual((await L('POST', `${C}/${priv.id}/join`, { nick: 'l' })).status, 403, 'wrong password');
+    assert.strictEqual((await L('POST', `${C}/${priv.id}/join`, { nick: 'l', password: 'pw1' })).status, 201);
+    assert.strictEqual((await L('GET', `${W}/entries/${priv.id}`)).status, 403, 'a protected channel is not read around the password');
+    assert.strictEqual((await L('POST', `${C}/${priv.id}/perm`, { perm: 'wspc-blklist', list: [lead] })).status, 403, 'only the opener sets the lists');
+    assert.strictEqual((await M('POST', `${C}/${priv.id}/perm`, { perm: 'wspc-blklist', list: [lead] })).status, 200, 'the opener does, from any context');
+    assert.strictEqual((await L('POST', `${C}/${priv.id}/join`, { nick: 'l', password: 'pw1' })).status, 403, 'blocklisted');
+    assert.ok(!(await L('GET', `${C}/channels`)).data.some(c => c.id === priv.id), 'not listed to a blocked instance');
+    // hiding: more than half of the current participants; deleting: sys/destructive only
+    const gen = (await M('GET', `${C}/channels`)).data.find(c => c.name === 'general').id, G = `${C}/${gen}`;
+    for (const c of [...many, j1.ctx, j2.ctx]) await root('POST', `${G}/leave`, { ctx: c });
+    await M('POST', `${G}/leave`, { ctx: jm.ctx });
+    const ja = (await root('POST', `${G}/join`, { nick: 'r' })).data, jb = (await M('POST', `${G}/join`, { nick: 'm' })).data;
+    r = await root('POST', `${G}/hide`, { ctx: ja.ctx });
+    assert.strictEqual(r.data.hidden, false, 'one vote is not a majority');
+    r = await M('POST', `${G}/hide`, { ctx: jb.ctx });
+    assert.ok(r.data.hidden, JSON.stringify(r.data));
+    assert.ok(!(await M('GET', `${C}/channels`)).data.some(c => c.id === gen), 'hidden channels are not listed');
+    assert.strictEqual((await M('POST', `${G}/join`, { nick: 'm' })).status, 410);
+    assert.ok((await root('GET', `${C}/channels`)).data.some(c => c.id === gen && c.hidden), 'the root still sees it');
+    assert.strictEqual((await M('DELETE', G)).status, 403, 'deleting needs sys/destructive');
+    assert.strictEqual((await root('DELETE', G)).status, 200);
+    assert.strictEqual((await root('GET', `${W}/entries/${gen}`)).status, 404, 'gone for good');
+    assert.strictEqual((await M('POST', `${CH.replace(/e[0-9a-f]{10}$/, priv.id)}/leave`, { ctx: 'nope' })).status, 200);
     console.log('all wspc tests passed');
   } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }
 }

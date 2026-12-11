@@ -524,12 +524,21 @@ const TOOLS = [
   },
   {
     name: 'sboard_flip',
-    description: 'Show the canvas on the output display now (commits already flip automatically while auto-flip is on).',
-    inputSchema: obj({ canvas: canvasProp }),
+    description: 'Show the canvas on the output display now (commits already flip automatically while auto-flip is on). ' +
+      'viewport [x, y, w, h] (canvas px) shows only that part of the canvas, enlarged (unversioned, like the pad\'s viewport); omit it for the whole canvas.',
+    inputSchema: obj({ canvas: canvasProp, viewport: { type: 'array', items: { type: 'integer' }, description: '[x, y, w, h]: top-left and size of the viewport.' } }),
     async run(a) {
       const cv = await resolveCanvas(a.canvas);
-      const f = await http('POST', '/api/flip', { canvasId: cv.id });
-      return text(`display now shows ${f.canvasId} at cursor ${f.cursor}`);
+      let ui = null;
+      if (a.viewport != null) {
+        if (!Array.isArray(a.viewport) || a.viewport.length !== 4) throw new ToolError('viewport is [x, y, w, h]');
+        const [x, y, w, h] = a.viewport.map((v, k) => int(v, 'viewport[' + k + ']'));
+        if (w < 16 || h < 16) throw new ToolError('a viewport is at least 16 x 16');
+        const W = cv.model.width, H = cv.model.height, vw = Math.min(w, W), vh = Math.min(h, H);
+        ui = { viewport: { x: Math.max(0, Math.min(W - vw, x)), y: Math.max(0, Math.min(H - vh, y)), w: vw, h: vh } };
+      }
+      const f = await http('POST', '/api/flip', { canvasId: cv.id, ui });
+      return text(`display now shows ${f.canvasId} at cursor ${f.cursor}${ui ? ` (viewport ${ui.viewport.x},${ui.viewport.y} ${ui.viewport.w}x${ui.viewport.h})` : ''}`);
     },
   },
   {
@@ -660,19 +669,125 @@ const TOOLS = [
       return a.action === 'export' ? exportFile(a, file) : a.action === 'import' ? importFile(a, file) : Promise.reject(new ToolError('action must be export or import'));
     },
   },
+  {
+    name: 'sboard_canvas',
+    description: 'Canvas-level operations. resize: new width / height (committed to the history as tmp NEW + CSZ + DEL, like the pad). ' +
+      'continue: copy the current state as a compacted snapshot into a new canvas (<id>~n) and continue there. ' +
+      'to_snippet: merge all segments (temporarily, not in the history) into one raster and save it as a snippet. ' +
+      'cleanup: remove segment sources no state refers to any more. delete: remove the canvas and its history for good.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['resize', 'continue', 'to_snippet', 'cleanup', 'delete'] },
+      canvas: canvasProp,
+      width: { type: 'integer' }, height: { type: 'integer' },
+      name: { type: 'string', description: 'to_snippet: the snippet name.' },
+      store: { type: 'string', description: 'to_snippet: snippet store (session mode: "root" or "public" is not allowed for saving; default the own store).' },
+    }, ['action']),
+    async run(a) {
+      const cv = await resolveCanvas(a.canvas), base = `/api/canvases/${encodeURIComponent(cv.id)}`;
+      switch (a.action) {
+        case 'resize': {
+          for (let k = 0; ; k++) {
+            const c = await resolveCanvas(cv.id);
+            try {
+              const ap = await http('POST', `${base}/approval`, { version: c.model.version });
+              const r = await http('POST', `${base}/resize`, { version: c.model.version, width: int(a.width, 'width'), height: int(a.height, 'height'), approval: ap.approval });
+              return text(`${cv.id} is now ${r.width || a.width} x ${r.height || a.height} (version ${r.version})`);
+            } catch (e) { if (e.status === 409 && k < 3) continue; throw e; }
+          }
+        }
+        case 'continue': { const r = await http('POST', `${base}/migrate`, {}); return text(`continued ${cv.id} on the new canvas ${r.id} (compacted snapshot, compress count 0)`); }
+        case 'cleanup': { const r = await http('POST', `${base}/gc`, {}); return text(`removed ${Array.isArray(r.removed) ? r.removed.length : r.removed} unreferenced sources of ${cv.id}`); }
+        case 'delete': await http('DELETE', base); return text(`deleted canvas ${cv.id} and its history`);
+        case 'to_snippet': {
+          if (!a.name) throw new ToolError('to_snippet needs name');
+          const S = cv.state, W = cv.model.width, H = cv.model.height, out = core.blankRaster(W, H);
+          let x0 = W, y0 = H, x1 = 0, y1 = 0;
+          for (const id of S.order) {
+            const g = S.segs[id], bytes = new Uint8Array(await (await http('GET', `${base}/src/${g.src}`, null, true)).arrayBuffer());
+            core.blitOver(out, rasterOfBlob(bytes), g.x, g.y);
+          }
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (out.data[(y * W + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          if (x1 < x0) throw new ToolError('the canvas has no ink inside it');
+          const crop = core.blankRaster(x1 - x0 + 1, y1 - y0 + 1);
+          core.blitCopy(crop, out, -x0, -y0);
+          const r = await http('POST', `/api/snippets/${encodeURIComponent(a.name)}`, { b64: core.b64encode(blobOf(crop)), store: a.store });
+          return text(`saved snippet "${r.name}" in the ${r.store} store (${crop.w} x ${crop.h}, all segments of ${cv.id} merged)`);
+        }
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_snippet',
+    description: 'Snippets (rasters kept apart from canvases). list: the stores you can see (session mode: your own, your direct children\'s, public). ' +
+      'save: a committed segment as a snippet. load: place a snippet as a new segment at (x, y) (committed). publish (session mode): copy a ' +
+      'snippet from your store or a direct child\'s into the public store, with a comment. delete.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['list', 'save', 'load', 'publish', 'delete'] },
+      canvas: canvasProp,
+      name: { type: 'string' },
+      store: { type: 'string', description: 'the snippet store: "public", "root" or an instance code (default: own store in session mode, public otherwise).' },
+      segment: { type: 'string', description: 'save: the segment (id or #n).' },
+      x: { type: 'integer' }, y: { type: 'integer' },
+      comment: { type: 'string', description: 'publish: the comment shown with the public snippet.' },
+      as: { type: 'string', description: 'publish: the public name (default the same name).' },
+    }, ['action']),
+    async run(a) {
+      const q = a.store ? '?store=' + encodeURIComponent(a.store) : '';
+      switch (a.action) {
+        case 'list': { const l = await http('GET', '/api/snippets'); return text(l.length ? l.map(x => `${x.name}  [${x.store || 'public'}]${x.w ? ` ${x.w}x${x.h}` : ''}${x.comment ? ' · ' + x.comment : ''}${x.by ? ' · by ' + x.by : ''}`).join('\n') : 'no snippets'); }
+        case 'save': {
+          const cv = await resolveCanvas(a.canvas), seg = segRef(cv, a.segment, 'segment');
+          const r = await http('POST', `/api/snippets/${encodeURIComponent(a.name || seg)}`, { canvasId: cv.id, seg, store: a.store });
+          return text(`saved segment ${seg} of ${cv.id} as snippet "${r.name}" in the ${r.store} store`);
+        }
+        case 'load': {
+          if (!a.name) throw new ToolError('load needs name');
+          const bytes = new Uint8Array(await (await http('GET', `/api/snippets/${encodeURIComponent(a.name)}${q}`, null, true)).arrayBuffer());
+          core.blobHeader(bytes);
+          let id;
+          const r = await commitWith(a.canvas, () => { id = core.randomId('p'); return { entries: [newEntryFromRaster(id, int(a.x, 'x', 0), int(a.y, 'y', 0), rasterOfBlob(bytes), bytes)] }; });
+          return text(committed(r, `placed snippet ${a.name} as segment ${id}`));
+        }
+        case 'publish': { const r = await http('POST', `/api/snippets/${encodeURIComponent(a.name || '')}/publish`, { store: a.store, comment: a.comment, as: a.as }); return text(`published "${r.name}" in the public store`); }
+        case 'delete': await http('DELETE', `/api/snippets/${encodeURIComponent(a.name || '')}${q}`); return text(`deleted snippet ${a.name}`);
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_settings',
+    description: 'Server settings (root only): auto_flip (the display flips after every commit), instance_caps (capabilities a new instance gets in normal mode). ' +
+      'Without arguments it shows the current settings. Session mode is switched with sboard_session.',
+    inputSchema: obj({
+      auto_flip: { type: 'boolean' },
+      instance_caps: { type: 'array', items: { type: 'string', enum: ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destructive'] } },
+    }),
+    async run(a) {
+      const b = {};
+      if (typeof a.auto_flip === 'boolean') b.autoFlip = a.auto_flip;
+      if (Array.isArray(a.instance_caps)) b.instanceCaps = a.instance_caps;
+      const s2 = Object.keys(b).length ? await http('POST', '/api/settings', b) : await http('GET', '/api/settings');
+      return text(`auto flip ${s2.autoFlip ? 'on' : 'off'} · session mode ${s2.sessionMode ? 'on' : 'off'} · new-instance capabilities: ${(s2.instanceCaps || []).join(', ') || 'none'}`);
+    },
+  },
   /* ---- wspc-web workspaces (only when the server was started with --wspc / SB_WSPC=1) ---- */
   {
     name: 'sboard_wspc_workspace',
     description: 'wspc-web workspaces: list them, create one, show one as a tree (folders and entries with type, version and size), ' +
-      'manage folders and the instance index (members). Folders and entries can be named by id or by path ("docs/notes"). ' +
+      'manage folders, their permission mode and the instance index (members). Folders and entries can be named by id, by path ("docs/notes") or by ' +
+      'name notation (fd:<name>++<workspace>, en:<name.ext>++<workspace>+<folder path>, ws:<name>); resolve shows what a notation names. ' +
       'Workspaces exist only when the sboard server was started with --wspc (or SB_WSPC=1).',
     inputSchema: obj({
-      action: { type: 'string', enum: ['list', 'create', 'show', 'folder_create', 'folder_rename', 'folder_move', 'folder_delete', 'member_add', 'member_remove'] },
+      action: { type: 'string', enum: ['list', 'create', 'show', 'resolve', 'folder_create', 'folder_rename', 'folder_move', 'folder_delete', 'folder_perm', 'member_add', 'member_remove'] },
       workspace: wsProp,
       name: { type: 'string', description: 'create / folder_create / folder_rename: the name.' },
       folder: { type: 'string', description: 'folder_*: the folder (id or path). folder_create: the parent (default the root folder).' },
       parent: { type: 'string', description: 'folder_move: the new parent folder (id or path).' },
       code: { type: 'string', description: 'member_*: the instance code.' },
+      notation: { type: 'string', description: 'resolve: a name notation (ws:<name>, fd:<name>++<workspace>[+<parents>], en:<name.ext>++<workspace>+<folder path>).' },
+      perm: { type: 'string', enum: ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'], description: 'folder_perm: the permission mode for everything below the folder.' },
+      list: { type: 'array', items: { type: 'string' }, description: 'folder_perm: instance codes for the allowlist / blocklist.' },
     }, ['action']),
     async run(a) {
       if (a.action === 'list') {
@@ -680,6 +795,7 @@ const TOOLS = [
         return text(list.length ? list.map(w => `${w.id}  "${w.name}"  owner ${w.owner}  members ${w.members}`).join('\n') : 'no workspaces yet (action create makes one)');
       }
       if (a.action === 'create') { const w = await wsHttp('POST', '/wspc/api/ws', { name: a.name }); return text(`created workspace ${w.id} "${w.name}"`); }
+      if (a.action === 'resolve') { const u = await wsHttp('GET', '/wspc/api/resolve?name=' + encodeURIComponent(a.notation || '')); return text(`${u.notation} = ${u.kind} ${u.id} (workspace ${u.ws}${u.folder ? ', folder ' + u.folder : ''})`); }
       const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
       switch (a.action) {
         case 'show': return text(wsTree(L));
@@ -687,6 +803,7 @@ const TOOLS = [
         case 'folder_rename': { const id = wsFolder(L, a.folder); await wsHttp('POST', `${B}/folders/${id}`, { name: a.name }); return text(`renamed folder ${id} to ${a.name}`); }
         case 'folder_move': { const id = wsFolder(L, a.folder), to = wsFolder(L, a.parent || ''); await wsHttp('POST', `${B}/folders/${id}`, { parent: to }); return text(`moved folder ${id} into ${wsFolderPath(L, to) || '/'}`); }
         case 'folder_delete': { const id = wsFolder(L, a.folder); await wsHttp('DELETE', `${B}/folders/${id}`); return text(`deleted folder ${id}`); }
+        case 'folder_perm': { const id = wsFolder(L, a.folder || ''); const p = await wsHttp('POST', `${B}/folders/${id}/perm`, { perm: a.perm, list: a.list || [] }); return text(`folder ${wsFolderPath(L, id) || '/'}: mode ${p.perm} (effective ${p.effective})${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`); }
         case 'member_add': { const r = await wsHttp('POST', `${B}/members`, { code: a.code }); return text('members: ' + Object.keys(r.members).join(', ')); }
         case 'member_remove': { const r = await wsHttp('DELETE', `${B}/members/${encodeURIComponent(a.code || '')}`); return text('members: ' + Object.keys(r.members).join(', ')); }
       }
@@ -698,9 +815,11 @@ const TOOLS = [
     description: 'wspc-web entries (the files of a workspace). read: the body of the current or an earlier version (text; binary ' +
       'entries can be saved with save_to). create: types text, markdown, xml (xml/html/svg), canvas (blank, or from a pad canvas), ' +
       'data (.skbd/.sbml file), pdf, image (png/jpg/webp; from a local file with path), entryref, folderref, link, comment. ' +
-      'rename / move / delete. Name an entry by id or by path ("docs/notes.md"; the extension may be left out when unique).',
+      'rename / move / delete. perm: show or set the permission mode (session = skbd-session scope, wspc-public = every instance, wspc-alwlist / ' +
+      'wspc-blklist = only / all but the listed instances, inherit = the folder\'s). Name an entry by id, by path ("docs/notes.md"; the extension may be ' +
+      'left out when unique) or by notation (en:<name.ext>++<workspace>+<folder path>).',
     inputSchema: obj({
-      action: { type: 'string', enum: ['read', 'create', 'rename', 'move', 'delete'] },
+      action: { type: 'string', enum: ['read', 'create', 'rename', 'move', 'delete', 'perm'] },
       workspace: wsProp,
       entry: { type: 'string', description: 'read / rename / move / delete: entry id or path.' },
       version: { type: 'integer', description: 'read: a commit version (default: the current head).' },
@@ -717,11 +836,13 @@ const TOOLS = [
       text: { type: 'string', description: 'create comment: one line.' },
       width: { type: 'integer' }, height: { type: 'integer' },
       from_canvas: { type: 'string', description: 'create canvas: start from the current state of this pad canvas.' },
+      perm: { type: 'string', enum: ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'], description: 'create / perm: the permission mode (perm without it shows the current one).' },
+      list: { type: 'array', items: { type: 'string' }, description: 'create / perm: instance codes for the allowlist / blocklist.' },
     }, ['action']),
     async run(a) {
       const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
       if (a.action === 'create') {
-        const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || '') };
+        const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || ''), perm: a.perm, list: a.list };
         if (!b.type) throw new ToolError('create needs type');
         if (a.path) {
           const file = path.resolve(a.path); let bytes;
@@ -759,6 +880,10 @@ const TOOLS = [
         case 'rename': await wsHttp('POST', `${B}/entries/${eid}`, { name: a.name }); return text(`renamed ${eid} to ${a.name}.${meta.ext}`);
         case 'move': { const to = wsFolder(L, a.folder || ''); await wsHttp('POST', `${B}/entries/${eid}`, { folder: to }); return text(`moved ${meta.name}.${meta.ext} into ${wsFolderPath(L, to) || '/'}`); }
         case 'delete': await wsHttp('DELETE', `${B}/entries/${eid}`); return text(`deleted ${meta.name}.${meta.ext} and its versions`);
+        case 'perm': {
+          const p = a.perm ? await wsHttp('POST', `${B}/entries/${eid}/perm`, { perm: a.perm, list: a.list || [] }) : await wsHttp('GET', `${B}/entries/${eid}/perm`);
+          return text(`${meta.notation}: mode ${p.perm} (effective ${p.effective}${p.perm === 'inherit' && p.from ? ', from folder ' + p.from : ''})${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`);
+        }
       }
       throw new ToolError('unknown action ' + a.action);
     },
@@ -876,55 +1001,76 @@ const TOOLS = [
   },
   {
     name: 'sboard_wspc_chat',
-    description: 'The wspc-web workspace chat: one channel per workspace, shared by every member of its instance index. ' +
-      'join: enter with a nickname; every entry gets a fresh random context id (never repeated for the same user within 24 h), ' +
-      'and messages are shown as [nick-instance:ctx] (this MCP client is the root instance, "root"). ' +
-      'read: messages since the last read (after: 0 = the latest 100; wait: true waits up to 25 s for something new), plus who is online. ' +
-      'send: text or markdown, with up to 5 embedded files (text, markdown, sbml, skbd or images png/jpg/webp/gif) from local paths or ' +
-      'workspace entries. file: one embedded file (text inline, an image as an image; save_to writes it). leave: end the context. ' +
-      'read and send join automatically (nick "claude", or the given nick) when not in the channel.',
+    description: 'The wspc-web workspace chat. A workspace has many channels; any member opens one (create). A channel is stored as a ' +
+      '.sbml data entry (unlinked channels in the public chat/ folder, linked ones in their folder) and every message is a commit of it. ' +
+      'channels: list them. join: enter one with a nickname; every entry gets a fresh random context id (never repeated for the same ' +
+      'user within 24 h), messages are shown as [nick-instance:ctx] (this MCP client is the root instance, "root"). ' +
+      'read: messages since the last read (after: 0 = the latest 100; wait: true waits up to 25 s), plus who is online. ' +
+      'send: text or markdown with up to 5 files: local files (text, markdown, sbml, skbd, png/jpg/webp; they become entries in the ' +
+      'channel folder) and workspace entries (embedded by reference: an entry outside the folder gets a named reference in it; readers ' +
+      'need access to it). file: one embedded entry (text inline, images as images; save_to writes it). leave. ' +
+      'hide: vote to hide (more than half of the current participants hides it). unhide / delete: root. protect: the channel\'s ' +
+      'permission mode (wspc-public / wspc-alwlist / wspc-blklist + list of instance codes, or inherit) and/or its password. ' +
+      'read and send join automatically (nick "claude", or the given nick).',
     inputSchema: obj({
-      action: { type: 'string', enum: ['join', 'read', 'send', 'file', 'leave'] },
+      action: { type: 'string', enum: ['channels', 'create', 'join', 'read', 'send', 'file', 'leave', 'hide', 'unhide', 'delete', 'protect'] },
       workspace: wsProp,
+      channel: { type: 'string', description: 'the channel: its id or name (may be left out when the workspace has one channel).' },
+      name: { type: 'string', description: 'create: the channel name.' },
+      folder: { type: 'string', description: 'create: link the channel to this folder (id, path or fd: notation); default: unlinked (chat/).' },
+      password: { type: 'string', description: 'create / join / protect: the channel password (protect: empty string removes it).' },
+      perm: { type: 'string', enum: ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'], description: 'create / protect: permission mode of the channel entry.' },
+      list: { type: 'array', items: { type: 'string' }, description: 'create / protect: instance codes for the allowlist / blocklist.' },
       nick: { type: 'string', description: 'join: the nickname (1-24 characters, no [ ] : < >).' },
       text: { type: 'string', description: 'send: the message.' },
       format: { type: 'string', enum: ['text', 'markdown'], description: 'send: how the message is shown (default text).' },
-      files: { type: 'array', items: { type: 'string' }, description: 'send: local files to embed.' },
-      entries: { type: 'array', items: { type: 'string' }, description: 'send: workspace entries (id or path) to embed as files.' },
+      files: { type: 'array', items: { type: 'string' }, description: 'send: local files to upload.' },
+      entries: { type: 'array', items: { type: 'string' }, description: 'send: workspace entries (id, path or en: notation) to embed.' },
       after: { type: 'integer', description: 'read: messages after this sequence number (default: since the last read; 0 = the latest 100).' },
       wait: { type: 'boolean', description: 'read: wait up to 25 s when there is nothing new.' },
-      file: { type: 'string', description: 'file: the file id as shown by read (e.g. f0123456789).' },
+      file: { type: 'string', description: 'file: the entry id of an embedded file, as shown by read.' },
       save_to: { type: 'string', description: 'file: write the file here.' },
     }, ['action']),
     async run(a) {
-      const ws = await wsResolve(a.workspace), B = `/wspc/api/ws/${ws}/chat`;
-      const st = chatState.get(ws) || { seen: 0 };
-      chatState.set(ws, st);
-      const join = async nick => { const r = await wsHttp('POST', `${B}/join`, { nick }); st.ctx = r.ctx; st.nick = r.nick; return r; };
+      const ws = await wsResolve(a.workspace), B = `/wspc/api/ws/${ws}`, C = `${B}/chat`;
+      const ident = m => `[${m.nick}-${m.inst}:${m.ctx}]`;
+      const chanLine = c => `${c.password ? '🔒' : '#'}${c.name}  ${c.id}  ${c.notation}  mode ${c.perm.perm}${c.perm.perm === 'inherit' ? '→' + c.perm.effective : ''}${c.perm.list.length ? ' [' + c.perm.list.join(', ') + ']' : ''}${c.hidden ? '  (hidden)' : ''}  · ${c.messages} messages · ${c.online} online · opened by ${c.by}`;
+      if (a.action === 'channels') { const l = await wsHttp('GET', `${C}/channels`); return text(l.length ? l.map(chanLine).join('\n') : 'no channels yet (action create opens one)'); }
+      if (a.action === 'create') {
+        const b = { name: a.name, password: a.password || undefined, perm: a.perm, list: a.list };
+        if (a.folder) { const L = await wsListing(ws); b.folder = /^(fd|ws):/.test(a.folder) ? a.folder : wsFolder(L, a.folder); }
+        const c = await wsHttp('POST', `${C}/channels`, b);
+        return text('opened ' + chanLine(c));
+      }
+      const list = await wsHttp('GET', `${C}/channels`);
+      let ch = a.channel ? list.find(c => c.id === a.channel) || list.filter(c => c.name === a.channel)[0] : list.length === 1 ? list[0] : null;
+      if (!ch) throw new ToolError(a.channel ? `no channel ${a.channel}: ${list.map(c => c.name).join(', ') || 'none'}` : 'name a channel: ' + (list.map(c => `${c.name} (${c.id})`).join(', ') || 'there is none yet (action create)'));
+      const key = `${ws}/${ch.id}`, st = chatState.get(key) || { seen: 0 }, CH = `${C}/${ch.id}`;
+      chatState.set(key, st);
+      const join = async nick => { const r = await wsHttp('POST', `${CH}/join`, { nick, password: a.password }); st.ctx = r.ctx; st.nick = r.nick; st.seen = 0; return r; };
       const ensure = async () => { if (!st.ctx) await join(a.nick || st.nick || 'claude'); };
       const again = async fn => { try { return await fn(); } catch (e) { if (e.status !== 410) throw e; st.ctx = null; await ensure(); return fn(); } }; // context gone (server restart)
-      const ident = m => `[${m.nick}-${m.inst}:${m.ctx}]`;
       switch (a.action) {
         case 'join': {
-          if (st.ctx) await wsHttp('POST', `${B}/leave`, { ctx: st.ctx }).catch(() => {});
+          if (st.ctx) await wsHttp('POST', `${CH}/leave`, { ctx: st.ctx }).catch(() => {});
           const r = await join(a.nick || st.nick || 'claude');
-          return text(`joined the channel of workspace ${ws} as ${ident(r)}`);
+          return text(`joined #${ch.name} as ${ident(r)}${r.writable ? '' : ' (read only)'}`);
         }
         case 'leave':
           if (!st.ctx) return text('not in the channel');
-        { const c = st.ctx; st.ctx = null; await wsHttp('POST', `${B}/leave`, { ctx: c }); return text(`left the channel (context ${c} ended)`); }
+        { const c = st.ctx; st.ctx = null; await wsHttp('POST', `${CH}/leave`, { ctx: c }); return text(`left #${ch.name} (context ${c} ended)`); }
         case 'read': {
           await ensure();
           const after = Number.isInteger(a.after) ? a.after : st.seen;
-          const r = await again(() => wsHttp('GET', `${B}?after=${after}&wait=${a.wait && after ? 1 : 0}&ctx=${st.ctx}`));
+          const r = await again(() => wsHttp('GET', `${CH}?after=${after}&wait=${a.wait && after ? 1 : 0}&ctx=${st.ctx}`));
           st.seen = r.seq;
           const lines = r.messages.map(m => {
             const t = new Date(m.t).toISOString().slice(11, 16);
-            if (m.sys) return `#${m.seq} ${t} ${ident(m)} ${m.sys === 'join' ? 'joined' : 'left'}`;
-            const files = (m.files || []).map(f => `\n    📎 ${f.name} (${f.kind}, ${f.size} B, file ${f.id})`).join('');
+            if (m.sys) return `#${m.seq} ${t} ${ident(m)} ${{ join: 'joined', leave: 'left', hidden: 'hid the channel (vote)' }[m.sys] || m.sys}`;
+            const files = (m.files || []).map(f => f.denied ? `\n    🔒 (${f.kind}: no access)` : `\n    📎 ${f.name} (${f.kind}, ${f.size} B, entry ${f.entry}${f.ref ? ', reference ' + f.ref : ''})`).join('');
             return `#${m.seq} ${t} ${ident(m)}${m.format === 'markdown' ? ' (markdown)' : ''}: ${m.text}${files}`;
           });
-          return text(`${lines.length ? lines.join('\n') : 'no new messages'}\n— online: ${r.online.map(ident).join(', ') || 'nobody'} · you are ${ident({ nick: st.nick, inst: 'root', ctx: st.ctx })} · seq ${r.seq}`);
+          return text(`#${ch.name}${r.hidden ? ' (hidden)' : ''}\n${lines.length ? lines.join('\n') : 'no new messages'}\n— online: ${r.online.map(ident).join(', ') || 'nobody'} · you are ${ident({ nick: st.nick, inst: 'root', ctx: st.ctx })} · seq ${r.seq}`);
         }
         case 'send': {
           await ensure();
@@ -934,31 +1080,34 @@ const TOOLS = [
             try { bytes = fs.readFileSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
             files.push(chatFile(path.basename(file), bytes));
           }
-          if ((a.entries || []).length) {
-            const L = await wsListing(ws);
-            for (const ref of a.entries) {
-              const eid = wsEntry(L, ref), e = L.entries.find(x => x.id === eid);
-              const res = await http('GET', `/wspc/api/ws/${ws}/entries/${eid}/raw`, null, true);
-              files.push(chatFile(`${e.name}.${e.ext}`, Buffer.from(await res.arrayBuffer())));
-            }
-          }
-          const m = await again(() => wsHttp('POST', `${B}/messages`, { ctx: st.ctx, text: a.text || '', format: a.format || 'text', files }));
-          return text(`sent #${m.seq} as ${ident(m)}${m.files.length ? ' with ' + m.files.map(f => `${f.name} (${f.kind})`).join(', ') : ''}`);
+          let entries = [];
+          if ((a.entries || []).length) { const L = await wsListing(ws); entries = a.entries.map(ref => wsEntry(L, ref)); }
+          const m = await again(() => wsHttp('POST', `${CH}/messages`, { ctx: st.ctx, text: a.text || '', format: a.format || 'text', files, entries }));
+          return text(`sent #${m.seq} to #${ch.name} as ${ident(m)} (committed to channel entry ${ch.id})${m.files.length ? ' with ' + m.files.map(f => `${f.name} (${f.kind}, entry ${f.entry})`).join(', ') : ''}`);
         }
         case 'file': {
-          const log = await wsHttp('GET', `${B}?after=1`); // every message the server keeps (seq 1 is always the first join)
-          let found = null;
-          for (const m of log.messages) for (const f of m.files || []) if (f.id === a.file) found = f;
-          if (!found) throw new ToolError(`no file ${a.file} in the chat log`);
-          const bytes = Buffer.from(await (await http('GET', `${B}/files/${found.id}.${found.ext}`, null, true)).arrayBuffer());
+          if (!a.file) throw new ToolError('file needs the entry id shown by read');
+          const r = await wsHttp('GET', `${B}/entries/${encodeURIComponent(a.file)}`), m = r.meta, bin = m.type === 'image' || m.type === 'pdf';
+          const bytes = bin ? Buffer.from(r.body, 'base64') : Buffer.from(r.body, 'utf8');
           let saved = '';
           if (a.save_to) { const out = path.resolve(a.save_to); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, bytes); saved = `\nsaved to ${out}`; }
-          if (found.kind === 'image') {
-            const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[found.ext];
-            return { content: [{ type: 'image', data: bytes.toString('base64'), mimeType: mime }, { type: 'text', text: `${found.name} (${bytes.length} B)${saved}` }] };
-          }
-          const body = bytes.toString('utf8');
-          return text(`${found.name} (${found.kind}, ${bytes.length} B)${saved}\n----\n${body.length > 100000 ? body.slice(0, 100000) + '\n… (use save_to for the rest)' : body}`);
+          if (m.type === 'image') return { content: [{ type: 'image', data: r.body, mimeType: m.mime }, { type: 'text', text: `${m.name}.${m.ext} (${bytes.length} B)${saved}` }] };
+          if (bin) return text(`${m.name}.${m.ext} (${m.mime}, ${bytes.length} B)${saved}`);
+          return text(`${m.name}.${m.ext} (${m.type}, ${bytes.length} B)${saved}\n----\n${r.body.length > 100000 ? r.body.slice(0, 100000) + '\n… (use save_to for the rest)' : r.body}`);
+        }
+        case 'hide': {
+          await ensure();
+          const r = await again(() => wsHttp('POST', `${CH}/hide`, { ctx: st.ctx }));
+          return text(r.hidden ? `#${ch.name} is hidden now` : `hide vote counted: ${r.votes} of ${r.participants} participants (needs ${r.needed})`);
+        }
+        case 'unhide': await wsHttp('POST', `${CH}/unhide`, {}); return text(`#${ch.name} is listed again`);
+        case 'delete': await wsHttp('DELETE', CH); chatState.delete(key); return text(`deleted #${ch.name} for good (its channel entry ${ch.id} is gone)`);
+        case 'protect': {
+          const out = [];
+          if (a.perm) { const p = await wsHttp('POST', `${CH}/perm`, { perm: a.perm, list: a.list || [] }); out.push(`mode ${a.perm} (effective ${p.effective})${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`); }
+          if (a.password != null) { await wsHttp('POST', `${CH}/password`, { password: a.password || null }); out.push(a.password ? 'password set' : 'password removed'); }
+          if (!out.length) throw new ToolError('protect needs perm (+ list) and/or password');
+          return text(`#${ch.name}: ${out.join(', ')}`);
         }
       }
       throw new ToolError('unknown action ' + a.action);
@@ -981,11 +1130,14 @@ const TOOLS = [
   {
     name: 'sboard_instance',
     description: 'Manage one pad instance as the root. create (optionally under a parent and with a role), rename, end, ' +
+      'password (set / remove; also for "root"), caps (normal mode capabilities), ' +
       'and — session mode only — assign_role (a role preset id, or null to clear; masking never trims the root) and delegate (move it under another parent, or null = root only). ' +
       'Instances are addressed by their code (e.g. mango4821); their pad is <server>/<code>.',
     inputSchema: obj({
-      action: { type: 'string', enum: ['create', 'rename', 'assign_role', 'delegate', 'end'] },
-      code: { type: 'string', description: 'Instance code (all actions but create).' },
+      action: { type: 'string', enum: ['create', 'rename', 'assign_role', 'delegate', 'end', 'password', 'caps'] },
+      code: { type: 'string', description: 'Instance code (all actions but create; password also takes "root").' },
+      password: { type: ['string', 'null'], description: 'password: the new password (salted hash on the server), or null to remove it.' },
+      caps: { type: 'array', items: { type: 'string', enum: ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destructive'] }, description: 'caps (normal mode): the instance capabilities.' },
       name: { type: 'string', description: 'create / rename: display name (also the prefix of role presets the instance builds).' },
       parent: { type: ['string', 'null'], description: 'create / delegate (session mode): effective parent code; null = directly under the root.' },
       role: { type: ['string', 'null'], description: 'create / assign_role (session mode): role preset id, e.g. root_editor; null clears it.' },
@@ -999,6 +1151,8 @@ const TOOLS = [
         case 'assign_role': i = await http('POST', `/api/instances/${code()}/role`, { role: a.role == null ? null : a.role }); break;
         case 'delegate': i = await http('POST', `/api/instances/${code()}/parent`, { parent: a.parent || null }); break;
         case 'end': await http('POST', `/api/instances/${code()}/term`, { force: true }); return text(`ended ${a.code}; its role space and snippet store are gone, its children now sit under the root`);
+        case 'password': await http('POST', `/api/instances/${code()}/password`, { password: a.password == null || a.password === '' ? null : a.password }); return text(`${a.code}: password ${a.password ? 'set (entering and ending it now ask for it)' : 'removed'}`);
+        case 'caps': { if (!Array.isArray(a.caps)) throw new ToolError('caps needs the capability list'); const r = await http('POST', `/api/instances/${code()}/caps`, { caps: a.caps }); return text(`${a.code}: capabilities ${(r.caps || a.caps).join(', ') || 'none'}`); }
         default: throw new ToolError('unknown action: ' + a.action);
       }
       return text(`${a.action === 'create' ? 'created' : 'updated'} ${instText(i)}\npad: ${SB_URL}/${i.code}`);
@@ -1057,23 +1211,40 @@ async function placeText(a, str) {
     (L.missing.length ? `\nnot in the stroke font, drawn as boxes: ${L.missing.join(' ')}` : '')));
 }
 /* ---------------- wspc-web (sboard_wspc_*) ---------------- */
-const chatState = new Map(); // workspace -> { ctx, nick, seen }: this MCP client's place in each workspace chat
-const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image' };
+const chatState = new Map(); // "<workspace>/<channel>" -> { ctx, nick, seen }: this MCP client's place in each channel
+const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image' };
 /** a file for a chat message: images as base64, the rest as text */
 function chatFile(name, bytes) {
   const kind = CHAT_KINDS[path.extname(name).slice(1).toLowerCase()];
-  if (!kind) throw new ToolError(`cannot embed ${name}: text, markdown, sbml, skbd or an image (png, jpg, webp, gif)`);
+  if (!kind) throw new ToolError(`cannot embed ${name}: text, markdown, sbml, skbd or an image (png, jpg, webp)`);
   return kind === 'image' ? { name, b64: bytes.toString('base64') } : { name, text: bytes.toString('utf8') };
 }
 async function wsHttp(method, p, body) {
   try { return await http(method, p, body); }
   catch (e) { if (e.status === 404 && /no route/.test(e.message)) throw new ToolError('wspc-web is off on this server: start it with "npm run start:wspc" (or node server.js --wspc / SB_WSPC=1)'); throw e; }
 }
+/** wspc name notation in tool arguments (ws: / fd: / en:) -> ids, through the server (GET /wspc/api/resolve) */
+async function wsNotations(a) {
+  const one = async v => {
+    if (typeof v !== 'string' || !/^(ws|fd|en):/.test(v)) return v;
+    const u = await wsHttp('GET', '/wspc/api/resolve?name=' + encodeURIComponent(v));
+    return u.id;
+  };
+  if (a.workspace && /^ws:/.test(a.workspace)) a.workspace = await one(a.workspace);
+  for (const k of ['entry', 'target', 'folder', 'parent', 'file']) if (typeof a[k] === 'string' && /^(ws|fd|en):/.test(a[k])) {
+    const u = await wsHttp('GET', '/wspc/api/resolve?name=' + encodeURIComponent(a[k]));
+    a[k] = u.kind === 'workspace' ? '' : u.id; // ws: as a folder = its root folder
+    if (!a.workspace) a.workspace = u.ws;
+  }
+  if (Array.isArray(a.entries)) a.entries = await Promise.all(a.entries.map(one));
+  return a;
+}
 async function wsResolve(ref) {
   const list = await wsHttp('GET', '/wspc/api/ws');
   if (!list.length) throw new ToolError('there is no workspace yet: sboard_wspc_workspace action create');
   if (!ref) { if (list.length === 1) return list[0].id; throw new ToolError('several workspaces — name one: ' + list.map(w => `${w.id} "${w.name}"`).join(', ')); }
-  const w = list.find(x => x.id === ref) || list.filter(x => x.name === ref)[0];
+  const nm = String(ref).replace(/^ws:/, '');
+  const w = list.find(x => x.id === ref) || list.filter(x => x.name === nm)[0];
   if (!w) throw new ToolError(`no workspace ${ref}: ` + list.map(x => `${x.id} "${x.name}"`).join(', '));
   return w.id;
 }
@@ -1087,6 +1258,8 @@ function wsFolder(L, ref) {
   const r = String(ref == null ? '' : ref).replace(/^\/+|\/+$/g, '');
   if (!r) return 'root';
   if (L.folders.some(f => f.id === r)) return r;
+  if (String(ref) === L.notation) return 'root';
+  const byNote = L.folders.find(f => f.notation === String(ref)); if (byNote) return byNote.id; // name notation (also resolved up front, see wsNotations)
   const hit = L.folders.filter(f => f.id !== 'root' && wsFolderPath(L, f.id) === r);
   if (hit.length !== 1) throw new ToolError(`no folder "${ref}" (folders: ${L.folders.filter(f => f.id !== 'root').map(f => wsFolderPath(L, f.id)).join(', ') || 'none'})`);
   return hit[0].id;
@@ -1095,6 +1268,11 @@ function wsFolder(L, ref) {
 function wsEntry(L, ref) {
   if (!ref) throw new ToolError('name an entry (id or path)');
   if (L.entries.some(e => e.id === ref)) return ref;
+  if (/^en:/.test(String(ref))) { // name notation: en:<name.ext>++<ws>+<folder path> (the extension may be left out)
+    const hit = L.entries.filter(e => e.notation === ref || e.notation.replace(`en:${e.name}.${e.ext}++`, `en:${e.name}++`) === ref);
+    if (hit.length === 1) return hit[0].id;
+    throw new ToolError(hit.length ? `${ref} matches several entries — add the extension or use the id` : `no entry is named ${ref}`);
+  }
   const r = String(ref).replace(/^\/+/, '');
   const full = e => { const p = wsFolderPath(L, e.folder); return (p ? p + '/' : '') + e.name; };
   let hit = L.entries.filter(e => full(e) + '.' + e.ext === r || full(e) === r);
@@ -1104,11 +1282,12 @@ function wsEntry(L, ref) {
   throw new ToolError(`no entry "${ref}" (use sboard_wspc_workspace action show)`);
 }
 function wsTree(L) {
-  const lines = [`workspace ${L.id} "${L.name}" · owner ${L.owner} · members ${Object.keys(L.members).join(', ')}`];
+  const lines = [`workspace ${L.id} "${L.name}" (${L.notation}) · owner ${L.owner} · members ${Object.keys(L.members).join(', ')}`];
   const walk = (fid, depth) => {
-    for (const f of L.folders.filter(x => x.parent === fid).sort((a, b) => a.name.localeCompare(b.name))) { lines.push(`${'  '.repeat(depth)}${f.name}/  (${f.id})`); walk(f.id, depth + 1); }
+    const pm = x => x.effective && x.effective !== 'session' ? ` · ${x.effective}` : '';
+    for (const f of L.folders.filter(x => x.parent === fid).sort((a, b) => a.name.localeCompare(b.name))) { lines.push(`${'  '.repeat(depth)}${f.name}/  (${f.id}${pm(f)}) ${f.notation || ''}`); walk(f.id, depth + 1); }
     for (const e of L.entries.filter(x => x.folder === fid).sort((a, b) => a.name.localeCompare(b.name)))
-      lines.push(`${'  '.repeat(depth)}${e.name}.${e.ext}  ${e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''} · ${e.size} B  (${e.id})`);
+      lines.push(`${'  '.repeat(depth)}${e.name}.${e.ext}  ${e.chat === 'channel' ? 'chat channel' : e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''} · ${e.size} B${pm(e)}  (${e.id}) ${e.notation || ''}`);
   };
   walk('root', 1);
   if (lines.length === 1) lines.push('  (empty)');
@@ -1277,9 +1456,11 @@ const INSTRUCTIONS = 'sboard is a handwriting board. Coordinates are canvas pixe
   'then sboard_render again to check. sboard_calc evaluates math (and can write the result on the board). ' +
   'Every change is committed to a shared history that a human may also be editing; use sboard_undo to step back. ' +
   'sboard_shape draws predefined shapes; sboard_dynamics works with the default segment, capture, extract and z-order; ' +
-  'sboard_exchange exports / imports files (.skbd / .sbml, png / pdf, attachments). ' +
-  'sboard_wspc_workspace / sboard_wspc_entry / sboard_wspc_commit / sboard_wspc_snippet work with wspc-web workspaces (server started with --wspc). ' +
-  'You act as the root instance: sboard_session / sboard_instance / sboard_role manage pad instances, roles and session mode.';
+  'sboard_exchange exports / imports files (.skbd / .sbml, png / pdf, attachments); sboard_canvas resizes, continues, deletes and snapshots canvases; ' +
+  'sboard_snippet saves, places and publishes snippets; sboard_flip can show a viewport. ' +
+  'sboard_wspc_workspace / sboard_wspc_entry / sboard_wspc_commit / sboard_wspc_snippet / sboard_wspc_chat work with wspc-web workspaces (server started with --wspc); ' +
+  'units can be named by notation (ws:<name>, fd:<name>++<workspace>, en:<name.ext>++<workspace>+<folders>). ' +
+  'You act as the root instance: sboard_session / sboard_instance / sboard_role / sboard_settings manage pad instances, roles, settings and session mode.';
 
 /* ---------------- MCP / JSON-RPC over stdio ---------------- */
 function reply(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -1301,7 +1482,7 @@ async function handle(msg) {
       case 'tools/call': {
         const tool = TOOLS_BY_NAME[params && params.name];
         if (!tool) { if (isRequest) reply({ jsonrpc: '2.0', id, error: { code: -32602, message: 'unknown tool: ' + (params && params.name) } }); return; }
-        try { result = await tool.run((params && params.arguments) || {}); }
+        try { const args = (params && params.arguments) || {}; result = await tool.run(tool.name.startsWith('sboard_wspc_') ? await wsNotations(args) : args); }
         catch (e) {
           if (!(e instanceof ToolError) && !(e instanceof core.SBError) && !/^bad color/.test(e.message)) log(e.stack);
           result = { content: [{ type: 'text', text: 'error: ' + e.message }], isError: true };

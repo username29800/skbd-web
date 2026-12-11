@@ -21,6 +21,21 @@
  * (inScope: false). The index is managed by the root, the workspace owner, or a member that is the direct parent
  * of the instance in question.
  *
+ * Names: workspaces, folders and entries are the units that correspond to canvases; besides their ids they have a
+ * notation with its own kind prefix: ws:<name>, fd:<name>++<workspace> (+<parent path> when the name repeats) and
+ * en:<name.ext>++<workspace>+<folder>+<sub folder>... (folders below the root, joined by '+'). resolveName() maps a
+ * notation (or an id) to the unit; role tags (canvas:<notation>) and the API accept it.
+ *
+ * Permission modes: an entry (or a folder, for everything below it) has one of four modes; "inherit" (the default)
+ * takes the nearest folder's, and the root folder is "session".
+ *   session        the skbd-session scope and capabilities, as above
+ *   wspc-public    open to every instance in the workspace's index
+ *   wspc-alwlist   open only to the listed instances (allowlist)       the creator is always let in
+ *   wspc-blklist   open to everyone but the listed instances (blocklist)
+ * A mode other than session decides reading and committing by itself (no scope, no sync capability needed);
+ * creating, renaming, moving and deleting keep the session rules. The creator, the root (and an instance with
+ * sys/destructive covering the unit) set the mode.
+ *
  * Commits: approval ids exactly as on canvases (POST .../approval -> openSyncCurrent queue -> only validSyncHead
  * commits, 1 minute timeout), carrying a diff (.sbml, shared/diff.js) against the version the client started from.
  * There are no revisions: every commit is one version; history, undo and redo move the head between commits.
@@ -40,6 +55,10 @@ module.exports = function mountWspc(ctx) {
   fs.mkdirSync(WS_DIR, { recursive: true });
   const ID = /^[A-Za-z0-9_-]{1,40}$/;
   const NAME_RE = /^[^\\/\x00-\x1f]{1,120}$/;
+  const EXT_RE = /^[a-z0-9_+\-~!#$%&'()=@^\[\]{};,]{1,16}$/; // "any extension in the ASCII range" that is safe in a file name
+  const PERMS = ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'];
+  const INST_RE = /^[a-z]+\d{4}$/;
+  const permList = v => (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).map(x => String(x).trim()).filter(x => INST_RE.test(x));
   const SNIP = /^[\p{L}\p{N} _.-]{1,60}$/u;
   const MAX_BODY = 16 * 1024 * 1024;
   const SNAP_EVERY = 16;
@@ -101,7 +120,7 @@ module.exports = function mountWspc(ctx) {
         if (!d || d.kind !== 'comment' || typeof d.text !== 'string') throw bad('a comment is { kind: "comment", text }');
         if (/[\r\n]/.test(d.text) || d.text.length > 500) throw bad('a comment is one line of at most 500 characters');
       } else if (type === 'canvas') { if (X.decode(body).kind !== 'canvas') throw bad('not a canvas document'); }
-      else if (type === 'data') X.decode(body);
+      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else X.decode(body); }
       else if (type === 'entryref') { const r = sbml('entry-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.entry) throw bad('an entry reference names an entry'); }
       else if (type === 'folderref') { const r = sbml('folder-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.folder) throw bad('a folder reference names a folder'); }
       else if (type === 'link') { const l = sbml('link').children.find(c => c.name === 'link'); if (!l || !/^https?:\/\//i.test(l.attrs.url || '')) throw bad('a link needs an http(s) url'); }
@@ -126,8 +145,8 @@ module.exports = function mountWspc(ctx) {
 
   const folders = ws => { const d = path.join(wsDir(ws), 'folders'); return fs.existsSync(d) ? fs.readdirSync(d).map(f => readJSON(path.join(d, f, 'folder.json'), null)).filter(Boolean) : []; };
   function folderOf(ws, fid) { const f = ID.test(fid || '') && readJSON(path.join(folderDir(ws, fid), 'folder.json'), null); if (!f) throw bad('no such folder: ' + fid, 'not-found'); return f; }
-  function makeFolder(ws, name, parent, id) {
-    const f = { id: id || rid('f'), name, parent: parent || null, created: now() };
+  function makeFolder(ws, name, parent, id, extra) {
+    const f = Object.assign({ id: id || rid('f'), name, parent: parent || null, created: now() }, extra || {});
     fs.mkdirSync(path.join(folderDir(ws, f.id), 'entries'), { recursive: true });
     writeAtomic(path.join(folderDir(ws, f.id), 'folder.json'), JSON.stringify(f));
     return f;
@@ -189,6 +208,79 @@ module.exports = function mountWspc(ctx) {
     const f = folderHome(id);
     return !!f && unitIn(scope, f.ws, f.list, id);
   }
+  /* ---------- permission modes ---------- */
+  /** the mode deciding a unit: the entry's own, else the nearest folder's (root folder: session) */
+  function effPerm(list, fid, meta) {
+    if (meta && meta.perm && meta.perm !== 'inherit') return { mode: meta.perm, list: permList(meta.plist), owner: meta.by, from: meta.id };
+    for (let f = list.find(x => x.id === fid), n = 0; f && n < 1000; f = f.parent ? list.find(x => x.id === f.parent) : null, n++)
+      if (f.perm && f.perm !== 'inherit') return { mode: f.perm, list: permList(f.plist), owner: f.by, from: f.id };
+    return { mode: 'session', list: [], from: null };
+  }
+  /** may the actor read (write = commit to) this entry, or (meta = null) use this folder? */
+  function canUse(a, w, list, fid, meta, write) {
+    if (!a.inst) return true;
+    const p = effPerm(list, fid, meta);
+    if (p.mode === 'session') return unitIn(a.scope, w.id, list, fid, meta ? meta.id : null) && a.caps.indexOf(write ? 'sync/write' : 'sync/read') >= 0;
+    if (p.owner && p.owner === a.inst) return true;
+    if (p.mode === 'wspc-public') return true;
+    if (p.mode === 'wspc-alwlist') return p.list.indexOf(a.inst) >= 0;
+    return p.list.indexOf(a.inst) < 0; // wspc-blklist
+  }
+  /** a mode other than session lets the actor in */
+  const openTo = (a, w, list, fid, meta) => effPerm(list, fid, meta).mode !== 'session' && canUse(a, w, list, fid, meta, false);
+  /** who sets a unit's mode: the root, its creator, the workspace owner (folders), or sys/destructive covering it */
+  function mayGovern(a, w, list, fid, by, eid) {
+    if (!a.inst || a.inst === by || (!eid && a.inst === w.owner)) return;
+    if (a.caps.indexOf('sys/destructive') >= 0 && unitIn(a.scope, w.id, list, fid, eid)) return;
+    throw bad('only the creator, the root (or sys/destructive covering it) sets the permission mode', 'forbidden');
+  }
+  const permOut = (list, fid, meta) => { const p = effPerm(list, fid, meta); return { perm: (meta ? meta.perm : (list.find(f => f.id === fid) || {}).perm) || 'inherit', effective: p.mode, list: p.list, from: p.from }; };
+
+  /* ---------- name notation: ws:<name>, fd:<name>++<ws>[+<parent path>], en:<name.ext>++<ws>[+<folder path>] ---------- */
+  const pathNames = (list, fid) => chainOf(list, fid).reverse().map(id => list.find(f => f.id === id).name);
+  const wsName = ws => (readJSON(path.join(wsDir(ws), 'workspace.json'), {}) || {}).name || ws;
+  function folderNotation(wname, list, f) {
+    if (f.id === 'root') return 'ws:' + wname;
+    const short = `fd:${f.name}++${wname}`, parents = pathNames(list, f.parent || 'root');
+    return list.filter(x => x.id !== 'root' && x.name === f.name).length > 1 ? short + (parents.length ? '+' + parents.join('+') : '+') : short;
+  }
+  const entryNotation = (wname, list, fid, m) => { const p = pathNames(list, fid); return `en:${m.name}.${m.ext}++${wname}${p.length ? '+' + p.join('+') : ''}`; };
+  /** every accepted spelling -> [{ id, kind, ws }] (ambiguous spellings keep all their units) */
+  function nameIndex() {
+    if (!where) scanEntries();
+    const idx = new Map(), add = (k, u) => { if (!idx.has(k)) idx.set(k, []); if (!idx.get(k).some(x => x.id === u.id)) idx.get(k).push(u); };
+    for (const ws of listWs()) {
+      const wname = wsName(ws), list = folders(ws);
+      add('ws:' + wname, { id: ws, kind: 'workspace', ws });
+      for (const f of list) if (f.id !== 'root') {
+        const parents = pathNames(list, f.parent || 'root'), u = { id: f.id, kind: 'folder', ws };
+        add(`fd:${f.name}++${wname}`, u); add(`fd:${f.name}++${wname}` + (parents.length ? '+' + parents.join('+') : '+'), u);
+      }
+      for (const f of list) {
+        const d = path.join(folderDir(ws, f.id), 'entries');
+        if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) {
+          let m; try { m = readMeta(path.join(d, eid)); } catch (e) { continue; }
+          const p = pathNames(list, f.id), tail = `++${wname}${p.length ? '+' + p.join('+') : ''}`, u = { id: eid, kind: 'entry', ws, folder: f.id };
+          add(`en:${m.name}.${m.ext}${tail}`, u); add(`en:${m.name}${tail}`, u);
+        }
+      }
+    }
+    return idx;
+  }
+  /** a notation or an id -> { id, kind, ws } ; throws when unknown or ambiguous */
+  function resolveName(s) {
+    s = String(s || '').trim();
+    if (!/^(ws|fd|en):/.test(s)) {
+      if (locate(s)) return { id: s, kind: 'entry', ws: locate(s).ws, folder: locate(s).fid };
+      const f = folderHome(s); if (f) return { id: s, kind: 'folder', ws: f.ws };
+      if (listWs().indexOf(s) >= 0) return { id: s, kind: 'workspace', ws: s };
+      throw bad('no such unit: ' + s, 'not-found');
+    }
+    const hit = nameIndex().get(s) || [];
+    if (!hit.length) throw bad('no unit is named ' + s, 'not-found');
+    if (hit.length > 1) throw bad(`${s} is ambiguous (${hit.map(u => u.id).join(', ')}); add the folder path, or use the id`, 'conflict');
+    return hit[0];
+  }
   const contentFile = e => path.join(e.dir, 'content.' + e.meta.ext);
   const headBody = e => TYPES[e.meta.type].binary ? fs.readFileSync(contentFile(e)).toString('base64') : fs.readFileSync(contentFile(e), 'utf8');
   const writeContent = (e, body) => fs.writeFileSync(contentFile(e), TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : body);
@@ -215,7 +307,7 @@ module.exports = function mountWspc(ctx) {
     const name = String(b.name || '').trim();
     if (!NAME_RE.test(name)) throw bad('bad entry name');
     let ext = String(b.ext || T.def).toLowerCase().replace(/^\./, '');
-    if (!/^[a-z0-9]{1,10}$/.test(ext) || (T.exts && T.exts.indexOf(ext) < 0)) throw bad(`${T.label} extension must be ${T.exts ? T.exts.join(' / ') : 'letters and digits'}`);
+    if (!EXT_RE.test(ext) || (T.exts && T.exts.indexOf(ext) < 0)) throw bad(`${T.label} extension must be ${T.exts ? T.exts.join(' / ') : 'ASCII letters, digits or _ + - ~ ! # $ % & \' ( ) = @ ^ [ ] { } ; , (1-16)'}`);
     const eid = rid('e');
     let body = generatedBody(b.type, b);
     if (body == null) {
@@ -225,7 +317,9 @@ module.exports = function mountWspc(ctx) {
     validate(b.type, ext, body);
     const dir = entryDir(w.id, f.id, eid);
     fs.mkdirSync(path.join(dir, 'versions'), { recursive: true });
-    const meta = { id: eid, name, type: b.type, ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size: 0 };
+    const meta = { id: eid, name, type: b.type, ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size: 0, perm: 'inherit' };
+    if (b.perm != null) { if (PERMS.indexOf(b.perm) < 0) throw bad('perm must be ' + PERMS.join(' / ')); meta.perm = b.perm; meta.plist = permList(b.list).join(','); }
+    if (b.chat) meta.chat = 'channel';
     const e = { ws: w.id, fid: f.id, dir, meta };
     writeContent(e, body);
     fs.writeFileSync(verFile(e, 0, 'snap'), body);
@@ -309,16 +403,46 @@ module.exports = function mountWspc(ctx) {
   }
   const dataFile = (w, a, key) => path.join(wsDir(w.id), 'instances', who(a), 'data', key + '.json');
 
+  function removeEntry(e) {
+    fs.rmSync(e.dir, { recursive: true, force: true }); where.delete(e.meta.id); queues.delete(e.meta.id);
+    revokeScope(e.meta.id);
+  }
+  function setEntryPerm(e, perm, list, flist) {
+    if (PERMS.indexOf(perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
+    e.meta.perm = perm; e.meta.plist = permList(list).join(','); e.meta.updated = now();
+    writeMeta(e.dir, e.meta);
+    return permOut(flist || folders(e.ws), e.fid, e.meta);
+  }
+  /** the notation of a unit id */
+  function notationOf(id) {
+    const e = locate(id);
+    if (e) { const list = folders(e.ws); return entryNotation(wsName(e.ws), list, e.fid, readMeta(entryDir(e.ws, e.fid, id))); }
+    const f = folderHome(id);
+    if (f) return folderNotation(wsName(f.ws), f.list, f.list.find(x => x.id === id));
+    return listWs().indexOf(id) >= 0 ? 'ws:' + wsName(id) : null;
+  }
+
   /* ---------------- routes ---------------- */
   const wsRoute = (method, sub, fn) => route(method, new RegExp('^\\/wspc\\/api\\/ws\\/([A-Za-z0-9_-]{1,40})' + sub + '$'), fn);
-  const eRoute = (method, sub, fn) => wsRoute(method, '\\/entries\\/([A-Za-z0-9_-]{1,40})' + sub, async (req, res, m) => {
+  /** entry routes; mode = 'read' | 'write' (the permission mode decides) | 'struct' (session scope) | 'commit' (checked after the approval) | 'govern' */
+  const eRoute = (method, sub, fn, mode) => wsRoute(method, '\\/entries\\/([A-Za-z0-9_-]{1,40})' + sub, async (req, res, m) => {
     const b = method === 'GET' || method === 'DELETE' ? {} : await readJSONBody(req);
-    const a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]);
+    const a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]), list = folders(w.id);
     if (e.ws !== w.id) throw bad('no such entry in this workspace', 'not-found');
-    if (!unitIn(a.scope, w.id, folders(w.id), e.fid, e.meta.id)) throw bad(`entry ${e.meta.id} is outside the scope of instance ${a.inst}`, 'forbidden');
-    return fn(req, res, { a, w, e, b, m });
+    mode = mode || 'read';
+    if (mode === 'struct' && !unitIn(a.scope, w.id, list, e.fid, e.meta.id)) throw bad(`entry ${e.meta.id} is outside the scope of instance ${a.inst}`, 'forbidden');
+    if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
+    if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
+    const mayCommit = () => { if (!canUse(a, w, folders(w.id), e.fid, e.meta, true)) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} for commits`, 'forbidden'); };
+    return fn(req, res, { a, w, e, b, m, list, mayCommit });
   });
 
+  /** name notation -> unit (the actor must be a member of its workspace) */
+  route('GET', /^\/wspc\/api\/resolve$/, (req, res) => {
+    const a = actorOf(req, null), u = resolveName(query(req).get('name'));
+    access(a, u.ws);
+    send(res, 200, Object.assign({ notation: notationOf(u.id) }, u));
+  });
   route('GET', /^\/wspc\/api\/info$/, (req, res) => {
     const a = actorOf(req, null);
     send(res, 200, { enabled: true, me: { inst: a.inst, caps: a.caps, scope: a.scope, session: sessionOn() }, types: Object.keys(TYPES).map(t => Object.assign({ type: t }, TYPES[t])), approvalMs: APPROVAL_MS });
@@ -341,19 +465,23 @@ module.exports = function mountWspc(ctx) {
     send(res, 201, { id, name, owner: who(a) });
   });
   wsRoute('GET', '', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), list = folders(w.id);
-    const entries = [], shown = new Set(['root']);
+    const a = actorOf(req, null), w = access(a, m[1]);
+    ensureChatFolder(w);
+    const list = folders(w.id), entries = [], shown = new Set(['root']);
     for (const f of list) {
       const d = path.join(folderDir(w.id, f.id), 'entries');
       if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) {
-        if (!unitIn(a.scope, w.id, list, f.id, eid)) continue;
-        try { entries.push(Object.assign({ folder: f.id }, readMeta(path.join(d, eid)))); chainOf(list, f.id).forEach(x => shown.add(x)); } catch (e) { /* half-written entry */ }
+        let meta; try { meta = readMeta(path.join(d, eid)); } catch (e) { continue; } // half-written entry
+        if (!canUse(a, w, list, f.id, meta, false) || (meta.chat === 'channel' && meta.hidden === '1' && !isAdmin(a))) continue;
+        const p = effPerm(list, f.id, meta);
+        entries.push(Object.assign({ folder: f.id, notation: entryNotation(w.name, list, f.id, meta), effective: p.mode, writable: canUse(a, w, list, f.id, meta, true) }, meta));
+        chainOf(list, f.id).forEach(x => shown.add(x));
       }
     }
-    // folders: those in scope, plus the path down to anything in scope (shown with inScope: false)
-    for (const f of list) if (unitIn(a.scope, w.id, list, f.id)) chainOf(list, f.id).forEach(x => shown.add(x));
-    const out = list.filter(f => shown.has(f.id)).map(f => Object.assign({ inScope: unitIn(a.scope, w.id, list, f.id) }, f));
-    send(res, 200, { id: w.id, name: w.name, owner: w.owner, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
+    // folders: those in scope or open by their mode, plus the path down to anything visible (shown with inScope: false)
+    for (const f of list) if (unitIn(a.scope, w.id, list, f.id) || openTo(a, w, list, f.id, null)) chainOf(list, f.id).forEach(x => shown.add(x));
+    const out = list.filter(f => shown.has(f.id)).map(f => Object.assign({ inScope: unitIn(a.scope, w.id, list, f.id), open: openTo(a, w, list, f.id, null), effective: effPerm(list, f.id, null).mode, notation: folderNotation(w.name, list, f) }, f));
+    send(res, 200, { id: w.id, name: w.name, owner: w.owner, notation: 'ws:' + w.name, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
   });
   /** instance index: root, the owner, or a member that is the direct parent of the instance */
   function manageIndex(a, w, code) {
@@ -379,7 +507,7 @@ module.exports = function mountWspc(ctx) {
     const name = String(b.name || '').trim(); if (!NAME_RE.test(name)) throw bad('bad folder name');
     folderOf(w.id, b.parent || 'root');
     needFolder(a, w, folders(w.id), b.parent || 'root', 'create a folder in it');
-    send(res, 201, makeFolder(w.id, name, b.parent || 'root'));
+    send(res, 201, makeFolder(w.id, name, b.parent || 'root', null, { by: who(a) }));
   });
   wsRoute('POST', '\\/folders\\/([A-Za-z0-9_-]{1,40})', async (req, res, m) => {
     const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]), f = folderOf(w.id, m[2]);
@@ -394,6 +522,16 @@ module.exports = function mountWspc(ctx) {
     writeAtomic(path.join(folderDir(w.id, f.id), 'folder.json'), JSON.stringify(f));
     send(res, 200, f);
   });
+  /** folder permission mode: { perm, list } (creator, workspace owner, root, or sys/destructive covering it) */
+  wsRoute('POST', '\\/folders\\/([A-Za-z0-9_-]{1,40})\\/perm', async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), f = folderOf(w.id, m[2]), list = folders(w.id);
+    mayGovern(a, w, list, f.id, f.by, null);
+    if (PERMS.indexOf(b.perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
+    if (f.id === 'root' && b.perm !== 'session' && b.perm !== 'inherit') throw bad('the root folder stays in session mode; set a mode on a folder below it');
+    f.perm = b.perm; f.plist = permList(b.list).join(',');
+    writeAtomic(path.join(folderDir(w.id, f.id), 'folder.json'), JSON.stringify(f));
+    send(res, 200, Object.assign({ id: f.id }, permOut(folders(w.id), f.id, null)));
+  });
   wsRoute('DELETE', '\\/folders\\/([A-Za-z0-9_-]{1,40})', (req, res, m) => {
     const a = need(actorOf(req, null), 'sys/destructive'), w = access(a, m[1]), f = folderOf(w.id, m[2]);
     if (f.id === 'root') throw bad('the root folder stays');
@@ -404,17 +542,18 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, { ok: true });
   });
   wsRoute('POST', '\\/entries', async (req, res, m) => {
-    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]);
-    needFolder(a, w, folders(w.id), b.folder || 'root', 'create an entry in it');
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), list = folders(w.id);
+    if (b.folder && /^(fd|ws):/.test(b.folder)) b.folder = resolveName(b.folder).id === w.id ? 'root' : resolveName(b.folder).id;
+    // a folder opened by its permission mode takes new entries from anyone it lets in; otherwise sys/canvas + scope
+    if (!openTo(a, w, list, b.folder || 'root', null)) { need(a, 'sys/canvas'); needFolder(a, w, list, b.folder || 'root', 'create an entry in it'); }
+    delete b.chat;
     send(res, 201, publicMeta(createEntry(w, a, b)));
   });
   eRoute('GET', '', (req, res, { a, e }) => {
-    need(a, 'sync/read');
     const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head;
     send(res, 200, { meta: publicMeta(e), version: n, body: bodyAt(e, n) });
   });
   eRoute('GET', '\\/raw', (req, res, { a, e }) => {
-    need(a, 'sync/read');
     const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head, body = bodyAt(e, n);
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}`);
     send(res, 200, TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8'), mimeOf(e.meta.type, e.meta.ext));
@@ -428,15 +567,19 @@ module.exports = function mountWspc(ctx) {
       fs.renameSync(e.dir, to); where.set(e.meta.id, { ws: w.id, fid: f.id });
     }
     send(res, 200, publicMeta(entryOf(e.meta.id)));
-  });
+  }, 'struct');
   eRoute('DELETE', '', (req, res, { a, e }) => {
     need(a, 'sys/destructive');
-    fs.rmSync(e.dir, { recursive: true, force: true }); where.delete(e.meta.id); queues.delete(e.meta.id);
-    revokeScope(e.meta.id);
+    removeEntry(e);
     send(res, 200, { ok: true });
-  });
+  }, 'struct');
+  /** permission mode: { perm: inherit | session | wspc-public | wspc-alwlist | wspc-blklist, list: [codes] } */
+  eRoute('GET', '\\/perm', (req, res, { e, list }) => send(res, 200, Object.assign({ id: e.meta.id, by: e.meta.by }, permOut(list, e.fid, e.meta))));
+  eRoute('POST', '\\/perm', (req, res, { a, w, e, b, list }) => {
+    mayGovern(a, w, list, e.fid, e.meta.by, e.meta.id);
+    send(res, 200, Object.assign({ id: e.meta.id }, setEntryPerm(e, b.perm, b.list, list)));
+  }, 'govern');
   eRoute('GET', '\\/versions', (req, res, { a, e }) => {
-    need(a, 'sync/read');
     const out = [{ n: 0, at: e.meta.created, by: e.meta.by, message: 'created' }];
     for (let n = 1; n <= e.meta.latest; n++) {
       const d = D.fromSBML(fs.readFileSync(verFile(e, n, 'sbml'), 'utf8'));
@@ -446,7 +589,6 @@ module.exports = function mountWspc(ctx) {
   });
   /** .sbml diff between two versions (default: previous -> head) — how changes are shared */
   eRoute('GET', '\\/diff', (req, res, { a, e }) => {
-    need(a, 'sync/read');
     const q = query(req), to = q.has('to') ? parseInt(q.get('to'), 10) : e.meta.head, from = q.has('from') ? parseInt(q.get('from'), 10) : Math.max(0, to - 1);
     const A = bodyAt(e, from), B = bodyAt(e, to);
     const doc = D.toSBML(Object.assign({ entry: e.meta.id, from, to, at: now(), by: who(a) }, TYPES[e.meta.type].binary ? { replace: B } : { hunks: D.diffText(A, B) }));
@@ -454,29 +596,29 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, doc, 'application/xml; charset=utf-8');
   });
   eRoute('POST', '\\/approval', (req, res, { a, e, b }) => {
-    need(a, 'sync/write');
     const ap = issueApproval(e, b.stamp, a);
     send(res, 200, { approval: ap.id, expiresAt: ap.at + APPROVAL_MS, queue: openSyncCurrent(e.meta.id).length, stamp: e.meta.stamp });
-  });
-  eRoute('POST', '\\/commit', (req, res, { a, e, b }) => {
-    const r = withApproval(e, a, b.approval, () => { need(a, 'sync/write'); return commitEntry(e, a, b); });
+  }, 'write');
+  eRoute('POST', '\\/commit', (req, res, { a, e, b, mayCommit }) => {
+    const r = withApproval(e, a, b.approval, () => { mayCommit(); return commitEntry(e, a, b); });
+    if (e.meta.chat === 'channel') chatChanged(e.meta.id);
     send(res, 200, Object.assign({ meta: publicMeta(e) }, r));
-  });
+  }, 'commit');
   /** canvas entries: open the committed state as a pad canvas (w_<entry>), and commit the pad's state back */
   eRoute('POST', '\\/pad', (req, res, { a, e, b }) => {
-    need(a, 'sync/write', 'sys/canvas');
+    need(a, 'sys/canvas');
     if (e.meta.type !== 'canvas') throw bad('only canvas entries open in the pad');
     send(res, 200, { canvas: padCopy(headBody(e), a, 'w_' + e.meta.id, !!b.fresh) });
-  });
-  eRoute('POST', '\\/from-pad', (req, res, { a, e, b }) => {
+  }, 'write');
+  eRoute('POST', '\\/from-pad', (req, res, { a, e, b, mayCommit }) => {
     if (e.meta.type !== 'canvas') throw bad('only canvas entries take a pad state');
     const r = withApproval(e, a, b.approval, () => {
-      need(a, 'sync/write');
+      mayCommit();
       const body = X.encode(canvasStateDoc(getCanvas('w_' + e.meta.id)), 'sbml');
       return commitEntry(e, a, { stamp: b.stamp, replace: body, message: b.message || 'from the pad' });
     });
     send(res, 200, Object.assign({ meta: publicMeta(e) }, r));
-  });
+  }, 'commit');
 
   wsRoute('GET', '\\/snippets', (req, res, m) => {
     const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), st = storeOf(a, query(req).get('store')), d = storeDir(w, st);
@@ -523,37 +665,57 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, { ok: true, size: s.length });
   });
 
-  /* ---------------- workspace chat ----------------
-   * One channel per workspace, open to every member of its instance index. Every time a client enters the channel it
-   * gets a fresh random context id; the same user (instance, or "root") never gets the same context id twice within
-   * 24 hours: issued ids stay in the oldCtxId buffer (<data>/wspc/chat-ctx.json, user -> [[id, issuedAt]]) for 24 h
-   * and new ids are drawn until one is not in it. Messages carry nick, instance and context id; clients show them as
-   * [nick-instance:ctx]. A message has text (plain or markdown) and up to 5 embedded files: text, markdown, sbml,
-   * skbd or an image. Log: <ws>/chat/log.jsonl (the last CHAT_KEEP lines are kept in memory), files: <ws>/chat/files/.
-   * Clients read by long polling (GET .../chat?after=<seq>&wait=1, answered when something arrives or after 25 s).
+  /* ---------------- workspace chat: channels ----------------
+   * A workspace has any number of channels; any member may open one. A channel is a skbd-session data entry
+   * (<name>.sbml, kind "chat-channel"): a <channel> header line, then one <m> line per message. Sending a message is a
+   * commit of that entry (approval -> validSyncHead -> a new version whose diff is the appended line), so history,
+   * diff and undo work as for any entry.
+   *   - A channel may be linked to a folder: its entry lives there, uploaded files become entries in that folder, and
+   *     an embedded entry from inside the folder is referenced as is, one from outside gets a named entry reference in
+   *     the folder. Unlinked channels live in the root's chat/ folder, which is wspc-public by default.
+   *   - Protection: the channel entry's permission mode (allowlist / blocklist, set by the instance that opened it,
+   *     whatever its context id) and an optional password (salted scrypt in the header). Uploaded files take the
+   *     channel's mode.
+   *   - Hiding: the current participants (contexts seen in the last minute) vote; more than half hides the channel
+   *     (open or hidden, only sys/destructive deletes it for good). The root and sys/destructive see hidden channels.
+   *   - Every entry into a channel gets a fresh random context id; the same user (instance, or "root") never gets the
+   *     same id twice within 24 hours (oldCtxId buffer <data>/wspc/chat-ctx.json, user -> [[id, issuedAt]]).
+   *     Messages show [nick-instance:ctx].
+   *   - Embedded entries need read access: a participant without it gets the file as { denied: true } and cannot fetch it.
+   * Clients read by long polling (GET .../chat/<channel>?after=<seq>&wait=1, answered on news or after 25 s).
    */
-  const CHAT_KEEP = 500, CTX_TTL = 24 * 3600 * 1000, CHAT_WAIT = 25000, CHAT_IDLE = 60000;
-  const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image' };
-  const CHAT_MIME = { text: 'text/plain; charset=utf-8', markdown: 'text/plain; charset=utf-8', sbml: 'text/plain; charset=utf-8', skbd: 'text/plain; charset=utf-8',
-    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+  const CTX_TTL = 24 * 3600 * 1000, CHAT_WAIT = 25000, CHAT_IDLE = 60000;
+  const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image' };
   const NICK_RE = /^[^\x00-\x1f\[\]:<>]{1,24}$/u;
   const CTX_FILE = path.join(WS_DIR, 'chat-ctx.json');
-  const chats = new Map();
+  const chans = new Map(); // channel entry id -> { ctxs: Map(ctx -> { user, nick, joined, seen }), waiters: Set, votes: Set, cache }
   let oldCtx = null;
-  const chatDir = ws => path.join(wsDir(ws), 'chat');
-  function chatOf(ws) {
-    let c = chats.get(ws);
-    if (c) return c;
-    c = { seq: 0, msgs: [], waiters: new Set(), ctxs: new Map() };
-    const log = path.join(chatDir(ws), 'log.jsonl');
-    if (fs.existsSync(log)) {
-      const lines = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
-      for (const l of lines.slice(-CHAT_KEEP)) try { c.msgs.push(JSON.parse(l)); } catch (e) { /* torn last line */ }
-      c.seq = c.msgs.length ? c.msgs[c.msgs.length - 1].seq : 0;
-    }
-    chats.set(ws, c);
-    return c;
+  const chanState = cid => chans.get(cid) || (chans.set(cid, { ctxs: new Map(), waiters: new Set(), votes: new Set(), cache: null }), chans.get(cid));
+  const chatChanged = cid => { const c = chans.get(cid); if (c) { c.cache = null; for (const fn of c.waiters) fn(); } };
+  const isAdmin = a => !a.inst || a.caps.indexOf('sys/destructive') >= 0;
+  const isChatDoc = body => /^\s*(<\?xml[^>]*\?>\s*)?<sbml[^>]*\bkind="chat-channel"/.test(body);
+  const escLine = s => esc(s).replace(/\r/g, '&#13;').replace(/\n/g, '&#10;');
+  function chatParse(body) {
+    const r = X.parseXML(body);
+    if (r.name !== 'sbml' || r.attrs.kind !== 'chat-channel') throw bad('not a chat channel document');
+    const h = r.children.find(c => c.name === 'channel');
+    if (!h || !h.attrs.name) throw bad('a chat channel document starts with <channel name=…/>');
+    const msgs = r.children.filter(c => c.name === 'm').map(n => {
+      const t = n.children.find(c => c.name === 't');
+      return { seq: +n.attrs.seq || 0, t: +n.attrs.t || 0, sys: n.attrs.sys || undefined, nick: n.attrs.nick, inst: n.attrs.inst, ctx: n.attrs.ctx, format: n.attrs.format || 'text',
+        text: t ? t.text : '', files: n.children.filter(c => c.name === 'f').map(f => ({ entry: f.attrs.entry, name: f.attrs.name, kind: f.attrs.kind, ref: f.attrs.ref || undefined, up: f.attrs.up === '1', size: +f.attrs.size || 0 })) };
+    });
+    return { head: h.attrs, msgs };
   }
+  const headLine = h => `  <channel${attrs(h)}/>`;
+  function msgLine(m) {
+    const inner = (m.text ? `<t>${escLine(m.text)}</t>` : '') + (m.files || []).map(f => `<f${attrs({ entry: f.entry, name: f.name, kind: f.kind, ref: f.ref, up: f.up ? '1' : null, size: f.size })}/>`).join('');
+    const at = attrs({ seq: m.seq, t: m.t, sys: m.sys, nick: m.nick, inst: m.inst, ctx: m.ctx, format: m.sys ? null : m.format });
+    return inner ? `  <m${at}>${inner}</m>` : `  <m${at}/>`;
+  }
+  const newChannelBody = h => sbmlDoc('chat-channel', headLine(h));
+  const withHead = (body, h) => body.replace(/^ {2}<channel\b[^\n]*\/>$/m, headLine(h));
+  const withMsg = (body, m) => body.replace(/<\/sbml>\s*$/, msgLine(m) + '\n</sbml>\n');
   /** a context id that this user has not been given in the last 24 hours */
   function issueCtx(user) {
     if (!oldCtx) oldCtx = readJSON(CTX_FILE, {}) || {};
@@ -566,14 +728,65 @@ module.exports = function mountWspc(ctx) {
     writeAtomic(CTX_FILE, JSON.stringify(oldCtx));
     return id;
   }
-  function chatPost(ws, c, m) {
-    m.seq = ++c.seq; m.t = now();
-    c.msgs.push(m); if (c.msgs.length > CHAT_KEEP) c.msgs.splice(0, c.msgs.length - CHAT_KEEP);
-    fs.mkdirSync(chatDir(ws), { recursive: true });
-    fs.appendFileSync(path.join(chatDir(ws), 'log.jsonl'), JSON.stringify(m) + '\n');
-    for (const w of c.waiters) w();
-    return m;
+  /** the root's chat/ folder (wspc-public unless someone changed it) */
+  function ensureChatFolder(w) {
+    const list = folders(w.id), f = list.find(x => x.chat === true);
+    if (f) return f;
+    const nf = makeFolder(w.id, 'chat', 'root', null, { by: 'root', chat: true, perm: 'wspc-public', plist: '' });
+    migrateOldChat(w, nf);
+    return nf;
   }
+  /** the earlier single-channel log (<ws>/chat/log.jsonl) becomes the channel "general" */
+  function migrateOldChat(w, folder) {
+    const log = path.join(wsDir(w.id), 'chat', 'log.jsonl');
+    if (!fs.existsSync(log)) return;
+    let body = newChannelBody({ name: 'general', by: 'root', created: now() });
+    for (const l of fs.readFileSync(log, 'utf8').split('\n').filter(Boolean)) {
+      let m; try { m = JSON.parse(l); } catch (e) { continue; }
+      const files = (m.files || []).map(f => `[${f.name}]`).join(' ');
+      body = withMsg(body, { seq: m.seq, t: m.t, sys: m.sys, nick: m.nick, inst: m.inst, ctx: m.ctx, format: m.format, text: (m.text || '') + (files ? (m.text ? '\n' : '') + files : '') });
+    }
+    createEntry(w, { inst: null, scope: ['*'], caps: [] }, { folder: folder.id, type: 'data', ext: 'sbml', name: 'general', body, chat: true });
+    fs.renameSync(log, log + '.migrated');
+  }
+  function channels(w) {
+    const list = folders(w.id), out = [];
+    for (const f of list) {
+      const d = path.join(folderDir(w.id, f.id), 'entries');
+      if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) { let m; try { m = readMeta(path.join(d, eid)); } catch (e) { continue; } if (m.chat === 'channel') out.push({ e: { ws: w.id, fid: f.id, dir: path.join(d, eid), meta: m }, list }); }
+    }
+    return out;
+  }
+  function channelOf(a, w, cid, write) {
+    const e = entryOf(cid);
+    if (e.ws !== w.id || e.meta.chat !== 'channel') throw bad('no such channel', 'not-found');
+    const list = folders(w.id);
+    if (e.meta.hidden === '1' && !isAdmin(a)) throw bad('this channel is hidden', 'gone');
+    if (!canUse(a, w, list, e.fid, e.meta, !!write)) throw bad('this channel is not open to instance ' + a.inst, 'forbidden');
+    return { e, list };
+  }
+  function parsed(e) {
+    const c = chanState(e.meta.id);
+    if (!c.cache || c.cache.stamp !== e.meta.stamp) c.cache = Object.assign({ stamp: e.meta.stamp }, chatParse(headBody(e)));
+    return c.cache;
+  }
+  function chanInfo(a, w, e, list) {
+    const p = parsed(e), c = chanState(e.meta.id), h = p.head;
+    return { id: e.meta.id, name: h.name, by: h.by, created: +h.created || e.meta.created, folder: e.fid, linked: h.folder ? true : false, hidden: e.meta.hidden === '1', password: !!h.pwhash,
+      notation: entryNotation(w.name, list, e.fid, e.meta), perm: permOut(list, e.fid, e.meta), messages: p.msgs.length, online: online(c).length, writable: canUse(a, w, list, e.fid, e.meta, true) };
+  }
+  /** a system commit of the channel entry: approval first, retried while another commit holds validSyncHead */
+  async function chanCommit(cid, a, edit, message) {
+    for (let k = 0; k < 6; k++) {
+      const e = entryOf(cid), cur = headBody(e), next = edit(cur, chatParse(cur), e);
+      if (next == null) return { e, skipped: true };
+      const ap = issueApproval(e, e.meta.stamp, a);
+      try { const r = withApproval(e, a, ap.id, () => commitEntry(e, a, { stamp: e.meta.stamp, replace: next, message })); chatChanged(cid); return Object.assign({ e }, r); }
+      catch (err) { if (err.code !== 'approval' && err.code !== 'behind') throw err; await new Promise(r => setTimeout(r, 60 * (k + 1))); }
+    }
+    throw bad('the channel is busy (another commit holds its turn); try again', 'conflict');
+  }
+  const post = (cid, a, m) => chanCommit(cid, a, (cur, p) => withMsg(cur, Object.assign({ seq: (p.msgs.length ? p.msgs[p.msgs.length - 1].seq : 0) + 1, t: now() }, m)), m.sys ? m.sys : 'message');
   const online = c => { const t = now(); return [...c.ctxs.entries()].filter(([, x]) => t - x.seen < CHAT_IDLE).map(([id, x]) => ({ ctx: id, nick: x.nick, inst: x.user })); };
   function chatCtx(a, c, id) {
     const x = c.ctxs.get(String(id || ''));
@@ -582,29 +795,79 @@ module.exports = function mountWspc(ctx) {
     x.seen = now();
     return x;
   }
-  wsRoute('POST', '\\/chat\\/join', async (req, res, m) => {
-    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sync/read'), w = access(a, m[1]), c = chatOf(w.id);
+  const pwHash = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+  /** what a viewer may see of a message's files: entries it cannot read are { denied: true, kind } only */
+  function viewFiles(a, w, files) {
+    return (files || []).map(f => {
+      let ok = false;
+      try { const t = entryOf(f.entry); ok = t.ws === w.id && canUse(a, w, folders(w.id), t.fid, t.meta, false) && !(t.meta.chat === 'channel'); } catch (e) { ok = false; }
+      return ok ? f : { denied: true, kind: f.kind };
+    });
+  }
+  const view = (a, w, m) => (m.files && m.files.length ? Object.assign({}, m, { files: viewFiles(a, w, m.files) }) : m);
+  const chanMine = (a, e, h) => !a.inst || a.inst === (h.by || e.meta.by);
+
+  wsRoute('GET', '\\/chat\\/channels', (req, res, m) => {
+    const a = actorOf(req, null), w = access(a, m[1]);
+    ensureChatFolder(w);
+    send(res, 200, channels(w).filter(({ e, list }) => (e.meta.hidden !== '1' || isAdmin(a)) && canUse(a, w, list, e.fid, e.meta, false)).map(({ e, list }) => chanInfo(a, w, e, list)));
+  });
+  /** open a channel: { name, folder?: id | fd:… (linked), password?, perm?, list? } — any member */
+  wsRoute('POST', '\\/chat\\/channels', async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), name = String(b.name || '').trim();
+    if (!NAME_RE.test(name) || name.length > 60) throw bad('a channel name is 1-60 characters without / \\ or control characters');
+    const chat = ensureChatFolder(w), list = folders(w.id);
+    let fid = chat.id, linked = null;
+    if (b.folder) {
+      fid = /^(fd|ws):/.test(b.folder) ? resolveName(b.folder).id : String(b.folder);
+      if (fid === w.id) fid = 'root';
+      folderOf(w.id, fid);
+      if (!openTo(a, w, list, fid, null) && !(unitIn(a.scope, w.id, list, fid) && (!a.inst || a.caps.indexOf('sync/write') >= 0))) throw bad('the folder is not open to instance ' + a.inst + ' for a channel', 'forbidden');
+      linked = fid;
+    }
+    if (channels(w).some(x => x.e.fid === fid && x.e.meta.name === name)) throw bad(`a channel named ${name} already exists there`, 'conflict');
+    const h = { name, by: who(a), created: now(), folder: linked };
+    if (b.password) { h.pwsalt = crypto.randomBytes(12).toString('hex'); h.pwhash = pwHash(b.password, h.pwsalt); }
+    const body = { folder: fid, type: 'data', ext: 'sbml', name, body: newChannelBody(h), chat: true };
+    if (b.perm) { body.perm = b.perm; body.list = b.list; }
+    const e = createEntry(w, a, body);
+    if (h.pwhash) { e.meta.pw = '1'; writeMeta(e.dir, e.meta); }
+    send(res, 201, chanInfo(a, w, e, folders(w.id)));
+  });
+  const cRoute = (method, sub, fn) => wsRoute(method, '\\/chat\\/(e[0-9a-f]{10})' + sub, async (req, res, m) => {
+    const b = method === 'GET' || method === 'DELETE' ? {} : await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]);
+    return fn(req, res, { a, w, b, cid: m[2], q: query(req) });
+  });
+  cRoute('POST', '\\/join', async (req, res, { a, w, b, cid }) => {
+    const { e } = channelOf(a, w, cid, false), h = parsed(e).head, c = chanState(cid);
     const nick = String(b.nick || '').trim();
     if (!NICK_RE.test(nick)) throw bad('a nickname is 1-24 characters, without [ ] : < > or control characters');
+    if (h.pwhash && !chanMine(a, e, h) && pwHash(b.password || '', h.pwsalt) !== h.pwhash) throw bad('wrong channel password', 'forbidden');
     const t = now();
     for (const [id, x] of c.ctxs) if (t - x.seen > 10 * CHAT_IDLE) c.ctxs.delete(id); // contexts abandoned without leaving
     const ctx = issueCtx(who(a));
     c.ctxs.set(ctx, { user: who(a), nick, joined: t, seen: t });
-    chatPost(w.id, c, { sys: 'join', nick, inst: who(a), ctx });
-    send(res, 201, { ctx, nick, inst: who(a), seq: c.seq });
+    const r = await post(cid, a, { sys: 'join', nick, inst: who(a), ctx });
+    send(res, 201, { ctx, nick, inst: who(a), channel: cid, seq: chatParse(headBody(r.e)).msgs.slice(-1)[0].seq, writable: canUse(a, w, folders(w.id), e.fid, e.meta, true) });
   });
-  wsRoute('POST', '\\/chat\\/leave', async (req, res, m) => {
-    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), c = chatOf(w.id);
-    const x = c.ctxs.get(String(b.ctx || ''));
-    if (x && x.user === who(a)) { c.ctxs.delete(String(b.ctx)); chatPost(w.id, c, { sys: 'leave', nick: x.nick, inst: x.user, ctx: String(b.ctx) }); }
+  cRoute('POST', '\\/leave', async (req, res, { a, b, cid }) => {
+    const c = chanState(cid), x = c.ctxs.get(String(b.ctx || ''));
+    if (x && x.user === who(a)) { c.ctxs.delete(String(b.ctx)); c.votes.delete(String(b.ctx)); try { await post(cid, a, { sys: 'leave', nick: x.nick, inst: x.user, ctx: String(b.ctx) }); } catch (e) { /* channel gone */ } }
     send(res, 200, { ok: true });
   });
-  wsRoute('GET', '\\/chat', async (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), c = chatOf(w.id), q = query(req);
-    const after = Math.max(0, parseInt(q.get('after'), 10) || 0), ctx = q.get('ctx');
+  cRoute('GET', '', async (req, res, { a, w, cid, q }) => {
+    let { e } = channelOf(a, w, cid, false);
+    const c = chanState(cid), after = Math.max(0, parseInt(q.get('after'), 10) || 0), ctx = q.get('ctx');
     if (ctx) chatCtx(a, c, ctx);
-    const pick = () => ({ seq: c.seq, messages: c.msgs.filter(x => x.seq > after).slice(-(after ? CHAT_KEEP : 100)), online: online(c) });
-    if (c.seq > after || q.get('wait') !== '1') return send(res, 200, pick());
+    const h0 = parsed(e).head;
+    if (h0.pwhash && !chanMine(a, e, h0) && !ctx) throw bad('join the password-protected channel first (ctx)', 'forbidden');
+    const pick = () => {
+      let cur; try { cur = entryOf(cid); } catch (err) { return { gone: true, seq: 0, messages: [], online: [] }; }
+      const p = parsed(cur), last = p.msgs.length ? p.msgs[p.msgs.length - 1].seq : 0;
+      return { seq: last, hidden: cur.meta.hidden === '1', votes: c.votes.size, messages: p.msgs.filter(x => x.seq > after).slice(after ? -2000 : -100).map(x => view(a, w, x)), online: online(c), info: chanInfo(a, w, cur, folders(w.id)) };
+    };
+    const lastSeq = () => { const p = parsed(e); return p.msgs.length ? p.msgs[p.msgs.length - 1].seq : 0; };
+    if (lastSeq() > after || q.get('wait') !== '1') return send(res, 200, pick());
     await new Promise(resolve => {
       const done = () => { clearTimeout(timer); c.waiters.delete(done); resolve(); };
       const timer = setTimeout(done, CHAT_WAIT);
@@ -612,34 +875,99 @@ module.exports = function mountWspc(ctx) {
     });
     if (!res.writableEnded && !res.destroyed) send(res, 200, pick());
   });
-  wsRoute('POST', '\\/chat\\/messages', async (req, res, m) => {
-    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sync/read'), w = access(a, m[1]), c = chatOf(w.id), x = chatCtx(a, c, b.ctx);
+  /** { ctx, text, format, files: [{ name, text | b64 }], entries: [eid | en:…] } — a commit of the channel entry */
+  cRoute('POST', '\\/messages', async (req, res, { a, w, b, cid }) => {
+    const { e, list } = channelOf(a, w, cid, true), c = chanState(cid), x = chatCtx(a, c, b.ctx), h = parsed(e).head;
     const text = String(b.text || ''), format = b.format === 'markdown' ? 'markdown' : 'text';
     if (text.length > 20000) throw bad('a message is at most 20000 characters');
-    const list = Array.isArray(b.files) ? b.files : [];
-    if (list.length > 5) throw bad('at most 5 files per message');
-    if (!text.trim() && !list.length) throw bad('empty message');
-    const files = [];
-    for (const f of list) {
-      const name = String(f.name || '').trim(), ext = (/\.([A-Za-z0-9]+)$/.exec(name) || [])[1], kind = ext && CHAT_KINDS[ext.toLowerCase()];
-      if (!NAME_RE.test(name) || !kind) throw bad(`cannot embed ${name || 'a file without a name'}: text, markdown, sbml, skbd or an image (png, jpg, webp, gif)`);
-      const bytes = kind === 'image' ? Buffer.from(String(f.b64 || ''), 'base64') : Buffer.from(String(f.text || ''), 'utf8');
-      if (!bytes.length) throw bad(name + ' is empty');
-      if (bytes.length > 4 * 1024 * 1024) throw bad(name + ' is over 4 MiB');
-      if (kind === 'skbd') { try { JSON.parse(bytes.toString('utf8')); } catch (e) { throw bad(name + ' is not a JSON (skbd) document'); } }
-      if (kind === 'sbml') { try { X.parseXML(bytes.toString('utf8')); } catch (e) { throw bad(name + ' is not an XML (sbml) document: ' + e.message); } }
-      const id = rid('f'), e2 = ext.toLowerCase();
-      fs.mkdirSync(path.join(chatDir(w.id), 'files'), { recursive: true });
-      fs.writeFileSync(path.join(chatDir(w.id), 'files', `${id}.${e2}`), bytes);
-      files.push({ id, name, kind, ext: e2, size: bytes.length });
+    const ups = Array.isArray(b.files) ? b.files : [], embeds = Array.isArray(b.entries) ? b.entries : [];
+    if (ups.length + embeds.length > 5) throw bad('at most 5 files per message');
+    if (!text.trim() && !ups.length && !embeds.length) throw bad('empty message');
+    const F = e.fid, inside = fid => F === 'root' || fid === F || chainOf(list, fid).indexOf(F) >= 0;
+    const chanPerm = e.meta.perm && e.meta.perm !== 'inherit' ? { perm: e.meta.perm, list: permList(e.meta.plist) } : {};
+    const sys = { inst: null, scope: ['*'], caps: [] }, files = [], made = [];
+    // check everything before creating anything
+    const plan = ups.map(f => {
+      const name = String(f.name || '').trim(), ext = ((/\.([A-Za-z0-9]+)$/.exec(name) || [])[1] || '').toLowerCase(), kind = CHAT_KINDS[ext];
+      if (!NAME_RE.test(name) || !kind) throw bad(`cannot embed ${name || 'a file without a name'}: text, markdown, sbml, skbd or an image (png, jpg, webp)`);
+      const body = kind === 'image' ? String(f.b64 || '') : String(f.text || '');
+      if (!body.length) throw bad(name + ' is empty');
+      if (body.length > 6 * 1024 * 1024) throw bad(name + ' is over 4 MiB');
+      const type = kind === 'image' ? 'image' : kind === 'markdown' ? 'markdown' : kind === 'text' ? 'text' : 'data';
+      const eext = type === 'text' ? 'txt' : ext;
+      validate(type, eext, body);
+      return { name, kind, type, ext: eext, body, base: name.replace(/\.[^.]+$/, '') || name };
+    });
+    const refs = embeds.map(id => {
+      const t = entryOf(/^(en):/.test(String(id)) ? resolveName(id).id : String(id));
+      if (t.ws !== w.id || !canUse(a, w, list, t.fid, t.meta, false)) throw bad('you cannot embed an entry you cannot read: ' + id, 'forbidden');
+      if (t.meta.chat === 'channel') throw bad('a channel cannot be embedded');
+      return t;
+    });
+    for (const p of plan) { const ne = createEntry(w, Object.assign({}, sys, { inst: a.inst }), Object.assign({ folder: F, type: p.type, ext: p.ext, name: p.base, body: p.type === 'image' ? undefined : p.body, b64: p.type === 'image' ? p.body : undefined }, chanPerm)); made.push(ne.meta.id); files.push({ entry: ne.meta.id, name: p.name, kind: p.kind, up: true, size: ne.meta.size }); }
+    for (const t of refs) {
+      const kind = t.meta.type === 'image' ? 'image' : t.meta.type === 'markdown' ? 'markdown' : t.meta.type === 'text' ? 'text' : (t.meta.type === 'data' || t.meta.type === 'canvas') ? (t.meta.ext === 'skbd' ? 'skbd' : 'sbml') : 'entry';
+      const f = { entry: t.meta.id, name: `${t.meta.name}.${t.meta.ext}`, kind, size: t.meta.size };
+      if (!inside(t.fid)) { const r = createEntry(w, Object.assign({}, sys, { inst: a.inst }), Object.assign({ folder: F, type: 'entryref', name: t.meta.name, workspace: w.id, entry: t.meta.id, title: t.meta.name }, chanPerm)); f.ref = r.meta.id; made.push(r.meta.id); }
+      files.push(f);
     }
-    send(res, 201, chatPost(w.id, c, { nick: x.nick, inst: x.user, ctx: String(b.ctx), format, text, files }));
+    try {
+      const r = await post(cid, a, { nick: x.nick, inst: x.user, ctx: String(b.ctx), format, text, files });
+      const last = chatParse(headBody(r.e)).msgs.slice(-1)[0];
+      send(res, 201, view(a, w, last));
+    } catch (err) { for (const id of made) try { removeEntry(entryOf(id)); } catch (e2) { /* already gone */ } throw err; }
   });
-  wsRoute('GET', '\\/chat\\/files\\/([a-z0-9]{1,40})\\.([a-z0-9]{1,8})', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), f = path.join(chatDir(w.id), 'files', `${m[2]}.${m[3]}`);
-    if (!CHAT_KINDS[m[3]] || !fs.existsSync(f)) throw bad('no such chat file', 'not-found');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    send(res, 200, fs.readFileSync(f), CHAT_MIME[m[3]] || CHAT_MIME[CHAT_KINDS[m[3]]]);
+  /** hide vote from a participant; more than half of the current participants hides the channel */
+  cRoute('POST', '\\/hide', async (req, res, { a, w, b, cid }) => {
+    const { e } = channelOf(a, w, cid, false), c = chanState(cid), x = chatCtx(a, c, b.ctx);
+    c.votes.add(String(b.ctx));
+    const here = online(c).map(o => o.ctx), votes = here.filter(id => c.votes.has(id)).length;
+    let hidden = false;
+    if (votes * 2 > here.length) {
+      await post(cid, a, { sys: 'hidden', nick: x.nick, inst: x.user, ctx: String(b.ctx) });
+      const cur = entryOf(cid); cur.meta.hidden = '1'; writeMeta(cur.dir, cur.meta); c.votes.clear(); chatChanged(cid); hidden = true;
+    } else chatChanged(cid);
+    send(res, 200, { votes, participants: here.length, needed: Math.floor(here.length / 2) + 1, hidden });
+    void e;
+  });
+  cRoute('POST', '\\/unhide', (req, res, { a, w, cid }) => {
+    if (!isAdmin(a)) throw bad('only the root or sys/destructive brings a hidden channel back', 'forbidden');
+    const { e } = channelOf(a, w, cid, false);
+    e.meta.hidden = ''; writeMeta(e.dir, e.meta); chatChanged(cid);
+    send(res, 200, { ok: true });
+  });
+  /** delete for good (open or hidden): sys/destructive only */
+  cRoute('DELETE', '', (req, res, { a, w, cid }) => {
+    need(a, 'sys/destructive');
+    const e = entryOf(cid);
+    if (e.ws !== w.id || e.meta.chat !== 'channel') throw bad('no such channel', 'not-found');
+    removeEntry(e); chatChanged(cid); chans.delete(cid);
+    send(res, 200, { ok: true });
+  });
+  /** allowlist / blocklist through the channel entry's permission mode; the opening instance (any context) or the root */
+  cRoute('POST', '\\/perm', (req, res, { a, w, b, cid }) => {
+    const e = entryOf(cid);
+    if (e.ws !== w.id || e.meta.chat !== 'channel') throw bad('no such channel', 'not-found');
+    const h = parsed(e).head;
+    if (!chanMine(a, e, h)) throw bad('only the instance that opened the channel (or the root) sets its lists', 'forbidden');
+    const list = folders(w.id), out = setEntryPerm(e, b.perm, b.list, list);
+    // files uploaded to the channel follow its mode
+    for (const m2 of parsed(e).msgs) for (const f of m2.files || []) if (f.up || f.ref) { try { const t = entryOf(f.ref || f.entry); if (t.fid === e.fid || f.up) setEntryPerm(t, b.perm, b.list, list); } catch (err) { /* removed */ } }
+    chatChanged(cid);
+    send(res, 200, out);
+  });
+  /** { password | null } — the opening instance or the root */
+  cRoute('POST', '\\/password', async (req, res, { a, w, b, cid }) => {
+    const e = entryOf(cid);
+    if (e.ws !== w.id || e.meta.chat !== 'channel') throw bad('no such channel', 'not-found');
+    if (!chanMine(a, e, parsed(e).head)) throw bad('only the instance that opened the channel (or the root) sets its password', 'forbidden');
+    await chanCommit(cid, a, (cur, p) => {
+      const h = Object.assign({}, p.head); delete h.pwsalt; delete h.pwhash;
+      if (b.password) { h.pwsalt = crypto.randomBytes(12).toString('hex'); h.pwhash = pwHash(b.password, h.pwsalt); }
+      return withHead(cur, h);
+    }, b.password ? 'password set' : 'password removed');
+    const cur = entryOf(cid); cur.meta.pw = b.password ? '1' : ''; writeMeta(cur.dir, cur.meta);
+    send(res, 200, { password: !!b.password });
   });
 
   /* ---------------- pages and static files ---------------- */
@@ -662,16 +990,18 @@ module.exports = function mountWspc(ctx) {
   return {
     /** is k a scope unit (entry, folder, workspace)? */
     unitExists: k => !!locate(k) || !!folderHome(k) || listWs().indexOf(k) >= 0,
+    /** a notation (ws: / fd: / en:) or id -> unit id (throws when unknown or ambiguous) */
+    resolve: k => resolveName(k).id,
     /** role tags for the scope units: [{ id, kind, label }] */
     units: () => {
       if (!where) scanEntries();
       const out = [];
       for (const ws of listWs()) {
         const w = readJSON(path.join(wsDir(ws), 'workspace.json'), {}), list = folders(ws);
-        out.push({ id: ws, kind: 'workspace', label: w.name });
-        for (const f of list) if (f.id !== 'root') out.push({ id: f.id, kind: 'folder', label: `${w.name}/${chainOf(list, f.id).reverse().map(x => list.find(y => y.id === x).name).join('/')}` });
+        out.push({ id: ws, kind: 'workspace', label: 'ws:' + w.name });
+        for (const f of list) if (f.id !== 'root') out.push({ id: f.id, kind: 'folder', label: folderNotation(w.name, list, f) });
       }
-      for (const [eid, loc] of where) out.push({ id: eid, kind: 'entry', label: '' });
+      for (const [eid] of where) { let label = ''; try { label = notationOf(eid); } catch (e) { /* gone */ } out.push({ id: eid, kind: 'entry', label }); }
       return out;
     },
     within,

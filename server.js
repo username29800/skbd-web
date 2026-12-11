@@ -232,12 +232,14 @@ fs.mkdirSync(PRESET_DIR, { recursive: true });
 const ALL = '*';
 const sessionOn = () => settings.sessionMode === true;
 const canvasKey = id => String(id).replace(/~\d+$/, '');
+/** wspc name notation (ws:<name>, fd:<name>++<ws>…, en:<name.ext>++<ws>+<folders>) -> unit id; other ids unchanged */
+const unitKey = s => { if (typeof s === 'string' && /^(ws|fd|en):/.test(s)) { if (!wspcApi) return null; try { return wspcApi.resolve(s); } catch (e) { return null; } } return s; };
 const emptyRole = () => ({ caps: [], scope: [] });
 const ROOT_ROLE = Object.freeze({ caps: CAPS, scope: [ALL] });
 function normRole(r) {
   r = r || {};
   const caps = CAPS.filter(c => Array.isArray(r.caps) && r.caps.indexOf(c) >= 0);
-  const sc = (Array.isArray(r.scope) ? r.scope : []).filter(s => s === ALL || (typeof s === 'string' && ID_RE.test(s))).map(canvasKey);
+  const sc = (Array.isArray(r.scope) ? r.scope : []).map(unitKey).filter(s => s === ALL || (typeof s === 'string' && ID_RE.test(s))).map(canvasKey);
   return { caps, scope: sc.indexOf(ALL) >= 0 ? [ALL] : [...new Set(sc)].sort() };
 }
 const mergeRole = (a, b) => normRole({ caps: a.caps.concat(b.caps), scope: a.scope.concat(b.scope) });
@@ -266,7 +268,8 @@ function tagOf(id) {
   if (typeof id !== 'string') return null;
   if (id.startsWith('cap:')) return CAPS.indexOf(id.slice(4)) >= 0 ? { caps: [id.slice(4)], scope: [] } : null;
   if (id.startsWith('canvas:')) {
-    const k = id.slice(7);
+    const k = unitKey(id.slice(7)); // canvas:<id> or canvas:<wspc notation>
+    if (!k) return null;
     return k === ALL || (ID_RE.test(k) && (fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json')) || (wspcApi && wspcApi.unitExists(k)))) ? { caps: [], scope: [k] } : null;
   }
   const p = readPreset(id);
@@ -300,7 +303,7 @@ function buildRole(a, body) {
   }
   const o = body.override || {}, rm = o.remove || {};
   r = mergeRole(r, normRole(o.add));
-  const rmCaps = Array.isArray(rm.caps) ? rm.caps : [], rmScope = (Array.isArray(rm.scope) ? rm.scope : []).map(canvasKey);
+  const rmCaps = Array.isArray(rm.caps) ? rm.caps : [], rmScope = (Array.isArray(rm.scope) ? rm.scope : []).map(unitKey).filter(Boolean).map(canvasKey);
   const draft = { caps: r.caps.filter(c => rmCaps.indexOf(c) < 0), scope: r.scope.filter(s => rmScope.indexOf(s) < 0) };
   const role = maskRole(draft, roleOf(a.inst));
   return { draft, role, dropped: { caps: draft.caps.filter(c => role.caps.indexOf(c) < 0), scope: draft.scope.filter(s => role.scope.indexOf(s) < 0) } };

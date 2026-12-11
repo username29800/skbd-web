@@ -77,13 +77,15 @@
       Object.assign(t.style, { position: 'fixed', left: '50%', top: '14px', transform: 'translateX(-50%)', background: 'rgba(20,24,32,.9)', color: '#fff', padding: '7px 14px', borderRadius: '6px', zIndex: 70000, maxWidth: '80vw' });
       document.body.append(t); setTimeout(() => t.remove(), ms || 3200);
     },
-    /** fields: [{ name, label, type?: text|select|textarea|number|file, options?, value? }] -> Promise<values | null> */
-    form(title, fields, okLabel) {
+    /** fields: [{ name, label, type?: text|select|textarea|number|file|password|color|note, options?, value? }] -> Promise<values | null>
+     *  (a note is a line of explanation, not a field) */
+    form(title, fields, okLabel, width) {
       return new Promise(resolve => {
         let done = false;
-        const win = WM.open({ title, icon: '✎', width: 420, height: Math.min(560, 120 + fields.length * 62), onClose: () => { if (!done) resolve(null); } });
+        const win = WM.open({ title, icon: '✎', width: width || 420, height: Math.min(600, 120 + fields.reduce((h, fd) => h + (fd.type === 'note' ? 22 + 18 * Math.ceil(fd.label.length / ((width || 420) / 8)) : fd.type === 'textarea' ? 120 : 62), 0)), onClose: () => { if (!done) resolve(null); } });
         const f = $('form', 'dialog');
         for (const fd of fields) {
+          if (fd.type === 'note') { f.append($('p', 'muted', esc(fd.label))); continue; }
           const l = $('label', '', `<span>${esc(fd.label)}</span>`);
           let inp;
           if (fd.type === 'select') { inp = $('select'); for (const o of fd.options) { const op = $('option'); op.value = o.value; op.textContent = o.label; inp.append(op); } }
@@ -99,7 +101,7 @@
         row.append(cancel, ok); f.append(row);
         f.onsubmit = e => {
           e.preventDefault(); done = true;
-          const v = {}; for (const fd of fields) { const el = f.elements[fd.name]; v[fd.name] = fd.type === 'file' ? el.files[0] : el.value; }
+          const v = {}; for (const fd of fields.filter(x => x.type !== 'note')) { const el = f.elements[fd.name]; v[fd.name] = fd.type === 'file' ? el.files[0] : el.value; }
           WM.close(win); resolve(v);
         };
         win.body.append(f);

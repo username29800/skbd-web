@@ -321,14 +321,27 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **페이지**: `/wspc`(루트), `/<코드>/wspc`(인스턴스; 비밀번호가 있으면 로그인 페이지). 정적 파일 `/wspc/web/*.js|css`, `/wspc/calc.js`; 공용 라이브러리 `/shared/(core|ui|raster|diff|exchange|shapes).js`.
 - **저장 구조** (`<data>/wspc/`):
   - `<ws>/workspace.json {id, name, owner, created}`, `<ws>/index.json`(인스턴스 인덱스 `{members: {코드|root: {added, by}}}`; 끝난 인스턴스는 읽을 때 빠짐)
-  - `<ws>/folders/<fid>/folder.json {id, name, parent}`(루트 폴더 `root`), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
+  - `<ws>/folders/<fid>/folder.json {id, name, parent, by, perm?, plist?, chat?}`(루트 폴더 `root`; `chat: true`는 채팅용 `chat/` 폴더), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
   - `<ws>/snippets/<이름>.sbml`(공용), `<ws>/instances/<코드|root>/snippets/`, `<ws>/instances/<코드|root>/data/<key>.json`(인스턴스 데이터: `clipboard`, `templates`, `editor`, `syntax`, `calc`(레지스터·기록·스크립트), `desktop` `{theme, hub, prefs}`, `widget-<key>`(GNOME 2 패널 위젯 데이터))
+  - 엔트리 메타 `{id, name, type, ext, created, updated, by, stamp, latest, head, size, perm, plist, chat?, hidden?, pw?}`. `chat: 'channel'`은 채팅 채널 엔트리입니다.
   - 엔트리 id(`e` + 10자리 16진)는 전체에서 고유해서 역할 범위의 단위가 됩니다. `canvas:<eid>` 태그는 `GET /api/roles`에 `kind: 'entry'`로 나옵니다.
-- **권한**: 액터는 패드와 같습니다(`X-SB-Instance`, session 모드면 역할). 워크스페이스는 인스턴스 인덱스에 있어야 하고(루트는 항상), 엔트리는 역할 범위 안이어야 합니다.
-  - 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
+- **이름 표기** (`notationOf`, `resolveName`): 워크스페이스·폴더·엔트리는 캔버스에 대응하는 단위이고, id 말고도 종류 접두가 붙은 표기를 씁니다.
+  - `ws:<이름>`, `fd:<이름>++<워크스페이스 이름>`(이 워크스페이스에 같은 이름의 폴더가 또 있으면 `+<상위 폴더 경로>`, 루트 바로 아래면 끝에 `+`), `en:<이름.확장자>++<워크스페이스 이름>+<폴더>+<하위 폴더>…`(루트 폴더 아래 경로).
+  - `resolveName`은 모든 단위의 가능한 표기(엔트리는 확장자를 뺀 것도, 폴더는 짧은·긴 형태 둘 다)를 모은 색인에서 찾습니다. 없으면 404, 둘 이상이면 409(`ambiguous`)입니다. id도 그대로 받습니다.
+  - 쓰는 곳: `GET /wspc/api/resolve?name=` → `{id, kind, ws, folder?, notation}`(그 워크스페이스 멤버만), 목록의 `notation` 필드, 역할 태그(`canvas:<표기>` — `tagOf`, `normRole`, override의 `remove.scope`가 `unitKey`로 id로 바꿈; 역할에는 id가 저장되어 이름을 바꿔도 유지), `GET /api/roles`의 `label`, 엔트리 만들기의 `folder`, 채널의 `folder`·`entries`, MCP 도구 인자.
+- **권한**: 액터는 패드와 같습니다(`X-SB-Instance`, session 모드면 역할). 워크스페이스는 인스턴스 인덱스에 있어야 하고(루트는 항상), 엔트리는 그 권한 모드가 허락해야 합니다.
+  - **권한 모드** (`perm`; 엔트리 메타와 폴더에 저장, 목록은 `plist` 쉼표 구분): `inherit`(기본, 가장 가까운 폴더의 모드; 루트 폴더는 `session`으로 고정), `session`, `wspc-public`, `wspc-alwlist`, `wspc-blklist`.
+    - `effPerm(list, fid, meta)`가 적용되는 모드와 목록, 출처(`from`)를 정하고, `canUse(a, w, list, fid, meta, write)`가 판단합니다.
+    - `session`: 역할 범위(`unitIn`) + `sync/read`(읽기) 또는 `sync/write`(커밋).
+    - 그 밖: 만든 인스턴스(`by`)는 항상 허용, `wspc-public`은 모든 멤버, `wspc-alwlist`는 목록의 인스턴스만, `wspc-blklist`는 목록 밖 모두. 이 경우 범위·sync 권한은 보지 않습니다.
+    - 엔트리 라우트(`eRoute`)의 검사 종류: 읽기(본문, raw, versions, diff, perm 보기)와 approval·pad는 모드, 커밋·from-pad는 approval이 맞은 뒤 모드로 커밋 가능 여부, 이름·이동·삭제는 session 범위(`struct`).
+    - 모드로 열린 폴더(`openTo`)에는 그 폴더에 들어갈 수 있는 인스턴스가 `sys/canvas`·범위 없이 엔트리를 만듭니다. 폴더 이름·이동·삭제와 하위 폴더 만들기는 session 규칙 그대로입니다.
+    - 설정: `POST .../entries/<eid>/perm {perm, list}`, `POST ws/<ws>/folders/<fid>/perm {perm, list}`(`mayGovern`: 루트, 만든 인스턴스, 폴더는 워크스페이스 소유자, 또는 그 단위를 범위에 가진 `sys/destructive`). `GET .../entries/<eid>/perm` → `{perm, effective, list, from, by}`.
+    - 목록 항목에는 `effective`, 엔트리에는 `writable`, 폴더에는 `open`(모드로 열림)이 붙습니다.
+  - session 모드의 권한: 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
   - 워크스페이스 만들기는 `sys/canvas`이고, 만든 인스턴스가 소유자·첫 멤버가 됩니다.
   - 인덱스 관리는 루트, 소유자, 또는 그 인스턴스의 직속 상위인 멤버만 할 수 있습니다.
-  - **범위 단위**: 엔트리(`e…`), 폴더(`f…`), 워크스페이스(`w…`) id가 모두 `canvas:<id>` 태그입니다(`tagOf`는 `wspcApi.unitExists`로 확인). `GET /api/roles`에 `kind: 'entry' | 'folder' | 'workspace'`와 `label`(폴더 경로, 워크스페이스 이름)로 나옵니다.
+  - **범위 단위**: 엔트리(`e…`), 폴더(`f…`), 워크스페이스(`w…`) id가 모두 `canvas:<id>` 태그입니다(`tagOf`는 `wspcApi.unitExists`로 확인). `GET /api/roles`에 `kind: 'entry' | 'folder' | 'workspace'`와 `label`(이름 표기: `ws:…`, `fd:…`, `en:…`)로 나옵니다. `canvas:<표기>`로 태그를 고를 수도 있습니다.
     - 엔트리가 범위 안인 경우: 그 엔트리 id, 그 폴더나 조상 폴더(루트 폴더 제외)의 id, 또는 워크스페이스 id가 범위에 있을 때(`unitIn`).
     - 루트 폴더의 단위는 워크스페이스입니다.
     - 폴더 작업(만들기의 부모 폴더, 이름·이동, 이동 대상, 삭제)과 엔트리 만들기·이동 대상 폴더는 범위 안이어야 합니다(403 "outside the scope").
@@ -341,11 +354,11 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 
   | type | 확장자 | 메타 | 본문 검증 |
   |---|---|---|---|
-  | `text` | 임의(영숫자 1–10) | skbd | — |
+  | `text` | ASCII 임의(영숫자와 `_ + - ~ ! # $ % & ' ( ) = @ ^ [ ] { } ; ,`, 1–16자; 파일 이름에 쓸 수 없는 `/ \ : * ? " < > \|`와 `.`은 제외) | skbd | — |
   | `markdown` | md | skbd | — |
   | `xml` | xml, html, htm, svg | sbml | — |
   | `canvas` | sbml | sbml | `exchange.decode` → kind canvas(상태 문서: base = 현재 상태, history 비움) |
-  | `data` | skbd, sbml | 확장자와 같음 | `exchange.decode` |
+  | `data` | skbd, sbml | 확장자와 같음 | `exchange.decode`, 또는 채팅 채널 문서(`kind="chat-channel"`)면 `chatParse` |
   | `pdf` / `image` | pdf / png, jpg, jpeg, webp | skbd | base64, 내용 스니핑이 형식과 일치 |
   | `entryref` / `folderref` / `link` | sbml | sbml | `<sbml kind="entry-ref"><ref workspace entry name/>`, `folder-ref` + `folder`, `<sbml kind="link"><link url name/>`(http/https) |
   | `comment` | skbd | skbd | `{format: 'skbd', kind: 'comment', text}`, 한 줄, 500자 이하 |
@@ -450,19 +463,44 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **임베딩 앱** (`apps.js`; 창, 또는 `opts.embed`로 편집기·탐색기 pane):
   - 패드 `W.apps.pad({canvas})`: `/<코드>/?canvas=<id>` frame, 캔버스 목록은 `GET /api/canvases`. 캔버스 엔트리의 열기 방식 `pad`는 `POST .../entries/<eid>/pad`로 패드 사본을 만들어 엽니다.
   - 웹 브라우저 `W.apps.browser({url})`: sandbox frame(`allow-scripts allow-same-origin allow-forms allow-popups …`). 앞뒤 기록은 앱이 따로 관리합니다(다른 출처의 frame 주소는 읽을 수 없음). 시작 화면은 `link` 엔트리 목록이고, 링크의 열기 방식 `webview`로도 엽니다.
-  - 채팅 `W.apps.chat()`: 아래 API를 쓰는 long polling 클라이언트. 파일은 인스턴스 헤더가 필요해서 fetch → Blob으로 보여 줍니다. 창·pane이 사라지거나 페이지를 떠나면 `leave`(keepalive)를 보냅니다.
+  - 채팅 `W.apps.chat({channel?})`: 채널 목록(로비) → 방. 아래 API를 쓰는 long polling 클라이언트. 첨부는 엔트리이므로 `GET .../entries/<eid>/raw`(인스턴스 헤더) → Blob으로 보여 줍니다. 창·pane이 사라지거나 페이지를 떠나면 `leave`(keepalive)를 보냅니다. 채널 엔트리를 탐색기에서 열면(`W.openEntry`의 `chat`) 그 채널로 바로 들어갑니다.
+    - `{denied: true}` 첨부는 🔒 자리 표시만 그립니다. `kind: 'entry'`(PDF·링크 등)는 ↗ 열기와 ⇩만 둡니다.
     - 인라인 렌더링: text는 `<pre>`(20만 자까지, 눌러서 펼침), markdown은 `W.markdown`, 이미지는 미리 보기와 크기를 보여 줍니다.
     - sbml / skbd는 `SBExchange.decode`에 성공하면 `W.drawSboard`로 그립니다. 캔버스는 base의 세그먼트를 원본 소스로 합성하고(폭 640px에 맞춤), 세그먼트·스니펫은 raster를 그립니다. 실패하면 텍스트로 보여 줍니다.
     - 패드에서 열기(`W.openSboardInPad`): 캔버스는 `POST /api/import {data, target: 'canvas'}`로 새 캔버스를 만들고(id가 겹치면 서버가 `_2`…를 붙임) `W.apps.pad({canvas})`로 엽니다. 세그먼트·스니펫은 `target: 'snippet'`(이름 = 파일 이름, 서버가 정리)으로 가져오고 패드를 엽니다.
-- **워크스페이스 채팅 API** (`/wspc/api/ws/<ws>/chat…`; 인스턴스 인덱스 멤버 + `sync/read`):
-  - `POST /chat/join {nick}` → `{ctx, nick, inst, seq}`. 들어갈 때마다 컨텍스트 ID(`crypto.randomBytes(3)` 16진 6자리)를 새로 발급하고, 입장 시스템 메시지를 남깁니다.
-  - 중복 방지: oldCtxId 버퍼 `<data>/wspc/chat-ctx.json` `{사용자: [[id, 발급시각], …]}`(사용자 = 인스턴스 코드 또는 `root`). 발급할 때 24시간 지난 항목을 지우고, 버퍼에 없는 ID가 나올 때까지 다시 뽑습니다. 버퍼는 워크스페이스를 가리지 않고 사용자별로 하나입니다.
-  - 활성 컨텍스트는 메모리에만 있습니다(`ctx → {user, nick, joined, seen}`). 다른 인스턴스의 컨텍스트로 보내면 403, 없거나 끝난 컨텍스트는 410(`gone`)입니다. 10분 넘게 소식이 없는 컨텍스트는 다음 입장 때 정리합니다.
-  - `GET /chat?after=<seq>&wait=1&ctx=<id>`: 새 메시지가 오거나 25초가 지나면 `{seq, messages, online}`로 답합니다. `online`은 60초 안에 읽은 컨텍스트 목록입니다. `after=0`이면 최근 100개입니다.
-  - `POST /chat/messages {ctx, text, format: text|markdown, files: [{name, text | b64}]}`: 본문 20000자, 파일 5개·각 4 MiB까지. 종류는 확장자로 정합니다(txt/md/sbml/skbd/png/jpg/jpeg/webp/gif). skbd는 JSON, sbml은 XML로 파싱되어야 합니다.
-  - 메시지 `{seq, t, nick, inst, ctx, format, text, files: [{id, name, kind, ext, size}]}`, 시스템 메시지 `{sys: 'join'|'leave', nick, inst, ctx}`. 식별자 표기는 `[nick-inst:ctx]`.
-  - 저장: `<ws>/chat/log.jsonl`(메모리에는 최근 500개), 파일 `<ws>/chat/files/<fid>.<ext>`. `GET /chat/files/<fid>.<ext>`는 텍스트 종류를 모두 `text/plain`으로, 이미지는 그 형식으로 `nosniff`와 함께 보냅니다.
-  - `POST /chat/leave {ctx}`: 컨텍스트를 끝내고 퇴장 메시지를 남깁니다.
+- **워크스페이스 채팅** (`/wspc/api/ws/<ws>/chat…`; 인스턴스 인덱스 멤버):
+  - **채널 = 엔트리**: 채널은 sboard 데이터 엔트리 `<이름>.sbml`(`type: 'data'`, 메타 `chat: 'channel'`)입니다. 본문은 줄 단위 문서입니다.
+
+    ```
+    <sbml format="sbml" version="1" kind="chat-channel">
+      <channel name by created folder? pwsalt? pwhash?/>
+      <m seq t nick inst ctx format><t>본문(줄바꿈은 &#10;)</t><f entry name kind size up? ref?/>…</m>
+      <m seq t sys="join|leave|hidden" nick inst ctx/>
+    </sbml>
+    ```
+
+    - **메시지 = 커밋**(`chanCommit`): 서버가 채널 엔트리에 approval을 발급받고(`issueApproval` → `openSyncCurrent` 큐), `validSyncHead`가 맞으면 `</sbml>` 앞에 `<m>` 한 줄을 넣은 본문으로 `commitEntry`합니다. 그래서 메시지마다 버전이 하나 생기고 그 diff는 추가된 한 줄입니다(메시지 `message`, 시스템 메시지는 `join`/`leave`/`hidden`). 다른 approval이 큐의 current이면 최대 6번 다시 시도하고, 그래도 안 되면 409입니다. 편집기에서 채널 엔트리를 직접 커밋해도 문서 형식(`chatParse`) 검증을 거칩니다.
+    - `seq`는 마지막 메시지 seq + 1입니다. 파싱 결과는 엔트리 `stamp`별로 캐시합니다.
+  - **저장 위치**: 폴더에 연결하지 않은 채널은 `chat/` 폴더(`ensureChatFolder`: 루트 바로 아래, `chat: true`, `perm: 'wspc-public'`, `by: 'root'`; 워크스페이스 목록을 처음 읽을 때 만듦)에, 연결한 채널은 그 폴더에 둡니다. 헤더의 `folder`가 연결된 폴더입니다.
+  - **첨부** (`POST …/messages`의 `files`, `entries`; 합쳐서 5개):
+    - 올린 파일(txt/md/sbml/skbd/png/jpg/jpeg/webp, 각 4 MiB)은 채널 폴더의 엔트리가 됩니다(text → `text`(.txt), md → `markdown`, sbml/skbd → `data`(sboard 문서여야 함), 그림 → `image`). 채널 엔트리에 자기 모드가 있으면 그 모드를 복사합니다. `<f up="1">`.
+    - 넣은 엔트리는 읽을 수 있어야 하고(아니면 403), 채널은 넣을 수 없습니다. 채널 폴더(하위 포함; 채널 폴더가 루트면 전부) 안의 엔트리는 그대로 참조하고, 바깥 엔트리는 채널 폴더에 이름 있는 엔트리 참조(`entryref`)를 만들어 `<f ref>`로 남깁니다(원본 id는 `entry`).
+    - 메시지를 돌려줄 때(`view`) 받는 쪽이 읽을 수 없는 엔트리는 `{denied: true, kind}`만 보냅니다. 내용은 엔트리 API로만 가져오므로 권한 없이는 가져올 수도 없습니다.
+    - 커밋이 실패하면 이 메시지로 만든 엔트리를 지웁니다.
+  - **보호**: 채널 엔트리의 권한 모드(`POST …/<cid>/perm {perm, list}`, 채널을 연 인스턴스 — 헤더 `by`, 컨텍스트와 무관 — 또는 루트). 바꾸면 이 채널에 올린 파일과 만든 참조의 모드도 같이 바꿉니다. 비밀번호(`POST …/<cid>/password {password | null}`)는 `scrypt(비밀번호, 솔트 12바이트)` 해시로 헤더에 두고, 메타에 `pw: '1'`을 표시합니다. `pw`가 있는 채널 엔트리는 연 인스턴스와 루트 외에는 엔트리 API로 읽거나 커밋할 수 없습니다(채팅 API로만).
+  - **숨기기**: `POST …/<cid>/hide {ctx}`는 그 컨텍스트의 표를 넣고, 지금 참가자(60초 안에 소식이 있던 컨텍스트) 중 표가 과반수(`votes × 2 > participants`)면 `hidden` 시스템 메시지를 커밋하고 메타 `hidden: '1'`을 둡니다. 숨긴 채널은 채널 목록과 워크스페이스 목록에서 빠지고 들어가면 410입니다. 루트·`sys/destructive`(`isAdmin`)는 보고 `POST …/<cid>/unhide`로 되돌립니다.
+  - **삭제**: `DELETE …/chat/<cid>`는 `sys/destructive`만. 채널 엔트리와 버전을 지웁니다(올린 파일 엔트리는 남음).
+  - **API**:
+    - `GET /chat/channels` → `[{id, name, by, created, folder, linked, hidden, password, notation, perm: {perm, effective, list, from}, messages, online, writable}]`(읽을 수 있는 것만)
+    - `POST /chat/channels {name, folder?, password?, perm?, list?}`(누구나; 같은 폴더에 같은 이름이면 409; `folder`는 id 또는 `fd:` 표기이고, 그 폴더가 모드로 열려 있거나 범위 안 + `sync/write`여야 함)
+    - `POST /chat/<cid>/join {nick, password?}` → `{ctx, nick, inst, channel, seq, writable}`. 들어갈 때마다 컨텍스트 ID(`crypto.randomBytes(3)` 16진 6자리)를 새로 발급하고 입장 메시지를 커밋합니다.
+    - `GET /chat/<cid>?after=<seq>&wait=1&ctx=<id>`: 새 메시지가 오거나 25초가 지나면 `{seq, hidden, votes, messages, online, info}`. `after=0`이면 최근 100개입니다. 비밀번호 채널은 `ctx`가 있어야 읽습니다. 지워졌으면 `{gone: true}`.
+    - `POST /chat/<cid>/messages {ctx, text, format: text|markdown, files: [{name, text | b64}], entries: [eid | en:…]}`: 본문 20000자. 채널에 쓸 수 있어야 합니다.
+    - `POST /chat/<cid>/leave {ctx}`, `/hide`, `/unhide`, `/perm`, `/password`, `DELETE /chat/<cid>`
+  - 중복 방지: oldCtxId 버퍼 `<data>/wspc/chat-ctx.json` `{사용자: [[id, 발급시각], …]}`(사용자 = 인스턴스 코드 또는 `root`). 발급할 때 24시간 지난 항목을 지우고, 버퍼에 없는 ID가 나올 때까지 다시 뽑습니다. 버퍼는 채널·워크스페이스를 가리지 않고 사용자별로 하나입니다.
+  - 활성 컨텍스트는 채널별로 메모리에만 있습니다(`ctx → {user, nick, joined, seen}`). 다른 인스턴스의 컨텍스트로 보내면 403, 없거나 끝난 컨텍스트는 410(`gone`)입니다. 10분 넘게 소식이 없는 컨텍스트는 다음 입장 때 정리합니다.
+  - 식별자 표기는 `[nick-inst:ctx]`입니다.
+  - 이전 단일 채널 기록 `<ws>/chat/log.jsonl`은 `chat/` 폴더를 만들 때 채널 `general`로 옮기고(첨부는 이름만 본문에 남김) `log.jsonl.migrated`로 이름을 바꿉니다.
 
 ## 스펙 해석 메모
 
@@ -503,14 +541,17 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 | `sboard_dynamics` | segment dynamics: `clear_default`, `detach_default`, `merge_all`, `merge_small`(`max_size`, 기본 64), `capture`(`region` + `segments`, `CAP`), `extract`(`x, y, w, h`, `segments` 생략 시 영역과 겹치는 전부; 채운 세그먼트 + `CAP` + `SUB`), `top` / `bottom`(`segments` 생략 시 default; `ORD`). 패드와 같은 엔트리를 만듦 |
 | `sboard_exchange` | MCP 서버가 도는 컴퓨터의 파일로 내보내기/가져오기. `export`: `what`(canvas / segment / snippet) × `format`(skbd, sbml, png, pdf; 생략 시 경로 확장자, 그 밖엔 skbd). jpeg·webp는 브라우저 패드만 만들 수 있어 거부. `import`: `.skbd`/`.sbml` → `/api/import`(`name` = 새 캔버스 id 또는 스니펫 이름), png/jpeg/webp/pdf → (`x`, `y`)에 attachment 세그먼트(미리보기: PNG는 디코드해서 캔버스 60% 안에 맞춘 그림, 그 밖은 파일 이름 카드) |
 | `sboard_history` / `sboard_undo` | 히스토리 읽기, 커서 이동(분기 없음) |
-| `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내) |
-| `sboard_wspc_workspace` | wspc-web: 워크스페이스 `list` / `create` / `show`(폴더·엔트리 트리: 종류, head/latest 버전, 크기, id), `folder_create` / `folder_rename` / `folder_move` / `folder_delete`, `member_add` / `member_remove`(인스턴스 인덱스) |
-| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`), `rename`, `move`, `delete` |
+| `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내). `viewport: [x, y, w, h]`로 그 부분만 확대해 보여 줌(UI 상태의 뷰포트, 히스토리에 기록 안 함) |
+| `sboard_canvas` | 캔버스 단위 작업: `resize`(`width`, `height`; approval + `POST …/resize`, 히스토리에 tmp NEW + CSZ + DEL), `continue`(새 캔버스에서 계속하기 = migrate), `to_snippet`(모든 세그먼트를 z-순서로 합성해 잉크 영역으로 잘라 스니펫으로, 히스토리에는 기록 안 함), `cleanup`(참조 없는 원본 정리 = gc), `delete` |
+| `sboard_snippet` | 스니펫: `list`(보이는 저장소 전부), `save`(커밋된 세그먼트 → 스니펫), `load`(스니펫 → (`x`, `y`)에 새 세그먼트, 커밋), `publish`(session 모드: 내 저장소나 직계 하위의 스니펫을 공용으로, `comment`, `as`), `delete`. `store`로 저장소 지정 |
+| `sboard_settings` | 서버 설정 보기·바꾸기: `auto_flip`, `instance_caps`(일반 모드의 새 인스턴스 권한) |
+| `sboard_wspc_workspace` | wspc-web: 워크스페이스 `list` / `create` / `show`(폴더·엔트리 트리: 종류, head/latest 버전, 크기, 권한 모드, id, 표기), `resolve`(`notation` → 단위), `folder_create` / `folder_rename` / `folder_move` / `folder_delete`, `folder_perm`(`perm`, `list`), `member_add` / `member_remove`(인스턴스 인덱스) |
+| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`; `perm`, `list`), `rename`, `move`, `delete`, `perm`(보기, 또는 `perm` + `list`로 설정) |
 | `sboard_wspc_commit` | 커밋: approval을 받은 뒤 `.sbml` 줄 diff를 보냄(409면 다시 읽고 최대 3번 재시도).<br>`write`(전체 텍스트), `edit`(`edits: [{find, replace, all?}]`; 찾는 문자열이 없거나 둘 이상이면 `all` 없이는 거부), `replace_file`(pdf / image), `history`, `diff`(`from`, `version`), `undo` / `redo` / `goto`(head 이동 커밋), `pad`(캔버스 엔트리 → 패드 캔버스 `w_<eid>`, 다른 sboard_* 도구로 그리기), `from_pad`(그 상태를 다음 버전으로) |
 | `sboard_wspc_snippet` | 스니펫 `list` / `get`(텍스트 또는 래스터 스니펫의 .sbml) / `save`(텍스트, 또는 `from_canvas` + `segment`) / `delete`. 저장소는 `public`(기본) 또는 `root` |
-| `sboard_wspc_chat` | 워크스페이스 채팅(루트 인스턴스 `root`로 참여): `join`(`nick`, 새 컨텍스트 ID), `read`(지난 `read` 이후, `after: 0`이면 최근 100개, `wait`로 25초까지 기다림; `[nick-inst:ctx]` 식별자, 첨부 파일 id, 접속자 목록), `send`(`text`, `format` text/markdown, 로컬 `files`와 워크스페이스 `entries`를 5개까지 첨부), `file`(첨부 하나: 텍스트는 본문, 이미지는 그림; `save_to`), `leave`. 들어가 있지 않거나 컨텍스트가 끝났으면(410) `read`/`send`가 다시 들어갑니다(닉네임 기본값 `claude`) |
+| `sboard_wspc_chat` | 워크스페이스 채팅(루트 인스턴스 `root`로 참여): `channels`, `create`(`name`, `folder`, `password`, `perm`, `list`), `join`(`channel`, `nick`, `password`; 새 컨텍스트 ID), `read`(지난 `read` 이후, `after: 0`이면 최근 100개, `wait`로 25초까지 기다림; `[nick-inst:ctx]` 식별자, 첨부 엔트리 id·참조, 접속자 목록), `send`(`text`, `format`, 로컬 `files`(채널 폴더의 엔트리가 됨)와 워크스페이스 `entries`(참조) 5개까지), `file`(첨부 엔트리 하나: 텍스트는 본문, 이미지는 그림; `save_to`), `leave`, `hide`(숨기기 투표), `unhide`, `delete`, `protect`(`perm` + `list`, `password`; 빈 문자열이면 비밀번호 해제). `channel`은 id나 이름이고 채널이 하나면 생략할 수 있습니다. 들어가 있지 않거나 컨텍스트가 끝났으면(410) `read`/`send`가 다시 들어갑니다(닉네임 기본값 `claude`). 채널별로 컨텍스트를 기억합니다 |
 | `sboard_session` | session 모드 상태 보기(`status`)·켜기(`on`)·끄기(`off`). 결과에 인스턴스 트리(역할·실질적 상위 포함)가 나옴. 일반 모드에서는 인스턴스별 capability 목록 |
-| `sboard_instance` | 인스턴스 관리: `create`(`name`, session 모드면 `parent`·`role`), `rename`, `assign_role`(`role` 프리셋 id 또는 null), `delegate`(`parent` 코드 또는 null = 루트 바로 밑), `end`(루트 권한으로 강제 종료) |
+| `sboard_instance` | 인스턴스 관리: `create`(`name`, session 모드면 `parent`·`role`), `rename`, `assign_role`(`role` 프리셋 id 또는 null), `delegate`(`parent` 코드 또는 null = 루트 바로 밑), `end`(루트 권한으로 강제 종료), `password`(`password` 또는 null; `code: "root"`도 가능), `caps`(일반 모드의 capability 목록) |
 | `sboard_role` | 역할 프리셋: `list`(source role tag 목록), `preview`/`build`(`commits` = 태그 id 목록의 목록, `override` = `{add, remove}`; build는 `root_<name>`으로 저장), `delete`(`name` = 프리셋 id) |
 
 - 캔버스를 생략하면 디스플레이에 떠 있는 캔버스(없으면 최신)를 씁니다. 마이그레이션된 캔버스는 이어진 캔버스로 따라갑니다.
@@ -519,8 +560,9 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 - 텍스트는 브라우저 폰트 대신 `shared/strokefont.js`의 단선 폰트로 그립니다: 인쇄 가능한 ASCII와 수학 기호(π √ ∫ × ÷ ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³). 한글 등 그 밖의 글자는 빈 상자로 그려지고 결과에 안내됩니다.
 - 그래프는 패드의 그래프 도구와 같은 계산(`client/calc.js`)과 모양(반투명 카드, 격자, 축, 눈금, 캡션)을 `mcp/math.js`에서 canvas 없이 재현합니다.
 - wspc 도구:
-  - 워크스페이스·폴더·엔트리를 id, 이름, 경로로 받습니다. 엔트리는 `폴더/이름.확장자`, `폴더/이름`, 또는 이름이 하나뿐이면 이름만으로 받습니다.
+  - 워크스페이스·폴더·엔트리를 id, 이름, 경로, 이름 표기로 받습니다. 엔트리는 `폴더/이름.확장자`, `폴더/이름`, 또는 이름이 하나뿐이면 이름만으로 받습니다. `ws:`/`fd:`/`en:` 표기는 도구를 부르기 전에 `GET /wspc/api/resolve`로 id로 바꿉니다(`wsNotations`; 폴더 자리의 `ws:`는 루트 폴더).
   - 워크스페이스가 하나면 생략할 수 있습니다.
   - 서버가 wspc 없이 시작됐으면 404 `no route`를 "start it with npm run start:wspc" 안내로 바꿔 보여 줍니다.
   - MCP는 루트로 동작하므로 인스턴스 인덱스와 역할 범위에 걸리지 않습니다.
-- 아직 없는 것: 스니펫 목록·배치 도구(스니펫은 `sboard_exchange`로 내보내기/가져오기만 가능), jpeg·webp 내보내기.
+- MCP로 skbd-web, skbd-session, wspc-web의 기능을 모두 씁니다. 화면에만 있는 기능은 이렇게 대신합니다: 뷰포트는 `sboard_flip`의 `viewport`, 커밋/플립/클리어 버튼은 각 도구의 커밋과 `sboard_flip`, 히스토리 탐색기는 `sboard_history`/`sboard_undo`.
+- 브라우저가 필요한 것만 패드에서 합니다: jpeg·webp 내보내기(브라우저 인코더 사용).
