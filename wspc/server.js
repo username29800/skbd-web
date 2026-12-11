@@ -29,12 +29,14 @@
  * Permission modes: an entry (or a folder, for everything below it) has one of four modes; "inherit" (the default)
  * takes the nearest folder's, and the root folder is "session".
  *   session        the skbd-session scope and capabilities, as above
- *   wspc-public    open to every instance in the workspace's index
- *   wspc-alwlist   open only to the listed instances (allowlist)       the creator is always let in
- *   wspc-blklist   open to everyone but the listed instances (blocklist)
- * A mode other than session decides reading and committing by itself (no scope, no sync capability needed);
- * creating, renaming, moving and deleting keep the session rules. The creator, the root (and an instance with
- * sys/destructive covering the unit) set the mode.
+ *   wspc-public    opens the chosen permissions (grants) to every instance in the workspace's index
+ *   wspc-alwlist   opens the chosen permissions only to the listed instances (allowlist; the creator counts as listed)
+ *   wspc-blklist   takes every permission away from the listed instances (blocklist); the others get what the
+ *                  enclosing mode gives
+ * Grants are capability names: sync/read (read), sync/write (commit), sys/canvas (create inside a folder, rename,
+ * move), sys/destructive (delete); default read + write. They add to what the session scope already allows.
+ * The workspace owner (the instance that created it) holds every permission everywhere in its workspace.
+ * The creator, the workspace owner, the root (and an instance with sys/destructive covering the unit) set the mode.
  *
  * Commits: approval ids exactly as on canvases (POST .../approval -> openSyncCurrent queue -> only validSyncHead
  * commits, 1 minute timeout), carrying a diff (.sbml, shared/diff.js) against the version the client started from.
@@ -58,6 +60,10 @@ module.exports = function mountWspc(ctx) {
   const EXT_RE = /^[a-z0-9_+\-~!#$%&'()=@^\[\]{};,]{1,16}$/; // "any extension in the ASCII range" that is safe in a file name
   const PERMS = ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'];
   const INST_RE = /^[a-z]+\d{4}$/;
+  const GRANTABLE = ['sync/read', 'sync/write', 'sys/canvas', 'sys/destructive']; // what a public / allowlist mode can open
+  const DEF_GRANT = ['sync/read', 'sync/write'];
+  const ALL_CAPS = ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destructive'];
+  const grantList = v => (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).filter(c => GRANTABLE.indexOf(c) >= 0);
   const permList = v => (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).map(x => String(x).trim()).filter(x => INST_RE.test(x));
   const SNIP = /^[\p{L}\p{N} _.-]{1,60}$/u;
   const MAX_BODY = 16 * 1024 * 1024;
@@ -140,8 +146,15 @@ module.exports = function mountWspc(ctx) {
   }
   const saveIndex = (ws, idx) => writeAtomic(path.join(wsDir(ws), 'index.json'), JSON.stringify(idx, null, 1));
   const listWs = () => fs.readdirSync(WS_DIR).filter(n => ID.test(n) && fs.existsSync(path.join(WS_DIR, n, 'workspace.json')));
-  const isMember = (w, a) => !a.inst || !!w.index.members[a.inst];
-  function access(a, ws) { const w = loadWs(ws); if (!isMember(w, a)) throw bad(`instance ${a.inst} is not in the instance index of workspace ${ws}`, 'forbidden'); return w; }
+  const isMember = (w, a) => !a.inst || a.inst === w.owner || !!w.index.members[a.inst];
+  /** the workspace, for a member; its owner holds every permission everywhere in it (marked a.wsOwner) */
+  function access(a, ws) {
+    const w = loadWs(ws);
+    if (!isMember(w, a)) throw bad(`instance ${a.inst} is not in the instance index of workspace ${ws}`, 'forbidden');
+    if (a.inst && a.inst === w.owner) { a.wsOwner = true; a.caps = ALL_CAPS.slice(); a.scope = ['*']; }
+    return w;
+  }
+  const accessNeed = (a, ws, ...caps) => { const w = access(a, ws); need(a, ...caps); return w; };
 
   const folders = ws => { const d = path.join(wsDir(ws), 'folders'); return fs.existsSync(d) ? fs.readdirSync(d).map(f => readJSON(path.join(d, f, 'folder.json'), null)).filter(Boolean) : []; };
   function folderOf(ws, fid) { const f = ID.test(fid || '') && readJSON(path.join(folderDir(ws, fid), 'folder.json'), null); if (!f) throw bad('no such folder: ' + fid, 'not-found'); return f; }
@@ -191,9 +204,6 @@ module.exports = function mountWspc(ctx) {
   }
   /** is (workspace, folder[, entry]) covered by the scope? list = the workspace's folders */
   const unitIn = (scope, ws, list, fid, eid) => scope.indexOf('*') >= 0 || scope.indexOf(ws) >= 0 || (eid != null && scope.indexOf(eid) >= 0) || chainOf(list, fid).some(id => scope.indexOf(id) >= 0);
-  function needFolder(a, w, list, fid, what) {
-    if (!unitIn(a.scope, w.id, list, fid)) throw bad(`folder ${fid === 'root' ? w.name + ' (root)' : fid} is outside the scope of instance ${a.inst}: cannot ${what}`, 'forbidden');
-  }
   /** a folder id anywhere -> { ws, list } */
   function folderHome(fid) {
     if (!/^f[0-9a-f]{10}$/.test(fid)) return null;
@@ -208,33 +218,63 @@ module.exports = function mountWspc(ctx) {
     const f = folderHome(id);
     return !!f && unitIn(scope, f.ws, f.list, id);
   }
-  /* ---------- permission modes ---------- */
-  /** the mode deciding a unit: the entry's own, else the nearest folder's (root folder: session) */
-  function effPerm(list, fid, meta) {
-    if (meta && meta.perm && meta.perm !== 'inherit') return { mode: meta.perm, list: permList(meta.plist), owner: meta.by, from: meta.id };
-    for (let f = list.find(x => x.id === fid), n = 0; f && n < 1000; f = f.parent ? list.find(x => x.id === f.parent) : null, n++)
-      if (f.perm && f.perm !== 'inherit') return { mode: f.perm, list: permList(f.plist), owner: f.by, from: f.id };
-    return { mode: 'session', list: [], from: null };
+  /* ---------- permission modes ----------
+   * Each entry (and each folder, for what is below it) has a mode; "inherit" takes the nearest folder's, the root folder
+   * is session. Public and allowlist modes open a chosen set of permissions (grants, capability names):
+   *   sync/read = read · sync/write = commit · sys/canvas = create inside (folders), rename and move · sys/destructive = delete
+   * on top of what the session scope already gives. A blocklist takes every permission away from the listed instances;
+   * everyone else gets what the enclosing mode gives. The workspace owner holds every permission everywhere in it. */
+  /** the explicit modes that bear on a unit, nearest first, down to the first session mode */
+  function permChain(list, fid, meta) {
+    const out = [], grants = v => v == null || v === '' ? DEF_GRANT.slice() : v === 'none' ? [] : grantList(v);
+    if (meta && meta.perm && meta.perm !== 'inherit') out.push({ mode: meta.perm, list: permList(meta.plist), caps: grants(meta.pcaps), owner: meta.by, from: meta.id });
+    for (let f = list.find(x => x.id === fid), n = 0; f && n < 1000 && !(out.length && out[out.length - 1].mode === 'session'); f = f.parent ? list.find(x => x.id === f.parent) : null, n++)
+      if (f.perm && f.perm !== 'inherit') out.push({ mode: f.perm, list: permList(f.plist), caps: grants(f.pcaps), owner: f.by, from: f.id });
+    return out;
   }
-  /** may the actor read (write = commit to) this entry, or (meta = null) use this folder? */
-  function canUse(a, w, list, fid, meta, write) {
-    if (!a.inst) return true;
-    const p = effPerm(list, fid, meta);
-    if (p.mode === 'session') return unitIn(a.scope, w.id, list, fid, meta ? meta.id : null) && a.caps.indexOf(write ? 'sync/write' : 'sync/read') >= 0;
-    if (p.owner && p.owner === a.inst) return true;
-    if (p.mode === 'wspc-public') return true;
-    if (p.mode === 'wspc-alwlist') return p.list.indexOf(a.inst) >= 0;
-    return p.list.indexOf(a.inst) < 0; // wspc-blklist
+  /** the mode that applies first (for display): { mode, list, caps, from } */
+  const effPerm = (list, fid, meta) => permChain(list, fid, meta)[0] || { mode: 'session', list: [], caps: [], from: null };
+  /** may the actor use capability cap on this entry (meta) or, with meta = null, this folder? */
+  function mayDo(a, w, list, fid, meta, cap) {
+    if (!a.inst || a.wsOwner) return true; // the root, and the workspace owner inside its workspace
+    const sessionOK = unitIn(a.scope, w.id, list, fid, meta ? meta.id : null) && a.caps.indexOf(cap) >= 0;
+    for (const p of permChain(list, fid, meta)) {
+      if (p.mode === 'wspc-blklist') { if (p.list.indexOf(a.inst) >= 0) return false; continue; } // unlisted: the enclosing mode decides
+      if (p.mode === 'session') return sessionOK;
+      if (p.mode === 'wspc-public') return sessionOK || p.caps.indexOf(cap) >= 0;
+      if (p.mode === 'wspc-alwlist') return sessionOK || ((p.list.indexOf(a.inst) >= 0 || p.owner === a.inst) && p.caps.indexOf(cap) >= 0);
+    }
+    return sessionOK;
   }
-  /** a mode other than session lets the actor in */
+  /** read (write = commit) access to an entry, or (meta = null) a folder */
+  const canUse = (a, w, list, fid, meta, write) => mayDo(a, w, list, fid, meta, write ? 'sync/write' : 'sync/read');
+  /** what the actor may do there: the capability names it holds for the unit */
+  const canList = (a, w, list, fid, meta) => GRANTABLE.filter(c => mayDo(a, w, list, fid, meta, c));
+  /** a mode other than session lets the actor read */
   const openTo = (a, w, list, fid, meta) => effPerm(list, fid, meta).mode !== 'session' && canUse(a, w, list, fid, meta, false);
-  /** who sets a unit's mode: the root, its creator, the workspace owner (folders), or sys/destructive covering it */
-  function mayGovern(a, w, list, fid, by, eid) {
-    if (!a.inst || a.inst === by || (!eid && a.inst === w.owner)) return;
-    if (a.caps.indexOf('sys/destructive') >= 0 && unitIn(a.scope, w.id, list, fid, eid)) return;
-    throw bad('only the creator, the root (or sys/destructive covering it) sets the permission mode', 'forbidden');
+  function mayFolder(a, w, list, fid, cap, what) {
+    if (!mayDo(a, w, list, fid, null, cap)) throw bad(`folder ${fid === 'root' ? w.name + ' (root)' : fid} is outside the scope of instance ${a.inst} (and its permission mode does not grant ${cap}): cannot ${what}`, 'forbidden');
   }
-  const permOut = (list, fid, meta) => { const p = effPerm(list, fid, meta); return { perm: (meta ? meta.perm : (list.find(f => f.id === fid) || {}).perm) || 'inherit', effective: p.mode, list: p.list, from: p.from }; };
+  function mayEntry(a, w, list, e, cap, what) {
+    if (!mayDo(a, w, list, e.fid, e.meta, cap)) throw bad(`entry ${e.meta.id} is outside the scope of instance ${a.inst} (and its permission mode does not grant ${cap}): cannot ${what}`, 'forbidden');
+  }
+  /** who sets a unit's mode: the root, the workspace owner, its creator, or sys/destructive covering it */
+  function mayGovern(a, w, list, fid, by, eid) {
+    if (!a.inst || a.wsOwner || a.inst === by) return;
+    if (a.caps.indexOf('sys/destructive') >= 0 && unitIn(a.scope, w.id, list, fid, eid)) return;
+    throw bad('only the creator, the workspace owner, the root (or sys/destructive covering it) sets the permission mode', 'forbidden');
+  }
+  const permOut = (list, fid, meta) => {
+    const p = effPerm(list, fid, meta), own = meta || list.find(f => f.id === fid) || {};
+    return { perm: own.perm || 'inherit', effective: p.mode, list: p.list, caps: p.mode === 'session' || p.mode === 'wspc-blklist' ? [] : p.caps, from: p.from };
+  };
+  /** store a mode on a unit object (entry meta or folder): perm, plist, pcaps ("none" = no grants) */
+  function putPerm(o, perm, list, caps) {
+    if (PERMS.indexOf(perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
+    o.perm = perm; o.plist = permList(list).join(',');
+    const g = caps == null ? DEF_GRANT : grantList(caps);
+    o.pcaps = g.length ? g.join(',') : 'none';
+  }
 
   /* ---------- name notation: ws:<name>, fd:<name>++<ws>[+<parent path>], en:<name.ext>++<ws>[+<folder path>] ---------- */
   const pathNames = (list, fid) => chainOf(list, fid).reverse().map(id => list.find(f => f.id === id).name);
@@ -318,7 +358,7 @@ module.exports = function mountWspc(ctx) {
     const dir = entryDir(w.id, f.id, eid);
     fs.mkdirSync(path.join(dir, 'versions'), { recursive: true });
     const meta = { id: eid, name, type: b.type, ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size: 0, perm: 'inherit' };
-    if (b.perm != null) { if (PERMS.indexOf(b.perm) < 0) throw bad('perm must be ' + PERMS.join(' / ')); meta.perm = b.perm; meta.plist = permList(b.list).join(','); }
+    if (b.perm != null) putPerm(meta, b.perm, b.list, b.caps);
     if (b.chat) meta.chat = 'channel';
     const e = { ws: w.id, fid: f.id, dir, meta };
     writeContent(e, body);
@@ -393,7 +433,7 @@ module.exports = function mountWspc(ctx) {
   const storeDir = (w, st) => st === 'public' ? path.join(wsDir(w.id), 'snippets') : path.join(wsDir(w.id), 'instances', st, 'snippets');
   function storeOf(a, st) {
     st = st || 'public';
-    if (st === 'public' || st === who(a) || !a.inst) return st;
+    if (st === 'public' || st === who(a) || !a.inst || a.wsOwner) return st;
     throw bad('an instance store belongs to its instance', 'forbidden');
   }
   function snippetInfo(file, name, st) {
@@ -407,9 +447,8 @@ module.exports = function mountWspc(ctx) {
     fs.rmSync(e.dir, { recursive: true, force: true }); where.delete(e.meta.id); queues.delete(e.meta.id);
     revokeScope(e.meta.id);
   }
-  function setEntryPerm(e, perm, list, flist) {
-    if (PERMS.indexOf(perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
-    e.meta.perm = perm; e.meta.plist = permList(list).join(','); e.meta.updated = now();
+  function setEntryPerm(e, perm, list, flist, caps) {
+    putPerm(e.meta, perm, list, caps); e.meta.updated = now();
     writeMeta(e.dir, e.meta);
     return permOut(flist || folders(e.ws), e.fid, e.meta);
   }
@@ -429,10 +468,9 @@ module.exports = function mountWspc(ctx) {
     const b = method === 'GET' || method === 'DELETE' ? {} : await readJSONBody(req);
     const a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]), list = folders(w.id);
     if (e.ws !== w.id) throw bad('no such entry in this workspace', 'not-found');
-    mode = mode || 'read';
-    if (mode === 'struct' && !unitIn(a.scope, w.id, list, e.fid, e.meta.id)) throw bad(`entry ${e.meta.id} is outside the scope of instance ${a.inst}`, 'forbidden');
+    mode = mode || 'read'; // 'struct' routes check their own capability with mayEntry
     if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
-    if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
+    if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && !a.wsOwner && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
     const mayCommit = () => { if (!canUse(a, w, folders(w.id), e.fid, e.meta, true)) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} for commits`, 'forbidden'); };
     return fn(req, res, { a, w, e, b, m, list, mayCommit });
   });
@@ -474,14 +512,14 @@ module.exports = function mountWspc(ctx) {
         let meta; try { meta = readMeta(path.join(d, eid)); } catch (e) { continue; } // half-written entry
         if (!canUse(a, w, list, f.id, meta, false) || (meta.chat === 'channel' && meta.hidden === '1' && !isAdmin(a))) continue;
         const p = effPerm(list, f.id, meta);
-        entries.push(Object.assign({ folder: f.id, notation: entryNotation(w.name, list, f.id, meta), effective: p.mode, writable: canUse(a, w, list, f.id, meta, true) }, meta));
+        entries.push(Object.assign({ folder: f.id, notation: entryNotation(w.name, list, f.id, meta), effective: p.mode, writable: canUse(a, w, list, f.id, meta, true), can: canList(a, w, list, f.id, meta) }, meta));
         chainOf(list, f.id).forEach(x => shown.add(x));
       }
     }
     // folders: those in scope or open by their mode, plus the path down to anything visible (shown with inScope: false)
     for (const f of list) if (unitIn(a.scope, w.id, list, f.id) || openTo(a, w, list, f.id, null)) chainOf(list, f.id).forEach(x => shown.add(x));
-    const out = list.filter(f => shown.has(f.id)).map(f => Object.assign({ inScope: unitIn(a.scope, w.id, list, f.id), open: openTo(a, w, list, f.id, null), effective: effPerm(list, f.id, null).mode, notation: folderNotation(w.name, list, f) }, f));
-    send(res, 200, { id: w.id, name: w.name, owner: w.owner, notation: 'ws:' + w.name, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
+    const out = list.filter(f => shown.has(f.id)).map(f => Object.assign({ inScope: unitIn(a.scope, w.id, list, f.id), open: openTo(a, w, list, f.id, null), effective: effPerm(list, f.id, null).mode, can: canList(a, w, list, f.id, null), notation: folderNotation(w.name, list, f) }, f));
+    send(res, 200, { id: w.id, name: w.name, owner: w.owner, mine: !!a.wsOwner, notation: 'ws:' + w.name, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
   });
   /** instance index: root, the owner, or a member that is the direct parent of the instance */
   function manageIndex(a, w, code) {
@@ -503,17 +541,17 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, { members: w.index.members });
   });
   wsRoute('POST', '\\/folders', async (req, res, m) => {
-    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]);
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]);
     const name = String(b.name || '').trim(); if (!NAME_RE.test(name)) throw bad('bad folder name');
     folderOf(w.id, b.parent || 'root');
-    needFolder(a, w, folders(w.id), b.parent || 'root', 'create a folder in it');
+    mayFolder(a, w, folders(w.id), b.parent || 'root', 'sys/canvas', 'create a folder in it');
     send(res, 201, makeFolder(w.id, name, b.parent || 'root', null, { by: who(a) }));
   });
   wsRoute('POST', '\\/folders\\/([A-Za-z0-9_-]{1,40})', async (req, res, m) => {
-    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas'), w = access(a, m[1]), f = folderOf(w.id, m[2]);
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), f = folderOf(w.id, m[2]);
     const list = folders(w.id);
-    needFolder(a, w, list, f.id, 'rename or move it');
-    if (b.parent != null) needFolder(a, w, list, b.parent, 'move a folder into it');
+    mayFolder(a, w, list, f.id, 'sys/canvas', 'rename or move it');
+    if (b.parent != null) mayFolder(a, w, list, b.parent, 'sys/canvas', 'move a folder into it');
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad folder name'); f.name = n; }
     if (b.parent != null && f.id !== 'root') {
       for (let p = b.parent, k = 0; p; p = folderOf(w.id, p).parent, k++) if (p === f.id || k > 1000) throw bad('a folder cannot move into itself');
@@ -526,16 +564,15 @@ module.exports = function mountWspc(ctx) {
   wsRoute('POST', '\\/folders\\/([A-Za-z0-9_-]{1,40})\\/perm', async (req, res, m) => {
     const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), f = folderOf(w.id, m[2]), list = folders(w.id);
     mayGovern(a, w, list, f.id, f.by, null);
-    if (PERMS.indexOf(b.perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
     if (f.id === 'root' && b.perm !== 'session' && b.perm !== 'inherit') throw bad('the root folder stays in session mode; set a mode on a folder below it');
-    f.perm = b.perm; f.plist = permList(b.list).join(',');
+    putPerm(f, b.perm, b.list, b.caps);
     writeAtomic(path.join(folderDir(w.id, f.id), 'folder.json'), JSON.stringify(f));
     send(res, 200, Object.assign({ id: f.id }, permOut(folders(w.id), f.id, null)));
   });
   wsRoute('DELETE', '\\/folders\\/([A-Za-z0-9_-]{1,40})', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sys/destructive'), w = access(a, m[1]), f = folderOf(w.id, m[2]);
+    const a = actorOf(req, null), w = access(a, m[1]), f = folderOf(w.id, m[2]);
     if (f.id === 'root') throw bad('the root folder stays');
-    needFolder(a, w, folders(w.id), f.id, 'delete it');
+    mayFolder(a, w, folders(w.id), f.id, 'sys/destructive', 'delete it');
     if (folders(w.id).some(x => x.parent === f.id) || fs.readdirSync(path.join(folderDir(w.id, f.id), 'entries')).length) throw bad('the folder is not empty');
     fs.rmSync(folderDir(w.id, f.id), { recursive: true, force: true });
     revokeScope(f.id);
@@ -544,8 +581,7 @@ module.exports = function mountWspc(ctx) {
   wsRoute('POST', '\\/entries', async (req, res, m) => {
     const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), list = folders(w.id);
     if (b.folder && /^(fd|ws):/.test(b.folder)) b.folder = resolveName(b.folder).id === w.id ? 'root' : resolveName(b.folder).id;
-    // a folder opened by its permission mode takes new entries from anyone it lets in; otherwise sys/canvas + scope
-    if (!openTo(a, w, list, b.folder || 'root', null)) { need(a, 'sys/canvas'); needFolder(a, w, list, b.folder || 'root', 'create an entry in it'); }
+    mayFolder(a, w, list, b.folder || 'root', 'sys/canvas', 'create an entry in it'); // scope + sys/canvas, or a mode that grants it
     delete b.chat;
     send(res, 201, publicMeta(createEntry(w, a, b)));
   });
@@ -558,18 +594,18 @@ module.exports = function mountWspc(ctx) {
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}`);
     send(res, 200, TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8'), mimeOf(e.meta.type, e.meta.ext));
   });
-  eRoute('POST', '', (req, res, { a, w, e, b }) => { // rename / move
-    need(a, 'sys/canvas');
+  eRoute('POST', '', (req, res, { a, w, e, b, list }) => { // rename / move
+    mayEntry(a, w, list, e, 'sys/canvas', 'rename or move it');
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad entry name'); e.meta.name = n; e.meta.updated = now(); writeMeta(e.dir, e.meta); }
     if (b.folder != null && b.folder !== e.fid) {
       const f = folderOf(w.id, b.folder), to = entryDir(w.id, f.id, e.meta.id);
-      needFolder(a, w, folders(w.id), f.id, 'move an entry into it');
+      mayFolder(a, w, folders(w.id), f.id, 'sys/canvas', 'move an entry into it');
       fs.renameSync(e.dir, to); where.set(e.meta.id, { ws: w.id, fid: f.id });
     }
     send(res, 200, publicMeta(entryOf(e.meta.id)));
   }, 'struct');
-  eRoute('DELETE', '', (req, res, { a, e }) => {
-    need(a, 'sys/destructive');
+  eRoute('DELETE', '', (req, res, { a, w, e, list }) => {
+    mayEntry(a, w, list, e, 'sys/destructive', 'delete it');
     removeEntry(e);
     send(res, 200, { ok: true });
   }, 'struct');
@@ -577,7 +613,7 @@ module.exports = function mountWspc(ctx) {
   eRoute('GET', '\\/perm', (req, res, { e, list }) => send(res, 200, Object.assign({ id: e.meta.id, by: e.meta.by }, permOut(list, e.fid, e.meta))));
   eRoute('POST', '\\/perm', (req, res, { a, w, e, b, list }) => {
     mayGovern(a, w, list, e.fid, e.meta.by, e.meta.id);
-    send(res, 200, Object.assign({ id: e.meta.id }, setEntryPerm(e, b.perm, b.list, list)));
+    send(res, 200, Object.assign({ id: e.meta.id }, setEntryPerm(e, b.perm, b.list, list, b.caps)));
   }, 'govern');
   eRoute('GET', '\\/versions', (req, res, { a, e }) => {
     const out = [{ n: 0, at: e.meta.created, by: e.meta.by, message: 'created' }];
@@ -621,18 +657,18 @@ module.exports = function mountWspc(ctx) {
   }, 'commit');
 
   wsRoute('GET', '\\/snippets', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), st = storeOf(a, query(req).get('store')), d = storeDir(w, st);
+    const a = actorOf(req, null), w = accessNeed(a, m[1], 'sync/read'), st = storeOf(a, query(req).get('store')), d = storeDir(w, st);
     send(res, 200, fs.existsSync(d) ? fs.readdirSync(d).filter(n => n.endsWith('.sbml')).map(n => snippetInfo(path.join(d, n), n.slice(0, -5), st)) : []);
   });
   wsRoute('GET', '\\/snippets\\/([^/]+)', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/read'), w = access(a, m[1]), st = storeOf(a, query(req).get('store')), name = decodeURIComponent(m[2]);
+    const a = actorOf(req, null), w = accessNeed(a, m[1], 'sync/read'), st = storeOf(a, query(req).get('store')), name = decodeURIComponent(m[2]);
     const f = path.join(storeDir(w, st), name + '.sbml');
     if (!SNIP.test(name) || !fs.existsSync(f)) throw bad('no such snippet', 'not-found');
     send(res, 200, fs.readFileSync(f, 'utf8'), 'application/xml; charset=utf-8');
   });
   /** body { name, store?, comment?, text } (text snippet) | { name, store?, fromCanvas, seg } (a pad segment) | { name, store?, sbml } */
   wsRoute('POST', '\\/snippets', async (req, res, m) => {
-    const b = await readJSONBody(req), a = need(actorOf(req, b), 'sync/write'), w = access(a, m[1]), st = storeOf(a, b.store), name = String(b.name || '').trim();
+    const b = await readJSONBody(req), a = actorOf(req, b), w = accessNeed(a, m[1], 'sync/write'), st = storeOf(a, b.store), name = String(b.name || '').trim();
     if (!SNIP.test(name)) throw bad('bad snippet name');
     let doc;
     if (typeof b.text === 'string') doc = sbmlDoc('snippet', `  <snippet${attrs({ name, type: 'text', comment: b.comment, by: who(a) })}/>\n  <text>${esc(b.text)}</text>`);
@@ -646,7 +682,7 @@ module.exports = function mountWspc(ctx) {
     send(res, 201, snippetInfo(path.join(storeDir(w, st), name + '.sbml'), name, st));
   });
   wsRoute('DELETE', '\\/snippets\\/([^/]+)', (req, res, m) => {
-    const a = need(actorOf(req, null), 'sync/write'), w = access(a, m[1]), st = storeOf(a, query(req).get('store')), name = decodeURIComponent(m[2]);
+    const a = actorOf(req, null), w = accessNeed(a, m[1], 'sync/write'), st = storeOf(a, query(req).get('store')), name = decodeURIComponent(m[2]);
     if (!SNIP.test(name)) throw bad('bad snippet name');
     unlinkQuiet(path.join(storeDir(w, st), name + '.sbml'));
     send(res, 200, { ok: true });
@@ -692,7 +728,7 @@ module.exports = function mountWspc(ctx) {
   let oldCtx = null;
   const chanState = cid => chans.get(cid) || (chans.set(cid, { ctxs: new Map(), waiters: new Set(), votes: new Set(), cache: null }), chans.get(cid));
   const chatChanged = cid => { const c = chans.get(cid); if (c) { c.cache = null; for (const fn of c.waiters) fn(); } };
-  const isAdmin = a => !a.inst || a.caps.indexOf('sys/destructive') >= 0;
+  const isAdmin = a => !a.inst || a.wsOwner || a.caps.indexOf('sys/destructive') >= 0;
   const isChatDoc = body => /^\s*(<\?xml[^>]*\?>\s*)?<sbml[^>]*\bkind="chat-channel"/.test(body);
   const escLine = s => esc(s).replace(/\r/g, '&#13;').replace(/\n/g, '&#10;');
   function chatParse(body) {
@@ -732,7 +768,7 @@ module.exports = function mountWspc(ctx) {
   function ensureChatFolder(w) {
     const list = folders(w.id), f = list.find(x => x.chat === true);
     if (f) return f;
-    const nf = makeFolder(w.id, 'chat', 'root', null, { by: 'root', chat: true, perm: 'wspc-public', plist: '' });
+    const nf = makeFolder(w.id, 'chat', 'root', null, { by: 'root', chat: true, perm: 'wspc-public', plist: '', pcaps: DEF_GRANT.join(',') });
     migrateOldChat(w, nf);
     return nf;
   }
@@ -805,7 +841,7 @@ module.exports = function mountWspc(ctx) {
     });
   }
   const view = (a, w, m) => (m.files && m.files.length ? Object.assign({}, m, { files: viewFiles(a, w, m.files) }) : m);
-  const chanMine = (a, e, h) => !a.inst || a.inst === (h.by || e.meta.by);
+  const chanMine = (a, e, h) => !a.inst || a.wsOwner || a.inst === (h.by || e.meta.by);
 
   wsRoute('GET', '\\/chat\\/channels', (req, res, m) => {
     const a = actorOf(req, null), w = access(a, m[1]);
@@ -822,14 +858,14 @@ module.exports = function mountWspc(ctx) {
       fid = /^(fd|ws):/.test(b.folder) ? resolveName(b.folder).id : String(b.folder);
       if (fid === w.id) fid = 'root';
       folderOf(w.id, fid);
-      if (!openTo(a, w, list, fid, null) && !(unitIn(a.scope, w.id, list, fid) && (!a.inst || a.caps.indexOf('sync/write') >= 0))) throw bad('the folder is not open to instance ' + a.inst + ' for a channel', 'forbidden');
+      if (!mayDo(a, w, list, fid, null, 'sys/canvas') && !mayDo(a, w, list, fid, null, 'sync/write')) throw bad('the folder is not open to instance ' + a.inst + ' for a channel', 'forbidden');
       linked = fid;
     }
     if (channels(w).some(x => x.e.fid === fid && x.e.meta.name === name)) throw bad(`a channel named ${name} already exists there`, 'conflict');
     const h = { name, by: who(a), created: now(), folder: linked };
     if (b.password) { h.pwsalt = crypto.randomBytes(12).toString('hex'); h.pwhash = pwHash(b.password, h.pwsalt); }
     const body = { folder: fid, type: 'data', ext: 'sbml', name, body: newChannelBody(h), chat: true };
-    if (b.perm) { body.perm = b.perm; body.list = b.list; }
+    if (b.perm) { body.perm = b.perm; body.list = b.list; body.caps = b.caps; }
     const e = createEntry(w, a, body);
     if (h.pwhash) { e.meta.pw = '1'; writeMeta(e.dir, e.meta); }
     send(res, 201, chanInfo(a, w, e, folders(w.id)));
@@ -884,7 +920,7 @@ module.exports = function mountWspc(ctx) {
     if (ups.length + embeds.length > 5) throw bad('at most 5 files per message');
     if (!text.trim() && !ups.length && !embeds.length) throw bad('empty message');
     const F = e.fid, inside = fid => F === 'root' || fid === F || chainOf(list, fid).indexOf(F) >= 0;
-    const chanPerm = e.meta.perm && e.meta.perm !== 'inherit' ? { perm: e.meta.perm, list: permList(e.meta.plist) } : {};
+    const chanPerm = e.meta.perm && e.meta.perm !== 'inherit' ? { perm: e.meta.perm, list: permList(e.meta.plist), caps: e.meta.pcaps === 'none' ? [] : e.meta.pcaps ? grantList(e.meta.pcaps) : undefined } : {};
     const sys = { inst: null, scope: ['*'], caps: [] }, files = [], made = [];
     // check everything before creating anything
     const plan = ups.map(f => {
@@ -950,9 +986,9 @@ module.exports = function mountWspc(ctx) {
     if (e.ws !== w.id || e.meta.chat !== 'channel') throw bad('no such channel', 'not-found');
     const h = parsed(e).head;
     if (!chanMine(a, e, h)) throw bad('only the instance that opened the channel (or the root) sets its lists', 'forbidden');
-    const list = folders(w.id), out = setEntryPerm(e, b.perm, b.list, list);
+    const list = folders(w.id), out = setEntryPerm(e, b.perm, b.list, list, b.caps);
     // files uploaded to the channel follow its mode
-    for (const m2 of parsed(e).msgs) for (const f of m2.files || []) if (f.up || f.ref) { try { const t = entryOf(f.ref || f.entry); if (t.fid === e.fid || f.up) setEntryPerm(t, b.perm, b.list, list); } catch (err) { /* removed */ } }
+    for (const m2 of parsed(e).msgs) for (const f of m2.files || []) if (f.up || f.ref) { try { const t = entryOf(f.ref || f.entry); if (t.fid === e.fid || f.up) setEntryPerm(t, b.perm, b.list, list, b.caps); } catch (err) { /* removed */ } }
     chatChanged(cid);
     send(res, 200, out);
   });

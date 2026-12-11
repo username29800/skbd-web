@@ -359,9 +359,9 @@ async function main() {
       // name notation and permission modes
       assert.match(await ok('sboard_wspc_workspace', { action: 'resolve', notation: 'fd:notes++Docs' }), /= folder f[0-9a-f]+/);
       assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'en:plan.md++Docs+notes' }), /# Plan/, 'entries by notation');
-      assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'wspc-alwlist', list: ['mango1234'] }), /mode wspc-alwlist \(effective wspc-alwlist\) \[mango1234\]/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'wspc-alwlist', list: ['mango1234'] }), /mode wspc-alwlist \(effective wspc-alwlist\) opens sync\/read, sync\/write \[mango1234\]/);
       assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan' }), /en:plan\.md\+\+Docs\+notes: mode wspc-alwlist/);
-      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_perm', folder: 'fd:old++Docs', perm: 'wspc-public' }), /notes\/old: mode wspc-public/);
+      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_perm', folder: 'fd:old++Docs', perm: 'wspc-public', caps: ['sync/read'] }), /notes\/old: mode wspc-public \(effective wspc-public\) opens sync\/read/);
       await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'inherit' });
       // workspace chat: channels as entries, messages as commits
       assert.match(await ok('sboard_wspc_chat', { action: 'channels' }), /no channels yet/);

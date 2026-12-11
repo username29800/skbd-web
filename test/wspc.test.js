@@ -117,9 +117,16 @@ async function main() {
       const diff = D.toSBML({ entry: id, from: cur.version, to: cur.version + 1, hunks: D.diffText(cur.body, next) });
       return root('POST', `${W}/entries/${id}/commit`, Object.assign({ approval: ap.approval, stamp: cur.meta.stamp, diff, message: msg }, extra));
     };
+    const commit2Ws = async (cl, base, id, next) => {
+      const cur = (await cl('GET', `${base}/entries/${id}`)).data;
+      const apr = await cl('POST', `${base}/entries/${id}/approval`, { stamp: cur.meta.stamp }), ap2 = apr.data;
+      if (apr.status !== 200) return apr; // the approval is refused already
+      return cl('POST', `${base}/entries/${id}/commit`, { approval: ap2.approval, stamp: cur.meta.stamp, diff: D.toSBML({ hunks: D.diffText(cur.body, next) }) });
+    };
     const commit2 = async (cl, id, next) => {
       const cur = (await cl('GET', `${W}/entries/${id}`)).data;
-      const ap2 = (await cl('POST', `${W}/entries/${id}/approval`, { stamp: cur.meta.stamp })).data;
+      const apr = await cl('POST', `${W}/entries/${id}/approval`, { stamp: cur.meta.stamp }), ap2 = apr.data;
+      if (apr.status !== 200) return apr; // the approval is refused already
       return cl('POST', `${W}/entries/${id}/commit`, { approval: ap2.approval, stamp: cur.meta.stamp, diff: D.toSBML({ hunks: D.diffText(cur.body, next) }) });
     };
     r = await commit(txt.id, 'one\nTWO\nthree\nfour', 'edit');
@@ -292,30 +299,57 @@ async function main() {
     assert.deepStrictEqual([r.status, r.data.folder, r.data.ext], [201, sub.id, 'c++'], 'folders by notation; any ASCII extension');
     assert.strictEqual((await root('POST', `${W}/entries`, { type: 'text', name: 'bad', ext: 'a/b', body: 'x' })).status, 400);
 
-    // permission modes: session (scope), wspc-public, wspc-alwlist, wspc-blklist; inherit from the nearest folder
+    // permission modes: session (scope), wspc-public / wspc-alwlist (open chosen permissions), wspc-blklist (block all)
     await root('POST', `/api/instances/${member}/role`, { role: 'root_writer' }); // scope: txt only
     const pub = (await root('POST', `${W}/entries`, { type: 'markdown', name: 'open', body: '# all' })).data;
     assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 403, 'session mode: outside the scope');
-    assert.strictEqual((await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-public' })).status, 200);
+    r = await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-public' });
+    assert.deepStrictEqual([r.status, r.data.caps], [200, ['sync/read', 'sync/write']], 'default grants: read + commit');
     assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 200, 'public: open without scope');
-    assert.ok((await M('GET', W)).data.entries.some(x => x.id === pub.id && x.effective === 'wspc-public'), 'listed');
+    assert.ok((await M('GET', W)).data.entries.some(x => x.id === pub.id && x.effective === 'wspc-public' && x.can.join() === 'sync/read,sync/write'), 'listed with what may be done');
     assert.strictEqual((await commit2(M, pub.id, '# all\nmore')).status, 200, 'public: commits too');
-    assert.strictEqual((await M('DELETE', `${W}/entries/${pub.id}`)).status, 403, 'deleting keeps the session rules');
-    assert.strictEqual((await M('POST', `${W}/entries/${pub.id}/perm`, { perm: 'session' })).status, 403, 'only the creator / root sets the mode');
+    assert.strictEqual((await M('DELETE', `${W}/entries/${pub.id}`)).status, 403, 'deleting is not granted');
+    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-public', caps: ['sync/read'] });
+    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 200);
+    r = await commit2(M, pub.id, '# read only'); assert.strictEqual(r.status, 403, 'only the chosen permissions are open: ' + JSON.stringify(r.data));
+    assert.strictEqual((await M('POST', `${W}/entries/${pub.id}`, { name: 'renamed' })).status, 403);
+    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-public', caps: ['sync/read', 'sys/canvas'] });
+    assert.strictEqual((await M('POST', `${W}/entries/${pub.id}`, { name: 'renamed' })).status, 200, 'sys/canvas granted: rename');
+    assert.strictEqual((await M('POST', `${W}/entries/${pub.id}/perm`, { perm: 'session' })).status, 403, 'only the creator / owner / root sets the mode');
     await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-alwlist', list: [lead] });
     assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 403, 'allowlist: not listed');
-    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-alwlist', list: [lead, member] });
+    assert.strictEqual((await M('GET', `${W}/entries/${txt.id}`)).status, 200);
+    await root('POST', `${W}/entries/${txt.id}/perm`, { perm: 'wspc-alwlist', list: [lead] });
+    assert.strictEqual((await M('GET', `${W}/entries/${txt.id}`)).status, 200, 'allowlist adds to the session scope, it does not take it away');
+    await root('POST', `${W}/entries/${txt.id}/perm`, { perm: 'inherit' });
+    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-alwlist', list: [lead, member], caps: ['sync/read', 'sys/destructive'] });
     assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 200, 'allowlist: listed');
-    await root('POST', `${W}/entries/${pub.id}/perm`, { perm: 'wspc-blklist', list: [member] });
-    assert.strictEqual((await M('GET', `${W}/entries/${pub.id}`)).status, 403, 'blocklist: listed');
-    assert.strictEqual((await L('GET', `${W}/entries/${pub.id}`)).status, 200, 'blocklist: others are in');
+    assert.strictEqual((await commit2(M, pub.id, 'x')).status, 403, 'allowlist: only the chosen permissions');
+    await root('POST', `${W}/entries/${txt.id}/perm`, { perm: 'wspc-blklist', list: [member] });
+    assert.strictEqual((await M('GET', `${W}/entries/${txt.id}`)).status, 403, 'blocklist: every permission goes, the session scope too');
+    assert.strictEqual((await root('GET', `${W}/entries/${txt.id}`)).status, 200, 'not the root');
+    assert.strictEqual((await L('GET', `${W}/entries/${txt.id}`)).status, 200, 'blocklist: the others get the enclosing mode (session: lead has docs in scope)');
+    await root('POST', `${W}/entries/${txt.id}/perm`, { perm: 'inherit' });
     const shared = (await root('POST', `${W}/folders`, { name: 'shared' })).data;
-    await root('POST', `${W}/folders/${shared.id}/perm`, { perm: 'wspc-public' });
+    await root('POST', `${W}/folders/${shared.id}/perm`, { perm: 'wspc-public', caps: ['sync/read', 'sync/write', 'sys/canvas'] });
     const inherited = (await root('POST', `${W}/entries`, { folder: shared.id, type: 'text', name: 'inh', body: 'i' })).data;
     assert.strictEqual((await M('GET', `${W}/entries/${inherited.id}/perm`)).data.effective, 'wspc-public', 'entries inherit the folder mode');
     r = await M('POST', `${W}/entries`, { folder: shared.id, type: 'text', name: 'by member', body: 'm' });
-    assert.strictEqual(r.status, 201, 'an open folder takes new entries from anyone it lets in');
+    assert.strictEqual(r.status, 201, 'a folder granting sys/canvas takes new entries');
+    const blocked = (await root('POST', `${W}/entries`, { folder: shared.id, type: 'text', name: 'blk', body: 'b', perm: 'wspc-blklist', list: [lead] })).data;
+    assert.strictEqual((await M('GET', `${W}/entries/${blocked.id}`)).status, 200, 'blocklist in a public folder: the others keep the public grants');
+    assert.strictEqual((await L('GET', `${W}/entries/${blocked.id}`)).status, 403);
     assert.strictEqual((await root('POST', `${W}/folders/root/perm`, { perm: 'wspc-public' })).status, 400, 'the root folder stays in session mode');
+    // the workspace owner holds every permission everywhere in its workspace
+    await root('POST', '/api/roles', { name: 'maker', commits: [['cap:sys/canvas', 'cap:sync/read']] });
+    await root('POST', `/api/instances/${outsider}/role`, { role: 'root_maker' });
+    const ows = (await O('POST', '/wspc/api/ws', { name: 'Own' })).data.id, OW = `/wspc/api/ws/${ows}`;
+    const ofile = (await root('POST', `${OW}/entries`, { type: 'text', name: 'theirs', body: 'r', perm: 'wspc-blklist', list: [outsider] })).data;
+    assert.strictEqual((await O('GET', `${OW}/entries/${ofile.id}`)).status, 200, 'the owner is not blocked');
+    assert.strictEqual((await commit2Ws(O, OW, ofile.id, 'owner edit')).status, 200, 'and commits without sync/write');
+    assert.strictEqual((await O('POST', `${OW}/entries/${ofile.id}/perm`, { perm: 'session' })).status, 200, 'and sets modes');
+    assert.strictEqual((await O('DELETE', `${OW}/entries/${ofile.id}`)).status, 200, 'and deletes without sys/destructive');
+    assert.strictEqual((await O('GET', OW)).data.mine, true);
 
     // workspace chat: channels are .sbml data entries; a message is a commit
     const C = `${W}/chat`, ctxFile = path.join(data, 'wspc', 'chat-ctx.json');
@@ -352,7 +386,7 @@ async function main() {
     assert.strictEqual(got.messages.length, 1, 'the long poll answers with the new message');
     const msg = got.messages[0];
     assert.deepStrictEqual([msg.nick, msg.inst, msg.ctx, msg.format, msg.text], ['boss', 'root', j1.ctx, 'markdown', '**hello**\nteam']);
-    assert.deepStrictEqual(msg.files.map(f => f.denied ? 'denied:' + f.kind : f.kind), ['markdown', 'image', 'sbml', 'denied:markdown', 'denied:markdown'], 'entries the viewer cannot read are denied');
+    assert.deepStrictEqual(msg.files.map(f => f.denied ? 'denied:' + f.kind : f.kind), ['markdown', 'image', 'sbml', 'denied:markdown', 'markdown'], 'entries the viewer cannot read are denied (the allowlisted one is readable)');
     assert.ok(got.online.some(o => o.ctx === jm.ctx && o.nick === 'kim'));
     const chanE = (await root('GET', `${W}/entries/${ch.id}`)).data;
     assert.strictEqual(chanE.meta.latest, chanBefore + 1, 'one message = one commit of the channel entry');

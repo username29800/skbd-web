@@ -788,6 +788,7 @@ const TOOLS = [
       notation: { type: 'string', description: 'resolve: a name notation (ws:<name>, fd:<name>++<workspace>[+<parents>], en:<name.ext>++<workspace>+<folder path>).' },
       perm: { type: 'string', enum: ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'], description: 'folder_perm: the permission mode for everything below the folder.' },
       list: { type: 'array', items: { type: 'string' }, description: 'folder_perm: instance codes for the allowlist / blocklist.' },
+      caps: { type: 'array', items: { type: 'string', enum: ['sync/read', 'sync/write', 'sys/canvas', 'sys/destructive'] }, description: 'folder_perm: the permissions a public / allowlist mode opens (default sync/read + sync/write; sys/canvas = create inside, rename, move; sys/destructive = delete).' },
     }, ['action']),
     async run(a) {
       if (a.action === 'list') {
@@ -803,7 +804,7 @@ const TOOLS = [
         case 'folder_rename': { const id = wsFolder(L, a.folder); await wsHttp('POST', `${B}/folders/${id}`, { name: a.name }); return text(`renamed folder ${id} to ${a.name}`); }
         case 'folder_move': { const id = wsFolder(L, a.folder), to = wsFolder(L, a.parent || ''); await wsHttp('POST', `${B}/folders/${id}`, { parent: to }); return text(`moved folder ${id} into ${wsFolderPath(L, to) || '/'}`); }
         case 'folder_delete': { const id = wsFolder(L, a.folder); await wsHttp('DELETE', `${B}/folders/${id}`); return text(`deleted folder ${id}`); }
-        case 'folder_perm': { const id = wsFolder(L, a.folder || ''); const p = await wsHttp('POST', `${B}/folders/${id}/perm`, { perm: a.perm, list: a.list || [] }); return text(`folder ${wsFolderPath(L, id) || '/'}: mode ${p.perm} (effective ${p.effective})${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`); }
+        case 'folder_perm': { const id = wsFolder(L, a.folder || ''); const p = await wsHttp('POST', `${B}/folders/${id}/perm`, { perm: a.perm, list: a.list || [], caps: a.caps }); return text(`folder ${wsFolderPath(L, id) || '/'}: mode ${p.perm} (effective ${p.effective})${p.caps.length ? ' opens ' + p.caps.join(', ') : ''}${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`); }
         case 'member_add': { const r = await wsHttp('POST', `${B}/members`, { code: a.code }); return text('members: ' + Object.keys(r.members).join(', ')); }
         case 'member_remove': { const r = await wsHttp('DELETE', `${B}/members/${encodeURIComponent(a.code || '')}`); return text('members: ' + Object.keys(r.members).join(', ')); }
       }
@@ -815,8 +816,9 @@ const TOOLS = [
     description: 'wspc-web entries (the files of a workspace). read: the body of the current or an earlier version (text; binary ' +
       'entries can be saved with save_to). create: types text, markdown, xml (xml/html/svg), canvas (blank, or from a pad canvas), ' +
       'data (.skbd/.sbml file), pdf, image (png/jpg/webp; from a local file with path), entryref, folderref, link, comment. ' +
-      'rename / move / delete. perm: show or set the permission mode (session = skbd-session scope, wspc-public = every instance, wspc-alwlist / ' +
-      'wspc-blklist = only / all but the listed instances, inherit = the folder\'s). Name an entry by id, by path ("docs/notes.md"; the extension may be ' +
+      'rename / move / delete. perm: show or set the permission mode (session = skbd-session scope; wspc-public / wspc-alwlist = the chosen caps opened to ' +
+      'every / only the listed instances, on top of the scope; wspc-blklist = the listed instances lose every permission, the others get the enclosing mode; ' +
+      'inherit = the folder\'s; the workspace owner always holds everything). Name an entry by id, by path ("docs/notes.md"; the extension may be ' +
       'left out when unique) or by notation (en:<name.ext>++<workspace>+<folder path>).',
     inputSchema: obj({
       action: { type: 'string', enum: ['read', 'create', 'rename', 'move', 'delete', 'perm'] },
@@ -838,11 +840,12 @@ const TOOLS = [
       from_canvas: { type: 'string', description: 'create canvas: start from the current state of this pad canvas.' },
       perm: { type: 'string', enum: ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'], description: 'create / perm: the permission mode (perm without it shows the current one).' },
       list: { type: 'array', items: { type: 'string' }, description: 'create / perm: instance codes for the allowlist / blocklist.' },
+      caps: { type: 'array', items: { type: 'string', enum: ['sync/read', 'sync/write', 'sys/canvas', 'sys/destructive'] }, description: 'create / perm: the permissions a public / allowlist mode opens (default sync/read + sync/write).' },
     }, ['action']),
     async run(a) {
       const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
       if (a.action === 'create') {
-        const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || ''), perm: a.perm, list: a.list };
+        const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || ''), perm: a.perm, list: a.list, caps: a.caps };
         if (!b.type) throw new ToolError('create needs type');
         if (a.path) {
           const file = path.resolve(a.path); let bytes;
@@ -881,8 +884,8 @@ const TOOLS = [
         case 'move': { const to = wsFolder(L, a.folder || ''); await wsHttp('POST', `${B}/entries/${eid}`, { folder: to }); return text(`moved ${meta.name}.${meta.ext} into ${wsFolderPath(L, to) || '/'}`); }
         case 'delete': await wsHttp('DELETE', `${B}/entries/${eid}`); return text(`deleted ${meta.name}.${meta.ext} and its versions`);
         case 'perm': {
-          const p = a.perm ? await wsHttp('POST', `${B}/entries/${eid}/perm`, { perm: a.perm, list: a.list || [] }) : await wsHttp('GET', `${B}/entries/${eid}/perm`);
-          return text(`${meta.notation}: mode ${p.perm} (effective ${p.effective}${p.perm === 'inherit' && p.from ? ', from folder ' + p.from : ''})${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`);
+          const p = a.perm ? await wsHttp('POST', `${B}/entries/${eid}/perm`, { perm: a.perm, list: a.list || [], caps: a.caps }) : await wsHttp('GET', `${B}/entries/${eid}/perm`);
+          return text(`${meta.notation}: mode ${p.perm} (effective ${p.effective}${p.perm === 'inherit' && p.from ? ', from folder ' + p.from : ''})${p.caps && p.caps.length ? ' opens ' + p.caps.join(', ') : ''}${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`);
         }
       }
       throw new ToolError('unknown action ' + a.action);
@@ -1021,6 +1024,7 @@ const TOOLS = [
       password: { type: 'string', description: 'create / join / protect: the channel password (protect: empty string removes it).' },
       perm: { type: 'string', enum: ['inherit', 'session', 'wspc-public', 'wspc-alwlist', 'wspc-blklist'], description: 'create / protect: permission mode of the channel entry.' },
       list: { type: 'array', items: { type: 'string' }, description: 'create / protect: instance codes for the allowlist / blocklist.' },
+      caps: { type: 'array', items: { type: 'string', enum: ['sync/read', 'sync/write', 'sys/canvas', 'sys/destructive'] }, description: 'create / protect: what a public / allowlist mode opens: sync/read (read, enter), sync/write (send). Default both.' },
       nick: { type: 'string', description: 'join: the nickname (1-24 characters, no [ ] : < >).' },
       text: { type: 'string', description: 'send: the message.' },
       format: { type: 'string', enum: ['text', 'markdown'], description: 'send: how the message is shown (default text).' },
@@ -1037,7 +1041,7 @@ const TOOLS = [
       const chanLine = c => `${c.password ? '🔒' : '#'}${c.name}  ${c.id}  ${c.notation}  mode ${c.perm.perm}${c.perm.perm === 'inherit' ? '→' + c.perm.effective : ''}${c.perm.list.length ? ' [' + c.perm.list.join(', ') + ']' : ''}${c.hidden ? '  (hidden)' : ''}  · ${c.messages} messages · ${c.online} online · opened by ${c.by}`;
       if (a.action === 'channels') { const l = await wsHttp('GET', `${C}/channels`); return text(l.length ? l.map(chanLine).join('\n') : 'no channels yet (action create opens one)'); }
       if (a.action === 'create') {
-        const b = { name: a.name, password: a.password || undefined, perm: a.perm, list: a.list };
+        const b = { name: a.name, password: a.password || undefined, perm: a.perm, list: a.list, caps: a.caps };
         if (a.folder) { const L = await wsListing(ws); b.folder = /^(fd|ws):/.test(a.folder) ? a.folder : wsFolder(L, a.folder); }
         const c = await wsHttp('POST', `${C}/channels`, b);
         return text('opened ' + chanLine(c));
@@ -1104,7 +1108,7 @@ const TOOLS = [
         case 'delete': await wsHttp('DELETE', CH); chatState.delete(key); return text(`deleted #${ch.name} for good (its channel entry ${ch.id} is gone)`);
         case 'protect': {
           const out = [];
-          if (a.perm) { const p = await wsHttp('POST', `${CH}/perm`, { perm: a.perm, list: a.list || [] }); out.push(`mode ${a.perm} (effective ${p.effective})${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`); }
+          if (a.perm) { const p = await wsHttp('POST', `${CH}/perm`, { perm: a.perm, list: a.list || [], caps: a.caps }); out.push(`mode ${a.perm} (effective ${p.effective})${p.caps.length ? ' opens ' + p.caps.join(', ') : ''}${p.list.length ? ' [' + p.list.join(', ') + ']' : ''}`); }
           if (a.password != null) { await wsHttp('POST', `${CH}/password`, { password: a.password || null }); out.push(a.password ? 'password set' : 'password removed'); }
           if (!out.length) throw new ToolError('protect needs perm (+ list) and/or password');
           return text(`#${ch.name}: ${out.join(', ')}`);

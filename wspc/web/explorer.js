@@ -71,23 +71,27 @@
 
   const PERM_ICON = { 'wspc-public': '🌐', 'wspc-alwlist': '✅', 'wspc-blklist': '⛔' };
   const PERM_TEXT = { 'wspc-public': '🌐 공개', 'wspc-alwlist': '✅ 화이트리스트', 'wspc-blklist': '⛔ 블랙리스트', session: 'session' };
-  const PERM_OPTS = [['inherit', '상위 폴더를 따름'], ['session', 'session — skbd-session 역할 범위'], ['wspc-public', 'wspc-public — 모든 인스턴스에게 개방'], ['wspc-alwlist', 'wspc-alwlist — 지정한 인스턴스에게만 개방'], ['wspc-blklist', 'wspc-blklist — 지정한 인스턴스만 차단']];
-  /** permission mode of an entry (kind 'e') or a folder ('f'); creator, workspace owner (folders), root or sys/destructive */
+  const PERM_OPTS = [['inherit', '상위 폴더를 따름'], ['session', 'session — skbd-session 역할 범위'], ['wspc-public', 'wspc-public — 모든 인스턴스에게 고른 권한 개방'], ['wspc-alwlist', 'wspc-alwlist — 지정한 인스턴스에게만 고른 권한 개방'], ['wspc-blklist', 'wspc-blklist — 지정한 인스턴스는 모든 권한 차단']];
+  const GRANT_OPTS = [['sync/read', '읽기 (sync/read)'], ['sync/write', '커밋 (sync/write)'], ['sys/canvas', '만들기·이름 바꾸기·옮기기 (sys/canvas; 폴더 안에 만들기 포함)'], ['sys/destructive', '삭제 (sys/destructive)']];
+  const CAN_TEXT = { 'sync/read': '읽기', 'sync/write': '커밋', 'sys/canvas': '이름·이동', 'sys/destructive': '삭제' };
+  W.canText = can => (can || []).map(c => CAN_TEXT[c]).join('·');
+  /** permission mode of an entry (kind 'e') or a folder ('f'); creator, workspace owner, root or sys/destructive */
   W.permDialog = async function (kind, id) {
     const x = kind === 'e' ? W.entry(id) : W.folder(id);
     if (!x) return;
-    let cur = { perm: x.perm || 'inherit', effective: x.effective, list: [] };
+    let cur = { perm: x.perm || 'inherit', effective: x.effective, list: [], caps: [] };
     if (kind === 'e') try { cur = await W.wsApi('GET', `/entries/${id}/perm`); } catch (e) { W.toast(e.message, 5000); return; }
-    else cur.list = String(x.plist || '').split(',').filter(Boolean);
+    else { cur.list = String(x.plist || '').split(',').filter(Boolean); cur.caps = x.pcaps === 'none' ? [] : x.pcaps ? x.pcaps.split(',') : ['sync/read', 'sync/write']; }
     const name = id === 'root' ? W.listing.notation : x.notation;
     const v = await W.form('권한 모드 · ' + (kind === 'e' ? `${x.name}.${x.ext}` : x.name), [
       { type: 'note', label: `표기: ${name}` },
-      { type: 'note', label: `지금 적용: ${cur.effective}${cur.perm === 'inherit' && cur.from ? ' (상위 폴더에서)' : ''}. session 외의 모드는 역할 범위·sync 권한 없이 읽기와 커밋을 정합니다. 만들기·이름·이동·삭제는 session 규칙 그대로입니다.` },
+      { type: 'note', label: `지금 적용: ${cur.effective}${cur.perm === 'inherit' && cur.from ? ' (상위 폴더에서)' : ''}. 공개·화이트리스트는 고른 권한을 역할 범위에 더해 엽니다. 블랙리스트에 든 인스턴스는 모든 권한을 잃고, 나머지는 상위 모드를 따릅니다. 워크스페이스 소유자는 어디서나 모든 권한을 가집니다.` },
       { name: 'perm', label: '모드', type: 'select', value: cur.perm, options: PERM_OPTS.filter(o => !(id === 'root' && o[0] !== 'session' && o[0] !== 'inherit')).map(([v2, l]) => ({ value: v2, label: l })) },
+      { name: 'caps', label: '여는 권한 (공개·화이트리스트)', type: 'checks', value: cur.caps && cur.caps.length ? cur.caps : ['sync/read', 'sync/write'], options: GRANT_OPTS.map(([v2, l]) => ({ value: v2, label: l })) },
       { name: 'list', label: '인스턴스 코드 (쉼표로; 화이트리스트·블랙리스트)', value: (cur.list || []).join(', ') },
-    ], '저장', 520);
+    ], '저장', 560);
     if (!v) return;
-    try { await W.wsApi('POST', kind === 'e' ? `/entries/${id}/perm` : `/folders/${id}/perm`, { perm: v.perm, list: v.list }); await W.refresh(); W.toast('권한 모드를 저장했습니다'); }
+    try { await W.wsApi('POST', kind === 'e' ? `/entries/${id}/perm` : `/folders/${id}/perm`, { perm: v.perm, list: v.list, caps: v.caps }); await W.refresh(); W.toast('권한 모드를 저장했습니다'); }
     catch (e) { W.toast(e.message, 5000); }
   };
   W.apps.explorer = function (opts) {
@@ -195,7 +199,7 @@
           const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
           // a folder outside the role scope is listed only as the way to something inside it
           const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.open ? PERM_ICON[x.effective] || '📁' : x.inScope === false ? '🔒' : '📁', name: x.name, info: (x.inScope === false && !x.open ? '범위 밖 (경로만)' : '') + (x.effective && x.effective !== 'session' ? PERM_TEXT[x.effective] : ''), size: '', title: x.notation }))
-            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? 'chat channel' : e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.writable === false ? ' · 읽기 전용' : ''}`, size: e.size, when: e.updated, title: e.notation })));
+            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? 'chat channel' : e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.effective && e.effective !== 'session' && e.can ? ' (' + W.canText(e.can) + ')' : e.writable === false ? ' · 읽기 전용' : ''}`, size: e.size, when: e.updated, title: e.notation })));
           list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
             `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}" title="${esc(r.title || '')}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
             (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');

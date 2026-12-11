@@ -244,13 +244,14 @@
     async function settings() {
       const v = await W.form(`#${chan.name} 보호`, [
         { name: 'perm', label: '권한 모드 (채널 엔트리)', type: 'select', value: chan.perm.perm, options: Object.keys(PERM_LABEL).map(k => ({ value: k, label: PERM_LABEL[k] })) },
+        { name: 'caps', label: '여는 권한 (공개·화이트리스트)', type: 'checks', value: chan.perm.caps && chan.perm.caps.length ? chan.perm.caps : ['sync/read', 'sync/write'], options: [{ value: 'sync/read', label: '읽기·입장' }, { value: 'sync/write', label: '메시지 보내기' }] },
         { name: 'list', label: '인스턴스 코드 (쉼표로)', value: (chan.perm.list || []).join(', ') },
         { name: 'pw', label: '비밀번호', type: 'select', options: [{ value: 'keep', label: chan.password ? '그대로 두기 (있음)' : '그대로 두기 (없음)' }, { value: 'set', label: '새로 정하기' }, { value: 'clear', label: '없애기' }] },
         { name: 'password', label: '새 비밀번호', type: 'password' },
       ], '저장');
       if (!v) return;
       try {
-        const p = await W.api('POST', `${CH}/${chan.id}/perm`, { perm: v.perm, list: v.list });
+        const p = await W.api('POST', `${CH}/${chan.id}/perm`, { perm: v.perm, list: v.list, caps: v.caps });
         chan.perm = Object.assign({}, chan.perm, p, { perm: v.perm });
         if (v.pw === 'set' && v.password) { await W.api('POST', `${CH}/${chan.id}/password`, { password: v.password }); chan.password = true; }
         if (v.pw === 'clear') { await W.api('POST', `${CH}/${chan.id}/password`, { password: null }); chan.password = false; }

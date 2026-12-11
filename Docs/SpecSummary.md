@@ -330,14 +330,20 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - `resolveName`은 모든 단위의 가능한 표기(엔트리는 확장자를 뺀 것도, 폴더는 짧은·긴 형태 둘 다)를 모은 색인에서 찾습니다. 없으면 404, 둘 이상이면 409(`ambiguous`)입니다. id도 그대로 받습니다.
   - 쓰는 곳: `GET /wspc/api/resolve?name=` → `{id, kind, ws, folder?, notation}`(그 워크스페이스 멤버만), 목록의 `notation` 필드, 역할 태그(`canvas:<표기>` — `tagOf`, `normRole`, override의 `remove.scope`가 `unitKey`로 id로 바꿈; 역할에는 id가 저장되어 이름을 바꿔도 유지), `GET /api/roles`의 `label`, 엔트리 만들기의 `folder`, 채널의 `folder`·`entries`, MCP 도구 인자.
 - **권한**: 액터는 패드와 같습니다(`X-SB-Instance`, session 모드면 역할). 워크스페이스는 인스턴스 인덱스에 있어야 하고(루트는 항상), 엔트리는 그 권한 모드가 허락해야 합니다.
-  - **권한 모드** (`perm`; 엔트리 메타와 폴더에 저장, 목록은 `plist` 쉼표 구분): `inherit`(기본, 가장 가까운 폴더의 모드; 루트 폴더는 `session`으로 고정), `session`, `wspc-public`, `wspc-alwlist`, `wspc-blklist`.
-    - `effPerm(list, fid, meta)`가 적용되는 모드와 목록, 출처(`from`)를 정하고, `canUse(a, w, list, fid, meta, write)`가 판단합니다.
-    - `session`: 역할 범위(`unitIn`) + `sync/read`(읽기) 또는 `sync/write`(커밋).
-    - 그 밖: 만든 인스턴스(`by`)는 항상 허용, `wspc-public`은 모든 멤버, `wspc-alwlist`는 목록의 인스턴스만, `wspc-blklist`는 목록 밖 모두. 이 경우 범위·sync 권한은 보지 않습니다.
-    - 엔트리 라우트(`eRoute`)의 검사 종류: 읽기(본문, raw, versions, diff, perm 보기)와 approval·pad는 모드, 커밋·from-pad는 approval이 맞은 뒤 모드로 커밋 가능 여부, 이름·이동·삭제는 session 범위(`struct`).
-    - 모드로 열린 폴더(`openTo`)에는 그 폴더에 들어갈 수 있는 인스턴스가 `sys/canvas`·범위 없이 엔트리를 만듭니다. 폴더 이름·이동·삭제와 하위 폴더 만들기는 session 규칙 그대로입니다.
-    - 설정: `POST .../entries/<eid>/perm {perm, list}`, `POST ws/<ws>/folders/<fid>/perm {perm, list}`(`mayGovern`: 루트, 만든 인스턴스, 폴더는 워크스페이스 소유자, 또는 그 단위를 범위에 가진 `sys/destructive`). `GET .../entries/<eid>/perm` → `{perm, effective, list, from, by}`.
-    - 목록 항목에는 `effective`, 엔트리에는 `writable`, 폴더에는 `open`(모드로 열림)이 붙습니다.
+  - **권한 모드** (`perm`; 엔트리 메타와 폴더에 저장. 목록은 `plist`, 여는 권한은 `pcaps`(쉼표 구분, 비었으면 `none`, 없으면 기본값 `sync/read,sync/write`)): `inherit`(기본, 가장 가까운 폴더의 모드; 루트 폴더는 `session`으로 고정), `session`, `wspc-public`, `wspc-alwlist`, `wspc-blklist`.
+    - 여는 권한(`GRANTABLE`)은 capability 이름입니다: `sync/read`(읽기), `sync/write`(커밋·approval·pad), `sys/canvas`(엔트리: 이름·이동; 폴더: 그 안에 엔트리·폴더 만들기, 이름·이동, 그 폴더로 옮겨 넣기), `sys/destructive`(삭제).
+    - `permChain(list, fid, meta)`: 그 단위에 걸리는 명시적 모드들(엔트리 자신, 그다음 폴더를 위로)을 가까운 것부터, 첫 `session`까지 모읍니다. `effPerm`은 그 첫 번째(표시용)입니다.
+    - `mayDo(a, w, list, fid, meta, cap)`:
+      1. 루트와 워크스페이스 소유자(`a.wsOwner`)는 항상 허용.
+      2. `sessionOK` = 역할 범위(`unitIn`) 안 + 그 capability 보유.
+      3. 사슬을 가까운 것부터 봅니다. `wspc-blklist`: 목록에 있으면 거부, 없으면 다음(바깥) 모드로. `session`: `sessionOK`. `wspc-public`: `sessionOK` 또는 여는 권한에 cap이 있음. `wspc-alwlist`: `sessionOK` 또는 (목록에 있거나 그 단위를 만든 인스턴스이고 여는 권한에 cap이 있음).
+      4. 사슬이 끝나면 `sessionOK`.
+    - `canUse`(읽기/커밋), `canList`(할 수 있는 capability 목록), `openTo`(session이 아닌 모드로 읽을 수 있음), `mayFolder`/`mayEntry`(403 "outside the scope …")가 이를 씁니다.
+    - 엔트리 라우트(`eRoute`)의 검사 종류: 읽기(본문, raw, versions, diff, perm 보기)와 approval·pad는 모드, 커밋·from-pad는 approval이 맞은 뒤 커밋 가능 여부, 이름·이동(`sys/canvas`)·삭제(`sys/destructive`)는 핸들러에서 `mayEntry`.
+    - 폴더 라우트: 하위 폴더·엔트리 만들기, 이름·이동(대상 폴더 포함)은 `sys/canvas`, 삭제는 `sys/destructive`를 `mayFolder`로 확인합니다.
+    - 설정: `POST .../entries/<eid>/perm {perm, list, caps}`, `POST ws/<ws>/folders/<fid>/perm {perm, list, caps}`(`mayGovern`: 루트, 워크스페이스 소유자, 만든 인스턴스, 또는 그 단위를 범위에 가진 `sys/destructive`). `GET .../entries/<eid>/perm` → `{perm, effective, list, caps, from, by}`.
+    - 목록 항목에는 `effective`, `can`(할 수 있는 capability), 엔트리에는 `writable`, 폴더에는 `open`이 붙고, 워크스페이스에는 `mine`(소유자인지)이 붙습니다.
+  - **워크스페이스 소유자**(`workspace.json`의 `owner`, 만든 인스턴스): `access()`가 소유자를 늘 멤버로 보고(`isMember`), 그 요청의 액터를 `wsOwner: true`, 모든 capability, 범위 `*`로 올립니다. 그래서 그 워크스페이스 안에서는 역할 범위·권한 모드·블랙리스트·채널 비밀번호·채널 보호 설정·인스턴스 스니펫 저장소 제한에 걸리지 않습니다. 워크스페이스 밖(패드 캔버스 등)에는 영향이 없습니다.
   - session 모드의 권한: 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
   - 워크스페이스 만들기는 `sys/canvas`이고, 만든 인스턴스가 소유자·첫 멤버가 됩니다.
   - 인덱스 관리는 루트, 소유자, 또는 그 인스턴스의 직속 상위인 멤버만 할 수 있습니다.
@@ -487,7 +493,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - 넣은 엔트리는 읽을 수 있어야 하고(아니면 403), 채널은 넣을 수 없습니다. 채널 폴더(하위 포함; 채널 폴더가 루트면 전부) 안의 엔트리는 그대로 참조하고, 바깥 엔트리는 채널 폴더에 이름 있는 엔트리 참조(`entryref`)를 만들어 `<f ref>`로 남깁니다(원본 id는 `entry`).
     - 메시지를 돌려줄 때(`view`) 받는 쪽이 읽을 수 없는 엔트리는 `{denied: true, kind}`만 보냅니다. 내용은 엔트리 API로만 가져오므로 권한 없이는 가져올 수도 없습니다.
     - 커밋이 실패하면 이 메시지로 만든 엔트리를 지웁니다.
-  - **보호**: 채널 엔트리의 권한 모드(`POST …/<cid>/perm {perm, list}`, 채널을 연 인스턴스 — 헤더 `by`, 컨텍스트와 무관 — 또는 루트). 바꾸면 이 채널에 올린 파일과 만든 참조의 모드도 같이 바꿉니다. 비밀번호(`POST …/<cid>/password {password | null}`)는 `scrypt(비밀번호, 솔트 12바이트)` 해시로 헤더에 두고, 메타에 `pw: '1'`을 표시합니다. `pw`가 있는 채널 엔트리는 연 인스턴스와 루트 외에는 엔트리 API로 읽거나 커밋할 수 없습니다(채팅 API로만).
+  - **보호**: 채널 엔트리의 권한 모드(`POST …/<cid>/perm {perm, list, caps}`; 채널에서 `sync/read`는 읽기·입장, `sync/write`는 메시지 보내기. 채널을 연 인스턴스 — 헤더 `by`, 컨텍스트와 무관 —, 워크스페이스 소유자, 또는 루트). 바꾸면 이 채널에 올린 파일과 만든 참조의 모드도 같이 바꿉니다. 비밀번호(`POST …/<cid>/password {password | null}`)는 `scrypt(비밀번호, 솔트 12바이트)` 해시로 헤더에 두고, 메타에 `pw: '1'`을 표시합니다. `pw`가 있는 채널 엔트리는 연 인스턴스와 루트 외에는 엔트리 API로 읽거나 커밋할 수 없습니다(채팅 API로만).
   - **숨기기**: `POST …/<cid>/hide {ctx}`는 그 컨텍스트의 표를 넣고, 지금 참가자(60초 안에 소식이 있던 컨텍스트) 중 표가 과반수(`votes × 2 > participants`)면 `hidden` 시스템 메시지를 커밋하고 메타 `hidden: '1'`을 둡니다. 숨긴 채널은 채널 목록과 워크스페이스 목록에서 빠지고 들어가면 410입니다. 루트·`sys/destructive`(`isAdmin`)는 보고 `POST …/<cid>/unhide`로 되돌립니다.
   - **삭제**: `DELETE …/chat/<cid>`는 `sys/destructive`만. 채널 엔트리와 버전을 지웁니다(올린 파일 엔트리는 남음).
   - **API**:
@@ -545,11 +551,11 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 | `sboard_canvas` | 캔버스 단위 작업: `resize`(`width`, `height`; approval + `POST …/resize`, 히스토리에 tmp NEW + CSZ + DEL), `continue`(새 캔버스에서 계속하기 = migrate), `to_snippet`(모든 세그먼트를 z-순서로 합성해 잉크 영역으로 잘라 스니펫으로, 히스토리에는 기록 안 함), `cleanup`(참조 없는 원본 정리 = gc), `delete` |
 | `sboard_snippet` | 스니펫: `list`(보이는 저장소 전부), `save`(커밋된 세그먼트 → 스니펫), `load`(스니펫 → (`x`, `y`)에 새 세그먼트, 커밋), `publish`(session 모드: 내 저장소나 직계 하위의 스니펫을 공용으로, `comment`, `as`), `delete`. `store`로 저장소 지정 |
 | `sboard_settings` | 서버 설정 보기·바꾸기: `auto_flip`, `instance_caps`(일반 모드의 새 인스턴스 권한) |
-| `sboard_wspc_workspace` | wspc-web: 워크스페이스 `list` / `create` / `show`(폴더·엔트리 트리: 종류, head/latest 버전, 크기, 권한 모드, id, 표기), `resolve`(`notation` → 단위), `folder_create` / `folder_rename` / `folder_move` / `folder_delete`, `folder_perm`(`perm`, `list`), `member_add` / `member_remove`(인스턴스 인덱스) |
-| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`; `perm`, `list`), `rename`, `move`, `delete`, `perm`(보기, 또는 `perm` + `list`로 설정) |
+| `sboard_wspc_workspace` | wspc-web: 워크스페이스 `list` / `create` / `show`(폴더·엔트리 트리: 종류, head/latest 버전, 크기, 권한 모드, id, 표기), `resolve`(`notation` → 단위), `folder_create` / `folder_rename` / `folder_move` / `folder_delete`, `folder_perm`(`perm`, `list`, `caps`), `member_add` / `member_remove`(인스턴스 인덱스) |
+| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`; `perm`, `list`, `caps`), `rename`, `move`, `delete`, `perm`(보기, 또는 `perm` + `list` + `caps`(여는 권한)로 설정) |
 | `sboard_wspc_commit` | 커밋: approval을 받은 뒤 `.sbml` 줄 diff를 보냄(409면 다시 읽고 최대 3번 재시도).<br>`write`(전체 텍스트), `edit`(`edits: [{find, replace, all?}]`; 찾는 문자열이 없거나 둘 이상이면 `all` 없이는 거부), `replace_file`(pdf / image), `history`, `diff`(`from`, `version`), `undo` / `redo` / `goto`(head 이동 커밋), `pad`(캔버스 엔트리 → 패드 캔버스 `w_<eid>`, 다른 sboard_* 도구로 그리기), `from_pad`(그 상태를 다음 버전으로) |
 | `sboard_wspc_snippet` | 스니펫 `list` / `get`(텍스트 또는 래스터 스니펫의 .sbml) / `save`(텍스트, 또는 `from_canvas` + `segment`) / `delete`. 저장소는 `public`(기본) 또는 `root` |
-| `sboard_wspc_chat` | 워크스페이스 채팅(루트 인스턴스 `root`로 참여): `channels`, `create`(`name`, `folder`, `password`, `perm`, `list`), `join`(`channel`, `nick`, `password`; 새 컨텍스트 ID), `read`(지난 `read` 이후, `after: 0`이면 최근 100개, `wait`로 25초까지 기다림; `[nick-inst:ctx]` 식별자, 첨부 엔트리 id·참조, 접속자 목록), `send`(`text`, `format`, 로컬 `files`(채널 폴더의 엔트리가 됨)와 워크스페이스 `entries`(참조) 5개까지), `file`(첨부 엔트리 하나: 텍스트는 본문, 이미지는 그림; `save_to`), `leave`, `hide`(숨기기 투표), `unhide`, `delete`, `protect`(`perm` + `list`, `password`; 빈 문자열이면 비밀번호 해제). `channel`은 id나 이름이고 채널이 하나면 생략할 수 있습니다. 들어가 있지 않거나 컨텍스트가 끝났으면(410) `read`/`send`가 다시 들어갑니다(닉네임 기본값 `claude`). 채널별로 컨텍스트를 기억합니다 |
+| `sboard_wspc_chat` | 워크스페이스 채팅(루트 인스턴스 `root`로 참여): `channels`, `create`(`name`, `folder`, `password`, `perm`, `list`), `join`(`channel`, `nick`, `password`; 새 컨텍스트 ID), `read`(지난 `read` 이후, `after: 0`이면 최근 100개, `wait`로 25초까지 기다림; `[nick-inst:ctx]` 식별자, 첨부 엔트리 id·참조, 접속자 목록), `send`(`text`, `format`, 로컬 `files`(채널 폴더의 엔트리가 됨)와 워크스페이스 `entries`(참조) 5개까지), `file`(첨부 엔트리 하나: 텍스트는 본문, 이미지는 그림; `save_to`), `leave`, `hide`(숨기기 투표), `unhide`, `delete`, `protect`(`perm` + `list` + `caps`, `password`; 빈 문자열이면 비밀번호 해제). `channel`은 id나 이름이고 채널이 하나면 생략할 수 있습니다. 들어가 있지 않거나 컨텍스트가 끝났으면(410) `read`/`send`가 다시 들어갑니다(닉네임 기본값 `claude`). 채널별로 컨텍스트를 기억합니다 |
 | `sboard_session` | session 모드 상태 보기(`status`)·켜기(`on`)·끄기(`off`). 결과에 인스턴스 트리(역할·실질적 상위 포함)가 나옴. 일반 모드에서는 인스턴스별 capability 목록 |
 | `sboard_instance` | 인스턴스 관리: `create`(`name`, session 모드면 `parent`·`role`), `rename`, `assign_role`(`role` 프리셋 id 또는 null), `delegate`(`parent` 코드 또는 null = 루트 바로 밑), `end`(루트 권한으로 강제 종료), `password`(`password` 또는 null; `code: "root"`도 가능), `caps`(일반 모드의 capability 목록) |
 | `sboard_role` | 역할 프리셋: `list`(source role tag 목록), `preview`/`build`(`commits` = 태그 id 목록의 목록, `override` = `{add, remove}`; build는 `root_<name>`으로 저장), `delete`(`name` = 프리셋 id) |
