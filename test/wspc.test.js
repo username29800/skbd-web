@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const zlib = require('zlib');
 const assert = require('assert');
+const crypto = require('crypto');
 const core = require('../shared/core.js');
 const D = require('../shared/diff.js');
 const X = require('../shared/exchange.js');
@@ -70,7 +71,7 @@ async function main() {
     for (const f of ['app', 'wm', 'explorer', 'editor', 'tools', 'syntax', 'apps']) assert.strictEqual((await root('GET', `/wspc/web/${f}.js`)).status, 200, f + '.js');
     assert.strictEqual((await root('GET', '/shared/diff.js')).status, 200);
     const info = (await root('GET', '/wspc/api/info')).data;
-    assert.deepStrictEqual(info.types.map(t => t.type), ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment']);
+    assert.deepStrictEqual(info.types.map(t => t.type), ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment', 'cloudobj']);
 
     // workspace -> folders -> entries
     const ws = (await root('POST', '/wspc/api/ws', { name: 'Team' })).data.id;
@@ -350,6 +351,40 @@ async function main() {
     assert.strictEqual((await O('POST', `${OW}/entries/${ofile.id}/perm`, { perm: 'session' })).status, 200, 'and sets modes');
     assert.strictEqual((await O('DELETE', `${OW}/entries/${ofile.id}`)).status, 200, 'and deletes without sys/destructive');
     assert.strictEqual((await O('GET', OW)).data.mine, true);
+
+    // cloud objects: raw uploads within the root's size limits, download only
+    const raw = (inst, url, bytes) => fetch(BASE + url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/octet-stream' }, inst ? { 'X-SB-Instance': inst } : {}), body: bytes }).then(async x => ({ status: x.status, data: await x.json() }));
+    let cs = (await root('GET', '/wspc/api/settings')).data;
+    assert.deepStrictEqual([cs.cloudMin, cs.cloudMax], [8 * 1024 * 1024, 4 * 1024 ** 3], 'defaults: 8 MiB - 4 GiB');
+    assert.strictEqual((await M('POST', '/wspc/api/settings', { cloudMin: 10 })).status, 403, 'only the root sets the cloud sizes');
+    assert.strictEqual((await root('POST', '/wspc/api/settings', { cloudMin: 5000, cloudMax: 4000 })).status, 400, 'min <= max');
+    cs = (await root('POST', '/wspc/api/settings', { cloudMin: 1000, cloudMax: 4000 })).data;
+    assert.deepStrictEqual([cs.cloudMin, cs.cloudMax], [1000, 4000]);
+    assert.deepStrictEqual([(await root('GET', '/wspc/api/info')).data.cloudMin, (await M('GET', '/wspc/api/settings')).data.cloudMax], [1000, 4000], 'everyone sees them');
+    const blob = crypto.randomBytes(2500);
+    assert.strictEqual((await raw(null, `${W}/cloud?name=small&ext=bin`, crypto.randomBytes(500))).status, 400, 'under the minimum');
+    assert.strictEqual((await raw(null, `${W}/cloud?name=big&ext=bin`, crypto.randomBytes(5000))).status, 413, 'over the maximum');
+    r = await raw(null, `${W}/cloud?folder=fd:shared%2B%2BTeam&name=archive&ext=tar.gz`, blob);
+    assert.strictEqual(r.status, 400, 'extension rules still apply (no dots)');
+    r = await raw(null, `${W}/cloud?folder=fd:shared%2B%2BTeam&name=archive&ext=tgz`, blob);
+    assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+    const co = r.data;
+    assert.deepStrictEqual([co.type, co.size, co.folder, co.sha256], ['cloudobj', 2500, shared.id, crypto.createHash('sha256').update(blob).digest('hex')]);
+    assert.ok(fs.existsSync(path.join(data, 'wspc', ws, 'folders', shared.id, 'entries', co.id, 'meta.skbd')), '.skbd metadata');
+    assert.ok(!fs.existsSync(path.join(data, 'wspc', ws, 'folders', shared.id, 'entries', co.id, 'versions', '0.snap')), 'no version copies');
+    for (const [m2, sub, body] of [['GET', ''], ['GET', '/versions'], ['GET', '/diff'], ['POST', '/approval', { stamp: 0 }], ['POST', '/pad', {}]])
+      assert.strictEqual((await root(m2, `${W}/entries/${co.id}${sub}`, body)).status, 400, `cloud objects are not opened: ${m2} ${sub}`);
+    assert.strictEqual((await root('POST', `${W}/entries`, { type: 'cloudobj', name: 'x', body: 'y' })).status, 400, 'not through the JSON entry route');
+    const dl = await fetch(`${BASE}${W}/entries/${co.id}/raw?inst=${member}`);
+    assert.strictEqual(dl.status, 200, 'download (?inst= for plain links)');
+    assert.ok(dl.headers.get('content-disposition').startsWith('attachment;'));
+    assert.deepStrictEqual(Buffer.from(await dl.arrayBuffer()), blob, 'the bytes come back as they went up');
+    assert.strictEqual((await root('POST', `${W}/entries/${co.id}`, { name: 'backup' })).status, 200, 'renamed like any entry');
+    await root('POST', `${W}/entries/${co.id}/perm`, { perm: 'wspc-blklist', list: [member] });
+    assert.strictEqual((await fetch(`${BASE}${W}/entries/${co.id}/raw?inst=${member}`)).status, 403, 'permission modes apply to downloads');
+    assert.ok((await root('GET', W)).data.entries.some(x => x.id === co.id && x.type === 'cloudobj'), 'listed');
+    assert.strictEqual((await root('DELETE', `${W}/entries/${co.id}`)).status, 200);
+    await root('POST', '/wspc/api/settings', { cloudMin: 8 * 1024 * 1024, cloudMax: 4 * 1024 ** 3 });
 
     // workspace chat: channels are .sbml data entries; a message is a commit
     const C = `${W}/chat`, ctxFile = path.join(data, 'wspc', 'chat-ctx.json');

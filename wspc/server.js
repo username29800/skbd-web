@@ -87,9 +87,20 @@ module.exports = function mountWspc(ctx) {
     folderref: { label: 'named folder reference', meta: 'sbml', exts: ['sbml'], def: 'sbml' },
     link: { label: 'named web link', meta: 'sbml', exts: ['sbml'], def: 'sbml' },
     comment: { label: 'comment', meta: 'skbd', exts: ['skbd'], def: 'skbd' },
+    cloudobj: { label: 'cloud object (download only)', meta: 'skbd', exts: null, def: 'bin', binary: true, cloud: true },
   };
+  /* cloud objects: large files kept as they are. Uploaded raw (POST …/cloud, streamed to disk), never opened, read,
+   * versioned or committed inside the workspace — only downloaded (GET …/entries/<eid>/raw, as an attachment).
+   * Renaming, moving, deleting and permission modes work as for any entry.
+   * Sizes: a cloud object is at least cloudMin and at most cloudMax bytes; files of cloudMin bytes or more are uploaded
+   * as cloud objects. Only the root instance sets them (POST /wspc/api/settings, stored in <data>/wspc/settings.json);
+   * SB_CLOUD_MIN / SB_CLOUD_MAX give the defaults (8 MiB / 4 GiB). */
+  const SETTINGS_FILE = path.join(WS_DIR, 'settings.json');
+  const CLOUD_LIMIT = 1024 ** 4; // 1 TiB: the largest cloudMax accepted
+  const cloudDefaults = () => { const min = Math.max(1, parseInt(process.env.SB_CLOUD_MIN, 10) || 8 * 1024 * 1024); return { cloudMin: min, cloudMax: Math.max(min, parseInt(process.env.SB_CLOUD_MAX, 10) || 4 * 1024 ** 3) }; };
+  const wsSettings = () => Object.assign(cloudDefaults(), readJSON(SETTINGS_FILE, {}) || {});
   const metaFormat = (type, ext) => TYPES[type].meta || (ext === 'sbml' ? 'sbml' : 'skbd');
-  const mimeOf = (type, ext) => type === 'pdf' ? 'application/pdf' : type === 'image' ? IMAGE_MIME[ext]
+  const mimeOf = (type, ext) => type === 'cloudobj' ? 'application/octet-stream' : type === 'pdf' ? 'application/pdf' : type === 'image' ? IMAGE_MIME[ext]
     : ext === 'html' || ext === 'htm' ? 'text/html; charset=utf-8' : ext === 'md' ? 'text/markdown; charset=utf-8'
       : ext === 'skbd' ? 'application/json' : ext === 'sbml' || ext === 'xml' || ext === 'svg' ? 'application/xml' : 'text/plain; charset=utf-8';
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -343,6 +354,7 @@ module.exports = function mountWspc(ctx) {
   function createEntry(w, a, b) {
     const T = TYPES[b.type];
     if (!T) throw bad('type must be one of ' + Object.keys(TYPES).join(', '));
+    if (T.cloud) throw bad('cloud objects are uploaded as raw bytes: POST /wspc/api/ws/<ws>/cloud?folder=&name=&ext=');
     const f = folderOf(w.id, b.folder || 'root');
     const name = String(b.name || '').trim();
     if (!NAME_RE.test(name)) throw bad('bad entry name');
@@ -468,6 +480,8 @@ module.exports = function mountWspc(ctx) {
     const b = method === 'GET' || method === 'DELETE' ? {} : await readJSONBody(req);
     const a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]), list = folders(w.id);
     if (e.ws !== w.id) throw bad('no such entry in this workspace', 'not-found');
+    if (TYPES[e.meta.type].cloud && !(sub === '\\/raw' || sub === '\\/perm' || (sub === '' && method !== 'GET')))
+      throw bad(`${e.meta.name}.${e.meta.ext} is a cloud object: it cannot be opened, read or committed inside the workspace — download it (GET …/entries/${e.meta.id}/raw)`, 'cloud');
     mode = mode || 'read'; // 'struct' routes check their own capability with mayEntry
     if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
     if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && !a.wsOwner && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
@@ -483,7 +497,22 @@ module.exports = function mountWspc(ctx) {
   });
   route('GET', /^\/wspc\/api\/info$/, (req, res) => {
     const a = actorOf(req, null);
-    send(res, 200, { enabled: true, me: { inst: a.inst, caps: a.caps, scope: a.scope, session: sessionOn() }, types: Object.keys(TYPES).map(t => Object.assign({ type: t }, TYPES[t])), approvalMs: APPROVAL_MS });
+    send(res, 200, { enabled: true, me: { inst: a.inst, caps: a.caps, scope: a.scope, session: sessionOn() }, types: Object.keys(TYPES).map(t => Object.assign({ type: t }, TYPES[t])), approvalMs: APPROVAL_MS, cloudMin: wsSettings().cloudMin, cloudMax: wsSettings().cloudMax });
+  });
+  /** wspc-wide settings: the cloud object size limits (bytes). Anyone reads them; only the root instance changes them. */
+  route('GET', /^\/wspc\/api\/settings$/, (req, res) => { actorOf(req, null); send(res, 200, wsSettings()); });
+  route('POST', /^\/wspc\/api\/settings$/, async (req, res) => {
+    const b = await readJSONBody(req), a = actorOf(req, b);
+    if (a.inst) throw bad('only the root instance changes the wspc settings', 'forbidden');
+    const cur = wsSettings(), next = Object.assign({}, cur);
+    for (const k of ['cloudMin', 'cloudMax']) if (b[k] != null) {
+      const v = Number(b[k]);
+      if (!Number.isInteger(v) || v < 1 || v > CLOUD_LIMIT) throw bad(`${k} must be a whole number of bytes, 1 - ${CLOUD_LIMIT}`);
+      next[k] = v;
+    }
+    if (next.cloudMin > next.cloudMax) throw bad('cloudMin cannot be larger than cloudMax');
+    writeAtomic(SETTINGS_FILE, JSON.stringify({ cloudMin: next.cloudMin, cloudMax: next.cloudMax }));
+    send(res, 200, next);
   });
   route('GET', /^\/wspc\/api\/ws$/, (req, res) => {
     const a = actorOf(req, null);
@@ -585,11 +614,56 @@ module.exports = function mountWspc(ctx) {
     delete b.chat;
     send(res, 201, publicMeta(createEntry(w, a, b)));
   });
+  /** cloud object upload: the raw file as the request body (any type), ?folder=<id | fd:…>&name=&ext=&perm=&list=&caps= */
+  wsRoute('POST', '\\/cloud', async (req, res, m) => {
+    const a = actorOf(req, null), w = access(a, m[1]), q = query(req), list = folders(w.id);
+    let folder = q.get('folder') || 'root';
+    if (/^(fd|ws):/.test(folder)) { const u = resolveName(folder); folder = u.id === w.id ? 'root' : u.id; }
+    const f = folderOf(w.id, folder);
+    mayFolder(a, w, list, f.id, 'sys/canvas', 'upload a cloud object into it');
+    const name = String(q.get('name') || '').trim(), ext = String(q.get('ext') || 'bin').toLowerCase().replace(/^\./, '');
+    if (!NAME_RE.test(name)) throw bad('bad entry name');
+    if (!EXT_RE.test(ext)) throw bad('the extension must be ASCII letters, digits or _ + - ~ ! # $ % & \' ( ) = @ ^ [ ] { } ; , (1-16)');
+    const { cloudMin, cloudMax } = wsSettings(), declared = parseInt(req.headers['content-length'], 10);
+    if (declared > cloudMax) throw bad(`a cloud object is at most ${cloudMax} bytes (set by the root instance)`, 'too-large');
+    if (declared >= 0 && declared < cloudMin) throw bad(`a cloud object is at least ${cloudMin} bytes (set by the root instance); upload smaller files as regular entries`);
+    const perm = q.get('perm');
+    if (perm != null && PERMS.indexOf(perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
+    const eid = rid('e'), dir = entryDir(w.id, f.id, eid), tmp = path.join(dir, 'upload.part');
+    fs.mkdirSync(dir, { recursive: true });
+    const hash = crypto.createHash('sha256');
+    let size = 0;
+    try {
+      await new Promise((resolve, reject) => {
+        const out = fs.createWriteStream(tmp);
+        req.on('data', d => {
+          size += d.length; hash.update(d);
+          if (size > cloudMax) { req.unpipe(out); out.destroy(); req.destroy(); reject(bad(`a cloud object is at most ${cloudMax} bytes (set by the root instance)`, 'too-large')); }
+        });
+        req.on('error', reject); out.on('error', reject); out.on('finish', resolve);
+        req.pipe(out);
+      });
+      if (size < cloudMin) throw bad(`a cloud object is at least ${cloudMin} bytes (set by the root instance); upload smaller files as regular entries`);
+    } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
+    fs.renameSync(tmp, path.join(dir, 'content.' + ext));
+    const meta = { id: eid, name, type: 'cloudobj', ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size, sha256: hash.digest('hex'), perm: 'inherit' };
+    if (perm) putPerm(meta, perm, q.get('list'), q.has('caps') ? q.get('caps') : null);
+    writeMeta(dir, meta);
+    if (!where) scanEntries(); where.set(eid, { ws: w.id, fid: f.id });
+    if (sessionOn() && a.inst && !unitIn(a.scope, w.id, folders(w.id), f.id)) grantScope(a.inst, eid);
+    send(res, 201, publicMeta({ ws: w.id, fid: f.id, dir, meta }));
+  });
   eRoute('GET', '', (req, res, { a, e }) => {
     const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head;
     send(res, 200, { meta: publicMeta(e), version: n, body: bodyAt(e, n) });
   });
   eRoute('GET', '\\/raw', (req, res, { a, e }) => {
+    if (TYPES[e.meta.type].cloud) { // streamed, always as a download
+      const file = contentFile(e), size = fs.statSync(file).size;
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': size, 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}` });
+      return new Promise((resolve, reject) => fs.createReadStream(file).on('error', reject).on('end', resolve).pipe(res));
+    }
     const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head, body = bodyAt(e, n);
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}`);
     send(res, 200, TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8'), mimeOf(e.meta.type, e.meta.ext));
@@ -942,7 +1016,7 @@ module.exports = function mountWspc(ctx) {
     });
     for (const p of plan) { const ne = createEntry(w, Object.assign({}, sys, { inst: a.inst }), Object.assign({ folder: F, type: p.type, ext: p.ext, name: p.base, body: p.type === 'image' ? undefined : p.body, b64: p.type === 'image' ? p.body : undefined }, chanPerm)); made.push(ne.meta.id); files.push({ entry: ne.meta.id, name: p.name, kind: p.kind, up: true, size: ne.meta.size }); }
     for (const t of refs) {
-      const kind = t.meta.type === 'image' ? 'image' : t.meta.type === 'markdown' ? 'markdown' : t.meta.type === 'text' ? 'text' : (t.meta.type === 'data' || t.meta.type === 'canvas') ? (t.meta.ext === 'skbd' ? 'skbd' : 'sbml') : 'entry';
+      const kind = t.meta.type === 'cloudobj' ? 'cloud' : t.meta.type === 'image' ? 'image' : t.meta.type === 'markdown' ? 'markdown' : t.meta.type === 'text' ? 'text' : (t.meta.type === 'data' || t.meta.type === 'canvas') ? (t.meta.ext === 'skbd' ? 'skbd' : 'sbml') : 'entry';
       const f = { entry: t.meta.id, name: `${t.meta.name}.${t.meta.ext}`, kind, size: t.meta.size };
       if (!inside(t.fid)) { const r = createEntry(w, Object.assign({}, sys, { inst: a.inst }), Object.assign({ folder: F, type: 'entryref', name: t.meta.name, workspace: w.id, entry: t.meta.id, title: t.meta.name }, chanPerm)); f.ref = r.meta.id; made.push(r.meta.id); }
       files.push(f);

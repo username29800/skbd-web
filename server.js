@@ -170,7 +170,8 @@ function needDisplay(req) { if (!mayEnter(req, null)) throw new SBError('the dis
  * server settings. The caller is named by the X-SB-Instance header (or "instance" in the JSON body); none = root.
  * In session mode an instance's role (capabilities + canvas scope) replaces these capabilities — see below. */
 function actorOf(req, body) {
-  const code = req.headers['x-sb-instance'] || (body && body.instance) || null;
+  // the instance: X-SB-Instance, the JSON body's "instance", or ?inst= (plain links, e.g. a download, cannot send a header)
+  const code = req.headers['x-sb-instance'] || (body && body.instance) || (/[?&]inst=([a-z]+\d{4})(?:&|$)/.exec(req.url) || [])[1] || null;
   if (!code) {
     if (!mayEnter(req, null)) throw new SBError('root instance: login required', 'auth');
     return { inst: null, caps: CAPS, scope: [ALL] };
@@ -1416,7 +1417,7 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'too-large' ? 413 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
       if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
     }

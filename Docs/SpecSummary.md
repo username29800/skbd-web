@@ -368,6 +368,16 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   | `pdf` / `image` | pdf / png, jpg, jpeg, webp | skbd | base64, 내용 스니핑이 형식과 일치 |
   | `entryref` / `folderref` / `link` | sbml | sbml | `<sbml kind="entry-ref"><ref workspace entry name/>`, `folder-ref` + `folder`, `<sbml kind="link"><link url name/>`(http/https) |
   | `comment` | skbd | skbd | `{format: 'skbd', kind: 'comment', text}`, 한 줄, 500자 이하 |
+  | `cloudobj` | ASCII 임의 | skbd | 없음(바이트 그대로). `POST …/cloud`로만 만듦 |
+
+- **cloudObj** (`type: 'cloudobj'`, `TYPES.cloudobj.cloud`): 대용량 파일을 그대로 두는 내려받기 전용 엔트리입니다.
+  - 업로드: `POST /wspc/api/ws/<ws>/cloud?folder=<id|fd:…>&name=&ext=&perm=&list=&caps=`, 본문은 원본 바이트(`application/octet-stream`). 서버는 `upload.part`로 스트리밍하며 크기와 SHA-256을 세고, 끝나면 `content.<ext>`로 바꾸고 메타 `{…, size, sha256}`(.skbd)를 씁니다. 버전 스냅샷(`versions/0.snap`)은 만들지 않습니다. 대상 폴더에 `sys/canvas`(범위 또는 권한 모드)가 필요합니다. `POST …/entries {type: 'cloudobj'}`는 400입니다.
+  - 크기: `cloudMin` 이상 `cloudMax` 이하. `Content-Length`가 넘으면 바로 413(`too-large`), 스트리밍 중 넘으면 연결을 끊고 지웁니다. 작으면 400.
+  - 접근: 엔트리 라우트 중 `GET …/raw`(항상 `Content-Disposition: attachment`, 스트리밍), `GET|POST …/perm`, 이름·이동(`POST …/<eid>`), 삭제만 됩니다. 본문 읽기, versions, diff, approval·커밋, pad는 400(`cloud`)입니다. 권한 모드는 내려받기(읽기)에도 적용됩니다.
+  - 채팅에 넣으면 `kind: 'cloud'` 첨부가 되고, 클라이언트는 ⇩ 내려받기만 보여 줍니다.
+  - **크기 설정** `<data>/wspc/settings.json {cloudMin, cloudMax}`(기본값 환경 변수 `SB_CLOUD_MIN`·`SB_CLOUD_MAX`, 없으면 8 MiB·4 GiB; 1바이트–1 TiB, min ≤ max). `GET /wspc/api/settings`는 누구나, `POST /wspc/api/settings {cloudMin?, cloudMax?}`는 루트 인스턴스만(그 밖은 403) 합니다. `/wspc/api/info`에도 `cloudMin`, `cloudMax`가 나옵니다.
+  - 클라이언트: `W.cloudFor(file)`은 `cloudMin` 이상이면 `large`, 바이트에 NUL이 있고 pdf·그림이 아니면 `binary`(최소 크기보다 작으면 올릴 수 없다고 알림). `W.cloudUpload`(XHR, 진행률), `W.download`/`W.rawUrl`. 내려받기 링크는 헤더를 보낼 수 없으므로 액터를 `?inst=<코드>`로도 밝힐 수 있습니다(`actorOf`, 헤더와 같은 신뢰 수준).
+  - 루트의 ⚙ Workspace settings에 MiB 단위 입력이 있고, 다른 인스턴스에게는 비활성으로 보입니다.
 
 - **커밋** (리비전 없이 커밋 = 버전):
   - 엔트리 메타는 `{stamp, latest, head}`를 가집니다. `stamp`는 approval용 동기화 번호이고, 모든 커밋·head 이동마다 1씩 늘어납니다.
@@ -550,9 +560,9 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 | `sboard_flip` | 디스플레이 갱신 (자동 플립이 꺼져 있으면 커밋 결과에 안내). `viewport: [x, y, w, h]`로 그 부분만 확대해 보여 줌(UI 상태의 뷰포트, 히스토리에 기록 안 함) |
 | `sboard_canvas` | 캔버스 단위 작업: `resize`(`width`, `height`; approval + `POST …/resize`, 히스토리에 tmp NEW + CSZ + DEL), `continue`(새 캔버스에서 계속하기 = migrate), `to_snippet`(모든 세그먼트를 z-순서로 합성해 잉크 영역으로 잘라 스니펫으로, 히스토리에는 기록 안 함), `cleanup`(참조 없는 원본 정리 = gc), `delete` |
 | `sboard_snippet` | 스니펫: `list`(보이는 저장소 전부), `save`(커밋된 세그먼트 → 스니펫), `load`(스니펫 → (`x`, `y`)에 새 세그먼트, 커밋), `publish`(session 모드: 내 저장소나 직계 하위의 스니펫을 공용으로, `comment`, `as`), `delete`. `store`로 저장소 지정 |
-| `sboard_settings` | 서버 설정 보기·바꾸기: `auto_flip`, `instance_caps`(일반 모드의 새 인스턴스 권한) |
+| `sboard_settings` | 서버 설정 보기·바꾸기: `auto_flip`, `instance_caps`(일반 모드의 새 인스턴스 권한), `cloud_min` / `cloud_max`(wspc-web: cloudObj 크기, 바이트) |
 | `sboard_wspc_workspace` | wspc-web: 워크스페이스 `list` / `create` / `show`(폴더·엔트리 트리: 종류, head/latest 버전, 크기, 권한 모드, id, 표기), `resolve`(`notation` → 단위), `folder_create` / `folder_rename` / `folder_move` / `folder_delete`, `folder_perm`(`perm`, `list`, `caps`), `member_add` / `member_remove`(인스턴스 인덱스) |
-| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만), `create`(11종: 본문 `body` 또는 로컬 파일 `path`(pdf / image는 필수), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`; `perm`, `list`, `caps`), `rename`, `move`, `delete`, `perm`(보기, 또는 `perm` + `list` + `caps`(여는 권한)로 설정) |
+| `sboard_wspc_entry` | 엔트리 `read`(`version`, 길면 10만 자에서 자름; `save_to`로 원본 파일 저장, 바이너리는 이것만; cloudobj는 `save_to`로 내려받기만), `create`(12종: 본문 `body` 또는 로컬 파일 `path`(pdf / image / cloudobj는 필수; `path`의 파일이 cloudObj 최소 크기 이상이면 종류와 상관없이 cloudobj로 스트리밍 업로드), 참조는 `target`, 링크 `url`, 코멘트 `text`, 캔버스 `width, height` 또는 `from_canvas`; `perm`, `list`, `caps`), `rename`, `move`, `delete`, `perm`(보기, 또는 `perm` + `list` + `caps`(여는 권한)로 설정) |
 | `sboard_wspc_commit` | 커밋: approval을 받은 뒤 `.sbml` 줄 diff를 보냄(409면 다시 읽고 최대 3번 재시도).<br>`write`(전체 텍스트), `edit`(`edits: [{find, replace, all?}]`; 찾는 문자열이 없거나 둘 이상이면 `all` 없이는 거부), `replace_file`(pdf / image), `history`, `diff`(`from`, `version`), `undo` / `redo` / `goto`(head 이동 커밋), `pad`(캔버스 엔트리 → 패드 캔버스 `w_<eid>`, 다른 sboard_* 도구로 그리기), `from_pad`(그 상태를 다음 버전으로) |
 | `sboard_wspc_snippet` | 스니펫 `list` / `get`(텍스트 또는 래스터 스니펫의 .sbml) / `save`(텍스트, 또는 `from_canvas` + `segment`) / `delete`. 저장소는 `public`(기본) 또는 `root` |
 | `sboard_wspc_chat` | 워크스페이스 채팅(루트 인스턴스 `root`로 참여): `channels`, `create`(`name`, `folder`, `password`, `perm`, `list`), `join`(`channel`, `nick`, `password`; 새 컨텍스트 ID), `read`(지난 `read` 이후, `after: 0`이면 최근 100개, `wait`로 25초까지 기다림; `[nick-inst:ctx]` 식별자, 첨부 엔트리 id·참조, 접속자 목록), `send`(`text`, `format`, 로컬 `files`(채널 폴더의 엔트리가 됨)와 워크스페이스 `entries`(참조) 5개까지), `file`(첨부 엔트리 하나: 텍스트는 본문, 이미지는 그림; `save_to`), `leave`, `hide`(숨기기 투표), `unhide`, `delete`, `protect`(`perm` + `list` + `caps`, `password`; 빈 문자열이면 비밀번호 해제). `channel`은 id나 이름이고 채널이 하나면 생략할 수 있습니다. 들어가 있지 않거나 컨텍스트가 끝났으면(410) `read`/`send`가 다시 들어갑니다(닉네임 기본값 `claude`). 채널별로 컨텍스트를 기억합니다 |

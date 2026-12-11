@@ -356,6 +356,17 @@ async function main() {
       assert.match(await ok('sboard_wspc_snippet', { action: 'list' }), /sig  \(text\)/);
       assert.strictEqual(await ok('sboard_wspc_snippet', { action: 'get', name: 'sig' }), 'Best,\n${1:name}');
       assert.match(await ok('sboard_wspc_snippet', { action: 'delete', name: 'sig' }), /deleted/);
+      // cloud objects: a local file at least the root's minimum size becomes one; download only
+      assert.match(await ok('sboard_settings', { cloud_min: 2000, cloud_max: 100000 }), /cloud objects 2000-100000 bytes/);
+      const bigFile = path.join(wtmp, 'data.bin'); fs.writeFileSync(bigFile, Buffer.alloc(3000, 7));
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'text', path: bigFile, folder: 'notes' }), /created cloud object e[0-9a-f]+: notes\/data\.bin \(3000 bytes, sha256 [0-9a-f]{64}\)[\s\S]*stored as a cloud object/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'data.bin' }), /cloud object, 3000 bytes[\s\S]*give save_to/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'data.bin', save_to: path.join(wtmp, 'out', 'data.bin') }), /downloaded the cloud object data\.bin \(3000 bytes\)/);
+      assert.deepStrictEqual(fs.readFileSync(path.join(wtmp, 'out', 'data.bin')), fs.readFileSync(bigFile));
+      r = await call('sboard_wspc_commit', { action: 'write', entry: 'data.bin', text: 'x' });
+      assert.ok(r.isError && /cloud object/.test(txt(r)), 'cloud objects are not committed');
+      assert.match(await ok('sboard_wspc_entry', { action: 'delete', entry: 'data.bin' }), /deleted/);
+      assert.match(await ok('sboard_settings', { cloud_min: 8388608, cloud_max: 4294967296 }), /cloud objects 8388608-4294967296 bytes/);
       // name notation and permission modes
       assert.match(await ok('sboard_wspc_workspace', { action: 'resolve', notation: 'fd:notes++Docs' }), /= folder f[0-9a-f]+/);
       assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'en:plan.md++Docs+notes' }), /# Plan/, 'entries by notation');

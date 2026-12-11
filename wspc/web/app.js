@@ -22,6 +22,34 @@
     },
     wsApi(method, sub, body, raw) { return W.api(method, `/wspc/api/ws/${W.ws}${sub}`, body, raw); },
     async text(sub) { return (await W.wsApi('GET', sub, null, true)).text(); },
+    /** the raw file of an entry as a plain URL (links and <img> cannot send the instance header: ?inst= instead) */
+    rawUrl(eid, extra) { const q = [W.INST ? 'inst=' + W.INST : '', extra || ''].filter(Boolean).join('&'); return `/wspc/api/ws/${W.ws}/entries/${eid}/raw${q ? '?' + q : ''}`; },
+    /** download an entry's file (cloud objects stream straight to disk) */
+    download(eid) { const e = W.entry(eid), a = document.createElement('a'); a.href = W.rawUrl(eid); a.download = e ? `${e.name}.${e.ext}` : ''; document.body.append(a); a.click(); a.remove(); },
+    /** upload a file as a cloud object (raw bytes, streamed); onProgress(fraction) */
+    cloudUpload(file, folder, onProgress, opts) {
+      return new Promise((resolve, reject) => {
+        const dot = file.name.lastIndexOf('.'), name = (opts && opts.name) || (dot > 0 ? file.name.slice(0, dot) : file.name), ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : 'bin';
+        const x = new XMLHttpRequest();
+        x.open('POST', `/wspc/api/ws/${W.ws}/cloud?folder=${encodeURIComponent(folder || 'root')}&name=${encodeURIComponent(name)}&ext=${encodeURIComponent(ext)}`);
+        if (W.INST) x.setRequestHeader('X-SB-Instance', W.INST);
+        x.setRequestHeader('Content-Type', 'application/octet-stream');
+        if (onProgress) x.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+        x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) { /* not json */ } if (x.status === 201) resolve(d); else reject(new Error(d.error || 'HTTP ' + x.status)); };
+        x.onerror = () => reject(new Error('upload failed (network)'));
+        x.send(file);
+      });
+    },
+    /** is this file a cloud object? 'large' when it reaches the minimum size the root set (W.info.cloudMin), 'binary'
+     *  when it has no entry type (binary content that is not pdf / png / jpg / webp) and is too small for one */
+    async cloudFor(file) {
+      if (W.info && file.size >= W.info.cloudMin) return 'large';
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) return null;
+      const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
+      return head.includes(0) ? 'binary' : null;
+    },
+    fmtBytes: n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MiB' : (n / 1073741824).toFixed(2) + ' GiB',
 
     /* ---------- instance data (instance store) ---------- */
     async load(key, def) {

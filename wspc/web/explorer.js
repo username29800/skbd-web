@@ -15,6 +15,7 @@
     folderref: [{ name: 'target', label: '대상 폴더', type: 'select', options: () => W.listing.folders.map(f => ({ value: f.id, label: W.folderPath(f.id) })) }, { name: 'title', label: '표시 이름', value: '' }],
     link: [{ name: 'url', label: 'URL', value: 'https://' }, { name: 'title', label: '표시 이름', value: '' }],
     comment: [{ name: 'text', label: '코멘트 (한 줄)', value: '' }],
+    cloudobj: [{ name: 'file', label: '파일 (어떤 형식이든; 워크스페이스 안에서는 열 수 없고 내려받기만 됨)', type: 'file' }],
   };
   /*
    * Opening an entry: the app is chosen from the entry type (double click, Enter, or the open button).
@@ -26,12 +27,12 @@
    */
   const ASSOC = {
     text: 'editor', markdown: 'editor', xml: 'editor', data: 'editor', canvas: 'canvas', pdf: 'pdf', image: 'image', comment: 'comment',
-    link: 'browser', entryref: 'follow', folderref: 'folder',
+    link: 'browser', entryref: 'follow', folderref: 'folder', cloudobj: 'download',
   };
   const MORE = { link: ['webview'], canvas: ['pad'] }; // further apps offered by "open with"
   const APP_LABEL = { editor: '✎ text editor', canvas: '🖌 canvas viewer', pdf: '📕 PDF viewer', image: '🖼 image viewer', comment: '💬 comment editor',
-    browser: '🌐 web browser (new tab)', webview: '🌐 wspc web browser', pad: '🖊 sboard pad (this canvas)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)', chat: '💬 workspace chat (enter the channel)' };
-  const appsFor = (type, chat) => (chat ? ['chat', 'editor'] : [ASSOC[type]]).concat(MORE[type] || [], ['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
+    browser: '🌐 web browser (new tab)', webview: '🌐 wspc web browser', pad: '🖊 sboard pad (this canvas)', follow: '↪ open the target', folder: '📁 open the folder', props: '✎ edit the entry', history: '🕘 history', raw: '⇩ raw file (new tab)', download: '⇩ download (cloud object)', chat: '💬 workspace chat (enter the channel)' };
+  const appsFor = (type, chat) => type === 'cloudobj' ? ['download'] : (chat ? ['chat', 'editor'] : [ASSOC[type]]).concat(MORE[type] || [], ['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
   /** open an entry with the app for its type (or `via`); opts.showFolder(folderId) shows a folder in the caller's pane */
   W.openEntry = async function (eid, opts, via, depth) {
     opts = opts || {}; depth = depth || 0;
@@ -40,8 +41,9 @@
     const ref = async () => SBExchange.parseXML((await W.wsApi('GET', `/entries/${e.id}`)).body).children.find(c => c.name === 'ref' || c.name === 'link').attrs;
     try {
       if (app === 'chat') return W.apps.chat({ channel: e.id });
+      if (app === 'download') return W.download(e.id);
       if (app === 'history') return W.apps.history(e.id, () => {});
-      if (app === 'raw') return window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank', 'noopener');
+      if (app === 'raw') return window.open(W.rawUrl(e.id), '_blank', 'noopener');
       if (app === 'browser') {
         const l = await ref();
         if (!/^https?:\/\//i.test(l.url || '')) return W.toast('열 수 없는 주소입니다');
@@ -114,7 +116,7 @@
     B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()), openDoc: opts.onOpen }); }, 'open with…');
     B('✎ rename', rename); B('🗑 delete', remove);
     B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); });
-    B('⇩ raw', () => { const e = selEntry(); if (e) window.open(`/wspc/api/ws/${W.ws}/entries/${e.id}/raw`, '_blank'); });
+    B('⇩ raw', () => { const e = selEntry(); if (!e) return; if (e.type === 'cloudobj') W.download(e.id); else window.open(W.rawUrl(e.id), '_blank'); });
     const selUnit = () => { const s = cur().sel; return s ? s : { kind: 'f', id: cur().folder }; }; // nothing selected: the folder shown
     B('🔐 권한', () => { const u = selUnit(); W.permDialog(u.kind, u.id); }, 'permission mode of the selected entry or folder (session / public / allowlist / blocklist)');
     B('⧉ 표기', () => { const u = selUnit(), x = u.kind === 'e' ? W.entry(u.id) : W.folder(u.id); if (!x) return; const n = u.id === 'root' ? W.listing.notation : x.notation; (navigator.clipboard ? navigator.clipboard.writeText(n) : Promise.reject()).then(() => W.toast('복사했습니다: ' + n), () => W.ask('이름 표기', '복사하세요', n)); }, 'copy the name notation (ws: / fd: / en:)');
@@ -139,6 +141,7 @@
       const fields = TYPE_FORMS[type].map(f => Object.assign({}, f, { options: typeof f.options === 'function' ? f.options() : f.options }));
       const v = await W.form(`새 ${W.info.types.find(t => t.type === type).label}`, [{ name: 'name', label: '이름', value: type === 'comment' ? 'comment' : '' }].concat(fields), '만들기');
       if (!v) return;
+      if (type === 'cloudobj') { if (!v.file) return W.toast('파일을 고르세요'); await cloudUp(v.file, null); return W.refresh(); }
       const body = Object.assign({ folder: cur().folder, type }, v);
       try {
         if (v.file) { body.ext = v.file.name.split('.').pop().toLowerCase(); if (type === 'data') body.body = await v.file.text(); else body.b64 = await W.fileB64(v.file); delete body.file; }
@@ -148,10 +151,23 @@
         if (['text', 'markdown', 'xml'].includes(type)) W.apps.editor({ eid: m.id });
       } catch (e) { W.toast(e.message, 5000); }
     }
+    /** upload one file as a cloud object, with progress in a toast-like line */
+    async function cloudUp(f, why) {
+      const tip = $('div'); Object.assign(tip.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', background: 'rgba(20,24,32,.9)', color: '#fff', padding: '7px 14px', borderRadius: '6px', zIndex: 70000 });
+      const label = `☁ ${f.name} (${fmtSize(f.size)}${why === 'large' ? ', 큰 파일' : why === 'binary' ? ', 엔트리 형식이 없는 파일' : ''}) → cloudObj`;
+      tip.textContent = label; document.body.append(tip);
+      if (f.size < W.info.cloudMin || f.size > W.info.cloudMax) { tip.remove(); return W.toast(`${f.name}: cloudObj는 ${W.fmtBytes(W.info.cloudMin)} 이상 ${W.fmtBytes(W.info.cloudMax)} 이하입니다 (루트 인스턴스가 정함)`, 6000); }
+      try { await W.cloudUpload(f, cur().folder, p => { tip.textContent = `${label} ${Math.round(p * 100)}%`; }); W.toast(`${f.name}: cloudObj로 저장했습니다 (내려받기 전용)`); }
+      catch (e) { W.toast(`${f.name}: ${e.message}`, 6000); }
+      finally { tip.remove(); }
+    }
     function upload() {
       const inp = $('input'); inp.type = 'file'; inp.multiple = true;
       inp.onchange = async () => {
         for (const f of inp.files) {
+          const why = await W.cloudFor(f);
+          if (why === 'binary') { W.toast(`${f.name}: 맞는 엔트리 형식이 없고, cloudObj 최소 크기(${W.fmtBytes(W.info.cloudMin)})보다 작아 올릴 수 없습니다`, 6000); continue; }
+          if (why) { await cloudUp(f, why); continue; } // large: a cloud object
           const ext = (f.name.split('.').pop() || 'txt').toLowerCase(), name = f.name.replace(/\.[^.]+$/, '');
           const type = ext === 'pdf' ? 'pdf' : ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'image' : ext === 'md' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text';
           const body = { folder: cur().folder, type, name, ext };
@@ -199,7 +215,7 @@
           const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
           // a folder outside the role scope is listed only as the way to something inside it
           const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.open ? PERM_ICON[x.effective] || '📁' : x.inScope === false ? '🔒' : '📁', name: x.name, info: (x.inScope === false && !x.open ? '범위 밖 (경로만)' : '') + (x.effective && x.effective !== 'session' ? PERM_TEXT[x.effective] : ''), size: '', title: x.notation }))
-            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? 'chat channel' : e.type} · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.effective && e.effective !== 'session' && e.can ? ' (' + W.canText(e.can) + ')' : e.writable === false ? ' · 읽기 전용' : ''}`, size: e.size, when: e.updated, title: e.notation })));
+            .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? 'chat channel' : e.type === 'cloudobj' ? 'cloudObj · 내려받기 전용' : e.type}${e.type === 'cloudobj' ? '' : ` · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}`}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.effective && e.effective !== 'session' && e.can ? ' (' + W.canText(e.can) + ')' : e.writable === false ? ' · 읽기 전용' : ''}`, size: e.size, when: e.updated, title: e.notation })));
           list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
             `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}" title="${esc(r.title || '')}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
             (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');
@@ -265,6 +281,22 @@
       const add = $('button', 'btn', '+ 인스턴스 추가');
       add.onclick = async () => { const c = await W.ask('인스턴스 추가', '인스턴스 코드 (예: mango4821)', ''); if (!c) return; try { await W.wsApi('POST', '/members', { code: c.trim() }); await W.refresh(); render(); } catch (e) { W.toast(e.message, 5000); } };
       pad.append($('div', '', '<br>'), add, $('p', 'muted', '루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 인덱스를 관리합니다. 엔트리 접근 범위는 역할(role)의 canvas 태그가 정합니다.'));
+      // cloud object size limits: wspc-wide, set by the root instance only (on its own desktop)
+      pad.append($('h3', '', 'cloudObj 용량'));
+      const cs = await W.api('GET', '/wspc/api/settings');
+      const MiB = 1048576, row = $('div'); row.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+      row.innerHTML = `최소 <input type="number" data-min min="0.001" step="any" style="width:110px" value="${+(cs.cloudMin / MiB).toFixed(6)}"> MiB · 최대 <input type="number" data-max min="0.001" step="any" style="width:110px" value="${+(cs.cloudMax / MiB).toFixed(6)}"> MiB <span class="muted">(${W.fmtBytes(cs.cloudMin)} – ${W.fmtBytes(cs.cloudMax)})</span>`;
+      pad.append(row);
+      if (W.INST) { row.querySelectorAll('input').forEach(i => { i.disabled = true; }); pad.append($('p', 'muted', '이 크기는 루트 인스턴스만 루트의 워크스페이스에서 바꿀 수 있습니다.')); }
+      else {
+        const save = $('button', 'btn', '저장'); row.append(save);
+        save.onclick = async () => {
+          const min = Math.max(1, Math.round(+row.querySelector('[data-min]').value * MiB)), max = Math.max(1, Math.round(+row.querySelector('[data-max]').value * MiB));
+          try { const r = await W.api('POST', '/wspc/api/settings', { cloudMin: min, cloudMax: max }); W.info.cloudMin = r.cloudMin; W.info.cloudMax = r.cloudMax; W.toast(`cloudObj: ${W.fmtBytes(r.cloudMin)} 이상 ${W.fmtBytes(r.cloudMax)} 이하`); }
+          catch (e) { W.toast(e.message, 5000); }
+        };
+        pad.append($('p', 'muted', `이 크기 이상인 파일은 올릴 때 cloudObj(내려받기 전용)가 됩니다. 모든 워크스페이스에 적용됩니다.`));
+      }
       pad.append($('h3', '', 'desktop theme'));
       const sel = $('select'); for (const k of Object.keys(WM.THEMES)) { const o = $('option'); o.value = k; o.textContent = WM.THEMES[k]; if (k === WM.theme) o.selected = true; sel.append(o); }
       sel.onchange = () => { WM.setTheme(sel.value); WM.onTheme(sel.value); };

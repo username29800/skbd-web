@@ -446,6 +446,8 @@
       return split(l, 'h');
     }
     async function place(o, l) {
+      const ent = o.eid && W.entry(o.eid);
+      if (ent && ent.type === 'cloudobj') return W.download(ent.id); // cloud objects are download-only
       const open = o.eid && docs().find(d => d.meta && d.meta.id === o.eid); // already open: go there
       if (open) { activate(open.leaf); if (open.ed) open.ed.focus(); return; }
       const t = target(l); if (t.content && t.content.destroy) t.content.destroy(); await newDoc(t, o); activate(t);
@@ -585,7 +587,7 @@
       const ow = WM.open({ title: '엔트리 열기', icon: '📂', width: 520, height: 460 });
       ow.body.innerHTML = `<div class="vfill"><div class="toolbar"><input data-f placeholder="이름·경로 검색" style="flex:1"></div><div class="grow" data-l></div></div>`;
       const f = ow.body.querySelector('[data-f]'), list = ow.body.querySelector('[data-l]');
-      const rows = () => W.listing.entries.map(e => ({ e, path: `${folderPath(e.folder)}/${e.name}.${e.ext}` })).sort((a, b) => a.path.localeCompare(b.path));
+      const rows = () => W.listing.entries.filter(e => e.type !== 'cloudobj').map(e => ({ e, path: `${folderPath(e.folder)}/${e.name}.${e.ext}` })).sort((a, b) => a.path.localeCompare(b.path));
       const draw = () => {
         const q = f.value.trim().toLowerCase(), r = rows().filter(x => !q || x.path.toLowerCase().includes(q));
         list.innerHTML = `<table class="grid">${r.map(x => `<tr data-id="${x.e.id}"><td>${iconOf(x.e.type)}</td><td>${esc(x.path)}</td><td class="muted">${x.e.type} · v${x.e.head}</td></tr>`).join('')}</table>` + (r.length ? '' : '<div class="pad muted">없습니다</div>');
@@ -659,7 +661,7 @@
     /* ---------- viewers for the other entry types (inside a document pane) ---------- */
     async function viewer(d, type) {
       const l = d.leaf, area = $('div', 'pad'); l.body.append(area);
-      const rawUrl = () => `/wspc/api/ws/${W.ws}/entries/${d.meta.id}/raw?t=${d.meta.stamp}`;
+      const rawUrl = () => W.rawUrl(d.meta.id, 't=' + d.meta.stamp);
       const commitBody = async (body, msg) => { try { await W.commit(d.meta.id, d.base, body, msg); await d.reload(); W.toast('committed'); } catch (e) { W.toast(e.message, 5000); } };
       const replaceFile = async accept => {
         const v = await W.form('새 파일로 교체', [{ name: 'file', label: '파일', type: 'file', accept }, { name: 'msg', label: '커밋 메시지', value: '' }], '커밋');
@@ -782,7 +784,7 @@
     return win;
   };
 
-  function iconOf(t) { return { text: '📄', markdown: '📝', xml: '⟨⟩', canvas: '🖌', data: '🗃', pdf: '📕', image: '🖼', entryref: '↪', folderref: '📁↪', link: '🔗', comment: '💬' }[t] || '▢'; }
+  function iconOf(t) { return { text: '📄', markdown: '📝', xml: '⟨⟩', canvas: '🖌', data: '🗃', pdf: '📕', image: '🖼', entryref: '↪', folderref: '📁↪', link: '🔗', comment: '💬', cloudobj: '☁' }[t] || '▢'; }
   function folderPath(fid) { const out = []; for (let f = W.folder(fid), n = 0; f && n < 50; f = f.parent ? W.folder(f.parent) : null, n++) out.unshift(f.name); return out.join(' / '); }
   function fileB64(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); }); }
   Object.assign(W, { iconOf, folderPath, fileB64 });

@@ -97,7 +97,7 @@
   /* ================= workspace chat ================= */
   const KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image' };
   const kindOf = name => KINDS[((/\.([A-Za-z0-9]+)$/.exec(name) || [])[1] || '').toLowerCase()];
-  const KIND_ICON = { text: '📄', markdown: '📝', sbml: '⟨⟩', skbd: '{}', image: '🖼' };
+  const KIND_ICON = { text: '📄', markdown: '📝', sbml: '⟨⟩', skbd: '{}', image: '🖼', cloud: '☁' };
   const fileB64 = file => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(file); });
   const b64of = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
   /** an sboard document (.skbd / .sbml text) drawn on a canvas element: a whole canvas, or a segment / snippet raster.
@@ -317,6 +317,7 @@
       const body = $('div', 'chat-fbody');
       const get = async () => { if (!blobs.has(f.entry)) blobs.set(f.entry, await W.wsApi('GET', `/entries/${f.entry}/raw`, null, true).then(r => r.blob())); return blobs.get(f.entry); };
       const B = (t, fn, title) => { const b = $('button', 'btn small', t); b.title = title || ''; b.onclick = fn; head.append(b); };
+      if (f.kind === 'cloud') { B('⇩', () => W.download(f.entry), 'download the cloud object'); box.append(head, body); return box; } // download only
       B('↗', () => W.openEntry(f.entry, {}), 'open the entry');
       B('⇩', async () => { const a = $('a'); a.href = URL.createObjectURL(await get()); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'download');
       box.append(head, body);

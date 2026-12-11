@@ -757,18 +757,29 @@ const TOOLS = [
   },
   {
     name: 'sboard_settings',
-    description: 'Server settings (root only): auto_flip (the display flips after every commit), instance_caps (capabilities a new instance gets in normal mode). ' +
+    description: 'Server settings (root only): auto_flip (the display flips after every commit), instance_caps (capabilities a new instance gets in normal mode), ' +
+      'cloud_min / cloud_max (wspc-web: the size range of cloud objects, in bytes). ' +
       'Without arguments it shows the current settings. Session mode is switched with sboard_session.',
     inputSchema: obj({
       auto_flip: { type: 'boolean' },
       instance_caps: { type: 'array', items: { type: 'string', enum: ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destructive'] } },
+      cloud_min: { type: 'integer', description: 'wspc-web: smallest cloud object in bytes (files this large or larger upload as cloud objects).' },
+      cloud_max: { type: 'integer', description: 'wspc-web: largest cloud object in bytes.' },
     }),
     async run(a) {
       const b = {};
       if (typeof a.auto_flip === 'boolean') b.autoFlip = a.auto_flip;
       if (Array.isArray(a.instance_caps)) b.instanceCaps = a.instance_caps;
       const s2 = Object.keys(b).length ? await http('POST', '/api/settings', b) : await http('GET', '/api/settings');
-      return text(`auto flip ${s2.autoFlip ? 'on' : 'off'} · session mode ${s2.sessionMode ? 'on' : 'off'} · new-instance capabilities: ${(s2.instanceCaps || []).join(', ') || 'none'}`);
+      let cloud = '';
+      if ((await http('GET', '/api/info')).wspc) {
+        const cb = {};
+        if (a.cloud_min != null) cb.cloudMin = int(a.cloud_min, 'cloud_min');
+        if (a.cloud_max != null) cb.cloudMax = int(a.cloud_max, 'cloud_max');
+        const c = Object.keys(cb).length ? await http('POST', '/wspc/api/settings', cb) : await http('GET', '/wspc/api/settings');
+        cloud = ` · cloud objects ${c.cloudMin}-${c.cloudMax} bytes`;
+      } else if (a.cloud_min != null || a.cloud_max != null) throw new ToolError('cloud object sizes are wspc-web settings: start the server with --wspc');
+      return text(`auto flip ${s2.autoFlip ? 'on' : 'off'} · session mode ${s2.sessionMode ? 'on' : 'off'} · new-instance capabilities: ${(s2.instanceCaps || []).join(', ') || 'none'}${cloud}`);
     },
   },
   /* ---- wspc-web workspaces (only when the server was started with --wspc / SB_WSPC=1) ---- */
@@ -815,7 +826,9 @@ const TOOLS = [
     name: 'sboard_wspc_entry',
     description: 'wspc-web entries (the files of a workspace). read: the body of the current or an earlier version (text; binary ' +
       'entries can be saved with save_to). create: types text, markdown, xml (xml/html/svg), canvas (blank, or from a pad canvas), ' +
-      'data (.skbd/.sbml file), pdf, image (png/jpg/webp; from a local file with path), entryref, folderref, link, comment. ' +
+      'data (.skbd/.sbml file), pdf, image (png/jpg/webp; from a local file with path), entryref, folderref, link, comment, cloudobj (any local file, ' +
+      'download only: it cannot be read inside the workspace; read with save_to downloads it). A local file of at least the cloud minimum size ' +
+      '(set by the root, see sboard_settings) is always stored as a cloudobj. ' +
       'rename / move / delete. perm: show or set the permission mode (session = skbd-session scope; wspc-public / wspc-alwlist = the chosen caps opened to ' +
       'every / only the listed instances, on top of the scope; wspc-blklist = the listed instances lose every permission, the others get the enclosing mode; ' +
       'inherit = the folder\'s; the workspace owner always holds everything). Name an entry by id, by path ("docs/notes.md"; the extension may be ' +
@@ -826,7 +839,7 @@ const TOOLS = [
       entry: { type: 'string', description: 'read / rename / move / delete: entry id or path.' },
       version: { type: 'integer', description: 'read: a commit version (default: the current head).' },
       save_to: { type: 'string', description: 'read: write the raw file here (any type).' },
-      type: { type: 'string', enum: ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment'] },
+      type: { type: 'string', enum: ['text', 'markdown', 'xml', 'canvas', 'data', 'pdf', 'image', 'entryref', 'folderref', 'link', 'comment', 'cloudobj'] },
       name: { type: 'string', description: 'create / rename: the entry name (without extension).' },
       ext: { type: 'string', description: 'create: extension (text: any; xml: xml, html, svg; image: png, jpg, webp; data: skbd, sbml).' },
       folder: { type: 'string', description: 'create / move: the folder (id or path; default the root folder).' },
@@ -846,6 +859,20 @@ const TOOLS = [
       const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
       if (a.action === 'create') {
         const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || ''), perm: a.perm, list: a.list, caps: a.caps };
+        if (!b.type && !a.path) throw new ToolError('create needs type');
+        if (a.path) { // cloud objects: asked for, or the file reaches the minimum size the root set
+          const file = path.resolve(a.path); let st;
+          try { st = fs.statSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
+          const lim = await wsHttp('GET', '/wspc/api/settings');
+          if (a.type === 'cloudobj' || st.size >= lim.cloudMin) {
+            if (st.size < lim.cloudMin) throw new ToolError(`a cloud object is at least ${lim.cloudMin} bytes (${file} has ${st.size}); create a regular entry instead`);
+            if (st.size > lim.cloudMax) throw new ToolError(`${file} has ${st.size} bytes; cloud objects are at most ${lim.cloudMax} bytes`);
+            const q = new URLSearchParams({ folder: b.folder, name: a.name || path.basename(file).replace(/\.[^.]+$/, ''), ext: a.ext || path.extname(file).slice(1).toLowerCase() || 'bin' });
+            if (a.perm) { q.set('perm', a.perm); if (a.list) q.set('list', a.list.join(',')); if (a.caps) q.set('caps', a.caps.join(',')); }
+            const m = await uploadFile(`${B}/cloud?${q}`, file, st.size);
+            return text(`created cloud object ${m.id}: ${wsFolderPath(L, m.folder)}/${m.name}.${m.ext} (${m.size} bytes, sha256 ${m.sha256}) — download only (read with save_to)${a.type && a.type !== 'cloudobj' ? ` [stored as a cloud object: ${st.size} bytes reaches the ${lim.cloudMin}-byte minimum]` : ''}`);
+          }
+        }
         if (!b.type) throw new ToolError('create needs type');
         if (a.path) {
           const file = path.resolve(a.path); let bytes;
@@ -866,6 +893,14 @@ const TOOLS = [
       const eid = wsEntry(L, a.entry), meta = L.entries.find(e => e.id === eid);
       switch (a.action) {
         case 'read': {
+          if (meta.type === 'cloudobj') { // download only
+            if (!a.save_to) return text(`${meta.notation}: cloud object, ${meta.size} bytes, sha256 ${meta.sha256 || '?'} — it cannot be read inside the workspace; give save_to to download it`);
+            const out = path.resolve(a.save_to);
+            fs.mkdirSync(path.dirname(out), { recursive: true });
+            const res = await http('GET', `${B}/entries/${eid}/raw`, null, true);
+            await require('stream/promises').pipeline(require('stream').Readable.fromWeb(res.body), fs.createWriteStream(out));
+            return text(`downloaded the cloud object ${meta.name}.${meta.ext} (${fs.statSync(out).size} bytes) to ${out}`);
+          }
           const r = await wsHttp('GET', `${B}/entries/${eid}${a.version != null ? '?version=' + int(a.version, 'version') : ''}`);
           const m = r.meta, bin = m.type === 'pdf' || m.type === 'image';
           const head = `${wsFolderPath(L, m.folder)}/${m.name}.${m.ext}  (${m.type}, ${eid})  version ${r.version}${r.version !== m.head ? ` (head is ${m.head})` : ''} of ${m.latest} · stamp ${m.stamp} · ${m.size} bytes`;
@@ -1215,6 +1250,24 @@ async function placeText(a, str) {
     (L.missing.length ? `\nnot in the stroke font, drawn as boxes: ${L.missing.join(' ')}` : '')));
 }
 /* ---------------- wspc-web (sboard_wspc_*) ---------------- */
+/** stream a local file as a raw POST body (cloud objects can be far larger than memory should hold) */
+function uploadFile(p, file, size, retried) {
+  const u = new URL(SB_URL + p), mod = require(u.protocol === 'https:' ? 'https' : 'http');
+  return new Promise((resolve, reject) => {
+    const headers = { 'Content-Type': 'application/octet-stream', 'Content-Length': size };
+    if (sessionCookie) headers.Cookie = sessionCookie;
+    const req = mod.request(u, { method: 'POST', headers }, res => {
+      const chunks = []; res.on('data', d => chunks.push(d));
+      res.on('end', async () => {
+        let d = {}; try { d = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) { /* not json */ }
+        if (res.statusCode === 401 && SB_PASSWORD && !retried) { try { await login(); resolve(await uploadFile(p, file, size, true)); } catch (e) { reject(e); } return; }
+        if (res.statusCode === 201) resolve(d); else { const err = new ToolError(d.error || 'HTTP ' + res.statusCode); err.status = res.statusCode; reject(err); }
+      });
+    });
+    req.on('error', e => reject(new ToolError(`cannot reach the sboard server at ${SB_URL} (${e.code || e.message})`)));
+    fs.createReadStream(file).on('error', reject).pipe(req);
+  });
+}
 const chatState = new Map(); // "<workspace>/<channel>" -> { ctx, nick, seen }: this MCP client's place in each channel
 const CHAT_KINDS = { txt: 'text', text: 'text', md: 'markdown', markdown: 'markdown', sbml: 'sbml', skbd: 'skbd', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image' };
 /** a file for a chat message: images as base64, the rest as text */
