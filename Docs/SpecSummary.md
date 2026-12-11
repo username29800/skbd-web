@@ -144,8 +144,13 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
 
 - 세그먼트의 기능을 넓히는 확장입니다. 인스턴스별 설정 `cfg.dynamics`(기본 켜짐)로 켜고 끕니다. 끄는 곳은 segment 메뉴의 `disable dynamics`이고, 같은 자리의 `enable dynamics`로 다시 켭니다. 꺼지면 dynamics 메뉴와 자동 선택이 사라집니다.
 - **default segment**: id가 `default`인, 캔버스 크기의 빈 세그먼트입니다.
-  - dynamics와 `cfg.defaultSeg`(기본 켜짐)가 켜져 있고 아무 세그먼트도 선택하지 않았으면 `primary()`가 `default`를 돌려줍니다. 그래서 잉크·글자(`ink: into selected`일 때)는 거기에 `MRG`되고, 지우개는 그것만 지우며, resize/position/duplicate, to snippet, export segment도 그것을 대상으로 합니다.
-  - 아직 없으면 처음 잉크를 넣을 때 같은 묶음 안에서 `NEW default`(빈 캔버스 크기 래스터)로 만듭니다.
+  - dynamics와 `cfg.defaultSeg`(기본 켜짐)가 켜져 있고 아무 세그먼트도 선택하지 않았으면 `primary()`가 `default`를 돌려줍니다. 그래서 잉크·글자(`ink: into selected`일 때)는 거기에 들어가고, 지우개는 그것만 지우며, resize/position/duplicate, to snippet, export segment도 그것을 대상으로 합니다.
+  - **pre-merge-default 버퍼**(`S.preMerge`, `inkInto` / `inkPlace` / `flushPreMerge`): 다른 세그먼트를 선택하지 않은 상태에서 새로 만든 잉크·글자 세그먼트는 바로 `MRG`하지 않고 `NEW`만 남긴 채 id를 이 버퍼에 기록합니다. 커밋 시점에 버퍼의 (아직 있는) 세그먼트를 모두 `default+MRG:<id들>` **한 줄**로 default에 병합하고 버퍼를 비웁니다. 그래서 획 n개는 `MRG` n개 대신 1개가 되고, 출력단도 캔버스 크기 합성을 한 번만 합니다(획 30개: 커밋 엔트리 61 → 31+1, 최종 적용 중 서버가 막히는 시간 약 3.7초 → 0.06초).
+    - default가 아직 없으면 그 커밋의 병합 직전에 `NEW default`(빈 캔버스 크기 래스터)로 만듭니다.
+    - 지우개: 대상이 default이면 지우개가 닿은 버퍼의 세그먼트도 함께 지웁니다(대상마다 `NEW e…` + `SUB`). 첫 커밋 전이라 default가 아직 없으면 버퍼의 세그먼트만 지웁니다(따로 둔 그래프·첨부는 그대로). 수정(modify) 도구도 같습니다.
+    - default 자체를 다루는 연산(이동, 크기, 복제, 겹침 순서, detach 등 `default`를 가리키는 엔트리)은 그 앞에 버퍼를 먼저 병합합니다. 그래야 default에 보이는 모든 잉크에 적용됩니다. clear default는 버퍼의 세그먼트도 지우고, merge all into default는 버퍼를 함께 합칩니다.
+    - undo·clear·FLIP 재적용 등으로 사라진 세그먼트는 병합할 때 빠집니다. 버퍼는 임시 버퍼(stash)에 함께 저장되어 다시 열어도 이어집니다.
+    - 커밋 전까지 버퍼의 획은 따로 된 세그먼트로 맨 위에 있고, 커밋 때 default의 겹침 위치로 들어갑니다(그 사이 따로 만든 그래프·첨부 위에 그은 획은 커밋 뒤 그 아래로 감 — 바로 MRG하던 때의 결과와 같음).
   - 도구 배지에 `→ default segment`가 붙습니다. 선택 상자는 그리지 않습니다.
 - 메뉴 항목:
 
