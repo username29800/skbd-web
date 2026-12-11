@@ -145,4 +145,33 @@ for (const name of Object.keys(S.THEMES)) {
     }
   }
 }
+
+// sboard presets in the editor (opt-in "sb:<preset>"): readable like the editor's own schemes, roles kept
+const win2 = { WSPC: {}, SBUI: UI };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'syntax.js'), 'utf8'), { window: win2 });
+const S2 = win2.WSPC.Syntax;
+assert.strictEqual(S2.sboardKey('sb:neon'), 'neon'); assert.strictEqual(S2.sboardKey('neon'), null); assert.strictEqual(S2.sboardKey('sb:nope'), null);
+assert.strictEqual(S2.themeLabel('sb:neon'), 'sboard · neon'); assert.strictEqual(S2.themeLabel('monokai'), 'Monokai');
+assert.deepStrictEqual(S2.themeVars('sb:nope', true), S2.themeVars('paper', true), 'a missing sboard preset falls back to Paper');
+assert.deepStrictEqual(S.themeVars('sb:neon', true), S.themeVars('paper', true), 'without SBUI (no sboard themes loaded): Paper');
+for (const name of builtin) {
+  for (const dark of [false, true]) {
+    const v = S2.themeVars('sb:' + name, dark), lbl = `editor sb:${name} ${dark ? 'dark' : 'light'}`, p = UI.palette(name, dark ? 'dark' : 'light');
+    assert.strictEqual(v['--ed-bg'], p.surface, `${lbl}: the secondary colour is the editor background`);
+    assert.strictEqual(v['--ed-gut-bg'], p.bg, `${lbl}: gutter`);
+    assert.ok(contrast(v['--ed-fg'], v['--ed-bg']) >= 7, `${lbl}: text`);
+    assert.ok(contrast(v['--ed-gut-fg'], v['--ed-gut-bg']) >= 3, `${lbl}: line numbers`);
+    assert.strictEqual(lum(v['--ed-bg']) < 0.2, dark, `${lbl}: background matches the mode`);
+    for (const t of S2.TOKENS) assert.ok(contrast(v['--tk-' + t], v['--ed-bg']) >= (['comment', 'meta', 'punctuation'].includes(t) ? 3 : 4.5), `${lbl}: ${t}`);
+  }
+}
+// roles: the accent colours the structure tokens, the point colours the literals
+const edOf = d => UI.editorScheme(Object.assign({ label: 'e', mood: 'cool', accent: '#3d6df2', alter: 'flat', secondary: '#5b6b8c', point: '#ffb84d' }, d), true);
+const e0 = edOf({}), diff = (a, b) => Object.keys(a).filter(k => a[k] !== b[k]).sort();
+assert.deepStrictEqual(diff(e0, edOf({ point: '#22d3ee' })), ['attr', 'constant', 'emphasis', 'number', 'string', 'variable']);
+const ea = diff(e0, edOf({ accent: '#e0368a' }));
+for (const k of ['keyword', 'function', 'heading', 'tag', 'type', 'builtin', 'link', 'caret', 'sel']) assert.ok(ea.includes(k), 'accent decides ' + k);
+assert.ok(!ea.some(k => ['number', 'string', 'constant', 'bg', 'gutBg', 'comment'].includes(k)), 'accent leaves literals and the background');
+const es = diff(e0, edOf({ secondary: '#8f6248' }));
+for (const k of ['bg', 'gutBg', 'comment', 'meta']) assert.ok(es.includes(k), 'secondary decides ' + k);
 console.log('themes: ok');

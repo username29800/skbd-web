@@ -379,6 +379,12 @@
       root.classList.toggle('dark', !!prefs.dark);
     }
     applyTheme();
+    /** custom sboard presets live on the server: load them before showing or applying an sboard theme */
+    async function loadSboardThemes() {
+      if (!window.SBUI) return;
+      try { const r = await fetch('/api/themes'); if (r.ok) SBUI.setCustomThemes((await r.json()).presets); } catch (e) { /* offline: built-in presets only */ }
+    }
+    if (String(prefs.theme).startsWith(W.Syntax.SB_PREFIX + 'my-')) loadSboardThemes().then(() => { applyTheme(); updateUI(); });
 
     /* ---------- layout tree ---------- */
     function newLeaf() {
@@ -618,12 +624,27 @@
     B('embed', '⚒ 넣기 ▾', e => menuAt(e, Object.keys(EMBEDS).map(k => ({ label: EMBEDS[k], fn: () => embed(k) })), '새 pane에 넣기'), 'embed the explorer or a tool in a new pane');
     sep();
     B('lang', '문법 ▾', e => { const d = doc(); if (!d || !d.ed) return W.toast('텍스트 문서가 아닙니다'); menuAt(e, [{ label: (d.lang ? '○' : '●') + ' plain text', fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? ' (my rules)' : ''}`, fn: () => d.setLang(l) })), ['-', { label: '⚙ 문법 규칙 파일…', fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), '문법 강조'); });
-    B('theme', '🎨 테마 ▾', e => {
-      const T = W.Syntax.THEMES, item = k => ({ label: `${prefs.theme === k ? '●' : '○'} ${T[k].label}`, fn: () => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); } });
-      const keys = Object.keys(T); // the basic themes, then the code-editor / IDE colour schemes
+    const setEdTheme = k => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); };
+    const modeItem = () => ({ label: prefs.dark ? '☀ 라이트 모드로' : '◐ 다크 모드로', fn: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); } });
+    B('theme', '🎨 테마 ▾', ev => {
+      const at = ev.currentTarget.getBoundingClientRect(), e = { currentTarget: { getBoundingClientRect: () => at } }; // kept for the sboard submenu
+      const T = W.Syntax.THEMES, item = k => ({ label: `${prefs.theme === k ? '●' : '○'} ${T[k].label}`, fn: () => setEdTheme(k) });
+      const keys = Object.keys(T), sb = W.Syntax.sboardKey(prefs.theme); // the basic themes, the code-editor / IDE colour schemes, then (opt-in) sboard's
       menuAt(e, keys.filter(k => !T[k].ide).map(item).concat(['-'], keys.filter(k => T[k].ide).map(item),
-        ['-', { label: prefs.dark ? '☀ 라이트 모드로' : '◐ 다크 모드로', fn: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); } }]), '색 테마');
+        window.SBUI ? ['-', { label: `${sb ? '●' : '○'} 🖍 sboard 색 테마${sb ? ' · ' + SBUI.THEMES[sb].label : ''} ▸`, fn: () => sboardMenu(e) }] : [],
+        ['-', modeItem()]), '색 테마');
     });
+    /** sboard colour themes for the editor (opt-in): the presets by mood, built-in and custom (✎) */
+    async function sboardMenu(e) {
+      await loadSboardThemes();
+      const sb = W.Syntax.sboardKey(prefs.theme), items = [];
+      for (const g of SBUI.themeGroups()) {
+        if (!g.themes.length) continue;
+        items.push({ label: `— ${g.ko} · ${g.label} —`, fn: () => sboardMenu(e) });
+        for (const k of g.themes) items.push({ label: `${sb === k ? '●' : '○'} ${SBUI.THEMES[k].label}${SBUI.THEMES[k].custom ? ' ✎' : ''}`, fn: () => setEdTheme(W.Syntax.SB_PREFIX + k) });
+      }
+      menuAt(e, items.concat(['-'], sb ? [{ label: '↩ 편집기 기본 테마로 (Paper)', fn: () => setEdTheme('paper') }] : [], [modeItem()]), 'sboard 색 테마 (편집기)');
+    }
     B('dark', '◐', () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); }, 'dark / light mode');
     B('side', '≡', () => { prefs.side = !prefs.side; savePrefs(); for (const d of docs()) if (d.side) d.side.style.display = prefs.side ? '' : 'none'; updateUI(); }, 'side panel: branches, clipboards, snippets');
     sep();
@@ -647,7 +668,7 @@
       const ed = d.ed, p = ed && ed.primary, m = d.meta;
       status.innerHTML = [ed ? `Ln ${p.l + 1}, Col ${p.c + 1}` : '', ed ? `${ed.cursors.length} cursor${ed.cursors.length > 1 ? 's' : ''}` : '',
         ed ? (p.dir > 0 ? '→ forward' : '← reverse') + (p.ow ? ' · overwrite' : ' · insert') : '', ed && ed.ghost ? 'snippet overlay ' + (ed.ghost.ow ? '(overwrite)' : '(insert)') : '',
-        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : 'scratch (not saved)', W.Syntax.THEMES[prefs.theme].label + (prefs.dark ? ' dark' : ' light'), d.dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
+        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : 'scratch (not saved)', W.Syntax.themeLabel(prefs.theme) + (prefs.dark ? ' dark' : ' light'), d.dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
     }
     function help() {
       const h = WM.open({ title: 'editor keys', icon: '?', width: 560, height: 520 });

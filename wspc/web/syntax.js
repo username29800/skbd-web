@@ -183,9 +183,24 @@
         { keyword: '#cba6f7', type: '#f9e2af', constant: '#fab387', builtin: '#f38ba8', string: '#a6e3a1', number: '#fab387', comment: '#7f849c', operator: '#89dceb', punctuation: '#9399b2', function: '#89b4fa', tag: '#cba6f7', attr: '#f9e2af', heading: '#f38ba8', emphasis: '#eba0ac', link: '#b4befe', meta: '#f5c2e7', variable: '#f2cdcd' }) },
   });
   for (const k of ['solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin']) THEMES[k].ide = true;
+  /* sboard colour themes, opt-in: a theme name "sb:<preset>" takes its colours from an sboard preset (shared/ui.js
+     SBUI.editorScheme: secondary = background, accent = structure tokens, point = literals); a missing one falls back to Paper */
+  const SB_PREFIX = 'sb:';
+  const sbui = () => root.SBUI || null;
+  const sboardKey = name => typeof name === 'string' && name.startsWith(SB_PREFIX) && sbui() && sbui().THEMES[name.slice(SB_PREFIX.length)] ? name.slice(SB_PREFIX.length) : null;
+  /** the editor colours of a theme name (an editor scheme or "sb:<preset>") in a mode */
+  function scheme(name, dark) {
+    const k = sboardKey(name);
+    return k ? sbui().editorScheme(k, dark) : (THEMES[name] || THEMES.paper)[dark ? 'dark' : 'light'];
+  }
+  /** display name: "Monokai", "sboard · neon" */
+  function themeLabel(name) {
+    const k = sboardKey(name);
+    return k ? 'sboard · ' + sbui().THEMES[k].label : (THEMES[name] || THEMES.paper).label;
+  }
   /** CSS custom properties for a theme + mode (set on the editor window) */
   function themeVars(name, dark) {
-    const t = (THEMES[name] || THEMES.paper)[dark ? 'dark' : 'light'];
+    const t = scheme(name, dark);
     const v = { '--ed-bg': t.bg, '--ed-fg': t.fg, '--ed-gut-bg': t.gutBg, '--ed-gut-fg': t.gutFg, '--ed-sel': t.sel, '--ed-caret': t.caret, '--ed-cur': t.cur };
     for (const k of TOKENS) v['--tk-' + k] = t[k];
     return v;
@@ -193,7 +208,7 @@
 
   /* ---------------- languages: built-in + the instance's own rule files ---------------- */
   const Syntax = {
-    TOKENS, THEMES, BUILTIN, compile, highlight, themeVars,
+    TOKENS, THEMES, BUILTIN, compile, highlight, themeVars, scheme, themeLabel, sboardKey, SB_PREFIX,
     langs: [], user: [],
     async load() {
       this.user = (await W.load('syntax', [])) || [];

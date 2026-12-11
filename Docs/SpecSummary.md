@@ -92,7 +92,7 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
     - 세로 화면은 패널이 세션 정보 한 줄로 줄고, 낮은 가로 화면은 패널이 버튼 폭의 세로 띠가 됩니다.
     - 6칸 키보드(`S.kb`)나 히스토리 탐색기(`S.explorer`)가 열려 있는 동안은 접혀 있어도 펼쳐 보입니다(설정은 그대로).
     - 데스크톱 레이아웃에서는 버튼이 숨겨지고 접힘 설정은 무시됩니다.
-- **sboard 색 테마** (`shared/ui.js`, 패드와 출력 화면이 같이 씀; wspc-web의 데스크톱 테마·편집기 테마와는 별개):
+- **sboard 색 테마** (`shared/ui.js`, 기본은 패드와 출력 화면에 적용; 선택적으로 wspc-web 텍스트 에디터에서도 사용; wspc-web의 데스크톱 테마·편집기 테마와는 별개):
   - 프리셋 = `{ label, mood, accent, alter, secondary, point }`. 액센트 컬러, 액센트 얼터레이션 효과(`ALTERS`: flat, lift, deep, glow, shift, soft), 세컨더리 컬러, 포인트 컬러입니다. `normTheme()`가 검사·정리합니다(이름 1–24자, 색 `#rrggbb`/`#rgb`, mood·alter는 목록 안).
   - 분위기 그룹 `MOODS`: warm 따뜻함, cool 시원함, creative 창작과 열정, calm 차분한 집중, clean 정갈함. 기본 프리셋 16종(그룹마다 3–4종, 이전 8종 이름 유지). `themeGroups()`가 그룹별 프리셋 키를 돌려줍니다(기본 → 사용자 지정 순).
   - 모드는 `dark | light | system`이고, `system`은 `prefers-color-scheme`을 따르며 바뀌면 바로 다시 적용합니다(`onSystemTheme`).
@@ -498,7 +498,9 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 툴바는 활성 pane의 문서(없으면 마지막 문서)에 작용합니다.
   - 열기 위치: 지금 pane이 비었거나 저장 안 한 내용이 없으면 그 pane, 아니면 오른쪽으로 나눈 새 pane입니다. 이미 열린 엔트리는 그 pane으로 갑니다.
   - 포크: 현재 텍스트(바이너리·캔버스는 현재 본문)로 같은 종류의 새 엔트리를 만들고, 그 pane을 새 엔트리로 바꿉니다. 스크래치 문서에서는 "엔트리로 저장"이고, 확장자로 종류를 정합니다. 참조·링크·코멘트는 포크하지 않습니다.
-  - 설정은 인스턴스 데이터 `editor {theme, dark, side}`에 저장합니다. 🎨 메뉴는 기본 테마, 구분선, IDE 컬러스킴(`THEMES[k].ide`), 구분선, 모드 전환 순입니다.
+  - 설정은 인스턴스 데이터 `editor {theme, dark, side}`에 저장합니다. 🎨 메뉴는 기본 테마, 구분선, IDE 컬러스킴(`THEMES[k].ide`), 구분선, `🖍 sboard 색 테마 ▸`, 구분선, 모드 전환 순입니다.
+  - sboard 색 테마(선택): `theme`이 `sb:<프리셋 키>`이면 `SBUI.editorScheme(key, dark)`의 색을 씁니다(`Syntax.scheme`, `themeLabel` → "sboard · neon", `sboardKey`). 없는 프리셋이나 SBUI가 없는 곳에서는 Paper로 돌아갑니다. 하위 메뉴는 `/api/themes`로 사용자 지정 프리셋을 읽은 뒤 분위기별(머리줄 `— 따뜻함 · warm —`)로 보여 주고, sboard 테마를 쓰는 중이면 `↩ 편집기 기본 테마로 (Paper)`가 붙습니다. 저장된 테마가 `sb:my-…`이면 에디터를 열 때 사용자 지정 프리셋을 읽어 다시 적용합니다.
+  - `editorScheme`의 역할: 세컨더리 → 배경(`surface` 단계), 거터(`bg` 단계), 조용한 토큰(comment, meta, punctuation; operator는 fg+액센트). 액센트 → 구조 토큰(keyword 0°, function +35°, heading 0°, tag −25°, type −55°, builtin +70°, link +100° 색상 회전), 커서, 선택 영역. 포인트 → 값 토큰(number 0°, constant +25°, string −80°, attr +45°, emphasis −30°, variable +60°). 토큰은 배경 위 4.5:1(조용한 토큰 3:1), 본문 7:1까지 밝기를 맞춥니다.
 - **문법 강조** (`syntax.js`):
   - 규칙 파일(JSON): `name`, `extensions`, `ignoreCase`, `multiline: [{token, begin, end}]`, `rules: [{token, pattern, flags?}]`, `keywords: {token: [단어]}`
   - 각 위치에서 시도하는 순서: 열린 여러 줄 구간 → 키워드(단어 전체) → 규칙(차례대로, sticky 정규식, `^`는 줄 시작) → 일반 텍스트
