@@ -64,9 +64,9 @@
   // every request names its instance; the server checks it against the session cookie and the instance's capabilities
   const instHeaders = h => INST ? Object.assign({ 'X-SB-Instance': INST }, h) : h;
   async function api(method, p, body) {
-    const r = await fetch(cfg.server.replace(/\/$/, '') + p, {
-      method, headers: instHeaders(body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined,
-    });
+    // commits and other large JSON bodies go gzipped (UI.jsonBody); answers come back gzipped too (the browser unpacks them)
+    const b = body ? await UI.jsonBody(body) : null;
+    const r = await fetch(cfg.server.replace(/\/$/, '') + p, { method, headers: instHeaders(b ? b.headers : {}), body: b ? b.body : undefined });
     const d = await r.json().catch(() => ({}));
     if (r.status === 410 && INST) instanceGone();
     if (r.status === 401 && !/\/(term|password)$/.test(p)) { S.authNeeded = true; schedule(); }

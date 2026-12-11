@@ -681,21 +681,47 @@ function flip(c, ui, previewCursor) {
   return front;
 }
 
-/* ---------------- http ---------------- */
+/* ---------------- http ----------------
+ * Compression: commits and syncs travel compressed. Request bodies may come with Content-Encoding gzip / deflate / br
+ * (the pad, wspc-web and the MCP server gzip JSON bodies of COMPRESS_MIN bytes or more); JSON and text responses of that
+ * size are gzipped for clients that send Accept-Encoding: gzip (browsers, fetch). Binary bodies (rasters, PNG, files) are
+ * already compressed or streamed and stay as they are.
+ */
+const COMPRESS_MIN = 1024;
+const COMPRESSIBLE = /^(application\/(json|javascript)|text\/|image\/svg)/;
+const DECODERS = { gzip: () => zlib.createGunzip(), 'x-gzip': () => zlib.createGunzip(), deflate: () => zlib.createInflate(), br: () => zlib.createBrotliDecompress() };
 function send(res, code, body, type) {
   const isBuf = Buffer.isBuffer(body) || body instanceof Uint8Array;
   const data = isBuf || typeof body === 'string' ? body : JSON.stringify(body);
-  res.writeHead(code, {
-    'Content-Type': type || (isBuf ? 'application/octet-stream' : typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json'),
-    'Cache-Control': 'no-store',
+  const ctype = type || (isBuf ? 'application/octet-stream' : typeof body === 'string' ? 'text/plain; charset=utf-8' : 'application/json');
+  const out = isBuf ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data, 'utf8');
+  const headers = { 'Content-Type': ctype, 'Cache-Control': 'no-store' };
+  const req = res.req, gz = req && out.length >= COMPRESS_MIN && COMPRESSIBLE.test(ctype) && req.method !== 'HEAD'
+    && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+  if (!gz) { headers['Content-Length'] = out.length; res.writeHead(code, headers); return res.end(out); }
+  zlib.gzip(out, { level: 6 }, (err, z) => {
+    if (err) { headers['Content-Length'] = out.length; res.writeHead(code, headers); return res.end(out); }
+    Object.assign(headers, { 'Content-Encoding': 'gzip', 'Content-Length': z.length, Vary: 'Accept-Encoding' });
+    res.writeHead(code, headers); res.end(z);
   });
-  res.end(isBuf ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : data);
 }
+/** The request body, decoded when it carries a Content-Encoding; limit applies to the decoded size (no zip bombs). */
 function readBody(req, limit = 128 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    const chunks = []; let n = 0;
-    req.on('data', d => { n += d.length; if (n > limit) { reject(new SBError('body too large')); req.destroy(); } else chunks.push(d); });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
+    const enc = String(req.headers['content-encoding'] || 'identity').trim().toLowerCase();
+    let src = req;
+    if (enc !== 'identity') {
+      if (!DECODERS[enc]) { req.resume(); return reject(new SBError(`unsupported Content-Encoding: ${enc} (use gzip, deflate or br)`, 'encoding')); }
+      src = req.pipe(DECODERS[enc]());
+      src.on('error', () => reject(new SBError(`the ${enc} request body is corrupt`)));
+    }
+    const chunks = []; let n = 0, over = false;
+    src.on('data', d => {
+      if (over) return;
+      n += d.length;
+      if (n > limit) { over = true; reject(new SBError('body too large', 'too-large')); req.unpipe(); req.resume(); } else chunks.push(d);
+    });
+    src.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); });
     req.on('error', reject);
   });
 }
@@ -1418,7 +1444,7 @@ if (WSPC) {
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-SB-Instance');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Content-Encoding, X-SB-Instance');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const pathname = decodeURI(new URL(req.url, 'http://x').pathname);
   for (const r of routes) {
@@ -1427,7 +1453,7 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'too-large' ? 413 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'too-large' ? 413 : e.code === 'encoding' ? 415 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
       if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
     }

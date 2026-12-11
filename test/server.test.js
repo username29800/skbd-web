@@ -74,6 +74,49 @@ async function main() {
     assert.deepStrictEqual(px(7, 7), [0, 0, 255, 255]);
     assert.deepStrictEqual(px(14, 0), [0, 0, 0, 0]);
 
+    // compression: commits may arrive gzip / deflate / br encoded; JSON answers are gzipped for clients that accept it
+    const raw = (method, url, body, headers) => new Promise((resolve, reject) => {
+      const rq = require('http').request(BASE + url, { method, headers }, rs => {
+        const ch = []; rs.on('data', d => ch.push(d)); rs.on('end', () => resolve({ status: rs.statusCode, headers: rs.headers, body: Buffer.concat(ch) }));
+      });
+      rq.on('error', reject); rq.end(body);
+    });
+    const unz = r => JSON.parse((r.headers['content-encoding'] === 'gzip' ? zlib.gunzipSync(r.body) : r.body).toString('utf8'));
+    await api('POST', '/api/canvases', { id: 'tz', width: 200, height: 100 }); // its own canvas: t1 stays at version 1
+    for (const [enc, pack] of [['gzip', zlib.gzipSync], ['deflate', zlib.deflateSync], ['br', zlib.brotliCompressSync]]) {
+      const v = (await api('GET', '/api/canvases/tz')).data.version;
+      const ap = (await api('POST', '/api/canvases/tz/approval', { version: v })).data.approval;
+      const green = blobB64(raster(40, 40, [0, 160, 0, 255]));
+      const body = JSON.stringify({ version: v, keep: v, cursor: v + 1, approval: ap, entries: [L('z' + enc, 'NEW', [100, 50, 40, 40, 'b64:' + green])] });
+      const zb = pack(Buffer.from(body));
+      assert.ok(zb.length < body.length, enc);
+      r = await raw('POST', '/api/canvases/tz/commit', zb, { 'Content-Type': 'application/json', 'Content-Encoding': enc, 'Accept-Encoding': 'gzip' });
+      assert.strictEqual(r.status, 200, enc + ' ' + r.body);
+      assert.strictEqual(unz(r).version, v + 1, `${enc}-encoded commit applied`);
+      if (r.body.length >= 1024) assert.strictEqual(r.headers['content-encoding'], 'gzip', 'a large commit answer is gzipped');
+    }
+    const plain = await raw('GET', '/api/canvases/tz', null, {});
+    assert.strictEqual(plain.headers['content-encoding'], undefined, 'no Accept-Encoding: plain');
+    assert.strictEqual(JSON.parse(plain.body).id, 'tz');
+    assert.strictEqual(Number(plain.headers['content-length']), plain.body.length);
+    r = await raw('GET', '/api/canvases/tz', null, { 'Accept-Encoding': 'gzip, deflate' });
+    assert.strictEqual(r.headers['content-encoding'], plain.body.length >= 1024 ? 'gzip' : undefined, 'sync answers are gzipped when large');
+    assert.deepStrictEqual(unz(r), JSON.parse(plain.body));
+    r = await raw('GET', '/', null, { 'Accept-Encoding': 'gzip' }); // the pad page: large text
+    assert.strictEqual(r.headers['content-encoding'], 'gzip');
+    assert.strictEqual(r.headers.vary, 'Accept-Encoding');
+    assert.ok(zlib.gunzipSync(r.body).toString('utf8').includes('<title>sboard pad</title>'));
+    assert.ok(r.body.length * 3 < zlib.gunzipSync(r.body).length, 'and much smaller');
+    r = await raw('GET', '/api/settings', null, { 'Accept-Encoding': 'gzip' });
+    assert.strictEqual(r.headers['content-encoding'], undefined, 'small answers stay plain');
+    r = await raw('GET', `/api/canvases/t1/src/${seg.src}`, null, { 'Accept-Encoding': 'gzip' });
+    assert.strictEqual(r.headers['content-encoding'], undefined, 'raster blobs are already compressed');
+    r = await raw('POST', '/api/canvases/tz/approval', Buffer.from('{}'), { 'Content-Type': 'application/json', 'Content-Encoding': 'zstd' });
+    assert.strictEqual(r.status, 415, 'unknown encodings are refused');
+    r = await raw('POST', '/api/canvases/tz/approval', Buffer.from('not gzip'), { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' });
+    assert.strictEqual(r.status, 400, 'a corrupt body is refused');
+    assert.ok(/corrupt/.test(JSON.parse(r.body).error));
+
     // SUB: cut blue square out of a
     r = await api('POST', '/api/canvases/t1/commit', { version: 1, keep: 3, cursor: 5, entries: [
       L('e', 'NEW', [0, 0, 10, 10, 'b64:' + blue]), L('a', 'SUB', ['e']),

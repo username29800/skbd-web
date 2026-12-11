@@ -11,9 +11,10 @@
 
     /* ---------- HTTP ---------- */
     async api(method, p, body, raw) {
-      const headers = body ? { 'Content-Type': 'application/json' } : {};
-      if (INST) headers['X-SB-Instance'] = INST;
-      const r = await fetch(p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      // commits and other large JSON bodies go gzipped (SBUI.jsonBody, shared with the pad); answers come back gzipped
+      const b = body ? await root.SBUI.jsonBody(body) : { headers: {} };
+      if (INST) b.headers['X-SB-Instance'] = INST;
+      const r = await fetch(p, { method, headers: b.headers, body: b.body });
       if (r.status === 401) { location.reload(); throw new Error('login required'); }
       if (raw) { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
       const d = await r.json().catch(() => ({}));

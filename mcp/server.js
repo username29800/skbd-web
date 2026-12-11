@@ -24,6 +24,7 @@ const D = require('../shared/diff.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
+const COMPRESS_MIN = 1024; // JSON bodies this large are sent gzipped (the server decodes Content-Encoding)
 let sessionCookie = '';
 const SERVER_INFO = { name: 'sboard', version: '0.1.0' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -43,7 +44,9 @@ async function http(method, p, body, raw, retried) {
   try {
     const headers = body ? { 'Content-Type': 'application/json' } : {};
     if (sessionCookie) headers.Cookie = sessionCookie;
-    res = await fetch(SB_URL + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    let data = body ? JSON.stringify(body) : undefined;
+    if (data && data.length >= COMPRESS_MIN) { data = zlib.gzipSync(data); headers['Content-Encoding'] = 'gzip'; } // commits travel compressed
+    res = await fetch(SB_URL + p, { method, headers, body: data }); // fetch asks for and unpacks gzipped answers
   } catch (e) {
     throw new ToolError(`cannot reach the sboard server at ${SB_URL} (${e.cause ? e.cause.code || e.cause.message : e.message}). Start it with "npm start".`);
   }
