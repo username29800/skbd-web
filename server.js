@@ -17,6 +17,8 @@ const core = require('./shared/core.js');
 const raster = require('./shared/raster.js');
 const exchange = require('./shared/exchange.js');
 const diffLib = require('./shared/diff.js');
+require('./shared/ui.js'); // sboard colour themes: normTheme checks custom presets
+const SBUI = globalThis.SBUI;
 /* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
 const WSPC = process.argv.includes('--wspc') || /^(1|true|on|yes)$/i.test(process.env.SB_WSPC || '');
 let wspcApi = null; // set when wspc is mounted: { unitExists, units, within } (entries, folders and workspaces are scope units)
@@ -74,6 +76,14 @@ const CAPS = ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas', 'sys/destr
 // instanceCaps = capabilities a new instance starts with (set from the root instance)
 const settings = Object.assign({ autoFlip: true, sessionMode: false, instanceCaps: CAPS.filter(c => c !== 'sys/destructive') }, readJSON(SETTINGS_FILE, {}));
 const saveSettings = () => writeAtomic(SETTINGS_FILE, JSON.stringify(settings));
+/* custom colour-theme presets of the pad and display (shared/ui.js THEMES holds the built-in ones), shared by every
+   screen of this server: [{ id, label, mood, accent, alter, secondary, point, creator, created }] */
+const THEMES_FILE = path.join(DATA, 'themes.json');
+const MAX_THEMES = 64;
+const customThemes = (readJSON(THEMES_FILE, { presets: [] }).presets || []).filter(t => {
+  try { SBUI.normTheme(t); return /^my-[a-z0-9-]+$/.test(t.id || ''); } catch (e) { return false; }
+});
+const saveThemes = () => writeAtomic(THEMES_FILE, JSON.stringify({ presets: customThemes }));
 
 /* ---------------- input-end instances ----------------
  * The pad can run as several instances. Each non-root instance has a code (a food word + 4 digits) that is the last
@@ -1021,6 +1031,31 @@ route('POST', /^\/api\/settings$/, async (req, res) => {
   saveSettings();
   broadcast('settings', settings);
   send(res, 200, settings);
+});
+
+/* colour-theme presets: the moods and effects, and the custom presets (the built-in ones ship in shared/ui.js) */
+const themeList = () => ({ moods: SBUI.MOODS, alters: Object.keys(SBUI.ALTERS), presets: customThemes });
+route('GET', /^\/api\/themes$/, (req, res) => send(res, 200, themeList()));
+/** create a custom preset { label, mood, accent, alter, secondary, point }; any screen that may enter can */
+route('POST', /^\/api\/themes$/, async (req, res) => {
+  const b = await readJSONBody(req), a = actorOf(req, b);
+  let t;
+  try { t = SBUI.normTheme(b); } catch (e) { throw new SBError(e.message); }
+  if (customThemes.length >= MAX_THEMES) throw new SBError(`at most ${MAX_THEMES} custom theme presets`, 'conflict');
+  const id = 'my-' + Date.now().toString(36) + '-' + crypto.randomBytes(2).toString('hex');
+  const p = Object.assign({ id }, t, { creator: a.inst || null, created: Date.now() });
+  customThemes.push(p); saveThemes();
+  broadcast('themes', themeList());
+  send(res, 201, p);
+});
+/** delete a custom preset (its creator or the root); the built-in presets stay */
+route('DELETE', /^\/api\/themes\/([^/]+)$/, (req, res, m) => {
+  const a = actorOf(req, null), id = decodeURIComponent(m[1]), k = customThemes.findIndex(t => t.id === id);
+  if (k < 0) throw new SBError(SBUI.THEMES[id] && SBUI.THEMES[id].builtin ? `${id} is a built-in theme preset` : 'no such theme preset: ' + id, SBUI.THEMES[id] ? 'forbidden' : 'not-found');
+  if (a.inst && customThemes[k].creator !== a.inst) throw new SBError('only its creator or the root can delete ' + id, 'forbidden');
+  customThemes.splice(k, 1); saveThemes();
+  broadcast('themes', themeList());
+  send(res, 200, { ok: true });
 });
 
 route('GET', /^\/api\/canvases$/, (req, res) => {

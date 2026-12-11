@@ -353,6 +353,28 @@ async function main() {
     assert.strictEqual((await call('POST', '/api/settings', { inst: C, body: { autoFlip: true } })).status, 403, 'settings are root only');
     await call('POST', '/api/settings', { body: { instanceCaps: ['sync/read', 'sync/write', 'sys/segment', 'sys/canvas'] } });
 
+    // colour-theme presets: moods, effects, custom presets made by any screen, deleted by their creator or the root
+    r = await call('GET', '/api/themes');
+    assert.deepStrictEqual(r.data.moods.map(m => m.id), ['warm', 'cool', 'creative', 'calm', 'clean']);
+    assert.deepStrictEqual(r.data.alters, ['flat', 'lift', 'deep', 'glow', 'shift', 'soft']);
+    assert.deepStrictEqual(r.data.presets, []);
+    const mine = { label: 'Night lab', mood: 'creative', accent: '#E0368A', alter: 'glow', secondary: '#5a4a96', point: '#22d3ee' };
+    r = await call('POST', '/api/themes', { inst: C, body: mine });
+    assert.strictEqual(r.status, 201); assert.ok(/^my-/.test(r.data.id)); assert.strictEqual(r.data.accent, '#e0368a'); assert.strictEqual(r.data.creator, C);
+    const tid = r.data.id;
+    assert.strictEqual((await call('POST', '/api/themes', { body: Object.assign({}, mine, { mood: 'loud' }) })).status, 400, 'unknown mood');
+    assert.strictEqual((await call('POST', '/api/themes', { body: Object.assign({}, mine, { accent: 'pink' }) })).status, 400, 'bad colour');
+    r = await call('POST', '/api/themes', { body: Object.assign({}, mine, { label: 'Root one', mood: 'warm' }) });
+    const rid = r.data.id; assert.strictEqual(r.data.creator, null);
+    assert.deepStrictEqual((await call('GET', '/api/themes')).data.presets.map(t => t.id), [tid, rid]);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(DATA, 'themes.json'))).presets.map(t => t.label), ['Night lab', 'Root one'], 'kept on disk');
+    assert.strictEqual((await call('DELETE', `/api/themes/${rid}`, { inst: C })).status, 403, 'not its creator');
+    assert.strictEqual((await call('DELETE', '/api/themes/sboard')).status, 403, 'built-in presets stay');
+    assert.strictEqual((await call('DELETE', '/api/themes/my-nope')).status, 404);
+    assert.strictEqual((await call('DELETE', `/api/themes/${tid}`, { inst: C })).status, 200, 'its creator deletes it');
+    assert.strictEqual((await call('DELETE', `/api/themes/${rid}`)).status, 200, 'the root deletes it');
+    assert.deepStrictEqual((await call('GET', '/api/themes')).data.presets, []);
+
     // display lock off without a root password
     assert.strictEqual((await call('GET', '/display')).status, 200);
     assert.strictEqual((await call('GET', '/api/info')).data.displayLocked, false);

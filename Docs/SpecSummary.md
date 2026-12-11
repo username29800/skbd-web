@@ -92,11 +92,20 @@ npm test           # 서버 통합 테스트 (작은 한도로 압축/리베이�
     - 세로 화면은 패널이 세션 정보 한 줄로 줄고, 낮은 가로 화면은 패널이 버튼 폭의 세로 띠가 됩니다.
     - 6칸 키보드(`S.kb`)나 히스토리 탐색기(`S.explorer`)가 열려 있는 동안은 접혀 있어도 펼쳐 보입니다(설정은 그대로).
     - 데스크톱 레이아웃에서는 버튼이 숨겨지고 접힘 설정은 무시됩니다.
-- **색 테마** (`shared/ui.js` `THEMES`, 패드와 출력 화면이 같이 씀):
-  - 테마 8종(sboard 기본, ocean, forest, ember, dusk, solarized, nord, mono) × 다크/라이트. 모드는 `dark | light | system`이고, `system`은 `prefers-color-scheme`을 따르며 바뀌면 바로 다시 적용합니다(`onSystemTheme`).
-  - 테마마다 기본 색 12개(bg, surface, btn, fg, mute, line, accent, accentFg, sess, warn, paper, trail)를 두고, 나머지(테두리, 눌림, 강조 테두리, 반투명 패널, 메뉴 칸 등)는 `palette()`가 섞어 만듭니다.
-  - `setTheme(name, mode)`가 메뉴·오버레이 그리기(`drawMenu`, `drawOverlay` 배지)에 쓰는 팔레트를 바꾸고, `applyThemeCss`가 CSS 변수(`--bg`, `--btn`, `--panel` 등), `color-scheme`, `meta[name=theme-color]`를 페이지에 넣습니다.
-  - 패드: `cfg.theme`(기본 `sboard`), `cfg.themeMode`(기본 `dark`). settings의 `theme ▸`(모드 3칸 + 테마 칸)와 `light / dark`(한 번에 전환). 첫 화면을 그리기 전에 적용합니다.
+- **sboard 색 테마** (`shared/ui.js`, 패드와 출력 화면이 같이 씀; wspc-web의 데스크톱 테마·편집기 테마와는 별개):
+  - 프리셋 = `{ label, mood, accent, alter, secondary, point }`. 액센트 컬러, 액센트 얼터레이션 효과(`ALTERS`: flat, lift, deep, glow, shift, soft), 세컨더리 컬러, 포인트 컬러입니다. `normTheme()`가 검사·정리합니다(이름 1–24자, 색 `#rrggbb`/`#rgb`, mood·alter는 목록 안).
+  - 분위기 그룹 `MOODS`: warm 따뜻함, cool 시원함, creative 창작과 열정, calm 차분한 집중, clean 정갈함. 기본 프리셋 16종(그룹마다 3–4종, 이전 8종 이름 유지). `themeGroups()`가 그룹별 프리셋 키를 돌려줍니다(기본 → 사용자 지정 순).
+  - 모드는 `dark | light | system`이고, `system`은 `prefers-color-scheme`을 따르며 바뀌면 바로 다시 적용합니다(`onSystemTheme`).
+  - `derive()`가 네 값에서 두 모드의 팔레트를 만들고, `THEME_ROLES`가 팔레트 색마다 어느 값이 정하는지 밝힙니다(모든 색이 정확히 한 역할).
+    - **액센트 (메인 테마 색상)**: accent, accent2, accentFg, hiLine, hiMute, glow, on/onLine(열린 메뉴 단추), ring(`--ring`, 입력 칸 테두리). 켜진 메뉴 칸과 `hot` 버튼(commit, FLIP).
+    - **세컨더리 (배경색 및 보조 테마 색상)**: 세컨더리 색을 색조 그대로 휘도 목표까지 어둡게/밝게 한(`toLum`) 단계 색입니다. 다크: surface 0.009 < bg 0.016 < line 0.032 < btn 0.05 < btnLine 0.085, 라이트: surface 0.9 > bg 0.78 > btn 0.66 > line 0.6 > btnLine 0.5. panel·menuBg·toast·badge·tile·margin·shadow도 이 단계에서 나오고, fg·mute·sess·종이에도 섞입니다. 출력 화면 배경도 `bg`, 단추도 `btn`/`fg`입니다.
+    - **포인트 (강조 색상)**: point(=warn, 패널·알림 위 3:1), pointOnPaper(종이 위 3:1), pointSoft. 보내지 않은 변경·FLIP 안내(`#rev .pend`), 알림 왼쪽 띠, `drawOverlay` 정보 배지의 표시 막대, 출력 화면의 HISTORY PREVIEW.
+    - 한 값만 바꾸면 그 역할의 색만 바뀝니다(액센트·포인트; 테스트로 확인). 글자 색은 `fit()`으로 대비(본문 7:1 — 버튼 위 포함, 흐린 글자 3.2:1, 세션 4.5:1, 포인트·액센트 3:1)를 맞추고, 액센트 위 글자(`accentFg`)는 두 그라데이션 색 모두에서 3:1 이상입니다.
+  - 효과는 `accent2`(그라데이션 둘째 색: lift 밝게, deep 어둡게, shift 포인트 쪽), `hiLine`, `on`/`onLine`, `glow`(빛번짐)로 나타납니다. `drawMenu`는 켜진 칸을 그라데이션·그림자로 그리고, CSS 변수 `--btn-hi-bg`, `--hi-glow`, `--ring`, `--point`, `--point-soft`가 추가됐습니다. 메뉴 칸에 `swatch`를 주면 색 칩을 그립니다.
+  - `palette(name | 정의 객체, mode)`(정의 객체는 미리 보기용), `setTheme`, `themeCss`, `applyThemeCss`. 모르는 키는 sboard로 돌아갑니다.
+  - 사용자 지정 프리셋: 서버 `<data>/themes.json {presets:[{id:'my-…', …, creator, created}]}`(최대 64개). `GET /api/themes` → `{moods, alters, presets}`(누구나), `POST /api/themes`(들어올 수 있는 화면이면 누구나, 201), `DELETE /api/themes/<id>`(만든 인스턴스 또는 루트; 기본 프리셋 403, 없으면 404). 바뀌면 SSE `themes`로 알립니다. 클라이언트는 `setCustomThemes(list)`로 넣고 `localStorage['sboard.themes']`에 캐시합니다.
+  - 패드: `cfg.theme`(기본 `sboard`), `cfg.themeMode`(기본 `dark`). settings의 `theme ▸`(모드 3칸 + 분위기 그룹 5칸 + `＋ new preset`)와 `light / dark`(한 번에 전환). 그룹 메뉴는 프리셋(색 칩), `＋ new preset`, `✕ delete ▸`(지울 수 있는 것이 있을 때, 확인 한 번). 프리셋 편집기는 그룹·색 3개(견본 24색 또는 hex 입력)·효과·이름을 고르며, 편집기가 메뉴 스택에 있는 동안 초안을 미리 보여 줍니다. 첫 화면을 그리기 전에 적용합니다.
+  - 출력 화면: 분위기별 `<optgroup>` 테마 목록, `T`는 다음 프리셋. 열 때 `/api/themes`를 읽고 SSE `themes`로 갱신합니다.
   - 바뀌는 것은 UI 색뿐입니다. 캔버스 바탕(흰색), 잉크, 선택·기준점 마커 색은 그대로라서 판서 내용과 출력 화면은 테마의 영향을 받지 않습니다. 잉크가 없는 모드의 종이(`paper`)와 펜 궤적(`trail`)은 늘 밝은 종이 위 어두운 궤적입니다.
   - 출력 화면: 단추 Theme(테마 순환, `T`)·◐(모드 순환, `L`), `localStorage['sboard.display.theme']`에 저장, `?theme=<이름>&mode=<모드>`가 우선합니다.
   - 테스트(`test/theme.test.js`): 모든 테마·모드에서 글자 대비 7:1 이상, 강조 위 글자 3:1 이상, 종이 위 궤적 7:1 이상, 기본값은 원래 색(`#16181d`) 유지.

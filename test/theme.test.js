@@ -16,27 +16,111 @@ const lum = h => {
 };
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
-// pad / display: every theme has both modes, the dark flag matches the mode, and text stays readable
+// pad / display: a preset is accent + accent effect + secondary + point colour, grouped by mood
 assert.deepStrictEqual(UI.THEME_MODES, ['dark', 'light', 'system']);
-assert.ok(Object.keys(UI.THEMES).length >= 8);
-for (const name of Object.keys(UI.THEMES)) {
-  for (const mode of ['dark', 'light']) {
-    const p = UI.palette(name, mode);
-    assert.strictEqual(p.name, name); assert.strictEqual(p.mode, mode); assert.strictEqual(p.dark, mode === 'dark');
-    for (const k of ['bg', 'surface', 'btn', 'fg', 'mute', 'line', 'accent', 'accentFg', 'sess', 'warn', 'paper', 'trail', 'btnLine', 'on', 'hiLine'])
-      assert.ok(hex.test(p[k]), `${name} ${mode} ${k}: ${p[k]}`);
-    const lbl = `${name} ${mode}`;
+assert.deepStrictEqual(UI.MOODS.map(m => m.id), ['warm', 'cool', 'creative', 'calm', 'clean']);
+assert.deepStrictEqual(UI.MOODS.map(m => m.ko), ['따뜻함', '시원함', '창작과 열정', '차분한 집중', '정갈함']);
+assert.deepStrictEqual(Object.keys(UI.ALTERS), ['flat', 'lift', 'deep', 'glow', 'shift', 'soft']);
+const builtin = Object.keys(UI.THEMES);
+for (const k of ['sboard', 'ocean', 'forest', 'ember', 'dusk', 'solarized', 'nord', 'mono']) assert.ok(UI.THEMES[k], 'earlier preset kept: ' + k);
+for (const g of UI.themeGroups()) assert.ok(g.themes.length >= 3, `mood ${g.id} has presets`);
+for (const k of builtin) {
+  const t = UI.THEMES[k];
+  assert.ok(t.builtin && !t.custom);
+  assert.deepStrictEqual(Object.keys(UI.normTheme(t)), ['label', 'mood', 'accent', 'alter', 'secondary', 'point']);
+}
+// every effect is used by some built-in preset, and every one changes something
+assert.deepStrictEqual([...new Set(builtin.map(k => UI.THEMES[k].alter))].sort(), Object.keys(UI.ALTERS).sort());
+
+/** the palette checks; also run on odd custom colours below (text colours are pushed until readable) */
+function checkPalette(p, lbl, mode) {
+    for (const k of ['bg', 'surface', 'btn', 'fg', 'mute', 'line', 'accent', 'accent2', 'accentFg', 'sess', 'warn', 'paper', 'trail', 'btnLine', 'on', 'hiLine'])
+      assert.ok(hex.test(p[k]), `${lbl} ${k}: ${p[k]}`);
     assert.ok(contrast(p.fg, p.surface) >= 7, `${lbl}: menu text`);
     assert.ok(contrast(p.fg, p.bg) >= 7, `${lbl}: page text`);
     assert.ok(contrast(p.mute, p.surface) >= 3, `${lbl}: muted text`);
-    assert.ok(contrast(p.accentFg, p.accent) >= 3, `${lbl}: text on the accent (active tiles, hot buttons)`);
+    assert.ok(contrast(p.accentFg, p.accent) >= 3 && contrast(p.accentFg, p.accent2) >= 3, `${lbl}: text on the accent (active tiles, hot buttons)`);
+    assert.ok(contrast(p.sess, p.surface) >= 4.5, `${lbl}: session text (secondary)`);
+    assert.ok(contrast(p.warn, p.surface) >= 3 && contrast(p.point, p.bg) >= 3, `${lbl}: pending mark (point)`);
+    assert.ok(contrast(p.fg, p.btn) >= 7 && contrast(p.mute, p.btn) >= 3, `${lbl}: text on buttons and idle tiles (secondary steps)`);
     assert.ok(contrast(p.trail, p.paper) >= 7, `${lbl}: pen trail on the paper`);
     assert.ok(lum(p.paper) > 0.8, `${lbl}: the paper stays light (ink is dark)`);
     assert.strictEqual(lum(p.bg) < 0.2, mode === 'dark', `${lbl}: background matches the mode`);
     const css = UI.themeCss(p);
-    for (const k of ['--bg', '--fg', '--btn', '--btn-hi', '--panel', '--toast']) assert.ok(css[k], `${lbl} ${k}`);
+    for (const k of ['--bg', '--fg', '--btn', '--btn-hi', '--btn-hi-bg', '--hi-glow', '--point', '--panel', '--toast']) assert.ok(css[k], `${lbl} ${k}`);
+}
+for (const name of builtin) {
+  for (const mode of ['dark', 'light']) {
+    const p = UI.palette(name, mode);
+    assert.strictEqual(p.name, name); assert.strictEqual(p.mode, mode); assert.strictEqual(p.dark, mode === 'dark');
+    assert.strictEqual(p.label, UI.THEMES[name].label); assert.strictEqual(p.mood, UI.THEMES[name].mood);
+    checkPalette(p, `${name} ${mode}`, mode);
   }
 }
+// the accent effects: gradient stops, halo
+const fx = a => UI.palette({ label: 'fx', mood: 'cool', accent: '#3d6df2', alter: a, secondary: '#5b6b8c', point: '#ffb84d' }, 'dark');
+assert.strictEqual(fx('flat').accent2, fx('flat').accent); assert.strictEqual(fx('flat').glow, '');
+assert.ok(fx('lift').accent2 !== fx('lift').accent && UI.themeCss(fx('lift'))['--btn-hi-bg'].startsWith('linear-gradient(180deg'));
+assert.ok(UI.themeCss(fx('shift'))['--btn-hi-bg'].startsWith('linear-gradient(135deg'));
+assert.ok(fx('glow').glow.startsWith('rgba(') && UI.themeCss(fx('glow'))['--hi-glow'] !== 'none');
+assert.strictEqual(UI.themeCss(fx('flat'))['--hi-glow'], 'none');
+assert.ok(lum(fx('deep').accent2) < lum(fx('deep').accent));
+
+// colour roles: accent = main theme colour, secondary = background and supporting colour, point = emphasis colour
+const META = ['name', 'label', 'mood', 'alter', 'mode', 'dark'];
+const roleKeys = [].concat(...Object.values(UI.THEME_ROLES));
+assert.deepStrictEqual(Object.keys(UI.THEME_ROLES), ['accent', 'secondary', 'point']);
+assert.strictEqual(new Set(roleKeys).size, roleKeys.length, 'a palette colour has one role');
+assert.deepStrictEqual(Object.keys(UI.palette('sboard', 'dark')).filter(k => !META.includes(k)).sort(), roleKeys.slice().sort(), 'every palette colour has a role');
+const base = { label: 'r', mood: 'calm', accent: '#3d6df2', alter: 'flat', secondary: '#5b6b8c', point: '#ffb84d' };
+const changed = (a, b) => Object.keys(a).filter(k => !META.includes(k) && a[k] !== b[k]);
+for (const mode of ['dark', 'light']) {
+  const p0 = UI.palette(base, mode);
+  // changing one colour changes only the palette colours of its role
+  for (const [role, k, v] of [['accent', 'accent', '#e0368a'], ['point', 'point', '#22d3ee']]) {
+    const d = changed(p0, UI.palette(Object.assign({}, base, { [k]: v }), mode));
+    assert.ok(d.length && d.every(x => UI.THEME_ROLES[role].includes(x)), `${mode}: ${k} only changes ${role} colours (${d})`);
+  }
+  const d = changed(p0, UI.palette(Object.assign({}, base, { secondary: '#8f6248' }), mode));
+  for (const k of UI.THEME_ROLES.secondary.filter(x => x !== 'shadow')) assert.ok(d.includes(k), `${mode}: secondary decides ${k}`);
+  // the secondary colour is the background: its hue shows in the page, menu screen, panels and buttons
+  for (const [sec, ch] of [['#c03030', 0], ['#2f9e3f', 1], ['#3060c0', 2]]) {
+    const p = UI.palette(Object.assign({}, base, { secondary: sec }), mode);
+    for (const k of ['bg', 'surface', 'btn', 'menuBg', 'line']) {
+      const c = [1, 3, 5].map(i => parseInt(p[k].slice(i, i + 2), 16));
+      assert.ok(c[ch] > c[(ch + 1) % 3] && c[ch] > c[(ch + 2) % 3], `${mode} ${sec}: ${k} ${p[k]} carries the secondary hue`);
+    }
+    assert.ok(mode === 'dark' ? lum(p.surface) < lum(p.bg) && lum(p.bg) < lum(p.btn) : lum(p.surface) > lum(p.bg) && lum(p.bg) > lum(p.btn), `${mode}: background steps`);
+  }
+  // accent: the main colour on active parts; point: emphasis, readable where it is used
+  const css = UI.themeCss(p0);
+  assert.strictEqual(css['--btn-hi'], p0.accent); assert.strictEqual(css['--ring'], p0.hiLine);
+  assert.strictEqual(css['--bg'], p0.bg); assert.strictEqual(css['--point'], p0.point); assert.strictEqual(css['--warn'], p0.point);
+  assert.ok(contrast(p0.point, p0.toast.slice(0, 7)) >= 3 && contrast(p0.point, p0.menuBg) >= 3, `${mode}: point on toasts and panels`);
+  assert.ok(contrast(p0.pointOnPaper, p0.paper) >= 3, `${mode}: point on the paper (display labels)`);
+}
+
+// custom presets: checked, any colours still give readable palettes
+const odd = [['#ffff00', '#ffffff', '#ffff66'], ['#000000', '#000000', '#111111'], ['#7f7f7f', '#ff00ff', '#00ff00'], ['#ffffff', '#00ffff', '#000000']];
+for (const [accent, secondary, point] of odd) for (const alter of Object.keys(UI.ALTERS)) for (const mode of ['dark', 'light'])
+  checkPalette(UI.palette({ label: 'odd', mood: 'clean', accent, alter, secondary, point }, mode), `odd ${accent}/${secondary}/${point} ${alter} ${mode}`, mode);
+assert.deepStrictEqual(UI.normTheme({ label: '  My  theme ', mood: 'warm', accent: '#ABC', secondary: 'ff8800', point: '#123456' }),
+  { label: 'My theme', mood: 'warm', accent: '#aabbcc', alter: 'flat', secondary: '#ff8800', point: '#123456' });
+for (const bad of [{}, { label: '', mood: 'warm', accent: '#000000', secondary: '#000000', point: '#000000' },
+  { label: 'x', mood: 'hot', accent: '#000000', secondary: '#000000', point: '#000000' },
+  { label: 'x', mood: 'warm', accent: 'red', secondary: '#000000', point: '#000000' },
+  { label: 'x', mood: 'warm', alter: 'sparkle', accent: '#000000', secondary: '#000000', point: '#000000' },
+  { label: 'x'.repeat(25), mood: 'warm', accent: '#000000', secondary: '#000000', point: '#000000' }]) assert.throws(() => UI.normTheme(bad));
+UI.setCustomThemes([{ id: 'my-a', label: 'Mine', mood: 'warm', accent: '#ff0000', alter: 'glow', secondary: '#884400', point: '#00ffaa', creator: 'kiwi1234' },
+  { id: 'sboard', label: 'clash', mood: 'warm', accent: '#ff0000', secondary: '#884400', point: '#00ffaa' }, // built-in names stay
+  { id: 'my-bad', label: 'bad', mood: 'nope', accent: '#ff0000', secondary: '#884400', point: '#00ffaa' }]);
+assert.ok(UI.THEMES['my-a'].custom); assert.strictEqual(UI.THEMES['my-a'].creator, 'kiwi1234');
+assert.ok(!UI.THEMES['my-bad']); assert.strictEqual(UI.THEMES.sboard.label, 'sboard');
+assert.deepStrictEqual(UI.themeGroups().find(g => g.id === 'warm').themes.slice(-1), ['my-a'], 'custom presets come after the built-in ones of their mood');
+assert.strictEqual(UI.palette('my-a', 'light').name, 'my-a');
+UI.setCustomThemes([]);
+assert.ok(!UI.THEMES['my-a']); assert.strictEqual(UI.palette('my-a', 'dark').name, 'sboard', 'a deleted preset falls back');
+assert.strictEqual(UI.palette({ key: 'preview', label: 'p', mood: 'calm', accent: '#336699', secondary: '#557788', point: '#cc8833' }, 'dark').name, 'preview');
 // unknown names / modes fall back; 'system' resolves to a concrete mode (no matchMedia in node: dark)
 assert.strictEqual(UI.palette('nope', 'light').name, 'sboard');
 assert.strictEqual(UI.palette('nord', 'bogus').mode, 'dark');
@@ -44,7 +128,7 @@ assert.strictEqual(UI.palette('nord', 'system').dark, true);
 assert.strictEqual(UI.setTheme('ocean', 'light'), UI.pal);
 assert.strictEqual(UI.pal.name, 'ocean');
 UI.setTheme('sboard', 'dark');
-assert.strictEqual(UI.pal.bg, '#16181d', 'the default keeps the original pad colours');
+assert.strictEqual(UI.pal.accent, '#3d6df2', 'the default keeps the sboard blue');
 
 // editor: every scheme colours every token in both modes, readably
 const win = { WSPC: {} };

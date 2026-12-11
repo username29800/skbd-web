@@ -5,14 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>sboard display</title>
 <style>
-  /* colours follow the display's colour theme (shared/ui.js THEMES; Theme / ◐ buttons, ?theme=<name>&mode=dark|light|system) */
-  :root { color-scheme: dark; --btn: #262a33; --btn-hi: #3d6df2; --btn-hi-fg: #fff; --fg: #e8ecf4; --mute: #8b95a8; }
-  html, body { margin: 0; height: 100%; background: var(--btn); overflow: hidden; font-family: system-ui, sans-serif; }
+  /* colours follow the display's colour theme (shared/ui.js THEMES: presets by mood, custom ones from /api/themes;
+     the theme list / ◐ button, ?theme=<name>&mode=dark|light|system) */
+  :root { color-scheme: dark; --bg: #16181d; --btn: #262a33; --btn-hi: #3d6df2; --btn-hi-fg: #fff; --fg: #e8ecf4; --mute: #8b95a8; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: system-ui, sans-serif; }
   canvas { display: block; width: 100vw; height: 100vh; }
   #ctl { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 8px; opacity: .25; transition: opacity .2s; }
   #ctl:hover { opacity: 1; }
-  #ctl button { font: 600 13px system-ui; padding: 8px 12px; border-radius: 8px; border: 0; background: var(--fg); color: var(--btn); cursor: pointer; }
-  #ctl button.on { background: var(--btn-hi); color: var(--btn-hi-fg); }
+  #ctl button { font: 600 13px system-ui; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--btn-line, transparent); background: var(--btn); color: var(--fg); cursor: pointer; }
+  #ctl select { font: 600 13px system-ui; padding: 8px 6px; border-radius: 8px; border: 1px solid var(--btn-line, transparent); background: var(--btn); color: var(--fg); cursor: pointer; }
+  #ctl button.on { background: var(--btn-hi-bg, var(--btn-hi)); color: var(--btn-hi-fg); box-shadow: var(--hi-glow, none); }
   #msg { position: fixed; left: 12px; top: 10px; color: var(--mute); font: 500 12px system-ui; opacity: .6; }
 </style>
 </head>
@@ -23,7 +25,7 @@
   <button id="flip" title="Flip: show the latest committed state (F)">Flip</button>
   <button id="auto" title="Auto-flip after every commit">Auto-flip</button>
   <button id="ovl" class="on" title="Show the input pad's UI overlay">Overlay</button>
-  <button id="theme" title="Colour theme (T)">Theme</button>
+  <select id="theme" title="Colour theme, grouped by mood (T: next)"></select>
   <button id="mode" title="Dark / light / follow the system (L)">◐</button>
 </div>
 <script src="/shared/core.js"></script>
@@ -38,10 +40,30 @@ let cache = null, cacheCanvas = null;
 const THEME_KEY = 'sboard.display.theme';
 const theme = Object.assign({ name: 'sboard', mode: 'dark' }, (() => { try { return JSON.parse(localStorage.getItem(THEME_KEY)) || {}; } catch (e) { return {}; } })());
 { const q = new URLSearchParams(location.search); if (q.get('theme')) theme.name = q.get('theme'); if (q.get('mode')) theme.mode = q.get('mode'); }
+/** the theme list: one group per mood, the current preset selected */
+function fillThemes() {
+  const sel = document.getElementById('theme'); sel.textContent = '';
+  for (const g of SBUI.themeGroups()) {
+    if (!g.themes.length) continue;
+    const og = document.createElement('optgroup'); og.label = `${g.label} · ${g.ko}`;
+    for (const k of g.themes) { const o = document.createElement('option'); o.value = k; o.textContent = SBUI.THEMES[k].label + (SBUI.THEMES[k].custom ? ' ✎' : ''); og.append(o); }
+    sel.append(og);
+  }
+  sel.value = SBUI.pal.name;
+}
+/** custom presets of the server (also cached here, so a custom theme is there before the server answers) */
+const THEMES_CACHE = 'sboard.themes';
+try { SBUI.setCustomThemes(JSON.parse(localStorage.getItem(THEMES_CACHE)) || []); } catch (e) { /* none */ }
+function gotThemes(list) {
+  SBUI.setCustomThemes(list.presets);
+  try { localStorage.setItem(THEMES_CACHE, JSON.stringify(list.presets)); } catch (e) { /* private mode */ }
+  applyTheme();
+}
 function applyTheme(save) {
   const p = SBUI.setTheme(theme.name, theme.mode); SBUI.applyThemeCss(p);
-  theme.name = p.name; theme.mode = p.mode;
-  document.getElementById('theme').textContent = SBUI.THEMES[p.name].label;
+  if (SBUI.THEMES[theme.name] || save) theme.name = p.name; // an unknown custom preset may still arrive from the server
+  theme.mode = p.mode;
+  fillThemes();
   document.getElementById('mode').textContent = { dark: '◐ dark', light: '☀ light', system: '⚙ system' }[p.mode];
   if (save) try { localStorage.setItem(THEME_KEY, JSON.stringify(theme)); } catch (e) { /* private mode */ }
   schedule();
@@ -69,7 +91,7 @@ function render() {
   const dpr = window.devicePixelRatio || 1;
   const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  ctx.fillStyle = SBUI.pal.btn; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = SBUI.pal.bg; ctx.fillRect(0, 0, W, H); // the secondary colour is the background
   if (!front || !front.canvasId) {
     ctx.fillStyle = SBUI.pal.mute; ctx.font = `500 ${18 * dpr}px system-ui`; ctx.textAlign = 'center';
     ctx.fillText('waiting for a flip from the input pad…', W / 2, H / 2);
@@ -86,7 +108,7 @@ function render() {
   ctx.restore();
   // menus are never drawn here, even when a snapshot carries one (older pads, a saved front buffer)
   if (front.preview) {
-    ctx.fillStyle = 'rgba(255,190,0,0.9)'; ctx.font = `700 ${14 * dpr}px system-ui`; ctx.textAlign = 'right';
+    ctx.fillStyle = SBUI.pal.pointOnPaper; ctx.font = `700 ${14 * dpr}px system-ui`; ctx.textAlign = 'right';
     ctx.fillText(`HISTORY PREVIEW ${front.cursor}/${front.length}`, rect.x + rect.w - 10 * dpr, rect.y + 22 * dpr);
   }
   if (ui && ui.ended) {
@@ -124,13 +146,14 @@ document.getElementById('auto').onclick = async () => {
   settings = await r.json(); syncButtons();
 };
 document.getElementById('ovl').onclick = () => { showOverlay = !showOverlay; syncButtons(); schedule(); };
-document.getElementById('theme').onclick = () => { const k = Object.keys(SBUI.THEMES); theme.name = k[(k.indexOf(theme.name) + 1) % k.length]; applyTheme(true); };
+document.getElementById('theme').onchange = e => { theme.name = e.target.value; applyTheme(true); e.target.blur(); };
+const nextTheme = () => { const k = SBUI.themeGroups().flatMap(g => g.themes); theme.name = k[(k.indexOf(SBUI.pal.name) + 1) % k.length]; applyTheme(true); };
 document.getElementById('mode').onclick = () => { const m = SBUI.THEME_MODES; theme.mode = m[(m.indexOf(theme.mode) + 1) % m.length]; applyTheme(true); };
 SBUI.onSystemTheme(() => { if (theme.mode === 'system') applyTheme(); });
 addEventListener('keydown', e => {
   if (e.key === 'f' || e.key === 'F') manualFlip();
   if (e.key === 'o') document.getElementById('ovl').click();
-  if (e.key === 't' || e.key === 'T') document.getElementById('theme').click();
+  if (e.key === 't' || e.key === 'T') nextTheme();
   if (e.key === 'l' || e.key === 'L') document.getElementById('mode').click();
 });
 addEventListener('resize', schedule);
@@ -140,6 +163,7 @@ function connect() {
   es.addEventListener('hello', e => { const d = JSON.parse(e.data); settings = d.settings; syncButtons(); load(); });
   es.addEventListener('flip', load);
   es.addEventListener('settings', e => { settings = JSON.parse(e.data); syncButtons(); });
+  es.addEventListener('themes', e => gotThemes(JSON.parse(e.data)));
   es.onerror = async () => {
     msg.textContent = 'reconnecting…';
     // an EventSource does not report the status: ask once whether the display got locked meanwhile
@@ -147,6 +171,7 @@ function connect() {
   };
 }
 applyTheme(); syncButtons(); connect(); load();
+fetch('/api/themes').then(r => r.ok ? r.json() : null).then(l => { if (l) gotThemes(l); }).catch(() => { /* offline */ });
 </script>
 </body>
 </html>

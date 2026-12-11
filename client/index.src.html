@@ -6,7 +6,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>sboard pad</title>
 <style>
-  /* colours come from the pad's colour theme (shared/ui.js THEMES, applied by app.js); these are the sboard dark defaults */
+  /* colours come from the pad's colour theme (shared/ui.js THEMES, applied by app.js; THEME_ROLES: accent = main colour,
+     secondary = background and supporting colour, point = emphasis); these are fallbacks until the theme is applied */
   :root { color-scheme: dark; --bg: #16181d; --surface: #0f1115; --btn: #262a33; --btn-hi: #3d6df2; --btn-hi-fg: #fff; --fg: #e8ecf4; --mute: #8b95a8;
     --line: #2a2e37; --btn-line: #353b48; --btn-line2: #4a5161; --btn-down: #39404d; --on: #2f3a55; --on-line: #4a63a8; --hi-line: #7b9bff;
     --hi-mute: #dfe6ff; --sess: #9db4ff; --warn: #ffb84d; --panel: #15181eee; --toast: #2b3242ee; --shadow: rgba(0,0,0,.55); }
@@ -20,7 +21,7 @@
   /* menu fold button: popup menus (integrated / synced), and the side panel on mobile layouts (portrait, or a short landscape screen) */
   #b-menu { display: none; flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--btn-line); border-radius: 8px; background: var(--btn);
     color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; touch-action: none; white-space: nowrap; }
-  #b-menu.on { background: var(--on); border-color: var(--on-line); }
+  #b-menu.on { background: var(--on); border-color: var(--on-line); box-shadow: var(--hi-glow, none); }
   #info { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.5; color: var(--mute); padding: 0 4px; word-break: break-all; }
   #info span { display: block; }
   #info b { color: var(--fg); font-size: 12.5px; }
@@ -37,14 +38,14 @@
   #drawer button small { display: block; font-weight: 500; font-size: 9.5px; color: var(--mute); margin-top: 2px; }
   #drawer button.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid var(--btn-line2); }
   #drawer button.down { background: var(--btn-down); }
-  #drawer button.hot { background: var(--btn-hi); border-color: var(--hi-line); color: var(--btn-hi-fg); }
+  #drawer button.hot { background: var(--btn-hi-bg, var(--btn-hi)); border-color: var(--hi-line); color: var(--btn-hi-fg); box-shadow: var(--hi-glow, none); }
   #drawer button.hot small { color: var(--hi-mute); }
   #b-flip { margin-left: auto; height: 50px; min-width: 104px; border-radius: 10px; border: 2px solid var(--btn-line2) !important; letter-spacing: .06em; }
   #rev { flex: 1; min-width: 0; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #rev b { color: var(--fg); }
-  #rev .pend { color: var(--warn); }
+  #rev .pend { color: var(--point, var(--warn)); font-weight: 600; } /* emphasis: the point colour */
   #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 86%; padding: 6px 12px; border-radius: 8px;
-    background: var(--toast); color: var(--fg); font-size: 13px; pointer-events: none; }
+    background: var(--toast); color: var(--fg); font-size: 13px; pointer-events: none; border-left: 3px solid var(--point, var(--warn)); }
   #toast:empty { display: none; }
   #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
     font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
@@ -92,7 +93,7 @@
   }
   /* text field that opens with the 6-key keyboard: physical / system keyboard, IME (Hangul) composition, paste */
   #kbbar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 88vw); z-index: 5;
-    display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--btn-hi); }
+    display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--ring, var(--btn-hi)); }
   #kbbar[hidden] { display: none; }
   #kblabel { font-size: 12px; color: var(--mute); }
   #kbin { font: 18px system-ui, -apple-system, "Segoe UI", sans-serif; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--btn-line);

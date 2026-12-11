@@ -34,9 +34,19 @@
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
   document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
-  /** Colour theme: CSS variables for the page, the palette for the canvas-drawn menu, overlays and pad surround. */
-  function applyTheme() { UI.applyThemeCss(UI.setTheme(cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  /** Colour theme: CSS variables for the page, the palette for the canvas-drawn menu, overlays and pad surround.
+      cfg.theme is a preset key (shared/ui.js THEMES: built-in, or a custom preset of the server, cached in THEMES_KEY);
+      while a new preset is being made (themeDraft) the draft is shown instead, as a live preview. */
+  const THEMES_KEY = 'sboard.themes';
+  let themeDraft = null;
+  UI.setCustomThemes(lsGet(THEMES_KEY) || []);
+  function applyTheme() { UI.applyThemeCss(UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || 'new preset' }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
+  /** the server's custom presets (GET /api/themes), kept for the next start */
+  async function loadThemes() {
+    try { const r = await api('GET', '/api/themes'); UI.setCustomThemes(r.presets); lsSet(THEMES_KEY, r.presets); } catch (e) { /* offline: the cached ones */ }
+    applyTheme(); schedule();
+  }
   UI.onSystemTheme(() => { if (cfg.themeMode === 'system') { applyTheme(); schedule(); } });
 
   /* ---------------- state ---------------- */
@@ -121,6 +131,7 @@
     try {
       S.me = await api('GET', '/api/whoami'); S.authNeeded = false;
       if (INST) S.instName = S.me.name || '';
+      loadThemes();
       if (!can('sync/read')) throw new Error('this instance lacks sync/read');
       const list = await api('GET', '/api/canvases');
       S.online = true;
@@ -857,7 +868,7 @@
 
   /* ---------------- menus ---------------- */
   const it = (label, fn, x) => Object.assign({ label, fn }, x || {});
-  function openMenu(build) { S.menu.push({ build, scroll: 0 }); schedule(); }
+  function openMenu(build, x) { S.menu.push(Object.assign({ build, scroll: 0 }, x || {})); schedule(); }
   function back() {
     if (S.kb) return kbBack();
     if (S.explorer) return;
@@ -866,6 +877,7 @@
   function currentMenu() {
     if (S.kb) return kbMenu();
     if (S.explorer) return explorerMenu();
+    if (themeDraft && !S.menu.some(m => m.draft)) { themeDraft = null; applyTheme(); } // left the preset editor: end the preview
     if (!S.menu.length) return Object.assign(rootMenu(), { scroll: S.rootScroll, root: true }); // the side panel always shows a menu
     const top = S.menu[S.menu.length - 1];
     return Object.assign(top.build(), { scroll: top.scroll });
@@ -1303,7 +1315,7 @@
       it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
-      it(`theme:  ${UI.THEMES[UI.pal.name].label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
+      it(`theme:  ${UI.pal.label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
       it(`light / dark:  ${UI.pal.dark ? 'dark → light' : 'light → dark'}`, () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
@@ -1312,14 +1324,80 @@
     ],
   });
   const themeModeLabel = () => cfg.themeMode === 'system' ? `system (${UI.pal.dark ? 'dark' : 'light'})` : UI.pal.mode;
-  /** Colour theme: the mode (dark / light / follow the system), then the theme */
+  /* Colour theme (shared/ui.js): the mode (dark / light / follow the system), the presets by mood, making and deleting
+     custom presets. A preset = accent, accent effect, secondary, point colour; custom ones live on the server. */
+  const moodOf = id => UI.MOODS.find(m => m.id === id) || UI.MOODS[0];
+  const useTheme = k => { cfg.theme = k; saveCfg(); applyTheme(); };
+  const mayDeleteTheme = k => UI.THEMES[k] && UI.THEMES[k].custom && (isRoot || UI.THEMES[k].creator === INST);
   const themeMenu = () => ({
-    title: `theme · ${UI.THEMES[UI.pal.name].label} · ${themeModeLabel()}`, layout: 'square', items: [
+    title: `theme · ${UI.pal.label} · ${themeModeLabel()}`, layout: 'square', items: [
       it('◀', back),
       it('◐\ndark', () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
       it('☀\nlight', () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
       it('⚙\nsystem', () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
-    ].concat(Object.keys(UI.THEMES).map(k => it(`${UI.pal.name === k ? '◆' : '◇'}\n${UI.THEMES[k].label}`, () => { cfg.theme = k; saveCfg(); applyTheme(); }, { active: UI.pal.name === k }))),
+    ].concat(UI.themeGroups().map(g => it(`${g.label}\n${g.ko}\n${g.themes.length} presets ▸`, () => openMenu(moodMenu(g.id)), { active: g.themes.includes(UI.pal.name) })),
+      [it('＋\nnew preset', () => startThemeDraft(UI.pal.mood))]),
+  });
+  /** the presets of one mood: tap to use; new / delete custom presets of this mood */
+  const moodMenu = id => () => {
+    const g = UI.themeGroups().find(x => x.id === id), mine = g.themes.filter(mayDeleteTheme);
+    return { title: `theme · ${g.label} · ${g.ko}`, layout: 'square', items: [it('◀', back)].concat(
+      g.themes.map(k => { const t = UI.THEMES[k]; return it(`${t.label}${t.custom ? ' ✎' : ''}\n${t.alter}`, () => useTheme(k), { active: UI.pal.name === k, swatch: t.accent }); }),
+      [it('＋\nnew preset', () => startThemeDraft(id))],
+      mine.length ? [it('✕\ndelete ▸', () => openMenu(deleteThemeMenu(id)))] : []) };
+  };
+  const deleteThemeMenu = id => () => ({
+    title: `delete a custom preset · ${moodOf(id).label}`, layout: 'square', items: [it('◀', back)].concat(
+      UI.themeGroups().find(x => x.id === id).themes.filter(mayDeleteTheme).map(k => it(`✕\n${UI.THEMES[k].label}`, () => openMenu(() => ({
+        title: `delete the preset "${UI.THEMES[k] ? UI.THEMES[k].label : k}"?`, layout: 'wide', items: [
+          it('◀  keep it', back),
+          it(`✕  delete "${UI.THEMES[k] ? UI.THEMES[k].label : k}"`, () => enqueue(async () => {
+            await api('DELETE', `/api/themes/${encodeURIComponent(k)}`);
+            if (cfg.theme === k) { cfg.theme = 'sboard'; saveCfg(); }
+            await loadThemes(); toast('preset deleted'); S.menu.pop(); S.menu.pop();
+          })),
+        ] })), { swatch: UI.THEMES[k].accent }))),
+  });
+  /** Preset editor: starts from the current palette's choices in the given mood; every change shows at once. */
+  function startThemeDraft(mood) {
+    const t = UI.THEMES[UI.pal.name] || UI.THEMES.sboard;
+    themeDraft = { label: '', mood: mood || t.mood, accent: t.accent, alter: t.alter, secondary: t.secondary, point: t.point };
+    applyTheme(); openMenu(themeDraftMenu, { draft: true });
+  }
+  const setDraft = (k, v) => { themeDraft[k] = v; applyTheme(); };
+  const THEME_SWATCHES = ['#e5484d', '#e0621c', '#f05a28', '#d98a06', '#fcd34d', '#4f9a2e', '#5f8f6e', '#14b8a6', '#2a6f7a', '#1f9fd6', '#268bd2', '#3d6df2',
+    '#2f55c9', '#5e81ac', '#7c5cf0', '#a855f7', '#e0368a', '#f472b6', '#8f6248', '#86705a', '#5b6b8c', '#6b7280', '#4b5563', '#808080'];
+  /** colour picker for one draft colour: swatches, or a hex code typed in */
+  const themeColorMenu = (k, what) => () => ({
+    title: `${what} · ${themeDraft ? themeDraft[k] : ''}`, layout: 'square', items: [it('◀', back),
+      it('#\nhex…', () => openKeyboard(`${what} (#rrggbb)`, themeDraft[k], v => {
+        try { setDraft(k, UI.normTheme(Object.assign({}, themeDraft, { label: 'x', [k]: v }))[k]); back(); } catch (e) { toast('a colour like #3d6df2'); }
+      }))].concat(THEME_SWATCHES.map(c => it(c, () => { setDraft(k, c); back(); }, { active: themeDraft && themeDraft[k] === c, swatch: c }))),
+  });
+  function themeDraftMenu() {
+    const d = themeDraft || {}, m = moodOf(d.mood);
+    return { title: `new theme preset · ${d.label || 'unnamed'}`, layout: 'wide', items: [
+      it('◀  cancel', back),
+      it('the pad shows the preset as you change it', null, { info: true }),
+      it(`mood group:  ${m.label} · ${m.ko}   ▸`, () => openMenu(() => ({ title: 'mood group', layout: 'square', items: [it('◀', back)].concat(
+        UI.MOODS.map(x => it(`${x.label}\n${x.ko}`, () => { setDraft('mood', x.id); back(); }, { active: themeDraft && themeDraft.mood === x.id }))) }))),
+      it(`accent colour:  ${d.accent}   ▸`, () => openMenu(themeColorMenu('accent', 'accent colour')), { swatch: d.accent }),
+      it(`accent effect:  ${d.alter}   ▸`, () => openMenu(() => ({ title: 'accent effect', layout: 'wide', items: [it('◀  back', back)].concat(
+        Object.keys(UI.ALTERS).map(a => it(UI.ALTERS[a], () => { setDraft('alter', a); back(); }, { active: themeDraft && themeDraft.alter === a }))) }))),
+      it(`secondary colour:  ${d.secondary}   ▸`, () => openMenu(themeColorMenu('secondary', 'secondary colour')), { swatch: d.secondary }),
+      it(`point colour:  ${d.point}   ▸`, () => openMenu(themeColorMenu('point', 'point colour')), { swatch: d.point }),
+      it(`name:  ${d.label || '(tap to name it)'}   ▸`, () => openKeyboard('preset name', d.label, v => { if (v != null) setDraft('label', v.trim().slice(0, 24)); })),
+      it('✓  save the preset', () => {
+        if (!themeDraft.label) return openKeyboard('preset name', '', v => { if (v && v.trim()) { setDraft('label', v.trim().slice(0, 24)); saveThemeDraft(); } });
+        saveThemeDraft();
+      }),
+    ] };
+  }
+  const saveThemeDraft = () => enqueue(async () => {
+    const p = await api('POST', '/api/themes', themeDraft);
+    await loadThemes(); themeDraft = null;
+    while (S.menu.length && !S.menu[S.menu.length - 1].draft) S.menu.pop();
+    S.menu.pop(); useTheme(p.id); toast(`saved the preset ${p.label} (${moodOf(p.mood).label})`);
   });
   const instLabel = () => isRoot ? 'root' : INST + (S.instName ? ` · ${S.instName}` : '');
   const capsLabel = caps => caps.length ? caps.join(' · ') : 'no capabilities';

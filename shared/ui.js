@@ -6,63 +6,191 @@
   'use strict';
   const core = root.SBCore;
 
-  /* ---------------- colour themes (pad, display): every theme has a dark and a light palette ----------------
-     base keys: bg (page / around the canvas), surface (menu screen), btn, fg, mute, line, accent (+ accentFg on it), sess (session text),
-     warn (pending), paper (canvas stand-in when the pad shows no ink), trail (pen trail on the paper). The rest is derived in palette(). */
-  const pal = (bg, surface, btn, fg, mute, line, accent, sess, warn, paper, trail, accentFg) =>
-    ({ bg, surface, btn, fg, mute, line, accent, sess, warn, paper, trail, accentFg: accentFg || '#ffffff' });
-  const THEMES = {
-    sboard: { label: 'sboard',
-      dark: pal('#16181d', '#0f1115', '#262a33', '#e8ecf4', '#8b95a8', '#2a2e37', '#3d6df2', '#9db4ff', '#ffb84d', '#f3f0e8', '#2b2f36'),
-      light: pal('#eceef2', '#fbfbfd', '#dde1e8', '#1d2330', '#5d687b', '#c8ced8', '#3d6df2', '#2f55c9', '#b86a00', '#f3f0e8', '#2b2f36') },
-    ocean: { label: 'ocean',
-      dark: pal('#0e1c28', '#0a1520', '#17304a', '#d8ecfa', '#7f9db5', '#1d3650', '#1f9fd6', '#7cc8ff', '#ffc070', '#eef5f8', '#1d3a52'),
-      light: pal('#e6f0f6', '#f7fbfd', '#d3e3ee', '#12304a', '#557590', '#bcd2e2', '#0b7fc0', '#0b6bcb', '#a35c00', '#f2f8fb', '#1d3a52') },
-    forest: { label: 'forest',
-      dark: pal('#141a12', '#0f140d', '#24301f', '#e0ead6', '#8a9a7d', '#273322', '#4f9a2e', '#a3d65c', '#f6c26b', '#f2f1e6', '#2a3424'),
-      light: pal('#e9efe3', '#f8faf5', '#d7e2cc', '#22301b', '#5f6e52', '#c4d2b6', '#3f7f1f', '#3f6212', '#9a5a00', '#f6f4ea', '#2a3424') },
-    ember: { label: 'ember',
-      dark: pal('#1d1512', '#160f0c', '#33251e', '#f3e4d8', '#a68b78', '#36281f', '#e0621c', '#ffab73', '#fcd34d', '#f6efe6', '#3a2a21'),
-      light: pal('#f6ece4', '#fffaf6', '#ecdccf', '#3a2418', '#85634f', '#dcc6b5', '#c2410c', '#b0400c', '#9a5a00', '#f8f1e8', '#3a2a21') },
-    dusk: { label: 'dusk',
-      dark: pal('#18152a', '#110f1f', '#2a2545', '#e7e3fb', '#958fb8', '#2c2748', '#7c5cf0', '#c4b5fd', '#fbbf6a', '#f3f1f8', '#2d2846'),
-      light: pal('#eeebf8', '#fbfaff', '#ddd7f2', '#251f45', '#665f8d', '#cbc4e6', '#6a46e0', '#5b3fd0', '#9a5a00', '#f5f3fa', '#2d2846') },
-    solarized: { label: 'solarized',
-      dark: pal('#002b36', '#00212b', '#073642', '#eee8d5', '#839496', '#0b4251', '#268bd2', '#2aa198', '#b58900', '#fdf6e3', '#073642'),
-      light: pal('#eee8d5', '#fdf6e3', '#e4ddc8', '#073642', '#657b83', '#d6cfb9', '#268bd2', '#2aa198', '#cb4b16', '#fdf6e3', '#073642') },
-    nord: { label: 'nord',
-      dark: pal('#2e3440', '#272c36', '#3b4252', '#eceff4', '#8d96a8', '#434c5e', '#5e81ac', '#88c0d0', '#ebcb8b', '#eceff4', '#3b4252'),
-      light: pal('#e5e9f0', '#eceff4', '#d8dee9', '#2e3440', '#5c667a', '#c9d0dc', '#5e81ac', '#5e81ac', '#b07a1f', '#f4f6f9', '#3b4252') },
-    mono: { label: 'mono',
-      dark: pal('#141414', '#0c0c0c', '#262626', '#ececec', '#8f8f8f', '#2b2b2b', '#e0e0e0', '#cfcfcf', '#e0e0e0', '#f4f4f4', '#2b2b2b', '#111111'),
-      light: pal('#ececec', '#fafafa', '#dcdcdc', '#1a1a1a', '#666666', '#cfcfcf', '#222222', '#333333', '#555555', '#f6f6f6', '#2b2b2b', '#ffffff') },
+  /* ---------------- sboard colour themes (pad, display) ----------------
+     sboard's own theme system, separate from wspc-web's desktop themes and editor schemes. A theme preset is four choices:
+       accent     the main theme colour: active menu tiles, hot buttons, the open menu button, focus rings
+       alter      the accent alteration effect: how the accent changes on raised / pressed / active surfaces (ALTERS)
+       secondary  the background colour and the supporting theme colour: page, menu screen, panels, then buttons, idle
+                  tiles, lines, toasts, badges and the session text as steps of it
+       point      the emphasis colour: uncommitted changes, "FLIP to fetch", toast stripes, badge markers, preview labels
+     THEME_ROLES lists the palette colours each of the three decides.
+     Both palettes, light and dark, come from the same four choices (derive()); text colours are pushed until they stay
+     readable, so any custom choice gives a usable palette. Presets are grouped by mood (MOODS). The built-in ones are
+     fixed; custom presets live on the server (GET/POST/DELETE /api/themes) and are put in with setCustomThemes(). */
+  const MOODS = [
+    { id: 'warm', label: 'warm', ko: '따뜻함' },
+    { id: 'cool', label: 'cool', ko: '시원함' },
+    { id: 'creative', label: 'creative', ko: '창작과 열정' },
+    { id: 'calm', label: 'calm focus', ko: '차분한 집중' },
+    { id: 'clean', label: 'clean', ko: '정갈함' },
+  ];
+  const ALTERS = {
+    flat: 'flat — the accent as it is',
+    lift: 'lift — lit from above, lighter edges',
+    deep: 'deep — shaded below, darker edges',
+    glow: 'glow — a soft halo around active parts',
+    shift: 'shift — a gradient from the accent toward the point colour',
+    soft: 'soft — a quieter, slightly greyed accent',
   };
   const MODES = ['dark', 'light', 'system'];
+  const preset = (label, mood, accent, alter, secondary, point) => ({ label, mood, accent, alter, secondary, point });
+  const BUILTIN = {
+    // warm
+    ember: preset('ember', 'warm', '#e0621c', 'lift', '#8f6248', '#fcd34d'),
+    amber: preset('amber', 'warm', '#d98a06', 'glow', '#8c6f4a', '#e5484d'),
+    terracotta: preset('terracotta', 'warm', '#c2553a', 'soft', '#86705a', '#2f9e8f'),
+    // cool
+    sboard: preset('sboard', 'cool', '#3d6df2', 'lift', '#5b6b8c', '#ffb84d'),
+    ocean: preset('ocean', 'cool', '#1f9fd6', 'glow', '#2f6f8f', '#ff9e5e'),
+    glacier: preset('glacier', 'cool', '#14b8a6', 'flat', '#4f8aa3', '#f472b6'),
+    nord: preset('nord', 'cool', '#5e81ac', 'soft', '#5f6f8a', '#ebcb8b'),
+    // creative and passionate
+    dusk: preset('dusk', 'creative', '#7c5cf0', 'glow', '#6a5a9c', '#fbbf6a'),
+    neon: preset('neon', 'creative', '#e0368a', 'shift', '#5a4a96', '#22d3ee'),
+    studio: preset('studio', 'creative', '#f05a28', 'shift', '#3c6478', '#ffd23f'),
+    // calm focus
+    forest: preset('forest', 'calm', '#4f9a2e', 'soft', '#5d7552', '#f6c26b'),
+    solarized: preset('solarized', 'calm', '#268bd2', 'flat', '#2a6f7a', '#b58900'),
+    sage: preset('sage', 'calm', '#5f8f6e', 'soft', '#6c7a6a', '#d9a35b'),
+    // clean
+    paper: preset('paper', 'clean', '#2f55c9', 'flat', '#8a8a8a', '#d23c3c'),
+    graphite: preset('graphite', 'clean', '#4b5563', 'deep', '#6b7280', '#2563eb'),
+    mono: preset('mono', 'clean', '#808080', 'flat', '#808080', '#a0a0a0'),
+  };
+  /** every preset by key: the built-in ones, then the custom ones (custom: true) */
+  const THEMES = {};
+  for (const k of Object.keys(BUILTIN)) THEMES[k] = Object.assign({ builtin: true }, BUILTIN[k]);
+
+  const HEX = /^#[0-9a-f]{6}$/;
+  const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
   const rgbOf = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
   const mix = (a, b, t) => '#' + rgbOf(a).map((c, k) => Math.round(c + (rgbOf(b)[k] - c) * t).toString(16).padStart(2, '0')).join('');
   const rgba = (h, a) => `rgba(${rgbOf(h).join(',')},${a})`;
+  const lumOf = h => {
+    const c = rgbOf(h).map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  /** c moved toward white (dark backgrounds) or black (light ones) until it has contrast r against every colour of bgs */
+  function fit(c, bgs, r) {
+    bgs = [].concat(bgs);
+    const ok = x => bgs.every(b => ratio(x, b) >= r);
+    if (ok(c)) return c;
+    const toward = lumOf(bgs[0]) > 0.18 ? '#000000' : '#ffffff';
+    for (let t = 0.05; t < 1; t += 0.05) { const x = mix(c, toward, t); if (ok(x)) return x; }
+    return toward;
+  }
+  const hexOf = v => {
+    const s = String(v == null ? '' : v).trim().toLowerCase().replace(/^#?/, '#');
+    const x = /^#[0-9a-f]{3}$/.test(s) ? '#' + s.slice(1).split('').map(d => d + d).join('') : s;
+    return HEX.test(x) ? x : null;
+  };
+  /** A theme definition checked and cleaned ({ label, mood, accent, alter, secondary, point }); throws on a bad one. */
+  function normTheme(d) {
+    if (!d || typeof d !== 'object') throw new Error('a theme preset is an object');
+    const label = String(d.label == null ? '' : d.label).replace(/\s+/g, ' ').trim();
+    if (!label || label.length > 24) throw new Error('theme label: 1 to 24 characters');
+    if (!MOODS.some(m => m.id === d.mood)) throw new Error('theme mood: one of ' + MOODS.map(m => m.id).join(', '));
+    const alter = d.alter == null ? 'flat' : d.alter;
+    if (!ALTERS[alter]) throw new Error('theme alter: one of ' + Object.keys(ALTERS).join(', '));
+    const out = { label, mood: d.mood, alter };
+    for (const k of ['accent', 'secondary', 'point']) {
+      out[k] = hexOf(d[k]);
+      if (!out[k]) throw new Error(`theme ${k}: a colour like #3d6df2`);
+    }
+    return { label: out.label, mood: out.mood, accent: out.accent, alter: out.alter, secondary: out.secondary, point: out.point };
+  }
+  /** Replace the custom presets (the server's list: [{ id, label, mood, accent, alter, secondary, point }]); bad ones are skipped. */
+  function setCustomThemes(list) {
+    for (const k of Object.keys(THEMES)) if (!THEMES[k].builtin) delete THEMES[k];
+    for (const d of list || []) {
+      if (!d || !THEME_ID.test(d.id || '') || BUILTIN[d.id]) continue;
+      try { THEMES[d.id] = Object.assign(normTheme(d), { custom: true, creator: d.creator || null }); } catch (e) { /* skip */ }
+    }
+    return THEMES;
+  }
+  /** The moods with the keys of their presets (built-in first, then custom, each in insertion order). */
+  function themeGroups() { return MOODS.map(m => Object.assign({}, m, { themes: Object.keys(THEMES).filter(k => THEMES[k].mood === m.id) })); }
+
+  /** Which palette colours each of the three colours of a preset decides (the alteration effect shapes the accent ones). */
+  const THEME_ROLES = {
+    // main theme colour: whatever is "on" or "go" — active menu tiles, hot buttons (commit, FLIP), the menu button when
+    // open, the text field's ring
+    accent: ['accent', 'accent2', 'accentFg', 'hiLine', 'hiMute', 'glow', 'on', 'onLine', 'ring'],
+    // background and supporting colour: the page, menu screen, panels and drawer are this colour (darkened / lightened for
+    // the mode); buttons, idle menu tiles, lines, toasts, badges and the session text are lighter / darker steps of it;
+    // the text is a near-white / near-black tinted with it
+    secondary: ['bg', 'surface', 'panel', 'menuBg', 'btn', 'btnLine', 'btnLine2', 'btnDown', 'line', 'tile', 'tileInfo', 'tileInfoLine',
+      'margin', 'toast', 'badge', 'sess', 'fg', 'mute', 'infoText', 'paper', 'trail', 'shadow'],
+    // emphasis: things that ask for attention — uncommitted changes, "FLIP to fetch", the toast's stripe, the pad's info
+    // badge marker, the display's history-preview label
+    point: ['point', 'warn', 'pointOnPaper', 'pointSoft'],
+  };
+  /** c darkened (dark mode) or lightened (light mode) to the luminance target, keeping its hue; a c already past it stays */
+  function toLum(c, target, dark) {
+    if (dark ? lumOf(c) <= target : lumOf(c) >= target) return c;
+    const to = dark ? '#000000' : '#ffffff';
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (dark ? lumOf(mix(c, to, m)) > target : lumOf(mix(c, to, m)) < target) lo = m; else hi = m; }
+    return mix(c, to, hi);
+  }
+  /** The base and derived colours of a theme in one mode (THEME_ROLES says which input decides which). */
+  function derive(t, dark) {
+    const S = t.secondary, Q = t.point, W = '#ffffff', K = '#000000';
+    // secondary: the background colour, in steps — menu screen < page < line < button (dark), the other way round (light)
+    const step = dark ? { surface: 0.009, bg: 0.016, line: 0.032, btn: 0.05, btnLine: 0.085 } : { surface: 0.9, bg: 0.78, line: 0.6, btn: 0.66, btnLine: 0.5 };
+    const at = k => toLum(S, step[k], dark);
+    const bg = at('bg'), surface = at('surface'), btn = at('btn'), line = at('line');
+    const fg = fit(mix(dark ? '#f1f3f7' : '#14171e', S, dark ? 0.06 : 0.2), [bg, surface, btn], 7);
+    const mute = fit(mix(fg, S, 0.45), [surface, bg, btn], 3.2);
+    const accent = fit(t.alter === 'soft' ? mix(t.accent, mix(btn, '#808080', 0.5), 0.22) : t.accent, [surface, bg], 3);
+    // the accent alteration effect: second gradient stop (accent2), edges, the "on" fill, the halo
+    let accent2 = accent, hiLine, on, onLine, glow = '';
+    switch (t.alter) {
+      case 'lift': accent2 = mix(accent, W, 0.2); hiLine = mix(accent, W, 0.4); on = mix(btn, accent2, 0.32); onLine = mix(btn, accent2, 0.65); break;
+      case 'deep': accent2 = mix(accent, K, 0.25); hiLine = mix(accent, K, 0.35); on = mix(btn, accent, 0.36); onLine = mix(btn, accent2, 0.7); break;
+      case 'glow': hiLine = mix(accent, W, 0.3); on = mix(btn, accent, 0.3); onLine = mix(btn, accent, 0.75); glow = rgba(accent, dark ? 0.6 : 0.45); break;
+      case 'shift': accent2 = fit(mix(accent, Q, 0.7), surface, 2); hiLine = mix(accent, Q, 0.5); on = mix(btn, accent, 0.3); onLine = mix(btn, accent2, 0.65); break;
+      case 'soft': hiLine = mix(accent, btn, 0.3); on = mix(btn, accent, 0.18); onLine = mix(btn, accent, 0.4); break;
+      default: hiLine = accent; on = mix(btn, accent, 0.3); onLine = mix(btn, accent, 0.6);
+    }
+    const onAccent = c => Math.min(ratio(c, accent), ratio(c, accent2)), fgOn = onAccent(W) >= 3 || (ratio(W, accent) >= 3 && onAccent(W) >= onAccent('#111111')) ? W : '#111111'; // white text unless it is unreadable
+    for (let k = 1; k <= 10 && ratio(fgOn, accent2) < 3; k++) accent2 = mix(accent2, accent, k / 10); // keep the label readable on both stops
+    const paper = mix('#f5f3ee', S, 0.03), trail = fit(mix('#262a31', S, 0.2), paper, 7);
+    const panel = dark ? mix(surface, bg, 0.5) : mix(surface, bg, 0.3), toast = dark ? toLum(S, 0.07, true) : toLum(S, 0.86, false);
+    // point: emphasis, readable on the panels, on the toast and on the paper
+    const point = fit(Q, [surface, bg, panel, toast], 3);
+    return {
+      bg, surface, btn, fg, mute, line, accent, accent2, accentFg: fgOn, glow, ring: hiLine,
+      sess: fit(mix(S, fg, 0.15), [surface, bg], 4.5), warn: point, point, pointOnPaper: fit(Q, paper, 3), pointSoft: rgba(Q, 0.18), paper, trail,
+      btnLine: at('btnLine'), btnLine2: mix(at('btnLine'), fg, 0.12), btnDown: t.alter === 'deep' ? mix(btn, K, 0.15) : mix(btn, fg, 0.08),
+      on, onLine, hiLine, hiMute: mix(fgOn, accent, 0.15),
+      panel: panel + 'ee', toast: toast + 'ee', menuBg: panel,
+      margin: rgba(line, 0.6), tile: rgba(btn, 0.92), tileInfo: rgba(line, 0.35), tileInfoLine: rgba(mute, 0.6), infoText: mix(fg, mute, 0.4),
+      badge: rgba(toast, 0.88), shadow: dark ? rgba(toLum(S, 0.002, true), 0.6) : rgba(toLum(S, 0.08, true), 0.22),
+    };
+  }
   /** 'system' follows the browser / OS colour scheme */
   function systemDark() { try { return !root.matchMedia || !root.matchMedia('(prefers-color-scheme: light)').matches; } catch (e) { return true; } }
-  /** The full palette of a theme in a mode (dark | light | system). */
+  /** The full palette of a preset (its key, or a definition object for a preview) in a mode (dark | light | system). */
   function palette(name, mode) {
-    const t = THEMES[name] || THEMES.sboard, dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
-    const b = t[dark ? 'dark' : 'light'];
-    return Object.assign({ name: THEMES[name] ? name : 'sboard', mode: MODES.includes(mode) ? mode : 'dark', dark }, b, {
-      btnLine: mix(b.btn, b.fg, 0.12), btnLine2: mix(b.btn, b.fg, 0.2), btnDown: mix(b.btn, b.fg, 0.08),
-      on: mix(b.btn, b.accent, 0.3), onLine: mix(b.btn, b.accent, 0.6), hiLine: mix(b.accent, '#ffffff', 0.35), hiMute: mix(b.accentFg, b.accent, 0.15),
-      panel: b.surface + 'ee', toast: mix(b.surface, b.fg, 0.14) + 'ee', menuBg: mix(b.surface, b.bg, 0.5),
-      margin: rgba(b.fg, 0.06), tile: rgba(b.fg, 0.13), tileInfo: rgba(b.fg, 0.04), tileInfoLine: rgba(b.fg, 0.25), infoText: mix(b.fg, b.mute, 0.4),
-      badge: rgba(b.surface, 0.8), shadow: dark ? 'rgba(0,0,0,.55)' : 'rgba(30,40,60,.22)',
-    });
+    let key, t;
+    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] ? name : 'sboard'; t = THEMES[key]; }
+    const dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
+    return Object.assign({ name: key, label: t.label, mood: t.mood, alter: t.alter, mode: MODES.includes(mode) ? mode : 'dark', dark }, derive(t, dark));
   }
   let P = palette('sboard', 'dark');
   /** Switch the colour theme used by drawMenu / drawOverlay; returns the palette. */
   function setTheme(name, mode) { P = palette(name, mode); return P; }
   /** CSS custom properties of a palette (the pad / display stylesheets use these names). */
   function themeCss(p) {
-    return { '--bg': p.bg, '--surface': p.surface, '--btn': p.btn, '--btn-hi': p.accent, '--btn-hi-fg': p.accentFg, '--fg': p.fg, '--mute': p.mute,
+    const grad = p.accent2 === p.accent ? p.accent
+      : p.alter === 'shift' ? `linear-gradient(135deg, ${p.accent}, ${p.accent2})`
+        : p.alter === 'lift' ? `linear-gradient(180deg, ${p.accent2}, ${p.accent})` : `linear-gradient(180deg, ${p.accent}, ${p.accent2})`;
+    return { '--bg': p.bg, '--surface': p.surface, '--btn': p.btn, '--btn-hi': p.accent, '--btn-hi-bg': grad, '--btn-hi-fg': p.accentFg, '--fg': p.fg, '--mute': p.mute,
       '--line': p.line, '--btn-line': p.btnLine, '--btn-line2': p.btnLine2, '--btn-down': p.btnDown, '--on': p.on, '--on-line': p.onLine,
-      '--hi-line': p.hiLine, '--hi-mute': p.hiMute, '--sess': p.sess, '--warn': p.warn, '--panel': p.panel, '--toast': p.toast, '--shadow': p.shadow };
+      '--hi-line': p.hiLine, '--hi-mute': p.hiMute, '--hi-glow': p.glow ? `0 0 14px ${p.glow}` : 'none', '--ring': p.ring, '--sess': p.sess, '--warn': p.warn,
+      '--point': p.point, '--point-soft': p.pointSoft, '--panel': p.panel, '--toast': p.toast, '--shadow': p.shadow };
   }
   /** Put a palette on the page: CSS variables, color-scheme (form controls, scrollbars) and the browser's theme colour. */
   function applyThemeCss(p, doc) {
@@ -328,8 +456,21 @@
       ctx.lineTo(lx(t1) + c.w - 2 * pad, c.y + c.h - pad); ctx.lineTo(lx(t1), c.y + c.h - pad);
       ctx.closePath();
       const x = c.x + c.sl / 2 + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad; // label box (slit centre line)
-      ctx.fillStyle = it.info ? P.tileInfo : it.active ? P.accent : P.tile;
-      ctx.fill();
+      if (it.active && !it.info) { // the accent with its alteration effect: gradient (lift / deep / shift), halo (glow)
+        if (P.accent2 !== P.accent) {
+          const gr = P.alter === 'shift' ? ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h) : ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
+          gr.addColorStop(0, P.alter === 'lift' ? P.accent2 : P.accent); gr.addColorStop(1, P.alter === 'lift' ? P.accent : P.accent2);
+          ctx.fillStyle = gr;
+        } else ctx.fillStyle = P.accent;
+        if (P.glow) { ctx.shadowColor = P.glow; ctx.shadowBlur = Math.min(c.w, c.h) * 0.12; }
+        ctx.fill(); ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+        if (P.hiLine !== P.accent) { ctx.strokeStyle = P.hiLine; ctx.lineWidth = Math.max(1, Math.min(c.w, c.h) * 0.015); ctx.stroke(); }
+      } else { ctx.fillStyle = it.info ? P.tileInfo : P.tile; ctx.fill(); }
+      if (it.swatch) { // a colour chip under the label (theme editor)
+        const sw = Math.min(w, h) * 0.22;
+        ctx.fillStyle = it.swatch; roundRect(ctx, x + w / 2 - sw, y + h - sw * 0.9, sw * 2, sw * 0.6, sw * 0.2); ctx.fill();
+        ctx.strokeStyle = P.btnLine2; ctx.lineWidth = 1; ctx.stroke();
+      }
       if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = P.tileInfoLine; ctx.stroke(); ctx.setLineDash([]); }
       ctx.fillStyle = it.info ? P.infoText : it.active ? P.accentFg : P.fg;
       const lines = String(it.label).split('\n');
@@ -390,6 +531,7 @@
       const by = ui.badgeTop ? F.y + 8 * u : F.y + F.h - fs * 2.4 - 8 * u; // badgeTop: clear of the pad's button drawer
       const bx = ui.badgeRight ? Math.max(F.x + 8 * u, F.x + F.w - 8 * u - w) : F.x + 8 * u; // badgeRight: clear of the pad's popup menu
       roundRect(ctx, bx, by, w, fs * 2.2, fs * 0.5); ctx.fill();
+      ctx.fillStyle = P.point; roundRect(ctx, bx + fs * 0.25, by + fs * 0.5, fs * 0.22, fs * 1.2, fs * 0.11); ctx.fill(); // emphasis marker (point colour)
       ctx.fillStyle = P.fg; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       ctx.fillText(txt, bx + fs * 0.7, by + fs * 1.1);
     }
@@ -398,5 +540,6 @@
 
   root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
-    THEMES, THEME_MODES: MODES, palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
+    THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, normTheme, setCustomThemes, themeGroups, contrast: ratio,
+    palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);
