@@ -64,8 +64,9 @@ code{overflow-wrap:anywhere}
   table.stack td:first-child{font-weight:750;font-size:1rem}
   table.stack td:first-child::before{display:none}
 }
-</style></head><body>
-<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">기본 조작</a><a href="#team">협업</a><a href="#wspc">워크스페이스</a><a href="#trouble">문제 해결</a></nav></div></header>
+</style>
+<link rel="stylesheet" href="sboard-theme.css"><script src="sboard-theme.js"></script></head><body>
+<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">기본 조작</a><a href="#team">협업</a><a href="#wspc">워크스페이스</a><a href="index.html#themes">테마</a><a href="#trouble">문제 해결</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">User guide</div><h1>sboard 사용자 매뉴얼</h1><p class="lead">처음 접속하는 사용자부터 서버를 준비하는 운영자까지, 입력 패드에서 판서를 작성하고 출력 화면에 공유하는 기본 절차를 안내합니다.</p><div class="actions"><a class="btn" href="#quickstart">바로 시작하기</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">최신 README 확인</a></div></div></section>
 <section id="overview"><div class="wrap"><h2>먼저 알아둘 개념</h2><div class="grid two">
@@ -88,6 +89,7 @@ npm start</pre>
 <table><thead><tr><th>기본 경로 예시</th><th>용도</th></tr></thead><tbody><tr><td><code>http://localhost:8080/</code></td><td>입력 패드</td></tr><tr><td><code>http://localhost:8080/display</code></td><td>출력 화면</td></tr></tbody></table>
 <p class="small muted">다른 기기에서 접속할 때는 localhost가 아니라 서버 컴퓨터의 네트워크 주소를 사용해야 합니다. 포트와 경로는 실제 배포 설정에 따라 달라질 수 있습니다.</p></div></section>
 <section id="basics"><div class="wrap"><div class="eyebrow">Everyday operations</div><h2>기본 판서 작업</h2>
+<figure class="shot"><a href="img/feat-pad.webp" target="_blank" rel="noopener"><img src="img/feat-pad.webp" alt="입력 패드 화면" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>입력 패드: 위 왼쪽 ☰ menu로 메뉴를 펼치고, 아래 드로어에서 commit · clear · FLIP을 누릅니다.</figcaption></figure>
 <h3>1. 펜으로 작성하기</h3><p>Draw 또는 펜 도구를 선택한 뒤 캔버스에 획을 입력합니다. 터치 기기에서는 손가락이나 스타일러스, 데스크톱에서는 마우스 또는 펜 입력 장치를 사용할 수 있습니다. 펜 색상과 굵기 등 도구 옵션은 화면의 도구 메뉴에서 확인합니다.</p>
 <h3>2. 지우기</h3><p>지우개 도구를 선택하고 제거할 획 또는 요소를 조작합니다. 도구에 따라 지우는 단위가 다를 수 있으므로 작은 영역에서 먼저 동작을 확인하는 것이 좋습니다.</p>
 <h3>3. 선과 도형 만들기</h3><p>Line 도구로 직선이나 연결선을 만들고 Shape 도구로 원, 타원, 사각형, 평행사변형, 마름모, 삼각형 등의 도형을 작성합니다. 도형별로 요구되는 기준점을 순서대로 지정합니다.</p>
@@ -96,6 +98,11 @@ npm start</pre>
 <h3>6. 확대 및 화면 이동</h3><p>Viewport 기능으로 캔버스의 특정 영역을 확대해 설명할 수 있습니다. 전체 캔버스의 내용과 현재 표시 영역은 구분해서 확인하세요.</p>
 <h3>7. Commit과 Flip</h3><ol><li>판서 내용을 검토합니다.</li><li><strong>Commit</strong>을 실행해 서버에 저장합니다.</li><li>출력 화면에 공개할 준비가 되었는지 확인합니다.</li><li>권한이 있다면 <strong>Flip</strong>을 실행합니다.</li><li>출력 화면이 의도한 내용으로 갱신되었는지 확인합니다.</li></ol>
 <h3>8. 색 테마와 라이트/다크 모드</h3><p>메뉴 패널 → <strong>⚙ settings</strong> → <strong>light / dark</strong>로 다크와 라이트를 바로 바꿉니다. <strong>theme ▸</strong>에서는 모드(다크, 라이트, 기기 설정 따르기)와 테마 8종(sboard, ocean, forest, ember, dusk, solarized, nord, mono)을 고릅니다. 메뉴와 버튼 색만 바뀌고 판서 내용은 그대로이므로, 다른 사람과 출력 화면에는 영향이 없습니다. 출력 화면도 오른쪽 아래 테마·모드 단추(키보드 <code>T</code>·<code>L</code>)로 따로 바꿉니다.</p>
+<div class="gallery small"><figure class="shot"><a href="img/theme-pad-sboard-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-sboard-light.webp" data-shot="theme-pad-sboard" alt="sboard 패드 sboard 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>sboard</strong><span class="swatches" aria-hidden="true"><i style="background:#16181d"></i><i style="background:#3d6df2"></i><i style="background:#eceef2"></i><i style="background:#1d2330"></i></span></figcaption></figure>
+<figure class="shot"><a href="img/theme-pad-ocean-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-ocean-light.webp" data-shot="theme-pad-ocean" alt="sboard 패드 ocean 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>ocean</strong><span class="swatches" aria-hidden="true"><i style="background:#0e1c28"></i><i style="background:#1f9fd6"></i><i style="background:#e6f0f6"></i><i style="background:#12304a"></i></span></figcaption></figure>
+<figure class="shot"><a href="img/theme-pad-solarized-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-solarized-light.webp" data-shot="theme-pad-solarized" alt="sboard 패드 solarized 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>solarized</strong><span class="swatches" aria-hidden="true"><i style="background:#002b36"></i><i style="background:#268bd2"></i><i style="background:#eee8d5"></i><i style="background:#073642"></i></span></figcaption></figure>
+<figure class="shot"><a href="img/theme-pad-nord-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-nord-light.webp" data-shot="theme-pad-nord" alt="sboard 패드 nord 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>nord</strong><span class="swatches" aria-hidden="true"><i style="background:#2e3440"></i><i style="background:#5e81ac"></i><i style="background:#e5e9f0"></i><i style="background:#2e3440"></i></span></figcaption></figure></div>
+<p class="small muted">테마 8종 전체는 <a href="index.html#themes">제품 소개의 색 테마</a>에서 볼 수 있습니다. 그림은 이 페이지의 색 모드를 따릅니다.</p>
 <div class="callout"><strong>발표 팁</strong><br>자동 Flip이 설정되어 있지 않다면 Commit만으로 청중 화면이 바뀌지 않습니다. 발표 전에 운영자와 공개 권한 및 자동 전환 설정을 확인하세요.</div></div></section>
 <section id="files"><div class="wrap"><h2>파일 가져오기와 내보내기</h2><p>Exchange 기능을 통해 프로젝트에서 지원하는 파일 형식으로 작업을 가져오거나 내보낼 수 있습니다.</p>
 <table><thead><tr><th>형식</th><th>안내</th></tr></thead><tbody>
@@ -117,13 +124,22 @@ npm start</pre>
 <div class="step"><span class="num">STEP 2</span><strong>데스크탑 열기</strong><span class="muted">루트는 <code>/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>. 처음 들어오면 워크스페이스가 하나 만들어집니다.</span></div>
 <div class="step"><span class="num">STEP 3</span><strong>엔트리 만들기</strong><span class="muted">탐색기의 📄+ entry 또는 ⤒ upload. 파일을 올리면 맞는 종류의 엔트리가 됩니다.</span></div>
 <div class="step"><span class="num">STEP 4</span><strong>편집하고 커밋</strong><span class="muted">열어서 고친 뒤 ⬆ Commit(Ctrl+S). 커밋해야 저장되고 다른 사람에게 보입니다.</span></div></div>
+<figure class="shot"><a href="img/feat-dashboard.webp" target="_blank" rel="noopener"><img src="img/feat-dashboard.webp" alt="wspc-web 대시보드 홈" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>플랫 대시보드 허브(<code>/wspc?hub=dashboard</code>)의 홈</figcaption></figure>
 <h3 style="margin-top:28px">허브와 테마</h3>
 <ul><li>허브는 웹 데스크탑 또는 <strong>플랫 대시보드</strong>입니다. 바탕 우클릭(또는 시작 메뉴)의 "대시보드 허브로 전환"과 대시보드의 "🖥 데스크톱"으로 오갑니다. 대시보드 홈에서 엔트리를 검색하고 최근 엔트리·도구·폴더를 바로 엽니다.</li>
 <li>데스크탑 테마는 KDE 3, Plasma 4, vtwm/ctwm, CDE/Motif, AfterStep, GNOME 2, GNOME 3 풍 일곱 가지입니다. KDE 3은 제어 센터에서 UI 크기와 패널 정보량을, Plasma 4는 ◨ 단추나 우클릭으로 간단히/자세히, 패널 위치·불투명도·강조 색을, GNOME 2는 배경과 JavaScript 패널 위젯을 꾸밉니다.</li></ul>
+<div class="gallery small"><figure class="shot"><a href="img/theme-desk-kde3.webp" target="_blank" rel="noopener"><img src="img/theme-desk-kde3.webp" alt="웹 데스크탑 KDE 3 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>KDE 3</strong> 풍</figcaption></figure>
+<figure class="shot"><a href="img/theme-desk-plasma4.webp" target="_blank" rel="noopener"><img src="img/theme-desk-plasma4.webp" alt="웹 데스크탑 Plasma 4 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>Plasma 4</strong> 풍</figcaption></figure>
+<figure class="shot"><a href="img/theme-desk-twm.webp" target="_blank" rel="noopener"><img src="img/theme-desk-twm.webp" alt="웹 데스크탑 vtwm / ctwm 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>vtwm / ctwm</strong> 풍</figcaption></figure>
+<figure class="shot"><a href="img/theme-desk-cde.webp" target="_blank" rel="noopener"><img src="img/theme-desk-cde.webp" alt="웹 데스크탑 CDE / Motif 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>CDE / Motif</strong> 풍</figcaption></figure>
+<figure class="shot"><a href="img/theme-desk-afterstep.webp" target="_blank" rel="noopener"><img src="img/theme-desk-afterstep.webp" alt="웹 데스크탑 AfterStep 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>AfterStep</strong> 풍</figcaption></figure>
+<figure class="shot"><a href="img/theme-desk-gnome2.webp" target="_blank" rel="noopener"><img src="img/theme-desk-gnome2.webp" alt="웹 데스크탑 GNOME 2 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>GNOME 2</strong> 풍</figcaption></figure>
+<figure class="shot"><a href="img/theme-desk-gnome3.webp" target="_blank" rel="noopener"><img src="img/theme-desk-gnome3.webp" alt="웹 데스크탑 GNOME 3 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>GNOME 3</strong> 풍</figcaption></figure></div>
 <h3 style="margin-top:28px">탐색기와 열기</h3>
 <ul><li>◫ split으로 창을 4개까지 나눠 여러 폴더를 함께 열고, 엔트리를 끌어 다른 폴더로 옮깁니다. ⚒ embed로 창 하나에 계산기·변환기·클립보드를 넣을 수 있습니다.</li>
 <li>엔트리는 <strong>더블 클릭</strong>, <strong>Enter</strong>, <strong>↗ 열기</strong>로 엽니다. 종류에 맞는 앱이 열립니다: 텍스트류는 편집기, 캔버스·PDF·이미지는 보기, 웹 링크는 새 탭, 참조는 그 대상.</li>
 <li>▾ 버튼이나 우클릭의 "열기 방식"으로 링크·참조를 편집하거나 히스토리·원본 파일을 볼 수 있습니다.</li></ul>
+<figure class="shot"><a href="img/feat-explorer.webp" target="_blank" rel="noopener"><img src="img/feat-explorer.webp" alt="워크스페이스 탐색기" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>탐색기: 폴더와 엔트리, 위쪽 툴바의 권한·표기·히스토리</figcaption></figure>
 <table class="stack"><thead><tr><th>엔트리 종류</th><th>파일</th><th>메타데이터</th></tr></thead><tbody>
 <tr><td data-label="엔트리 종류">평문 텍스트</td><td data-label="파일">.txt 또는 임의 확장자</td><td data-label="메타데이터">.skbd</td></tr>
 <tr><td data-label="엔트리 종류">마크다운</td><td data-label="파일">.md</td><td data-label="메타데이터">.skbd</td></tr>
@@ -139,6 +155,11 @@ npm start</pre>
 <li>⇩ diff로 변경 사항을 .sbml diff 파일로 받아 공유합니다.</li>
 <li>캔버스 엔트리는 <strong>✎ 패드에서 편집</strong>으로 패드에서 그리고 커밋한 뒤, <strong>⬆ 패드 상태를 커밋</strong>으로 새 버전을 만듭니다.</li></ul>
 <h3>편집기 색 테마</h3><p>툴바의 <strong>🎨 테마</strong>에서 기본 테마 5종(Paper, Ocean, Forest, Ember, Mono)과 코드 편집기·IDE 풍 컬러스킴 9종(Solarized, Monokai, Dracula, Nord, Gruvbox, One, GitHub, Tokyo Night, Catppuccin)을 고릅니다. 모든 테마에 다크·라이트가 있으며 ◐/☀ 단추나 메뉴 맨 아래 항목으로 바꿉니다.</p>
+<figure class="shot"><a href="img/feat-editor.webp" target="_blank" rel="noopener"><img src="img/feat-editor.webp" alt="텍스트 편집기" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>텍스트 편집기(One dark): 툴바의 🎨 테마와 ☀/◐ 단추</figcaption></figure>
+<div class="gallery small"><figure class="shot"><a href="img/theme-editor-solarized-light.webp" target="_blank" rel="noopener"><img src="img/theme-editor-solarized-light.webp" data-shot="theme-editor-solarized" alt="텍스트 편집기 Solarized 컬러스킴" width="570" height="323" loading="lazy" decoding="async"></a><figcaption><strong>Solarized</strong> · IDE<span class="swatches" aria-hidden="true"><i style="background:#002b36"></i><i style="background:#859900"></i><i style="background:#2aa198"></i><i style="background:#268bd2"></i><i style="background:#fdf6e3"></i></span></figcaption></figure>
+<figure class="shot"><a href="img/theme-editor-monokai-light.webp" target="_blank" rel="noopener"><img src="img/theme-editor-monokai-light.webp" data-shot="theme-editor-monokai" alt="텍스트 편집기 Monokai 컬러스킴" width="570" height="323" loading="lazy" decoding="async"></a><figcaption><strong>Monokai</strong> · IDE<span class="swatches" aria-hidden="true"><i style="background:#272822"></i><i style="background:#f92672"></i><i style="background:#e6db74"></i><i style="background:#a6e22e"></i><i style="background:#fafafa"></i></span></figcaption></figure>
+<figure class="shot"><a href="img/theme-editor-dracula-light.webp" target="_blank" rel="noopener"><img src="img/theme-editor-dracula-light.webp" data-shot="theme-editor-dracula" alt="텍스트 편집기 Dracula 컬러스킴" width="570" height="323" loading="lazy" decoding="async"></a><figcaption><strong>Dracula</strong> · IDE<span class="swatches" aria-hidden="true"><i style="background:#282a36"></i><i style="background:#ff79c6"></i><i style="background:#f1fa8c"></i><i style="background:#50fa7b"></i><i style="background:#fffbeb"></i></span></figcaption></figure>
+<figure class="shot"><a href="img/theme-editor-github-light.webp" target="_blank" rel="noopener"><img src="img/theme-editor-github-light.webp" data-shot="theme-editor-github" alt="텍스트 편집기 GitHub 컬러스킴" width="570" height="323" loading="lazy" decoding="async"></a><figcaption><strong>GitHub</strong> · IDE<span class="swatches" aria-hidden="true"><i style="background:#0d1117"></i><i style="background:#ff7b72"></i><i style="background:#a5d6ff"></i><i style="background:#d2a8ff"></i><i style="background:#ffffff"></i></span></figcaption></figure></div>
 <h3>편집기 단축키</h3>
 <table><thead><tr><th>키</th><th>하는 일</th></tr></thead><tbody>
 <tr><td>Alt+클릭, Ctrl+Alt+↑/↓, Ctrl+D</td><td>커서 추가 (다중 커서)</td></tr>
@@ -151,9 +172,9 @@ npm start</pre>
 <tr><td>Ctrl+S</td><td>커밋</td></tr></tbody></table>
 <h3>도구</h3>
 <div class="grid two">
-<div class="card"><h3>공학용 · 그래핑 계산기</h3><p>키패드로 식을 만들고, 레지스터 R0–R9에 <strong>STO</strong>/<strong>RCL</strong>/<strong>M+</strong>/<strong>M−</strong>로 값을 둡니다. 함수 그래프와 정적분, 레지스터·기록·그래프·스크립트를 <strong>엔트리로 내보내기</strong>. <strong>스크립트</strong>는 <code>input R1 "질문"</code>(팝업 입력 → 레지스터), <code>R2 = 식</code>, <code>print</code>(출력 팝업), <code>if … goto</code>로 짧은 계산 절차를 자동화합니다.</p></div>
-<div class="card"><h3>워드클라우드</h3><p>빈도에 따라 글자 크기를 정하고, 크기 지수로 빈도와 크기의 관계를 조절합니다.</p></div>
-<div class="card"><h3>다이어그램 · 지식 그래프</h3><p><code>A |-&gt;| B</code>처럼 관계를 적으면 그래프가 됩니다. <code>@2</code>(시간)와 <code>#plan-b</code>(시나리오)로 진행형 4차원 그래프를 만들고, 시간 슬라이더로 펼쳐 봅니다.</p></div>
+<div class="card"><h3>공학용 · 그래핑 계산기</h3><p>키패드로 식을 만들고, 레지스터 R0–R9에 <strong>STO</strong>/<strong>RCL</strong>/<strong>M+</strong>/<strong>M−</strong>로 값을 둡니다. 함수 그래프와 정적분, 레지스터·기록·그래프·스크립트를 <strong>엔트리로 내보내기</strong>. <strong>스크립트</strong>는 <code>input R1 "질문"</code>(팝업 입력 → 레지스터), <code>R2 = 식</code>, <code>print</code>(출력 팝업), <code>if … goto</code>로 짧은 계산 절차를 자동화합니다.</p><figure class="shot"><a href="img/feat-calc.webp" target="_blank" rel="noopener"><img src="img/feat-calc.webp" alt="계산기" width="1280" height="800" loading="lazy" decoding="async"></a></figure></div>
+<div class="card"><h3>워드클라우드</h3><p>빈도에 따라 글자 크기를 정하고, 크기 지수로 빈도와 크기의 관계를 조절합니다.</p><figure class="shot"><a href="img/feat-wordcloud.webp" target="_blank" rel="noopener"><img src="img/feat-wordcloud.webp" alt="워드클라우드" width="1280" height="800" loading="lazy" decoding="async"></a></figure></div>
+<div class="card"><h3>다이어그램 · 지식 그래프</h3><p><code>A |-&gt;| B</code>처럼 관계를 적으면 그래프가 됩니다. <code>@2</code>(시간)와 <code>#plan-b</code>(시나리오)로 진행형 4차원 그래프를 만들고, 시간 슬라이더로 펼쳐 봅니다.</p><figure class="shot"><a href="img/feat-diagram.webp" target="_blank" rel="noopener"><img src="img/feat-diagram.webp" alt="다이어그램" width="1280" height="800" loading="lazy" decoding="async"></a></figure></div>
 <div class="card"><h3>데이터 변환</h3><p>문자열 ↔ 바이트(utf-8, cp949 등), 2–36진법, MD5·SHA·CRC32 해시.</p></div>
 <div class="card"><h3>스니펫 · 템플릿</h3><p>공용·인스턴스 스니펫 저장소(.sbml), 공백으로 나눈 단어를 마크업으로 바꾸는 템플릿.</p></div></div>
 <h3 style="margin-top:28px">권한</h3>
@@ -162,6 +183,7 @@ npm start</pre>
 <p><strong>cloudObj</strong>: 최소 크기(기본 8 MiB) 이상인 파일은 올릴 때 내려받기 전용 엔트리 cloudObj가 됩니다. 워크스페이스 안에서 열 수 없고 내려받기만 됩니다. 최소·최대 크기는 루트 인스턴스만 정합니다.</p>
 <p><strong>관리 콘솔</strong>: 루트 인스턴스의 데스크탑에 있는 🛡 Instance &amp; permission console에서 인스턴스 만들기·종료, 역할 주기, 역할 빌드·삭제, session 모드 같은 설정을 합니다. 루트만 열 수 있습니다.</p>
 <p><strong>채팅</strong>: 💬 Workspace chat에서 채널을 고르거나 새로 엽니다. 연결하지 않은 채널은 공개 폴더 <code>chat/</code>에, 연결한 채널은 그 폴더에 <code>.sbml</code> 엔트리로 저장되고, 메시지를 보낼 때마다 커밋됩니다. 올린 파일은 채널 폴더의 엔트리가 되고, 넣은 엔트리는 읽을 권한이 있는 사람에게만 보입니다. 채널을 연 인스턴스가 ⚙에서 화이트리스트·블랙리스트·비밀번호를 정하고, "숨기기 투표"는 참가자 과반수가 누르면 채널을 숨깁니다. 완전히 지우는 것은 sys/destructive만 할 수 있습니다.</p>
+<div class="grid two"><figure class="shot"><a href="img/feat-console.webp" target="_blank" rel="noopener"><img src="img/feat-console.webp" alt="관리 콘솔" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>관리 콘솔(루트 전용)</figcaption></figure><figure class="shot"><a href="img/feat-chat.webp" target="_blank" rel="noopener"><img src="img/feat-chat.webp" alt="채널 채팅" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>채널 채팅</figcaption></figure></div>
 <table><thead><tr><th>범위 태그</th><th>범위</th></tr></thead><tbody>
 <tr><td><code>canvas:&lt;엔트리 id&gt;</code></td><td>엔트리 하나</td></tr>
 <tr><td><code>canvas:&lt;폴더 id&gt;</code></td><td>그 폴더 안의 모든 엔트리와 하위 폴더</td></tr>

@@ -1,0 +1,65 @@
+/* sboard colour scheme for the about pages: the pad's "sboard" theme (shared/ui.js THEMES.sboard) in its light and dark
+   variants. sboard-theme.js sets html[data-theme] (light | dark; "system" follows the OS) before the first paint.
+   Rules are prefixed with html[data-theme] so they win over each page's own stylesheet. */
+html[data-theme=light]{color-scheme:light;
+  --ink:#1d2330;--muted:#5d687b;--line:#dde1e8;--paper:#fbfbfd;--soft:#eceef2;--card:#ffffff;--blue:#2f55c9;--accent:#3d6df2;--accent-ink:#fff;
+  --tint:rgba(61,109,242,.10);--tint-ink:#2f55c9;--head:rgba(251,251,253,.92);--code:#eceef2;--pre:#16181d;--pre-ink:#e8ecf4;
+  --callout:rgba(61,109,242,.07);--notice:rgba(255,184,77,.16);--notice-line:rgba(184,106,0,.32);--notice-ink:#7a4a00;
+  --green-bg:rgba(43,138,62,.12);--green-ink:#22753a;--amber-bg:rgba(240,140,0,.14);--amber-ink:#8a5200;--lead:#3d4a60;
+  --glow:rgba(61,109,242,.14);--shadow:0 10px 30px rgba(30,40,60,.10);--slit:#3d6df2}
+html[data-theme=dark]{color-scheme:dark;
+  --ink:#e8ecf4;--muted:#8b95a8;--line:#2e333d;--paper:#16181d;--soft:#1b1e24;--card:#1e2128;--blue:#9db4ff;--accent:#3d6df2;--accent-ink:#fff;
+  --tint:rgba(61,109,242,.18);--tint-ink:#9db4ff;--head:rgba(22,24,29,.9);--code:#262a33;--pre:#0f1115;--pre-ink:#e8ecf4;
+  --callout:rgba(61,109,242,.12);--notice:rgba(255,184,77,.09);--notice-line:rgba(255,184,77,.28);--notice-ink:#ffcf85;
+  --green-bg:rgba(105,219,124,.12);--green-ink:#8ce99a;--amber-bg:rgba(255,184,77,.12);--amber-ink:#ffc46b;--lead:#b9c2d3;
+  --glow:rgba(61,109,242,.22);--shadow:0 10px 30px rgba(0,0,0,.45);--slit:#3d6df2}
+
+html[data-theme] body{background:var(--paper);color:var(--ink)}
+html[data-theme] a{color:var(--blue)}
+html[data-theme] header{background:var(--head);border-color:var(--line)}
+html[data-theme] .hero{background:radial-gradient(circle at 82% 8%,var(--glow) 0,transparent 36%),linear-gradient(135deg,var(--soft),var(--paper) 62%)}
+html[data-theme] .lead{color:var(--lead)}
+html[data-theme] .btn{background:var(--accent);color:var(--accent-ink)}
+html[data-theme] .btn.secondary{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+html[data-theme] .card,html[data-theme] .scenario,html[data-theme] table.stack tr{background:var(--card);border-color:var(--line)}
+html[data-theme] .icon{background:var(--tint);color:var(--tint-ink)}
+html[data-theme] .pill,html[data-theme] .tag{background:var(--tint);color:var(--tint-ink)}
+html[data-theme] .tag.green{background:var(--green-bg);color:var(--green-ink)}
+html[data-theme] .tag.amber{background:var(--amber-bg);color:var(--amber-ink)}
+html[data-theme] .step,html[data-theme] th{background:var(--soft);border-color:var(--line)}
+html[data-theme] .callout{background:var(--callout);border-left-color:var(--accent)}
+html[data-theme] .notice{background:var(--notice);border-color:var(--notice-line);color:var(--notice-ink)}
+html[data-theme] code{background:var(--code)}
+html[data-theme] pre{background:var(--pre);color:var(--pre-ink)}
+html[data-theme] pre code{background:none}
+html[data-theme] .eyebrow,html[data-theme] .num{color:var(--blue)}
+@media(max-width:800px){html[data-theme] .navlinks a{background:var(--soft);border-color:var(--line);color:var(--ink)}}
+
+/* brand mark: one slanted menu tile, like the pad's slit menu */
+.brand::before{content:"";display:inline-block;width:.62em;height:.9em;margin-right:.42em;vertical-align:-.1em;background:var(--slit,#3d6df2);
+  border-radius:2px;transform:skewX(-14deg)}
+
+/* light / dark / system switch (added to the header by sboard-theme.js) */
+.theme-toggle{flex:none;font:600 .82rem/1 system-ui,sans-serif;padding:7px 11px;border-radius:99px;border:1px solid var(--line);background:var(--card,#fff);
+  color:var(--ink);cursor:pointer;white-space:nowrap}
+.theme-toggle:hover{border-color:var(--accent,#3d6df2)}
+header{position:sticky}
+@media(max-width:800px){.theme-toggle{position:absolute;right:24px;top:9px;padding:5px 10px}}
+@media(max-width:540px){.theme-toggle{right:18px}}
+
+/* screenshots */
+.shot{margin:18px 0 0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--soft);box-shadow:var(--shadow)}
+.shot a{display:block}
+.shot img{display:block;width:100%;height:auto}
+.shot figcaption{padding:9px 13px;font-size:.86rem;color:var(--muted);border-top:1px solid var(--line);background:var(--card)}
+.shot figcaption strong{color:var(--ink)}
+.hero-shot{margin-top:40px;border-radius:18px}
+.card .shot{margin:14px -6px 4px;box-shadow:none}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:22px}
+.gallery.small{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.gallery .shot{margin:0}
+.gallery.small figcaption{padding:7px 11px;font-size:.82rem}
+.swatches{display:inline-flex;gap:3px;vertical-align:-2px;margin-left:6px}
+.swatches i{width:11px;height:11px;border-radius:3px;border:1px solid rgba(127,127,127,.35)}
+.mode-note{font-size:.88rem;color:var(--muted)}
+@media(max-width:540px){.gallery,.gallery.small{grid-template-columns:1fr 1fr;gap:10px}.gallery{grid-template-columns:1fr}.hero-shot{margin-top:28px}}

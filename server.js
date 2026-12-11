@@ -925,11 +925,21 @@ const ABOUT_PATH = Object.fromEntries(Object.entries(ABOUT).map(([k, f]) => [f, 
 route('GET', /^\/about(?:\/(manual|recommend))?\/?$/, (req, res, m) => {
   fs.readFile(path.join(ROOT, 'about', ABOUT[m[1] || '']), 'utf8', (err, page) => {
     if (err) return send(res, 404, 'not found');
-    html(res, 200, page.replace(/(href=")(index\.html|user-manual\.html|use-cases\.html)(#[^"]*)?"/g, (x, h, f, hash) => `${h}${ABOUT_PATH[f]}${hash || ''}"`));
+    html(res, 200, page.replace(/(href=")(index\.html|user-manual\.html|use-cases\.html)(#[^"]*)?"/g, (x, h, f, hash) => `${h}${ABOUT_PATH[f]}${hash || ''}"`)
+      .replace(/((?:href|src)=")((?:img\/[a-z0-9-]+\.webp)|sboard-theme\.(?:css|js))"/g, (x, h, f) => `${h}/about/${f}"`)); // shared assets: absolute at the clean paths
   });
 });
 route('GET', /^\/about\/(index\.html|user-manual\.html|use-cases\.html)$/, (req, res, m) => {
   res.writeHead(301, { Location: ABOUT_PATH[m[1]] }); res.end();
+});
+/** the about pages' colour scheme (sboard-theme.css / .js) and screenshots (img/*.webp; regenerate with about/make-shots.js) */
+const ABOUT_TYPES = { css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp' };
+route('GET', /^\/about\/(sboard-theme\.(css|js)|img\/[a-z0-9-]+\.(webp))$/, (req, res, m) => {
+  fs.readFile(path.join(ROOT, 'about', m[1]), (err, data) => {
+    if (err) return send(res, 404, 'not found');
+    res.writeHead(200, { 'Content-Type': ABOUT_TYPES[m[2] || m[3]], 'Content-Length': data.length, 'Cache-Control': 'public, max-age=3600' });
+    res.end(data);
+  });
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));

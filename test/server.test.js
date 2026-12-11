@@ -299,6 +299,16 @@ async function main() {
     }
     assert.ok((await call('GET', '/about/recommend')).data.includes('href="/about/manual"'));
     assert.strictEqual((await call('GET', '/about/other')).status, 404);
+    // their colour scheme and screenshots: public, and the clean paths point at them absolutely
+    const idx = (await call('GET', '/about')).data;
+    assert.ok(idx.includes('href="/about/sboard-theme.css"') && idx.includes('src="/about/sboard-theme.js"') && idx.includes('src="/about/img/feat-pad.webp"'));
+    for (const [p, type] of [['/about/sboard-theme.css', 'text/css'], ['/about/sboard-theme.js', 'text/javascript'], ['/about/img/feat-pad.webp', 'image/webp']]) {
+      const r2 = await fetch(BASE + p);
+      assert.strictEqual(r2.status, 200, p); assert.ok(r2.headers.get('content-type').startsWith(type), p);
+      if (type === 'image/webp') assert.strictEqual(Buffer.from(await r2.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
+    }
+    assert.strictEqual((await call('GET', '/about/img/nope.webp')).status, 404);
+    assert.strictEqual((await call('GET', '/about/make-shots.js')).status, 404, 'only the assets are served');
     assert.strictEqual((await call('GET', '/api/display', { cookie: cookR })).status, 200);
     assert.strictEqual((await call('GET', '/api/canvases', { cookie: cookR })).status, 200);
     assert.strictEqual((await call('POST', '/api/instances/root/password', { inst: C, body: { password: null } })).status, 403);

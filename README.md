@@ -51,7 +51,7 @@ npm start
 |---|---|
 | `http://localhost:8080/` | 입력 패드 (루트 인스턴스) |
 | `http://localhost:8080/display` | 출력 화면 |
-| `http://localhost:8080/about` | 프로젝트 소개 (`/about/manual` 사용자 매뉴얼, `/about/recommend` 활용 사례). 로그인 없이 열림 |
+| `http://localhost:8080/about` | 프로젝트 소개 (`/about/manual` 사용자 매뉴얼, `/about/recommend` 활용 사례). 로그인 없이 열림. 기능별·테마 스크린샷이 있고, 오른쪽 위 단추로 라이트/다크(또는 시스템)를 바꿈 |
 
 포트를 바꾸려면 `PORT`를, 데이터 폴더를 바꾸려면 `SB_DATA`를 지정합니다.
 
