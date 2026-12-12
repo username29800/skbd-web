@@ -61,7 +61,7 @@ async function main() {
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     const names = list.result.tools.map(t => t.name);
-    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_wspc_chat', 'sboard_canvas', 'sboard_snippet', 'sboard_settings']) assert.ok(names.includes(n), n);
+    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_wspc_chat', 'sboard_canvas', 'sboard_snippet', 'sboard_settings', 'sboard_ccws_floor', 'sboard_ccws_object', 'sboard_ccws_board', 'sboard_ccws_shop']) assert.ok(names.includes(n), n);
     for (const t of list.result.tools) assert.strictEqual(t.inputSchema.type, 'object');
     assert.strictEqual((await rpc('nope', {})).error.code, -32601);
 
@@ -456,6 +456,72 @@ async function main() {
       assert.match(await ok('sboard_wspc_workspace', { action: 'delete', workspace: 'Second' }), /deleted workspace w[0-9a-f]+ "Second"/, 'the root (MCP) deletes a workspace');
       assert.doesNotMatch(await ok('sboard_wspc_workspace', { action: 'list' }), /Second/);
     } finally { fs.rmSync(wtmp, { recursive: true, force: true }); }
+
+    // ccws-web without an avatar: floors, objects and their content, boards, the vault and the shop (as the root)
+    {
+      assert.match(await ok('sboard_ccws_floor', { action: 'list' }), /^1층 · 로비 — lobby/);
+      const made = await ok('sboard_ccws_floor', { action: 'create', name: '공방' });
+      const FN = /created floor (\d+) "공방"/.exec(made)[1];
+      let s = await ok('sboard_ccws_floor', { action: 'show', floor: '공방' });
+      assert.match(s, /quest \(퀘스트 게시판\)[\s\S]*shop \(상점\)/);
+      assert.match(s, /vault: 0 gold/);
+      r = await call('sboard_ccws_floor', { action: 'show', floor: '없는 층' });
+      assert.ok(r.isError && /no such floor/.test(txt(r)));
+      // boards
+      let q = await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'add', name: '지도 그리기', phases: 2, priority: 4 });
+      const qid = /quest (q[0-9a-f]+)/.exec(q)[1];
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'progress', id: qid, done: 2 }), /2\/2 · active/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'complete', id: qid }), /completed/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'list' }), /★★★★ 지도 그리기 — 2\/2 · completed/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'delete', id: qid }), /deleted quest item/);
+      const b = await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'add', type: 'milestone', title: '공방 열기', body: '**첫** 목표', reward: 600 });
+      const bid = /issue (b[0-9a-f]+)/.exec(b)[1];
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'edit', id: bid, title: '공방 열기 (1단계)' }), /"공방 열기 \(1단계\)"/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'complete', id: bid }), /done · reward 600 \(paid into the floor \d+ vault\)/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'list' }), /\[마일스톤\] 공방 열기 \(1단계\) — by root · done · reward 600 · edited by root\n    \*\*첫\*\* 목표/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'memo', action: 'add', text: '익명 메모', color: 'pink' }), /add: memo item m/);
+      const R = require('../shared/raster.js'), png = Buffer.from(R.encodePNG(R.blank(2, 2), zlib.deflateSync)).toString('base64');
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'image', action: 'add', title: '점', data: png, mime: 'image/png' }), /add: image item i/);
+      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'image', action: 'list' }), /"점" image\/png/);
+      r = await call('sboard_ccws_board', { floor: 1, board: 'memo', action: 'list' });
+      assert.ok(r.isError && /lobby is not a workspace/.test(txt(r)));
+      // the shop and the vault
+      assert.match(await ok('sboard_ccws_shop', { action: 'catalog' }), /expand  층 확장 — 300 gold/);
+      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'buy', item: 'expand' }), /extended: an upper deck and a ladder · vault 300 gold/);
+      const deco = await ok('sboard_ccws_shop', { floor: FN, action: 'buy', item: 'plant', x: 600, level: 1 });
+      const did = /decoration (d[0-9a-f]+) at x=600 \(upper deck\)/.exec(deco)[1];
+      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'move', id: did, x: 720 }), /moved plant d[0-9a-f]+ to x=720 \(upper deck\)$/);
+      r = await call('sboard_ccws_shop', { floor: FN, action: 'move', id: `m${FN}-1`, x: 700 });
+      assert.ok(r.isError && /fixed part/.test(txt(r)), 'the elevator does not move');
+      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'buy', item: 'lantern', x: 900, color: 'blue', shape: 'star' }), /bought 푸른 별 장식 랜턴: object o[0-9a-f]+ placed at x=900/);
+      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'vault' }), /vault of floor \d+: 265 gold\n  -15  구입: 장식 랜턴/);
+      // objects and their content
+      const tp = /(o[0-9a-f]{10})/.exec(await ok('sboard_ccws_object', { action: 'create', floor: FN, x: 500, kind: 'textpad', name: '노트', text: '# 노트\n' }))[1];
+      await ok('sboard_ccws_object', { action: 'write', id: tp, text: '- 둘째 줄\n', append: true });
+      assert.strictEqual(await ok('sboard_ccws_object', { action: 'read', id: tp }), '# 노트\n- 둘째 줄\n');
+      assert.match(await ok('sboard_ccws_object', { action: 'get', id: tp }), /textpad "노트"[\s\S]*text: 12 characters \(\.md\)/);
+      const mi = /(o[0-9a-f]{10})/.exec(await ok('sboard_ccws_object', { action: 'create', floor: FN, x: 560, kind: 'mirror', name: '공방 거울' }))[1];
+      assert.match(await ok('sboard_ccws_object', { action: 'write', id: mi, text: '안녕하세요', nick: '도우미' }), /posted message \d+ to #공방 거울 as 도우미/);
+      assert.match(await ok('sboard_ccws_object', { action: 'read', id: mi, nick: '도우미' }), /1 messages[\s\S]*\[도우미-root\] 안녕하세요/);
+      const sk = /(o[0-9a-f]{10})/.exec(await ok('sboard_ccws_object', { action: 'create', floor: FN, x: 620, level: 1, kind: 'sketch', name: '스케치' }))[1];
+      assert.match(await ok('sboard_ccws_object', { action: 'read', id: sk }), /no canvases yet/);
+      const saved = await ok('sboard_ccws_object', { action: 'write', id: sk, new_canvas: '첫 장' });
+      const pad = /-> pad canvas (ob_o[0-9a-f]{10}_1)/.exec(saved)[1];
+      await ok('sboard_draw', { canvas: pad, strokes: [[[10, 10], [200, 120]]], radius: 4 });
+      assert.match(await ok('sboard_ccws_object', { action: 'write', id: sk }), /saved 1 canvas\(es\)/);
+      assert.match(await ok('sboard_ccws_object', { action: 'get', id: sk }), /canvases: 1 "첫 장"/);
+      assert.match(await ok('sboard_ccws_object', { action: 'read', id: sk }), new RegExp(`canvas 1 "첫 장" -> ${pad}`));
+      assert.match(await ok('sboard_ccws_object', { action: 'discard', id: tp }), /discarded textpad "노트"/);
+      r = await call('sboard_ccws_object', { action: 'get', id: tp });
+      assert.ok(r.isError && /no such object/.test(txt(r)), 'gone from the map');
+      r = await call('sboard_ccws_object', { action: 'create', floor: FN, x: 500, kind: 'note', name: '<bad>' });
+      assert.ok(r.isError && /object name/.test(txt(r)));
+      assert.match(await ok('sboard_ccws_floor', { action: 'show', floor: FN }), /upper deck[\s\S]*plant \(화분\) x=720 upper deck \[decoration: movable\][\s\S]*placed objects \(3\)/);
+      assert.match(await ok('sboard_ccws_floor', { action: 'delete', floor: '공방' }), /deleted floor \d+ "공방" and its workspace/);
+      assert.doesNotMatch(await ok('sboard_ccws_floor', { action: 'list' }), /공방/);
+      r = await call('sboard_ccws_floor', { action: 'delete', floor: 1 });
+      assert.ok(r.isError && /lobby/.test(txt(r)));
+    }
 
     console.log('all mcp tests passed');
   } finally {

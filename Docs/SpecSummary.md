@@ -689,6 +689,10 @@ MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩
 | `sboard_draw` | 폴리라인 획 → 서버 없이 래스터화해서 `NEW` (+ `merge_into` 시 `MRG`). `inner_radius`로 di-radial. `merge_into: "default"`는 default segment에 넣고, 없으면 같은 커밋에서 만듦(`sboard_draw_lines`·`sboard_text`·`sboard_calc`·`sboard_shape`도 같음) |
 | `sboard_draw_lines` | 라인 도구: `src` × `dst` 직선, `cont` 연속선(`closed`로 다각형) |
 | `sboard_text` | 텍스트 도구: (x, y)=텍스트 상자 좌상단, `size`(기본 36), 단선 벡터 폰트로 래스터화 |
+| `sboard_ccws_floor` | ccws-web 층(아바타 없이, 루트): `list`, `show {floor}`(고정 MapObj·장식 id, 놓인 오브젝트, 금고), `create {name}`(새 워크스페이스 = 새 층), `delete {floor}`(그 워크스페이스째 삭제, 로비는 거부). `floor`는 번호 또는 이름, 기본 로비 |
+| `sboard_ccws_object` | 맵 위 오브젝트(가방 없음): `create {floor, x, level?, kind, name?, text?, ext?}`(놓기 절차로 바로 맵에; 거울은 채널을 함께 엶), `get`, `discard`(줍기 절차로 맵에서 빼고 버림; 깨진 거울은 파괴), `read` / `write` — 텍스트패드 글(`append`), 쪽지·상자 글, 거울 채팅(이 MCP 클라이언트의 컨텍스트를 채널마다 한 번 만들고 다시 씀; 채널이 없으면 `write`가 열고 참조를 저장), 스케치보드(`read`: `/sketch/open`으로 패드 캔버스 `ob_<id>_<n>`을 열어 알려 줌 → `sboard_draw`·`sboard_render`로 작업 → `write`: `/sketch/pull`로 오브젝트에 저장, `new_canvas`로 빈 캔버스 추가). 저장은 상태 코드로 원자적, 409면 최신 상태에 다시 적용(3번) |
+| `sboard_ccws_board` | 워크스페이스 층 게시판: `board`(quest / bounty / memo / image) × `list`, `add`, `edit`(현상금), `progress`, `complete`(퀘스트 완료, 현상금은 완료 = 보상 지급), `pause`, `stop`, `resume`, `delete`. 현상금 첨부는 `attach_entries`(id 또는 `en:` 표기) 또는 `attach_objects`(맵 위 오브젝트의 복사본), 이미지는 `file`(MCP 컴퓨터의 파일) 또는 `data` + `mime` |
+| `sboard_ccws_shop` | `catalog`, `vault`(골드와 기록), `buy {item, x, level, color, shape}`(금고에서 지불; 확장, 장식은 맵에, 랜턴·공은 그 자리에 오브젝트로 놓음), `move {id, x, level?}`(장식 옮기기, `level`을 빼면 그 높이 그대로) |
 | `sboard_hangul_segment` / `sboard_hangul_compose` | 한글 IME([아래](#한글-ime-mcp)): 분절(글자 → 자모 구조 데이터 JSON) / 조합(구조 데이터 또는 `text` → 자모 벡터 폰트로 그림, 새 세그먼트) |
 | `sboard_calc` | 계산기(`client/calc.js` 공용): 수식 평가, `place`를 주면 `수식 = 결과`(또는 결과만)를 캔버스에 씀 |
 | `sboard_graph` | 그래프 도구: f(x)를 (x, y, w, h) 상자에 그림, `x_range`/`y_range`, `integrate:[a,b]`로 면적 음영 + 적분값 |

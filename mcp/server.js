@@ -23,6 +23,7 @@ const X = require('../shared/exchange.js');
 const D = require('../shared/diff.js');
 const Ttf = require('../shared/ttf.js');
 const Hangul = require('../shared/hangul.js');
+const CC = require('../shared/ccws.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
@@ -210,6 +211,7 @@ const canvasProp = { type: 'string', description: 'Canvas id. Optional: defaults
 const pointSchema = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
 const polylineSchema = { type: 'array', items: pointSchema, minItems: 1 };
 const colorProp = { type: 'string', description: `Ink color: #rrggbb or one of ${Object.keys(raster.NAMED_COLORS).join(', ')}. Default #111111.` };
+const floorProp = { type: 'string', description: 'ccws floor: its number (1 = lobby) or its name (= the workspace name). Default: the lobby.' };
 const obj = (properties, required) => ({ type: 'object', properties, required: required || [], additionalProperties: false });
 
 const scopeText = s => !s || !s.length ? 'no canvases' : s.indexOf('*') >= 0 ? 'all canvases' : s.join(', ');
@@ -1320,6 +1322,261 @@ const TOOLS = [
       }
     },
   },
+  /* ---------------- ccws-web: the castle, without an avatar (sboard_ccws_*) ---------------- */
+  {
+    name: 'sboard_ccws_floor',
+    description: 'ccws-web (the 2-D castle on top of wspc-web; needs the server started with wspc). Acts as the root instance, without ' +
+      'an avatar. Floor 1 is the lobby; every wspc workspace is one floor above it. list: the floors. show: a floor\'s fixed MapObjs ' +
+      '(boards, vault, shop, decorations…), the objects placed on it and its vault. create: a new floor (= a new workspace, name). ' +
+      'delete: a workspace floor and its workspace with everything in it (cannot be undone; the lobby cannot be deleted).',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['list', 'show', 'create', 'delete'] },
+      floor: floorProp,
+      name: { type: 'string', description: 'create: the new floor\'s (workspace\'s) name.' },
+    }, ['action']),
+    async run(a) {
+      if (a.action === 'list') {
+        const sp = await wsHttp('GET', '/ccws/api/space');
+        return text(sp.floors.map(f => `${f.n}층 · ${f.name} — ${f.kind === 'lobby' ? 'lobby' : `workspace ${f.ws}`}${f.deck ? ' · extended (upper deck)' : ''} · ${f.mapobjs.length} MapObjs`).join('\n'));
+      }
+      if (a.action === 'create') {
+        const w = await wsHttp('POST', '/wspc/api/ws', { name: a.name });
+        const f = (await wsHttp('GET', '/ccws/api/space')).floors.find(x => x.ws === w.id);
+        return text(`created floor ${f.n} "${f.name}" (workspace ${w.id}) with its boards, vault and shop`);
+      }
+      const f = await ccwsFloor(a.floor);
+      if (a.action === 'delete') {
+        if (f.kind === 'lobby') throw new ToolError('the lobby is not a workspace and cannot be deleted');
+        const r = await wsHttp('DELETE', `/wspc/api/ws/${f.ws}`);
+        return text(`deleted floor ${f.n} "${f.name}" and its workspace (${r.entries} entries)`);
+      }
+      if (a.action === 'show') {
+        const d = await wsHttp('GET', `/ccws/api/floors/${f.n}`);
+        const mo = f.mapobjs.map(o => `  ${o.id}  ${o.kind} (${(CC.MAPOBJS[o.kind] || {}).label || ''}) x=${o.x}${o.level ? ' upper deck' : ''}${o.color ? ' ' + o.color : ''}${CC.MAPOBJS[o.kind] && CC.MAPOBJS[o.kind].deco ? ' [decoration: movable]' : ''}`);
+        const ob = d.objects.map(o => `  ${o.id}  ${o.kind} "${o.name}" x=${o.x}${o.level ? ' upper deck' : ''} · state ${o.code}${o.broken ? ' · broken mirror' : ''}`);
+        let vault = '';
+        if (f.kind !== 'lobby') { const v = await wsHttp('GET', `/ccws/api/floors/${f.n}/vault`); vault = `\nvault: ${v.gold} gold`; }
+        return text(`${f.n}층 · ${f.name} (${f.kind === 'lobby' ? 'lobby' : 'workspace ' + f.ws}, width ${f.width}${f.deck ? ', upper deck' : ''})${vault}\nMapObjs:\n${mo.join('\n')}\nplaced objects (${ob.length}):\n${ob.join('\n') || '  (none)'}`);
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_ccws_object',
+    description: 'ccws-web objects, without an avatar or a bag: they live on the map. create: a new object placed at (floor, x[, level 1 = ' +
+      'upper deck]) — kinds: ' + Object.keys(CC.KINDS).join(', ') + '. get: its summary and state. discard: take it off the map and throw it away. ' +
+      'read / write the content: textpad (text; write replaces it, or append: true adds to it), note and crate (their text), mirror (read: ' +
+      'recent chat messages; write: posts a message — the channel opens on first use), sketch (read: opens its canvases as pad canvases ' +
+      'ob_<id>_<n> to draw on with sboard_draw / sboard_text and look at with sboard_render; write: saves those pad canvases back into the ' +
+      'object, new_canvas adds a blank canvas first). Saves are atomic; a save that meets a newer state is retried on it.',
+    inputSchema: obj({
+      action: { type: 'string', enum: ['create', 'get', 'read', 'write', 'discard'] },
+      id: { type: 'string', description: 'The object id (o + 10 hex digits), except for create.' },
+      floor: floorProp,
+      x: { type: 'number', description: 'create: where on the floor (0 .. width).' },
+      level: { type: 'integer', description: 'create: 1 = on the upper deck of an extended floor. Default 0.' },
+      kind: { type: 'string', enum: Object.keys(CC.KINDS) },
+      name: { type: 'string', description: 'create: the object name (1-40). Default: the kind\'s label.' },
+      text: { type: 'string', description: 'create / write: the text of a textpad, note or crate; write on a mirror: the message.' },
+      ext: { type: 'string', description: 'textpad: the text\'s extension (md, txt, js, …). Default md.' },
+      append: { type: 'boolean', description: 'write on a textpad, note or crate: add text at the end instead of replacing.' },
+      format: { type: 'string', enum: ['text', 'markdown'], description: 'write on a mirror: the message format.' },
+      nick: { type: 'string', description: 'mirror: the nickname in the chat (1-24). Default "root".' },
+      new_canvas: { type: 'string', description: 'write on a sketch: add a blank canvas with this name first.' },
+    }, ['action']),
+    async run(a) {
+      if (a.action === 'create') {
+        const f = await ccwsFloor(a.floor), kind = a.kind;
+        if (!CC.KINDS[kind]) throw new ToolError('kind: ' + Object.keys(CC.KINDS).join(', '));
+        const o = { id: CC.newId(), kind, name: a.name || CC.KINDS[kind].label, by: 'root', created: Date.now(), code: '0', data: {} };
+        if (kind === 'textpad') o.text = { ext: a.ext || 'md', body: a.text || '' };
+        if ((kind === 'note' || kind === 'crate') && a.text) o.data.text = a.text;
+        try { CC.encode(o); } catch (e) { throw new ToolError(e.message); } // validates before anything is opened
+        if (kind === 'mirror') { const ch = await wsHttp('POST', '/ccws/api/mirrors', { name: o.name.slice(0, 24) }); o.channel = { id: ch.id, key: ch.key, name: ch.name }; }
+        const sbml = CC.encode(o), x = num(a.x, 'x');
+        const t = await wsHttp('POST', '/ccws/api/place', { floor: f.n, x, level: a.level ? 1 : 0, id: o.id, kind, size: sbml.length });
+        await wsHttp('POST', `/ccws/api/place/${t.ticket}/data`, { sbml });
+        await wsHttp('POST', `/ccws/api/place/${t.ticket}/ack`, {});
+        return text(`created ${kind} "${o.name}" ${o.id} on floor ${f.n} at x=${t.x}${t.level ? ' (upper deck)' : ''}`);
+      }
+      const id = String(a.id || '');
+      if (!CC.OID.test(id)) throw new ToolError('id: the object id (o + 10 hex digits) — see sboard_ccws_floor show');
+      const cur = await wsHttp('GET', `/ccws/api/objects/${id}`), o = CC.decode(cur.sbml);
+      if (a.action === 'get') {
+        const facts = [`${o.kind} "${o.name}" ${o.id}`, `floor ${cur.object.floor} x=${cur.object.x}${o.level ? ' upper deck' : ''}`, `by ${o.by || '?'}`, `state ${o.code}`];
+        if (o.text) facts.push(`text: ${o.text.body.length} characters (.${o.text.ext})`);
+        if (o.canvases) facts.push(`canvases: ${o.canvases.map(c => `${c.n} "${c.name}"`).join(', ')}`);
+        if (o.channel) facts.push(`mirror channel ${o.channel.id}`);
+        if (o.data && o.data.text) facts.push(`text: ${o.data.text}`);
+        if (cur.locked) facts.push('being picked up');
+        return text(facts.join('\n'));
+      }
+      if (a.action === 'discard') {
+        if (cur.object.broken || (o.kind === 'mirror' && o.data && o.data.broken)) { await wsHttp('POST', `/ccws/api/objects/${id}/destroy`, {}); return text(`destroyed the broken mirror ${id}`); }
+        const t = await wsHttp('POST', '/ccws/api/pick', { id }); // picked up (no bag here) and dropped
+        await wsHttp('GET', `/ccws/api/pick/${t.ticket}`);
+        await wsHttp('POST', `/ccws/api/pick/${t.ticket}/ready`, {});
+        return text(`discarded ${o.kind} "${o.name}" ${id} (taken off the map and thrown away)`);
+      }
+      if (a.action === 'read') {
+        if (o.kind === 'textpad') return text(o.text ? o.text.body : '');
+        if (o.kind === 'note' || o.kind === 'crate') return text(String((o.data && o.data.text) || ''));
+        if (o.kind === 'mirror') {
+          if (!o.channel) return text('(the mirror has no channel yet: write opens it)');
+          const ctx = await mirrorCtx(o, a.nick);
+          const r = await wsHttp('GET', `/ccws/api/mirrors/${o.channel.id}?after=0&ctx=${ctx}`);
+          if (r.gone) throw new ToolError('the mirror\'s channel is gone (a broken mirror): discard destroys it');
+          const msgs = r.messages.filter(m => !m.sys);
+          return text(`#${o.channel.name || o.channel.id} — ${msgs.length} messages${r.online.length ? ` · online: ${r.online.map(x => x.nick).join(', ')}` : ''}\n` + msgs.slice(-60).map(m => `[${m.nick}-${m.inst}] ${m.text}`).join('\n'));
+        }
+        if (o.kind === 'sketch') {
+          const r = await wsHttp('POST', '/ccws/api/sketch/open', { id });
+          if (!r.canvases.length) return text('the sketchboard has no canvases yet: write with new_canvas adds one');
+          return text('opened as pad canvases (draw with sboard_draw / sboard_text, look with sboard_render, then write to save into the object):\n' + r.canvases.map(c => `  canvas ${c.n} "${c.name}" -> ${c.pad}`).join('\n'));
+        }
+        throw new ToolError(`a ${o.kind} has no content to read (get shows its state)`);
+      }
+      if (a.action === 'write') {
+        if (o.kind === 'textpad' || o.kind === 'note' || o.kind === 'crate') {
+          if (typeof a.text !== 'string') throw new ToolError('write: give text');
+          const code = await saveObject(id, x => {
+            if (x.kind === 'textpad') x.text = { ext: a.ext || (x.text && x.text.ext) || 'md', body: a.append ? (x.text ? x.text.body : '') + a.text : a.text };
+            else x.data = Object.assign({}, x.data, { text: a.append ? String((x.data && x.data.text) || '') + a.text : a.text });
+          });
+          return text(`saved ${o.kind} "${o.name}" (state ${code})`);
+        }
+        if (o.kind === 'mirror') {
+          if (!a.text || !a.text.trim()) throw new ToolError('write on a mirror: give text (the message)');
+          let ob = o;
+          if (!ob.channel) { // the channel opens on first use, and the mirror keeps the reference
+            const ch = await wsHttp('POST', '/ccws/api/mirrors', { name: o.name.slice(0, 24) }), ref = { id: ch.id, key: ch.key, name: ch.name };
+            await saveObject(id, x => { x.channel = ref; });
+            ob = Object.assign({}, o, { channel: ref });
+          }
+          const ctx = await mirrorCtx(ob, a.nick);
+          const m = await wsHttp('POST', `/ccws/api/mirrors/${ob.channel.id}/messages`, { ctx, text: a.text, format: a.format || 'text' });
+          return text(`posted message ${m.seq} to #${ob.channel.name || ob.channel.id} as ${m.nick}`);
+        }
+        if (o.kind === 'sketch') {
+          const ns = (o.canvases || []).map(c => c.n);
+          let added = null;
+          if (ns.length) await wsHttp('POST', '/ccws/api/sketch/open', { id }); // the pad canvases exist (work in progress stays)
+          if (a.new_canvas) { added = await wsHttp('POST', '/ccws/api/sketch/new', { id, n: Math.max(0, ...ns) + 1, name: a.new_canvas }); ns.push(added.n); }
+          const r = await wsHttp('POST', '/ccws/api/sketch/pull', { id, ns });
+          const code = await saveObject(id, x => {
+            const list = (x.canvases || []).slice();
+            if (added && !list.some(c => c.n === added.n)) list.push({ n: added.n, name: added.name, doc: '' });
+            for (const c of r.canvases) { const k = list.findIndex(y => y.n === c.n); if (k >= 0) list[k] = Object.assign({}, list[k], { doc: c.doc }); }
+            x.canvases = list;
+          });
+          return text(`saved ${r.canvases.length} canvas(es) into the sketchboard "${o.name}" (state ${code})${added ? `\nnew canvas ${added.n} "${added.name}" -> pad canvas ${added.pad}` : ''}`);
+        }
+        throw new ToolError(`a ${o.kind} has no content to write`);
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
+  {
+    name: 'sboard_ccws_board',
+    description: 'The boards of a ccws workspace floor (data kept in its workspace). quest: todo list (add {name, phases, priority 1-5}, ' +
+      'progress {id, done, phases?, name?, priority?}, complete (at full progress), pause, stop, resume, delete (completed / paused / ' +
+      'stopped)). bounty: issue tracker (add {type, title, body (markdown), reward 0-1000, attach_entries or attach_objects}, edit {id, …}, ' +
+      'complete (pays the reward into the floor vault), pause, stop, resume, delete). memo: anonymous memos (add {text, color}, delete). ' +
+      'image: anonymous images (add {title, file (png / jpg / webp path) or data + mime}, delete). list shows the items.',
+    inputSchema: obj({
+      floor: floorProp,
+      board: { type: 'string', enum: CC.BOARDS },
+      action: { type: 'string', enum: ['list', 'add', 'edit', 'progress', 'complete', 'pause', 'stop', 'resume', 'delete'] },
+      id: { type: 'string', description: 'The item id (from list).' },
+      name: { type: 'string' }, phases: { type: 'integer' }, done: { type: 'integer' }, priority: { type: 'integer' },
+      type: { type: 'string', enum: Object.keys(CC.BOUNTY_TYPES), description: 'bounty: ' + Object.entries(CC.BOUNTY_TYPES).map(([k, v]) => `${k} (${v})`).join(', ') },
+      title: { type: 'string' }, body: { type: 'string', description: 'bounty: the content (markdown).' }, reward: { type: 'integer' },
+      attach_entries: { type: 'array', items: { type: 'string' }, description: 'bounty: wspc entry ids (or en: notations) of this floor\'s workspace.' },
+      attach_objects: { type: 'array', items: { type: 'string' }, description: 'bounty: ids of ccws objects on the map, attached as copies.' },
+      text: { type: 'string', description: 'memo: the text (≤ 500).' }, color: { type: 'string', enum: ['yellow', 'pink', 'blue', 'green'] },
+      file: { type: 'string', description: 'image: a png / jpg / webp file on the MCP server\'s computer.' },
+      data: { type: 'string', description: 'image: base64 bytes instead of file.' }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp'] },
+    }, ['board', 'action']),
+    async run(a) {
+      const f = await ccwsFloor(a.floor);
+      if (f.kind === 'lobby') throw new ToolError('the lobby is not a workspace: boards are on workspace floors (sboard_ccws_floor list)');
+      const B = `/ccws/api/floors/${f.n}/boards/${a.board}`;
+      if (a.action === 'list') {
+        const r = await wsHttp('GET', B);
+        if (!r.items.length) return text(`${a.board} board of floor ${f.n}: empty`);
+        const line = {
+          quest: q => `${q.id}  ${'★'.repeat(q.priority)} ${q.name} — ${q.done}/${q.phases} · ${q.state}`,
+          bounty: b => `${b.id}  [${CC.BOUNTY_TYPES[b.type]}] ${b.title} — by ${b.by} · ${b.state} · reward ${b.reward}${b.attach && b.attach.length ? ` · ${b.attach.length} attachment(s): ${b.attach.map(x => x.type === 'entry' ? `${x.name}.${x.ext}` : `${x.kind} "${x.name}"`).join(', ')}` : ''}${b.editedBy ? ` · edited by ${b.editedBy}` : ''}${b.body ? '\n    ' + String(b.body).replace(/\n/g, '\n    ') : ''}`,
+          memo: m => `${m.id}  (${m.color}) ${m.text}`,
+          image: i => `${i.id}  "${i.title}" ${i.mime} ${Math.round(i.data.length * 0.75 / 1024)} KiB`,
+        }[a.board];
+        return text(`${a.board} board of floor ${f.n} (${r.items.length}):\n` + r.items.map(line).join('\n'));
+      }
+      const op = a.action === 'complete' && a.board === 'bounty' ? 'done' : a.action;
+      const body = { op, id: a.id };
+      for (const k of ['name', 'phases', 'done', 'priority', 'type', 'title', 'body', 'reward', 'text', 'color']) if (a[k] !== undefined) body[k] = a[k];
+      if (a.board === 'bounty' && (a.attach_entries || a.attach_objects)) {
+        if (a.attach_entries && a.attach_objects) throw new ToolError('attach entries or objects, not both');
+        if (a.attach_entries) {
+          const ids = [];
+          for (const e of a.attach_entries) ids.push(/^en:/.test(e) ? (await wsHttp('GET', '/wspc/api/resolve?name=' + encodeURIComponent(e))).id : e);
+          body.attach = ids.map(entry => ({ type: 'entry', entry }));
+        } else body.attach = await Promise.all(a.attach_objects.map(async oid => ({ type: 'object', sbml: (await wsHttp('GET', `/ccws/api/objects/${oid}`)).sbml })));
+      }
+      if (a.board === 'image' && op === 'add') {
+        if (a.file) { const buf = fs.readFileSync(String(a.file)); body.data = buf.toString('base64'); body.mime = X.sniff(buf) || a.mime; }
+        else { body.data = a.data; body.mime = a.mime; }
+      }
+      const r = await wsHttp('POST', B, body);
+      const it = r.item || {};
+      if (op === 'delete') return text(`deleted ${a.board} item ${a.id}`);
+      if (a.board === 'quest') return text(`${op}: quest ${it.id} "${it.name}" — ${it.done}/${it.phases} · ${it.state}`);
+      if (a.board === 'bounty') return text(`${op}: issue ${it.id} "${it.title}" — ${it.state} · reward ${it.reward}${op === 'done' && it.reward ? ` (paid into the floor ${f.n} vault)` : ''}`);
+      return text(`${op}: ${a.board} item ${it.id}`);
+    },
+  },
+  {
+    name: 'sboard_ccws_shop',
+    description: 'The shop and the vault of a ccws workspace floor. catalog: what is sold. vault: the floor\'s gold and its ledger (gold ' +
+      'comes from completed bounty issues). buy: pays from the vault — expand (an upper deck and a ladder), a decoration placed at ' +
+      '(x, level) on the map, or a special object (lantern, ball) placed on the map at (x, level). move: puts a decoration (a MapObj ' +
+      'bought here) at a new (x, level); fixed parts of the map do not move.',
+    inputSchema: obj({
+      floor: floorProp,
+      action: { type: 'string', enum: ['catalog', 'vault', 'buy', 'move'] },
+      item: { type: 'string', enum: CC.SHOP.map(x => x.id) },
+      id: { type: 'string', description: 'move: the decoration\'s MapObj id (sboard_ccws_floor show).' },
+      x: { type: 'number' }, level: { type: 'integer', description: '1 = the upper deck of an extended floor, 0 = the floor. move: left out, the decoration stays on its level.' },
+      color: { type: 'string', enum: Object.keys(CC.COLORS) }, shape: { type: 'string', enum: Object.keys(CC.SHAPES) },
+    }, ['action']),
+    async run(a) {
+      if (a.action === 'catalog') return text(CC.SHOP.map(x => `${x.id}  ${x.label} — ${x.price} gold (${x.type})${x.colors ? ' · colors: ' + Object.keys(CC.COLORS).join('/') : ''}${x.shapes ? ' · shapes: ' + Object.keys(CC.SHAPES).join('/') : ''}\n    ${x.desc}`).join('\n'));
+      const f = await ccwsFloor(a.floor);
+      if (f.kind === 'lobby') throw new ToolError('the lobby has no vault or shop (sboard_ccws_floor list)');
+      if (a.action === 'vault') {
+        const v = await wsHttp('GET', `/ccws/api/floors/${f.n}/vault`);
+        return text(`vault of floor ${f.n}: ${v.gold} gold\n` + v.ledger.slice(0, 20).map(l => `  ${l.amount > 0 ? '+' : ''}${l.amount}  ${l.reason} (${l.by})`).join('\n'));
+      }
+      if (a.action === 'move') {
+        const mo = f.mapobjs.find(o => o.id === a.id), level = a.level != null ? (a.level ? 1 : 0) : (mo && mo.level ? 1 : 0); // no level: it stays on its own
+        const r = await wsHttp('POST', `/ccws/api/floors/${f.n}/mapobjs/${encodeURIComponent(a.id || '')}/move`, { x: num(a.x, 'x'), level });
+        return text(`moved ${r.mapobj.kind} ${r.mapobj.id} to x=${r.mapobj.x}${r.mapobj.level ? ' (upper deck)' : ''}`);
+      }
+      if (a.action === 'buy') {
+        const it = CC.SHOP.find(x => x.id === a.item); if (!it) throw new ToolError('item: ' + CC.SHOP.map(x => x.id).join(', '));
+        const x = it.type === 'expand' ? 0 : num(a.x, 'x');
+        const r = await wsHttp('POST', `/ccws/api/floors/${f.n}/shop`, { item: it.id, x, level: a.level ? 1 : 0, color: a.color, shape: a.shape });
+        if (r.deck) return text(`floor ${f.n} extended: an upper deck and a ladder · vault ${r.gold} gold`);
+        if (r.mapobj) return text(`bought ${it.label}: decoration ${r.mapobj.id} at x=${r.mapobj.x}${r.mapobj.level ? ' (upper deck)' : ''} · vault ${r.gold} gold`);
+        const o = CC.decode(r.object), sbml = r.object; // no bag here: it goes onto the map
+        const t = await wsHttp('POST', '/ccws/api/place', { floor: f.n, x, level: a.level ? 1 : 0, id: o.id, kind: o.kind, size: sbml.length });
+        await wsHttp('POST', `/ccws/api/place/${t.ticket}/data`, { sbml });
+        await wsHttp('POST', `/ccws/api/place/${t.ticket}/ack`, {});
+        return text(`bought ${o.name}: object ${o.id} placed at x=${t.x}${t.level ? ' (upper deck)' : ''} · vault ${r.gold} gold`);
+      }
+      throw new ToolError('unknown action ' + a.action);
+    },
+  },
 ];
 const TOOLS_BY_NAME = Object.fromEntries(TOOLS.map(t => [t.name, t]));
 
@@ -1367,6 +1624,36 @@ function checkGlyphs(list) {
       return { jamo: p.jamo, box: b.slice(), matched: p.matched };
     }) };
   });
+}
+
+/* ---------------- ccws-web (sboard_ccws_*) ---------------- */
+/** a floor of the ccws space by number or name (default: the lobby) */
+async function ccwsFloor(v) {
+  const sp = await wsHttp('GET', '/ccws/api/space');
+  if (v == null || v === '') return sp.floors[0];
+  const f = sp.floors.find(x => String(x.n) === String(v).replace(/층$/, '')) || sp.floors.find(x => x.name === v);
+  if (!f) throw new ToolError(`no such floor: ${v} (floors: ${sp.floors.map(x => `${x.n} ${x.name}`).join(', ')})`);
+  return f;
+}
+/** read-change-save a placed object atomically; a save that meets a newer state is retried on it (3 times) */
+async function saveObject(id, change) {
+  for (let k = 0; ; k++) {
+    const cur = await wsHttp('GET', `/ccws/api/objects/${id}`), o = CC.decode(cur.sbml);
+    change(o);
+    try { return (await wsHttp('POST', `/ccws/api/objects/${id}/state`, { code: cur.code, sbml: CC.encode(o) })).code; }
+    catch (e) { if (e.status !== 409 || k >= 2) throw e; }
+  }
+}
+const mirrorCtxs = new Map(); // channel id -> { ctx, nick }: this MCP client's place in each mirror channel
+/** this client's context in a mirror's channel: joined with the mirror's key once, then reused while it lasts */
+async function mirrorCtx(o, nick) {
+  const c = o.channel, have = mirrorCtxs.get(c.id);
+  if (have && (!nick || have.nick === nick)) {
+    try { await wsHttp('GET', `/ccws/api/mirrors/${c.id}?after=999999999&ctx=${have.ctx}`); return have.ctx; } catch (e) { mirrorCtxs.delete(c.id); }
+  }
+  const j = await wsHttp('POST', `/ccws/api/mirrors/${c.id}/join`, { nick: nick || 'root', key: c.key });
+  mirrorCtxs.set(c.id, { ctx: j.ctx, nick: j.nick });
+  return j.ctx;
 }
 
 async function placeText(a, str) {
@@ -1652,6 +1939,9 @@ const INSTRUCTIONS = 'sboard is a handwriting board. Coordinates are canvas pixe
   'sboard_snippet saves, places and publishes snippets; sboard_flip can show a viewport. ' +
   'sboard_wspc_workspace / sboard_wspc_entry / sboard_wspc_commit / sboard_wspc_snippet / sboard_wspc_chat work with wspc-web workspaces (server started with --wspc); ' +
   'units can be named by notation (ws:<name>, fd:<name>++<workspace>, en:<name.ext>++<workspace>+<folders>). ' +
+  'sboard_ccws_floor / sboard_ccws_object / sboard_ccws_board / sboard_ccws_shop use ccws-web, the 2-D castle on those workspaces (one floor ' +
+  'per workspace), without an avatar: floors, objects on the map and their content (textpad, sketchboard, mirror chat), the boards, the vault and the shop. ' +
+  'sboard_hangul_segment / sboard_hangul_compose write Hangul on a canvas. ' +
   'You act as the root instance: sboard_session / sboard_instance / sboard_role / sboard_settings manage pad instances, roles, settings and session mode.';
 
 /* ---------------- MCP / JSON-RPC over stdio ---------------- */
