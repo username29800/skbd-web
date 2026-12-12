@@ -21,6 +21,8 @@ const font = require('../shared/strokefont.js');
 const Shapes = require('../shared/shapes.js');
 const X = require('../shared/exchange.js');
 const D = require('../shared/diff.js');
+const Ttf = require('../shared/ttf.js');
+const Hangul = require('../shared/hangul.js');
 
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
@@ -349,7 +351,7 @@ const TOOLS = [
     name: 'sboard_text',
     description: 'Write text, like the pad\'s text tool: (x, y) is the top-left of the text box, size is the font size in px ' +
       '(cap height is about 0.68 x size, each line is 1.35 x size tall). Drawn with a single-stroke font: printable ASCII and ' +
-      'math symbols (π √ ∫ × ÷ · ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³ ¹ ⁰ ⁿ); other characters (e.g. Hangul) appear as empty boxes. ' +
+      'math symbols (π √ ∫ × ÷ · ± ≤ ≥ ≠ ≈ ° ∞ θ Δ → ² ³ ¹ ⁰ ⁿ); other characters appear as empty boxes (for Hangul use sboard_hangul_compose). ' +
       'Use \\n for more lines. The text becomes one new segment unless merge_into is given.',
     inputSchema: obj({
       canvas: canvasProp,
@@ -363,6 +365,86 @@ const TOOLS = [
     }, ['text', 'x', 'y']),
     async run(a) {
       return placeText(a, a.text);
+    },
+  },
+  {
+    name: 'sboard_hangul_segment',
+    description: 'Hangul IME, step 1 (분절): prints each Hangul syllable (or jamo) of the text in an ordinary system font, cuts its ' +
+      'square into 14 tokens (9 rows x 3 columns; rows 1-3 and 7-9 merged per column; row 5 merged and halved: tokens 1-3 top, ' +
+      '4-6 row 4, 7|8 row 5, 9-11 row 6, 12-14 bottom) and matches combinations of 2+ adjacent tokens against images of the jamo ' +
+      'printed alone; a fit at or above the threshold becomes a part (jamo, role, tokens, box) and its tokens are taken out. ' +
+      'By default the syllable\'s own jamo (Unicode) are placed by the image; blind: true recognises them from the image alone ' +
+      '(experimental). Returns the glyph structure JSON to pass to sboard_hangul_compose (other characters pass through as { char }). ' +
+      'Font: SB_HANGUL_FONT or a system TrueType Korean font (Malgun Gothic, Gulim, Apple SD Gothic Neo, Nanum Gothic...).',
+    inputSchema: obj({
+      text: { type: 'string', description: 'Up to 60 characters; Hangul syllables and jamo are segmented.' },
+      blind: { type: 'boolean', description: 'Recognise the jamo from the image alone instead of the Unicode decomposition (experimental). Default false.' },
+      threshold: { type: 'number', description: 'Fit needed to accept a part, 0.3-0.99. Default 0.75.' },
+      font: { type: 'string', description: 'Path of a TrueType (.ttf / .ttc) Korean font to print with. Default: SB_HANGUL_FONT, else a system font.' },
+    }, ['text']),
+    async run(a) {
+      const chars = [...String(a.text || '')];
+      if (!chars.length) throw new ToolError('text must be a non-empty string');
+      if (chars.length > 60) throw new ToolError('at most 60 characters per call');
+      const th = a.threshold == null ? undefined : num(a.threshold, 'threshold');
+      if (th !== undefined && (th < 0.3 || th > 0.99)) throw new ToolError('threshold must be 0.3-0.99');
+      const seg = hangulSegmenter(a.font);
+      const glyphs = [], lines = [];
+      for (const ch of chars) {
+        if (!Hangul.isSyllable(ch) && !Hangul.isJamo(ch)) { glyphs.push({ char: ch }); continue; }
+        const g = seg.s.segment(ch, { blind: !!a.blind, threshold: th });
+        glyphs.push(g);
+        lines.push(`${ch}  ${g.complete ? 'ok' : 'partial'}  ` + g.parts.map(p => `${p.jamo}${p.of ? `(${p.of})` : ''} ${p.role}` +
+          (p.matched ? ` tokens ${p.tokens.join(',')} fit ${p.score}` : ' not matched: default layout')).join(' · ') +
+          (g.unmatchedInk ? ` · unmatched ink ${Math.round(g.unmatchedInk * 100)}%` : '') + (g.expected ? ` · Unicode says ${g.expected}` : '') +
+          `\n    tokens: ${tokenPicture(seg.s.tokenMap(g))}`);
+      }
+      if (!lines.length) throw new ToolError('no Hangul in the text');
+      return text(`font: ${seg.name}\n${lines.join('\n')}\n\nglyphs (pass to sboard_hangul_compose):\n${JSON.stringify(glyphs)}`);
+    },
+  },
+  {
+    name: 'sboard_hangul_compose',
+    description: 'Hangul IME, step 2 (조합): draws complete characters from the single-stroke jamo vector font — each part\'s jamo ' +
+      'stretched into its box — as one new segment (like sboard_text). Give glyphs (the JSON from sboard_hangul_segment, possibly ' +
+      'edited: { char, parts: [{ jamo, box: [x0, y0, x1, y1] in 0..1 of the character square }] }, or { char } for other ' +
+      'characters, "\\n" for a new line), or text to segment and draw in one go (without a usable font, Hangul falls back to a ' +
+      'default layout). (x, y) is the top-left; size is the character square in px.',
+    inputSchema: obj({
+      canvas: canvasProp,
+      glyphs: { type: 'array', items: { type: 'object' }, description: 'Glyph structures from sboard_hangul_segment.' },
+      text: { type: 'string', description: 'Instead of glyphs: text to segment and draw (up to 60 characters).' },
+      x: { type: 'number' }, y: { type: 'number' },
+      size: { type: 'number', description: 'Character square in px, 8-400. Default 48.' },
+      weight: { type: 'number', description: 'Pen radius in px. Default about size / 24.' },
+      color: colorProp,
+      merge_into: { type: 'string', description: 'Merge the text into this existing segment.' },
+    }, ['x', 'y']),
+    async run(a) {
+      const x = num(a.x, 'x'), y = num(a.y, 'y'), size = num(a.size, 'size', 48);
+      if (size < 8 || size > 400) throw new ToolError('size must be 8-400');
+      const rad = num(a.weight, 'weight', Math.max(0.8, size / 24));
+      if (rad <= 0 || rad > 100) throw new ToolError('weight must be in (0, 100]');
+      raster.parseColor(a.color);
+      let items, note = '';
+      if (a.glyphs != null) {
+        if (a.text != null) throw new ToolError('give glyphs or text, not both');
+        items = checkGlyphs(a.glyphs);
+      } else {
+        const chars = [...String(a.text || '')];
+        if (!chars.length) throw new ToolError('give glyphs (from sboard_hangul_segment) or text');
+        if (chars.length > 60) throw new ToolError('at most 60 characters per call');
+        let seg = null;
+        try { seg = hangulSegmenter(); } catch (e) { note = `\nno usable font (${e.message}): Hangul drawn from the default layout`; }
+        items = chars.map(ch => !(Hangul.isSyllable(ch) || Hangul.isJamo(ch)) ? { char: ch } : seg ? seg.s.segment(ch) : Hangul.defaultLayout(ch));
+      }
+      const L = Hangul.compose(items, { size, x, y, radius: rad });
+      if (!L.polys.length) throw new ToolError('nothing to draw (only spaces?)');
+      const { r, seg, box } = await commitInk(a.canvas, cv => raster.strokeRaster(L.polys, rad, 0, a.color, cv.model.width, cv.model.height), a.merge_into, 't');
+      const partial = items.filter(g => g.parts && g.parts.some(p => p.matched === false)).map(g => g.char);
+      return text(committed(r, `text is in segment ${seg}; its ink spans ${boxText(box)} (text box ${L.width}x${L.height} at ${Math.round(x)},${Math.round(y)})` +
+        (partial.length ? `\nplaced (in part) by the default layout: ${partial.join(' ')}` : '') +
+        (L.missing.length ? `\nnot in the fonts, drawn as boxes / skipped: ${L.missing.join(' ')}` : '') + note));
     },
   },
   {
@@ -1240,6 +1322,52 @@ const TOOLS = [
   },
 ];
 const TOOLS_BY_NAME = Object.fromEntries(TOOLS.map(t => [t.name, t]));
+
+/* ---------------- Hangul (sboard_hangul_*) ---------------- */
+const HANGUL_FONTS = [
+  process.env.WINDIR && path.join(process.env.WINDIR, 'Fonts', 'malgun.ttf'), process.env.WINDIR && path.join(process.env.WINDIR, 'Fonts', 'gulim.ttc'),
+  '/System/Library/Fonts/AppleSDGothicNeo.ttc', '/System/Library/Fonts/Supplemental/AppleGothic.ttf', '/Library/Fonts/AppleGothic.ttf',
+  '/usr/share/fonts/truetype/nanum/NanumGothic.ttf', '/usr/share/fonts/nanum/NanumGothic.ttf', '/usr/share/fonts/truetype/nanum-fonts/NanumGothic.ttf',
+  '/usr/share/fonts/truetype/unfonts-core/UnDotum.ttf', '/usr/share/fonts/truetype/baekmuk/gulim.ttf',
+  process.env.WINDIR && path.join(process.env.WINDIR, 'Fonts', 'batang.ttc'),
+].filter(Boolean);
+const hangulCache = new Map();
+/** the segmenter for a font file (given, SB_HANGUL_FONT, or the first usable system font); built once per font */
+function hangulSegmenter(file) {
+  const tried = [], list = file ? [file] : process.env.SB_HANGUL_FONT ? [process.env.SB_HANGUL_FONT] : HANGUL_FONTS;
+  for (const f of list) {
+    if (hangulCache.has(f)) return hangulCache.get(f);
+    if (!/\.(ttf|ttc)$/i.test(f)) { tried.push(`${f}: not a .ttf / .ttc file`); continue; }
+    if (!fs.existsSync(f)) { if (file || process.env.SB_HANGUL_FONT) tried.push(`${f}: not found`); continue; }
+    try {
+      const s = Hangul.createSegmenter(Ttf.parse(fs.readFileSync(f)));
+      const v = { s, name: path.basename(f) };
+      hangulCache.set(f, v);
+      return v;
+    } catch (e) { tried.push(`${path.basename(f)}: ${e.message}`); }
+  }
+  throw new ToolError('no usable Korean TrueType font' + (tried.length ? ` (${tried.join('; ')})` : '') + ' — set SB_HANGUL_FONT to a .ttf / .ttc file');
+}
+/** the 14 tokens as rows: "ㄱㄱㅏ / ··ㅏ / ·|ㅏ / ··ㅏ / ···" */
+function tokenPicture(m) {
+  const c = i => m[i];
+  return `${c(1)}${c(2)}${c(3)} / ${c(4)}${c(5)}${c(6)} / ${c(7)}|${c(8)} / ${c(9)}${c(10)}${c(11)} / ${c(12)}${c(13)}${c(14)}`;
+}
+function checkGlyphs(list) {
+  if (!Array.isArray(list) || !list.length) throw new ToolError('glyphs must be a non-empty array');
+  if (list.length > 400) throw new ToolError('at most 400 glyphs per call');
+  return list.map((g, i) => {
+    if (!g || typeof g !== 'object' || typeof g.char !== 'string' || [...g.char].length !== 1) throw new ToolError(`glyphs[${i}]: needs char (one character)`);
+    if (g.parts == null) return { char: g.char };
+    if (!Array.isArray(g.parts) || !g.parts.length || g.parts.length > 8) throw new ToolError(`glyphs[${i}].parts: 1-8 parts`);
+    return { char: g.char, parts: g.parts.map((p, k) => {
+      if (!p || !Hangul.JAMO.includes(p.jamo)) throw new ToolError(`glyphs[${i}].parts[${k}].jamo: one of ${Hangul.JAMO.join('')}`);
+      const b = p.box;
+      if (!Array.isArray(b) || b.length !== 4 || !b.every(v => typeof v === 'number' && v >= -0.5 && v <= 1.5) || b[2] < b[0] || b[3] < b[1]) throw new ToolError(`glyphs[${i}].parts[${k}].box: [x0, y0, x1, y1] with x0 <= x1, y0 <= y1, in 0..1`);
+      return { jamo: p.jamo, box: b.slice(), matched: p.matched };
+    }) };
+  });
+}
 
 async function placeText(a, str) {
   if (typeof str !== 'string' || !str.length) throw new ToolError('text must be a non-empty string');

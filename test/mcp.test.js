@@ -169,6 +169,38 @@ async function main() {
     r = await call('sboard_text', { text: 'ok 가', x: 20, y: 10, size: 12 });
     assert.ok(!r.isError && /drawn as boxes: 가/.test(txt(r)), txt(r));
 
+    // Hangul IME: compose from explicit glyph structures (no font needed), then segment + compose with a font if there is one
+    const hg = [{ char: '가', parts: [{ jamo: 'ㄱ', box: [0.06, 0.12, 0.58, 0.88] }, { jamo: 'ㅏ', box: [0.66, 0.03, 0.94, 0.97] }] }, { char: '!' }];
+    r = await call('sboard_hangul_compose', { glyphs: hg, x: 200, y: 180, size: 40 });
+    assert.ok(!r.isError && /text is in segment t/.test(txt(r)), txt(r));
+    m = /spans x=(\d+) y=(\d+) w=(\d+) h=(\d+)/.exec(txt(r));
+    const hbox = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
+    assert.ok(hbox.x >= 200 && hbox.y >= 180 && hbox.w > 40 && hbox.h > 25, JSON.stringify(hbox));
+    assert.ok(inkIn(await render(), hbox) > 60);
+    r = await call('sboard_hangul_compose', { glyphs: [{ char: '가', parts: [{ jamo: 'Q', box: [0, 0, 1, 1] }] }], x: 0, y: 0 });
+    assert.ok(r.isError && /jamo: one of/.test(txt(r)), txt(r));
+    r = await call('sboard_hangul_compose', { x: 0, y: 0 });
+    assert.ok(r.isError && /glyphs .*or text/.test(txt(r)), txt(r));
+    r = await call('sboard_hangul_segment', { text: '한글 A' });
+    if (/no usable Korean/.test(txt(r))) assert.ok(r.isError);
+    else {
+      assert.ok(!r.isError, txt(r));
+      assert.match(txt(r), /^font: /);
+      assert.match(txt(r), /한 {2}ok {2}ㅎ initial tokens [\d,]+ fit/);
+      assert.match(txt(r), /tokens: .{3} \/ .{3} \/ .\|. \/ .{3} \/ .{3}/);
+      const glyphs = JSON.parse(txt(r).split('sboard_hangul_compose):\n')[1]);
+      assert.deepStrictEqual(glyphs.map(g => g.char), ['한', '글', ' ', 'A']);
+      assert.deepStrictEqual(glyphs[1].parts.map(p => p.jamo), ['ㄱ', 'ㅡ', 'ㄹ']);
+      r = await call('sboard_hangul_compose', { glyphs, x: 200, y: 240, size: 28, color: 'blue' });
+      assert.ok(!r.isError && !/default layout/.test(txt(r)), txt(r));
+      r = await call('sboard_hangul_compose', { text: '닭', x: 360, y: 260, size: 30 });
+      assert.ok(!r.isError, txt(r));
+      r = await call('sboard_hangul_segment', { text: 'abc' });
+      assert.ok(r.isError && /no Hangul/.test(txt(r)), txt(r));
+    }
+    r = await call('sboard_hangul_segment', { text: '가', font: 'C:/nope/x.ttf' });
+    assert.ok(r.isError && /not found/.test(txt(r)), txt(r));
+
     // calculator
     assert.match(txt(await call('sboard_calc', { expr: '2^10 + 3!' })), /= 1030$/);
     assert.match(txt(await call('sboard_calc', { expr: 'sin(90) + x', angle: 'deg', vars: { x: 1 } })), /= 2$/);
