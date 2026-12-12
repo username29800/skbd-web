@@ -140,7 +140,7 @@ module.exports = function mountWspc(ctx) {
         if (!d || d.kind !== 'comment' || typeof d.text !== 'string') throw bad('a comment is { kind: "comment", text }');
         if (/[\r\n]/.test(d.text) || d.text.length > 500) throw bad('a comment is one line of at most 500 characters');
       } else if (type === 'canvas') { if (X.decode(body).kind !== 'canvas') throw bad('not a canvas document'); }
-      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else X.decode(body); }
+      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else if (CC.isBoardDoc(body)) CC.decodeBoard(body); else if (CC.isVaultDoc(body)) CC.decodeVault(body); else X.decode(body); }
       else if (type === 'entryref') { const r = sbml('entry-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.entry) throw bad('an entry reference names an entry'); }
       else if (type === 'folderref') { const r = sbml('folder-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.folder) throw bad('a folder reference names a folder'); }
       else if (type === 'link') { const l = sbml('link').children.find(c => c.name === 'link'); if (!l || !/^https?:\/\//i.test(l.attrs.url || '')) throw bad('a link needs an http(s) url'); }
@@ -540,8 +540,8 @@ module.exports = function mountWspc(ctx) {
       throw bad(`${e.meta.name}.${e.meta.ext} is a cloud object: it cannot be opened, read or committed inside the workspace — download it (GET …/entries/${e.meta.id}/raw)`, 'cloud');
     mode = mode || 'read'; // 'struct' routes check their own capability with mayEntry
     if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
-    if (e.meta.ccws === 'object' && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
-      throw bad(`${e.meta.name} is a ccws object: ccws-web saves it (atomic saves, no history) and it stays in the ccws folder`, 'forbidden');
+    if (e.meta.ccws && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
+      throw bad(`${e.meta.name} is a ccws ${e.meta.ccws === 'object' ? 'object' : e.meta.ccws === 'vault' ? 'vault' : 'board'}: ccws-web saves it (atomic saves, no history) and it stays in the ccws folder`, 'forbidden');
     if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && !a.wsOwner && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
     const mayCommit = () => { if (!canUse(a, w, folders(w.id), e.fid, e.meta, true)) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} for commits`, 'forbidden'); };
     return fn(req, res, { a, w, e, b, m, list, mayCommit });

@@ -175,7 +175,8 @@
       try {
         W.info = await W.api('GET', '/wspc/api/info');
         let list = await W.api('GET', '/wspc/api/ws');
-        const want = localStorage.getItem('wspc.ws@' + (INST || 'root'));
+        const qs = new URLSearchParams(location.search); // ?ws=<id>&entry=<id>[,<id>…] (ccws-web opens attachments this way)
+        const want = qs.get('ws') || localStorage.getItem('wspc.ws@' + (INST || 'root'));
         if (!list.length) {
           if (!W.can('sys/canvas')) { boot.textContent = '이 인스턴스가 들어 있는 워크스페이스가 없습니다. 루트나 상위 인스턴스에게 인스턴스 인덱스에 추가해 달라고 하세요.'; return; }
           const w = await W.api('POST', '/wspc/api/ws', { name: INST ? `${INST} workspace` : 'workspace' });
@@ -184,6 +185,7 @@
         await W.useWorkspace((list.find(w => w.id === want) || list[0]).id);
         boot.remove();
         W.apps.explorer();
+        for (const e of (qs.get('entry') || '').split(',').filter(x => /^e[0-9a-f]+$/.test(x)).slice(0, 20)) W.openEntry(e, {}).catch(err => W.toast(err.message, 5000));
       } catch (e) { boot.textContent = 'wspc-web을 열 수 없습니다: ' + e.message; }
     },
     async useWorkspace(id) {

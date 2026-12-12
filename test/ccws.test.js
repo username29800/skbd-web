@@ -282,6 +282,128 @@ async function main() {
     assert.deepStrictEqual(r.data.canvases.map(c => c.pad), [`ob_${sid}_1`, `ob_${sid}_2`]);
     assert.strictEqual((await O('POST', '/ccws/api/sketch/open', { id: sid, canvases: [{ n: 1, doc: '' }] })).status, 409, 'another bag\'s sketchboard copy is not replaced');
     assert.strictEqual((await M('POST', '/ccws/api/sketch/open', { id: sid, canvases: [{ n: 1, doc: 'not a canvas' }] })).status, 400);
+
+    // workspace floors: boards, the vault, the shop, the deck, throws
+    const ws4 = (await root('POST', '/wspc/api/ws', { name: '공방' })).data.id;
+    await root('POST', `/wspc/api/ws/${ws4}/members`, { code: member });
+    r = await M('GET', '/ccws/api/space');
+    const f2 = r.data.floors.find(f => f.ws === ws4), FN = f2.n;
+    for (const k of ['quest', 'bounty', 'memo', 'image', 'vault', 'shop']) assert.ok(f2.mapobjs.some(o => o.kind === k), 'the floor has a ' + k);
+    assert.ok(!r.data.floors[0].mapobjs.some(o => o.kind === 'quest'), 'the lobby has no workspace boards');
+    assert.strictEqual((await M('GET', '/ccws/api/floors/1/boards/quest')).status, 404, 'boards are on workspace floors');
+    assert.strictEqual((await O('GET', `/ccws/api/floors/${FN}/boards/quest`)).status, 403, 'only those who enter the floor');
+    const QB = `/ccws/api/floors/${FN}/boards/quest`;
+    const qa = (await M('POST', QB, { op: 'add', name: '보고서', phases: 2, priority: 2 })).data.item;
+    const qb = (await M('POST', QB, { op: 'add', name: '긴급', phases: 3, priority: 5 })).data.item;
+    assert.strictEqual((await M('POST', QB, { op: 'add', name: 'x', phases: 0 })).status, 400);
+    r = await M('GET', QB);
+    assert.deepStrictEqual(r.data.items.map(q => q.name), ['긴급', '보고서'], 'priority, high first');
+    assert.strictEqual((await M('POST', QB, { op: 'complete', id: qa.id })).status, 400, 'not at full progress');
+    assert.strictEqual((await M('POST', QB, { op: 'delete', id: qa.id })).status, 400, 'an active quest is not deleted');
+    r = await M('POST', QB, { op: 'progress', id: qa.id, done: 2 });
+    assert.deepStrictEqual([r.data.item.done, r.data.item.phases], [2, 2]);
+    assert.strictEqual((await M('POST', QB, { op: 'pause', id: qa.id })).status, 400, 'a full quest is completed, not paused');
+    assert.strictEqual((await M('POST', QB, { op: 'complete', id: qa.id })).data.item.state, 'completed');
+    assert.strictEqual((await M('POST', QB, { op: 'pause', id: qb.id })).data.item.state, 'paused');
+    assert.strictEqual((await M('POST', QB, { op: 'resume', id: qb.id })).data.item.state, 'active');
+    assert.strictEqual((await M('POST', QB, { op: 'stop', id: qb.id })).data.item.state, 'stopped');
+    for (const q of [qa, qb]) assert.strictEqual((await M('POST', QB, { op: 'delete', id: q.id })).status, 200);
+    let tree = (await root('GET', `/wspc/api/ws/${ws4}`)).data;
+    const qe = tree.entries.find(e => e.name === 'quest-board');
+    assert.ok(qe && qe.ext === 'sbml' && qe.ccws === 'board' && qe.board === 'quest', 'the quest board is an .sbml entry of the workspace');
+    assert.ok(C.isBoardDoc((await root('GET', `/wspc/api/ws/${ws4}/entries/${qe.id}/raw`)).data), 'kind ccws-board');
+    assert.strictEqual((await root('POST', `/wspc/api/ws/${ws4}/entries/${qe.id}/approval`, { stamp: 0 })).status, 403, 'wspc does not commit a board');
+
+    // bounty board: the author, its direct parent, the owner manage an issue; completing pays the reward into the vault
+    await root('POST', '/api/settings', { sessionMode: true }); // parents are given in session mode (and stay)
+    const child = (await root('POST', '/api/instances', { parent: member })).data.code;
+    await root('POST', '/api/settings', { sessionMode: false });
+    const other = await inst();
+    for (const c of [child, other]) await root('POST', `/wspc/api/ws/${ws4}/members`, { code: c });
+    const K = client(child), Q = client(other), BB = `/ccws/api/floors/${FN}/boards/bounty`;
+    const spec = (await root('POST', `/wspc/api/ws/${ws4}/entries`, { type: 'markdown', name: 'spec', body: '# 명세' })).data;
+    r = await K('POST', BB, { op: 'add', type: 'bug', title: '버그', body: '**굵게**', reward: 100, attach: [{ type: 'entry', entry: spec.id }] });
+    assert.strictEqual(r.status, 201);
+    const iss = r.data.item;
+    assert.deepStrictEqual([iss.by, iss.state, iss.reward, iss.attach.map(x => [x.type, x.name, x.ext])], [child, 'open', 100, [['entry', 'spec', 'md']]]);
+    assert.strictEqual((await K('POST', BB, { op: 'add', type: 'nope', title: 'x' })).status, 400);
+    assert.strictEqual((await K('POST', BB, { op: 'add', type: 'add', title: 'x', attach: [{ type: 'entry', entry: spec.id }, { type: 'object', sbml: C.encode(note) }] })).status, 400, 'one kind of attachment');
+    r = await K('POST', BB, { op: 'add', type: 'add', title: '도구 첨부', reward: 0, attach: [{ type: 'object', sbml: C.encode(note) }] });
+    assert.strictEqual(C.decode(r.data.item.attach[0].sbml).kind, 'note', 'a tool object is kept inside the issue');
+    r = await Q('GET', BB);
+    assert.deepStrictEqual(r.data.items.map(x => x.title), ['도구 첨부', '버그'], 'newest first');
+    assert.deepStrictEqual(r.data.items.map(x => x.mine), [false, false]);
+    assert.strictEqual((await Q('POST', BB, { op: 'done', id: iss.id })).status, 403, 'not the author or its parent');
+    assert.strictEqual((await M('GET', BB)).data.items.find(x => x.id === iss.id).mine, true, 'the direct parent manages it');
+    assert.strictEqual((await M('POST', BB, { op: 'pause', id: iss.id })).data.item.state, 'paused');
+    assert.strictEqual((await K('POST', BB, { op: 'resume', id: iss.id })).data.item.state, 'open');
+    r = await M('POST', BB, { op: 'done', id: iss.id });
+    assert.deepStrictEqual([r.data.item.state, r.data.item.closedBy], ['done', member]);
+    assert.strictEqual((await M('POST', BB, { op: 'done', id: iss.id })).status, 400, 'once');
+    r = await Q('GET', `/ccws/api/floors/${FN}/vault`);
+    assert.strictEqual(r.data.gold, 100, 'the reward went into the floor vault');
+    assert.deepStrictEqual([r.data.ledger[0].amount, r.data.ledger[0].by], [100, child]);
+    tree = (await root('GET', `/wspc/api/ws/${ws4}`)).data;
+    const ve = tree.entries.find(e => e.ccws === 'vault');
+    assert.ok(ve && ve.ext === 'skbd', 'the vault is an .skbd entry');
+    const vraw = (await root('GET', `/wspc/api/ws/${ws4}/entries/${ve.id}/raw`)).data;
+    assert.strictEqual(C.decodeVault(typeof vraw === 'string' ? vraw : JSON.stringify(vraw)).gold, 100);
+    assert.strictEqual((await K('POST', BB, { op: 'delete', id: iss.id })).status, 200, 'the author deletes');
+
+    // memo and image boards: anonymous; deleted with sys/destructive or by the owner
+    const MEMO = `/ccws/api/floors/${FN}/boards/memo`, IB = `/ccws/api/floors/${FN}/boards/image`;
+    r = await Q('POST', MEMO, { op: 'add', text: '익명 메모' });
+    const memo = r.data.item;
+    assert.ok(memo.by === undefined && !JSON.stringify((await root('GET', MEMO)).data).includes(other), 'no author is kept');
+    const qmod = (await Q('GET', MEMO)).data.moderate, qcaps = (await root('GET', `/api/instances/${other}`)).data.caps || [];
+    assert.strictEqual(qmod, qcaps.indexOf('sys/destructive') >= 0);
+    assert.strictEqual((await Q('POST', MEMO, { op: 'delete', id: memo.id })).status, qmod ? 200 : 403);
+    if (!qmod) assert.strictEqual((await root('POST', MEMO, { op: 'delete', id: memo.id })).status, 200, 'the owner (root) deletes');
+    const R = require('../shared/raster.js'), png = Buffer.from(R.encodePNG(R.blank(2, 2), require('zlib').deflateSync)).toString('base64');
+    assert.strictEqual((await Q('POST', IB, { op: 'add', title: '그림', mime: 'image/jpeg', data: png })).status, 400, 'the bytes must match the type');
+    r = await Q('POST', IB, { op: 'add', title: '그림', mime: 'image/png', data: png });
+    assert.strictEqual(r.status, 201);
+    r = await Q('GET', IB);
+    assert.deepStrictEqual([r.data.items[0].title, r.data.items[0].data, r.data.items[0].by], ['그림', png, undefined]);
+
+    // the shop: pays from the vault; the floor extension adds a deck and a ladder; decorations and special objects
+    const SH = `/ccws/api/floors/${FN}/shop`;
+    assert.strictEqual((await M('POST', SH, { item: 'expand' })).status, 409, '100 gold is not enough');
+    const big = (await M('POST', BB, { op: 'add', type: 'milestone', title: '큰일', reward: 1000 })).data.item;
+    await M('POST', BB, { op: 'done', id: big.id });
+    assert.strictEqual((await O('POST', SH, { item: 'plant', x: 600 })).status, 403, 'not a member of the floor');
+    assert.strictEqual((await M('POST', '/ccws/api/place', { floor: FN, x: 600, level: 1, id: C.newId(), kind: 'note' })).status, 400, 'no deck yet');
+    r = await M('POST', SH, { item: 'expand' });
+    assert.deepStrictEqual([r.data.deck, r.data.gold], [1, 800]);
+    assert.strictEqual((await M('POST', SH, { item: 'expand' })).status, 409, 'once');
+    r = await M('GET', '/ccws/api/space');
+    const f2b = r.data.floors.find(f => f.n === FN);
+    assert.strictEqual(f2b.deck, 1);
+    assert.ok(f2b.mapobjs.some(o => o.kind === 'ladder'), 'a ladder next to the elevator');
+    r = await M('POST', SH, { item: 'painting', x: 700, level: 1, color: 'blue' });
+    assert.deepStrictEqual([r.data.mapobj.kind, r.data.mapobj.level, r.data.mapobj.color, r.data.gold], ['painting', 1, 'blue', 760]);
+    assert.ok(fs.readFileSync(path.join(data, 'ccws', 'map.sbml'), 'utf8').includes('kind="painting"'), 'decorations are MapObjs');
+    r = await M('POST', SH, { item: 'lantern', color: 'purple', shape: 'star' });
+    const lant = C.decode(r.data.object);
+    assert.deepStrictEqual([lant.kind, lant.data.color, lant.data.shape], ['lantern', 'purple', 'star']);
+    r = await M('POST', SH, { item: 'ball', color: 'green' });
+    const ballO = C.decode(r.data.object);
+    assert.strictEqual(ballO.kind, 'ball');
+    assert.strictEqual((await M('POST', SH, { item: 'nope' })).status, 404);
+
+    // a throw: the server works out the landing and records the flight; lying on the deck (level 1)
+    assert.strictEqual((await M('POST', '/ccws/api/place', { floor: FN, x: 500, id: note.id, kind: 'crate', throw: { x0: 500, y0: 12, vx: 150, vy: 170 } })).status, 400, 'only throwables are thrown');
+    r = await M('POST', '/ccws/api/place', { floor: FN, x: 0, level: 1, id: ballO.id, kind: 'ball', size: 10, throw: { x0: 500, y0: 12, vx: 150, vy: 170 } });
+    assert.strictEqual(r.status, 200);
+    const land = Math.round(C.flight({ x0: 500, y0: 12, vx: 150, vy: 170 }).x1);
+    assert.strictEqual(r.data.x, land, 'the server decides where it lands');
+    await M('POST', `/ccws/api/place/${r.data.ticket}/data`, { sbml: C.encode(ballO) });
+    r = await M('POST', `/ccws/api/place/${r.data.ticket}/ack`, {});
+    assert.deepStrictEqual([r.data.thrown.x0, r.data.thrown.x1, r.data.thrown.formula, typeof r.data.thrown.t], [500, land, C.THROW_FORMULA, 'number']);
+    r = await M('GET', `/ccws/api/floors/${FN}`);
+    assert.ok(r.data.throws.some(x => x.id === ballO.id) && typeof r.data.now === 'number', 'recent throws come with the floor');
+    assert.deepStrictEqual([r.data.objects.find(o => o.id === ballO.id).level, r.data.objects.find(o => o.id === ballO.id).x], [1, land]);
+    assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'ccws', 'throws.json'), 'utf8'))[0].id === ballO.id, 'kept with the server\'s ccws data');
     console.log('all ccws tests passed');
   } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }
 }

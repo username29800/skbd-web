@@ -11,7 +11,7 @@
 <canvas id="world" tabindex="0"></canvas>
 <div id="hud">
   <div id="hud-floor"></div>
-  <div id="hud-keys">←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · b 가방 · 1-9 주머니 · 0 빈 손</div>
+  <div id="hud-keys">←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · t 던지기 · b 가방 · 1-9 주머니 · 0 빈 손</div>
   <div id="bubble" hidden></div>
   <div id="pockets"></div>
   <button id="pad-toggle" type="button" title="버튼 UI 켜기/끄기 (모바일)" aria-pressed="false">🎮</button>
@@ -26,6 +26,7 @@
       <button type="button" data-key="f" class="big" title="사용 (f)">f<small>사용</small></button>
       <button type="button" data-key="d" title="놓기 (d)">d<small>놓기</small></button>
       <button type="button" data-key="F" title="줍기 (F)">F<small>줍기</small></button>
+      <button type="button" data-key="t" title="던지기 (t)">t<small>던지기</small></button>
       <button type="button" data-key="b" title="가방 (b)">🎒<small>가방</small></button>
       <button type="button" data-key="Shift" data-latch title="달리기 (Shift)">»<small>달리기</small></button>
       <button type="button" data-key="Escape" title="닫기 / 내리기 (Esc)">✕<small>닫기</small></button>
@@ -49,6 +50,7 @@
 <script src="/wspc/web/apps.js"></script>
 <script src="/ccws/web/bag.js"></script>
 <script src="/ccws/web/use.js"></script>
+<script src="/ccws/web/boards.js"></script>
 <script src="/ccws/web/space.js"></script>
 <script>CCWS.boot();</script>
 </body>

@@ -291,16 +291,21 @@
 
   /* ---------------- placing (d) and picking up ---------------- */
   /** 1 placement request -> allowed · 2 data -> ready · 3 ACK -> placed on the server, hidden and then removed here */
-  Use.place = async function (rec, floor, x) {
+  Use.place = async function (rec, floor, x, level, thrown) {
     const sbml = Bag.sbml(rec.id); // the bag keeps .skbd; the server keeps placed objects as .sbml
-    const t = await api('POST', '/ccws/api/place', { floor, x: Math.round(x), id: rec.id, kind: rec.kind, size: sbml.length });
+    const t = await api('POST', '/ccws/api/place', { floor, x: Math.round(x), level: level || 0, id: rec.id, kind: rec.kind, size: sbml.length, throw: thrown || undefined });
     await api('POST', `/ccws/api/place/${t.ticket}/data`, { sbml });
     await Bag.update(rec.id, { hidden: true }); // on its way out: hidden until the server has it
-    try { await api('POST', `/ccws/api/place/${t.ticket}/ack`, {}); }
+    let r;
+    try { r = await api('POST', `/ccws/api/place/${t.ticket}/ack`, {}); }
     catch (e) { await Bag.update(rec.id, { hidden: false }); throw e; }
     await Bag.del(rec.id);
-    G().progress('place');
+    if (!thrown) G().progress('place');
+    return r;
   };
+  /** a throw is a placement with a flight: the server works out where it lands from { x0, y0, vx, vy } and records the
+   *  flight (start, formula, landing, time) so that everyone on the floor sees it fly */
+  Use.throwObject = (rec, floor, th, level) => Use.place(rec, floor, th.x0, level, th);
   /** the same with the roles swapped: 1 pick-up request -> allowed · 2 the server sends the data · 3 ready -> ACK (removed
    *  from the map) -> shown in the bag */
   Use.pick = async function (summary) {

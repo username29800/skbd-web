@@ -3,23 +3,29 @@
  *
  * Keys: ← → / h l walk (Shift: run) · ↑ / k jump (lying: get up) · ↓ / j lie down / get up · f use what is in front
  * (an object on the map or a MapObj), else the object in the hand · Shift+F pick up the object in front · d put the
- * object in the hand on the floor · b bag · 1-9 hold a pocket · 0 empty hand · Esc close the top popup.
+ * object in the hand on the floor · t throw the throwable in the hand · b bag · 1-9 hold a pocket · 0 empty hand ·
+ * Esc close the top popup. An extended floor has an upper deck: f at the ladder (next to the elevator) climbs it.
  * Elevator (its own space): ↑↓ / k j choose a floor · f / Enter go there, or step out on the floor it stands at (only
  * where the instance may enter) · ← → / h l / Esc step out. */
 (function (root) {
   'use strict';
-  const C = root.SBCcws, W = root.WSPC, Bag = root.CCWSBag, Use = root.CCWSUse, { $, esc } = WM;
+  const C = root.SBCcws, W = root.WSPC, Bag = root.CCWSBag, Use = root.CCWSUse, Boards = root.CCWSBoards, { $, esc } = WM;
   const cv = document.getElementById('world'), g = cv.getContext('2d');
   const api = (m, p, b) => W.api(m, p, b);
   const RANGE = 22, WALK = 80, RUN = 150, JUMP = 175, GRAV = 520;
 
   const G = root.CCWS = {
     space: null, n: 1, objects: [], torchesOff: new Set(), busy: false,
-    A: { x: 520, y: 0, vy: 0, dir: 1, lying: false, phase: 0, moving: false },
+    A: { x: 520, y: 0, vy: 0, dir: 1, lying: false, phase: 0, moving: false, level: 0 },
+    flights: [], seenThrows: new Set(), clockOff: 0, // throws seen flying (replayed when younger than 15 s)
     elev: null, // { at, sel, move: { from, to, t0, dur } | null, doors (0 closed .. 1 open) }
     keys: new Set(), near: null, cam: 0, S: 3, VW: 0, VH: 0, GY: 0, t: 0,
   };
   const floor = () => G.space.floors.find(f => f.n === G.n) || G.space.floors[0];
+  /** the ground line of a level: 0 = the floor, 1 = the upper deck of an extended floor */
+  const gyOf = lvl => G.GY - (lvl ? C.DECK_H : 0);
+  /** the upper deck runs from just left of the ladder to the far wall */
+  const deckX0 = f => { const el = f.mapobjs.find(o => o.kind === 'elevator'); return (el ? el.x : C.ELEVATOR_X) + C.LADDER_DX - 16; };
 
   /* ---------------- small helpers ---------------- */
   G.toast = (msg, ms) => {
@@ -42,17 +48,25 @@
 
   /* ---------------- floors and objects ---------------- */
   G.refresh = async () => {
-    try { const r = await api('GET', `/ccws/api/floors/${G.n}`); if (r.n === G.n) G.objects = r.objects; }
+    try { const r = await api('GET', `/ccws/api/floors/${G.n}`); if (r.n === G.n) { G.objects = r.objects; G.clockOff = Date.now() - r.now; for (const th of r.throws || []) G.thrown(th); } }
     catch (e) { if (e.status === 403) { G.toast('이 층에 머물 권한이 사라졌습니다 — 로비로 돌아갑니다', 4000); goFloor(1, null); } }
   };
   async function reloadSpace() { try { G.space = await api('GET', '/ccws/api/space'); W.info = { me: G.space.me }; } catch (e) { /* keep the last */ } }
   function goFloor(n, x) {
     G.n = n; G.objects = [];
     const f = floor(), el = f.mapobjs.find(o => o.kind === 'elevator');
-    G.A.x = x != null ? x : el ? el.x : 200; G.A.y = 0; G.A.vy = 0; G.A.lying = false;
+    G.A.x = x != null ? x : el ? el.x : 200; G.A.y = 0; G.A.vy = 0; G.A.lying = false; G.A.level = 0;
+    G.flights = []; Boards.sound.stop(); // the gramophone plays on its floor only
     G.refresh(); saveAvatar(); drawHud();
   }
-  const saveAvatar = () => { clearTimeout(G.saveT); G.saveT = setTimeout(() => Bag.setKv('avatar', { floor: G.n, x: Math.round(G.A.x) }), 400); };
+  const saveAvatar = () => { clearTimeout(G.saveT); G.saveT = setTimeout(() => Bag.setKv('avatar', { floor: G.n, x: Math.round(G.A.x), level: G.A.level || 0 }), 400); };
+  /** a throw the server recorded: fly it when it is younger than 15 s (from the start), else it just lies where it fell */
+  G.thrown = th => {
+    if (!th || G.seenThrows.has(th.id + ':' + th.t)) return;
+    G.seenThrows.add(th.id + ':' + th.t);
+    if (th.floor !== G.n || (Date.now() - G.clockOff) - th.t >= 15000) return;
+    G.flights.push({ th, f: C.flight(th), t0: performance.now() });
+  };
 
   /* ---------------- elevator: an independent space ---------------- */
   let elevEl = null;
@@ -102,6 +116,7 @@
     if (k === 'f') { interact(); e.preventDefault(); return; }
     if (k === 'F') { pickUp(); e.preventDefault(); return; }
     if (k === 'd') { putDown(); e.preventDefault(); return; }
+    if (k === 't') { throwHeld(); e.preventDefault(); return; }
     if (k === 'ArrowUp' || k === 'k') { if (G.A.lying) { G.A.lying = false; } else if (G.A.y === 0) { G.A.vy = JUMP; G.progress('jump'); } e.preventDefault(); return; }
     if (k === 'ArrowDown' || k === 'j') { if (G.A.y === 0) { G.A.lying = !G.A.lying; if (!G.A.lying) G.progress('lie'); } e.preventDefault(); return; }
     if (['ArrowLeft', 'ArrowRight', 'h', 'l', 'H', 'L'].includes(k)) { G.keys.add(k.toLowerCase() === 'h' || k === 'ArrowLeft' ? 'left' : 'right'); e.preventDefault(); }
@@ -119,9 +134,10 @@
   }
   /** the closest usable thing in front of the avatar: a placed object first, then an interactive MapObj */
   function findNear() {
-    const x = G.A.x, objs = G.objects.filter(o => Math.abs(o.x - x) < RANGE).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
+    const x = G.A.x, lv = G.A.level || 0, flying = new Set(G.flights.map(fl => fl.th.id));
+    const objs = G.objects.filter(o => (o.level || 0) === lv && !flying.has(o.id) && Math.abs(o.x - x) < RANGE).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
     if (objs.length) return { type: 'obj', item: objs[0] };
-    const mos = floor().mapobjs.filter(o => C.MAPOBJS[o.kind] && C.MAPOBJS[o.kind].interact && Math.abs(o.x - x) < RANGE + 6).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
+    const mos = floor().mapobjs.filter(o => C.MAPOBJS[o.kind] && C.MAPOBJS[o.kind].interact && ((o.level || 0) === lv || o.kind === 'ladder') && Math.abs(o.x - x) < RANGE + 6).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
     return mos.length ? { type: 'map', item: mos[0] } : null;
   }
   function interact() {
@@ -131,6 +147,12 @@
       const mo = n.item;
       if (mo.kind === 'elevator') return enterElevator();
       if (mo.kind === 'torch') { if (G.torchesOff.has(mo.id)) G.torchesOff.delete(mo.id); else G.torchesOff.add(mo.id); return; }
+      if (mo.kind === 'ladder') { // climb to the other level
+        if (!floor().deck) return;
+        G.A.level = G.A.level ? 0 : 1; G.A.x = mo.x; G.A.y = 0; G.A.vy = 0; G.A.lying = false; saveAvatar(); G.progress('ladder');
+        return G.toast(G.A.level ? '위층 바닥으로 올라왔습니다' : '아래층 바닥으로 내려왔습니다', 1500);
+      }
+      if (Boards.open(mo, floor()) !== null) return;
       return Use.mapObj(mo, floor(), G.objects, G.space.me);
     }
     const rec = Bag.held();
@@ -146,11 +168,29 @@
     if (G.busy) return;
     G.busy = true;
     try {
-      const x = Math.max(16, Math.min(f.width - 16, G.A.x + G.A.dir * 14));
-      await Use.place(rec, G.n, x);
+      const lo = G.A.level ? deckX0(f) + 10 : 16, x = Math.max(lo, Math.min(f.width - 16, G.A.x + G.A.dir * 14));
+      await Use.place(rec, G.n, x, G.A.level || 0);
       G.toast(`${rec.name}을(를) 바닥에 놓았습니다`);
       await G.refresh();
     } catch (e) { G.toast('놓지 못했습니다: ' + e.message, 5000); }
+    finally { G.busy = false; }
+  }
+  /** t: throw the throwable in the hand — it flies from the hand and lands where the server works out */
+  async function throwHeld() {
+    const rec = Bag.held(), f = floor();
+    if (!rec) return G.toast('손에 든 것이 없습니다');
+    if (!C.KINDS[rec.kind].throwable) return G.toast(`${rec.name}: 던질 수 없는 오브젝트입니다 (상점의 던지는 공을 써 보세요)`);
+    if (!f.write) return G.toast('이 층에서는 던질 수 없습니다 (sync/write 없음)');
+    if (G.busy || G.A.lying) return;
+    G.busy = true;
+    try {
+      const dir = G.A.dir, run = G.keys.size && G.shift ? 1.4 : 1;
+      const th = { x0: Math.round(G.A.x + dir * 6), y0: 12 + Math.round(G.A.y), vx: Math.round(dir * 150 * run), vy: 170 };
+      const r = await Use.throwObject(rec, G.n, th, G.A.level || 0);
+      G.thrown(r.thrown);
+      G.progress('throw');
+      await G.refresh();
+    } catch (e) { G.toast('던지지 못했습니다: ' + e.message, 5000); }
     finally { G.busy = false; }
   }
   async function pickUp() {
@@ -174,14 +214,14 @@
   function placeBubble() {
     const n = G.near;
     if (!n || G.elev) { bubble.hidden = true; return; }
-    const it = n.item, sx = (it.x - G.cam) * G.S, sy = (G.GY - 40) * G.S;
+    const it = n.item, sx = (it.x - G.cam) * G.S, sy = (gyOf(G.A.level) - 40) * G.S;
     if (n.type === 'obj') {
       const K = C.KINDS[it.kind];
       bubble.innerHTML = it.broken ? `${esc(K.icon)} <b>깨진 거울 · ${esc(it.name)}</b> · f 파괴 · Shift+F 줍기`
         : `${esc(K.icon)} <b>${esc(it.name)}</b>${it.note ? ' — ' + esc(it.note.slice(0, 40)) : ''} · f ${K.tool ? '사용' : '보기'} · Shift+F 줍기`;
     } else {
       const M = C.MAPOBJS[it.kind], lbl = it.kind === 'sign' ? `${floor().n}층 ${floor().name}` : it.name || M.label;
-      bubble.innerHTML = `<b>${esc(lbl)}</b> · f ${it.kind === 'elevator' ? '타기' : it.kind === 'npc' ? '말 걸기' : it.kind === 'torch' ? '켜기/끄기' : it.kind === 'shelf' ? 'wspc-web에서 열기' : '보기'}`;
+      bubble.innerHTML = `<b>${esc(lbl)}</b> · f ${M.verb || (it.kind === 'elevator' ? '타기' : it.kind === 'npc' ? '말 걸기' : it.kind === 'torch' ? '켜기/끄기' : it.kind === 'shelf' ? 'wspc-web에서 열기' : '보기')}`;
     }
     bubble.style.left = sx + 'px'; bubble.style.top = sy + 'px'; bubble.hidden = false;
   }
@@ -225,7 +265,7 @@
     R(x - 2, y - 2 - (Math.sin(t * 1.7) > 0 ? 1 : 0), 4, 4, '#f08a24'); R(x - 1, y - 4 - (Math.sin(t * 2.3) > 0 ? 1 : 0), 2, 3, '#ffd35a'); R(x, y - 5, 1, 1, '#fff3b0');
   }
   function drawMapObj(o, f) {
-    const x = Math.round(o.x), GY = G.GY;
+    const x = Math.round(o.x), GY = gyOf(o.level), col = C.COLORS[o.color] || '#9c2b22';
     switch (o.kind) {
       case 'door': R(x - 22, GY - 60, 44, 60, '#6d665e'); R(x - 18, GY - 56, 36, 56, '#2e1d10'); for (let i = 0; i < 4; i++) R(x - 17 + i * 9, GY - 54, 7, 54, '#5a3a20'); R(x - 18, GY - 44, 36, 2, '#2b2b2b'); R(x - 18, GY - 20, 36, 2, '#2b2b2b'); R(x + 10, GY - 30, 3, 3, '#c08a2e'); break;
       case 'elevator': {
@@ -253,11 +293,39 @@
         R(x - 3, GY - 52, 6, 6, '#c08a2e'); R(x - 1, GY - 54, 2, 10, '#c08a2e'); break; }
       case 'pillar': R(x - 7, 8, 14, GY - 8, '#7a7068'); R(x - 7, 8, 2, GY - 8, '#8f857c'); R(x + 5, 8, 2, GY - 8, '#5e554d'); R(x - 9, GY - 4, 18, 4, '#6d665e'); R(x - 9, 8, 18, 4, '#6d665e'); break;
       case 'table': R(x - 14, GY - 12, 28, 3, '#6b4a2e'); R(x - 12, GY - 9, 2, 9, '#4a3220'); R(x + 10, GY - 9, 2, 9, '#4a3220'); R(x - 6, GY - 15, 4, 3, '#d9d2c4'); R(x + 3, GY - 16, 2, 4, '#3b4f8a'); break;
+      // boards: posts and a frame, with what they hold
+      case 'quest': case 'bounty': case 'memo': case 'image': {
+        R(x - 21, GY - 50, 2, 50, '#4a3220'); R(x + 19, GY - 50, 2, 50, '#4a3220'); R(x - 22, GY - 52, 44, 3, '#3a2615');
+        R(x - 20, GY - 49, 40, 30, o.kind === 'memo' ? '#b58a54' : '#6b4a2e'); R(x - 18, GY - 47, 36, 26, o.kind === 'memo' ? '#c99a5e' : '#8a6a42');
+        if (o.kind === 'quest') { for (let i = 0; i < 4; i++) { R(x - 15, GY - 44 + i * 6, 4, 4, '#f3e6c4'); R(x - 14, GY - 43 + i * 6, 2, 2, i < 2 ? '#2f6b5a' : '#f3e6c4'); R(x - 9, GY - 43 + i * 6, 22 - i * 3, 2, '#f3e6c4'); } }
+        if (o.kind === 'bounty') { R(x - 15, GY - 46, 13, 20, '#efe0b8'); R(x - 12, GY - 43, 7, 7, '#5a3d1e'); R(x - 14, GY - 34, 11, 1, '#9c2b22'); R(x - 13, GY - 31, 9, 1, '#5a3d1e'); R(x + 1, GY - 45, 13, 18, '#f3e6c4'); R(x + 3, GY - 42, 9, 1, '#9c2b22'); R(x + 3, GY - 39, 7, 1, '#5a3d1e'); R(x + 5, GY - 33, 4, 4, '#d9a52e'); }
+        if (o.kind === 'memo') { const cs = ['#f5e07a', '#f2a7c0', '#a7cbe8', '#b5e0a0']; for (let i = 0; i < 6; i++) R(x - 16 + (i % 3) * 11, GY - 45 + Math.floor(i / 3) * 12 + (i % 2), 9, 9, cs[(i + o.x) % 4]); }
+        if (o.kind === 'image') { for (let i = 0; i < 3; i++) { R(x - 16 + i * 11, GY - 44 + (i % 2) * 3, 10, 13, '#e8e4da'); R(x - 15 + i * 11, GY - 43 + (i % 2) * 3, 8, 8, ['#3b6fa0', '#7a5a2e', '#2f6b5a'][i]); R(x - 14 + i * 11, GY - 40 + (i % 2) * 3, 4, 3, '#f3ecc8'); } }
+        break;
+      }
+      case 'vault': R(x - 14, GY - 26, 28, 26, '#4b4f57'); R(x - 13, GY - 25, 26, 24, '#5e636c'); R(x - 14, GY - 14, 28, 2, '#33363c');
+        R(x - 3, GY - 21, 6, 6, '#c08a2e'); R(x - 1, GY - 19, 2, 2, '#33363c'); R(x - 12, GY - 26, 2, 26, '#8a8f99'); R(x + 10, GY - 26, 2, 26, '#8a8f99');
+        R(x - 6, GY - 30, 12, 4, '#d9a52e'); R(x - 4, GY - 32, 8, 2, '#f0c860'); break;
+      case 'shop': R(x - 24, GY - 14, 48, 14, '#6b4a2e'); R(x - 22, GY - 12, 44, 2, '#8a6238'); R(x - 23, GY - 48, 2, 34, '#4a3220'); R(x + 21, GY - 48, 2, 34, '#4a3220');
+        for (let i = 0; i < 8; i++) R(x - 26 + i * 6.5, GY - 52, 7, 8, i % 2 ? '#e8e4da' : '#9c2b22');
+        R(x - 18, GY - 18, 5, 4, '#d9a52e'); R(x - 10, GY - 19, 4, 5, '#2f6fb0'); R(x - 3, GY - 18, 6, 4, '#2f8a4f'); R(x + 6, GY - 20, 4, 6, '#ffd35a'); R(x + 13, GY - 18, 5, 4, '#7a3fa0'); break;
+      case 'ladder': { const top = G.GY - C.DECK_H; R(x - 7, top - 2, 2, G.GY - top + 2, '#6b4a2e'); R(x + 5, top - 2, 2, G.GY - top + 2, '#6b4a2e'); for (let y = top + 4; y < G.GY; y += 8) R(x - 5, y, 10, 2, '#8a6238'); break; }
+      // decorations bought in the shop
+      case 'plant': R(x - 6, GY - 10, 12, 10, '#9a5a32'); R(x - 7, GY - 11, 14, 2, '#b06a3c'); R(x - 1, GY - 20, 2, 10, '#2f6b2f'); R(x - 8, GY - 22, 6, 5, '#3f8a3a'); R(x + 2, GY - 25, 6, 6, '#3f8a3a'); R(x - 4, GY - 28, 6, 5, '#4fa04a'); break;
+      case 'painting': R(x - 14, GY - 62, 28, 20, '#8a6424'); R(x - 12, GY - 60, 24, 16, '#9fc4e0'); R(x - 12, GY - 50, 24, 6, '#5a8a4a'); R(x - 4, GY - 56, 8, 6, col); R(x + 6, GY - 58, 3, 3, '#f3ecc8'); break;
+      case 'statue': R(x - 9, GY - 6, 18, 6, '#6d665e'); R(x - 4, GY - 30, 8, 24, '#a59d92'); R(x - 3, GY - 37, 6, 7, '#b5ada2'); R(x + 4, GY - 34, 2, 28, '#8f877c'); R(x - 6, GY - 26, 2, 12, '#a59d92'); break;
+      case 'rug': R(x - 22, GY - 2, 44, 3, col); R(x - 20, GY - 2, 40, 1, '#e8d8a8'); for (let i = -22; i < 22; i += 4) R(x + i, GY + 1, 2, 1, col); break;
+      case 'candelabra': R(x - 1, GY - 26, 2, 26, '#c08a2e'); R(x - 5, GY - 2, 10, 2, '#c08a2e'); R(x - 8, GY - 20, 16, 2, '#c08a2e'); for (const dx of [-7, 0, 7]) { R(x + dx - 1, GY - 26, 2, 5, '#f3ecc8'); flame(x + dx, GY - 28, true, o.x + dx); } break;
+      case 'musicbox': R(x - 7, GY - 10, 14, 10, '#7a3f2a'); R(x - 8, GY - 12, 16, 3, '#9a5a3a'); R(x - 2, GY - 8, 4, 3, '#d9a52e'); R(x + 7, GY - 7, 3, 1, '#c08a2e'); break;
+      case 'bell': R(x - 12, GY - 40, 24, 3, '#4a3220'); R(x - 11, GY - 40, 2, 40, '#4a3220'); R(x + 9, GY - 40, 2, 40, '#4a3220'); R(x - 6, GY - 34, 12, 12, '#c08a2e'); R(x - 7, GY - 24, 14, 3, '#d9a52e'); R(x - 1, GY - 21, 2, 3, '#6b4a2e'); break;
+      case 'gramophone': R(x - 8, GY - 8, 16, 8, '#5a3a22'); R(x - 6, GY - 10, 12, 2, '#2a2a2a'); R(x + 1, GY - 22, 2, 12, '#c08a2e');
+        R(x + 2, GY - 30, 4, 4, '#d9a52e'); R(x + 5, GY - 33, 6, 6, '#d9a52e'); R(x + 9, GY - 36, 6, 9, '#c08a2e');
+        if (Boards.sound.bgm) { const k = Math.floor(G.t / 400) % 3; R(x + 14 + k * 2, GY - 40 - k * 3, 2, 3, '#f3ecc8'); } break;
       default: break;
     }
   }
   function drawObject(o) {
-    const x = Math.round(o.x), GY = G.GY, near = G.near && G.near.type === 'obj' && G.near.item.id === o.id;
+    const x = Math.round(o.x), GY = gyOf(o.level), near = G.near && G.near.type === 'obj' && G.near.item.id === o.id;
     if (near) { g.fillStyle = 'rgba(255,220,140,0.18)'; g.fillRect(x - 10, GY - 22, 20, 22); }
     switch (o.kind) {
       case 'calc': R(x - 6, GY - 11, 12, 11, '#8a6424'); R(x - 5, GY - 10, 10, 3, '#cfe0b0'); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) R(x - 5 + i * 4, GY - 6 + j * 2, 2, 1, '#2a1b0e'); break;
@@ -273,11 +341,28 @@
         R(x - 5, GY - 21, 10, 14, '#9fb4cf'); R(x - 3, GY - 19, 2, 5, '#e8f0ff'); if (Math.sin(G.t / 500) > 0.6) R(x + 2, GY - 12, 1, 1, '#ffffff'); break;
       case 'shard': { const tw = Math.sin(G.t / 300 + x) > 0.5; R(x - 1, GY - 7, 2, 7, '#9fd8f0'); R(x - 3, GY - 5, 6, 3, '#9fd8f0'); R(x, GY - 6, 1, 2, '#e8fbff'); if (tw) R(x + 3, GY - 9, 1, 1, '#ffffff'); break; }
       case 'note': R(x - 5, GY - 3, 10, 3, '#f3e6c4'); R(x - 4, GY - 4, 8, 1, '#e6d3a6'); R(x - 3, GY - 2, 5, 1, '#7a6446'); break;
-      case 'lantern': R(x - 3, GY - 12, 6, 10, '#3a3a3a'); R(x - 2, GY - 11, 4, 8, o.lit ? '#ffd35a' : '#4a4030'); R(x - 1, GY - 14, 2, 2, '#3a3a3a'); R(x - 4, GY - 2, 8, 2, '#3a3a3a');
+      case 'lantern': { // the shop's lanterns come in colours (glass) and shapes
+        const glass = o.lit ? (C.COLORS[o.color] ? C.COLORS[o.color] : '#ffd35a') : '#4a4030', frame = '#3a3a3a';
+        if (o.shape === 'square') { R(x - 4, GY - 12, 8, 10, frame); R(x - 3, GY - 11, 6, 8, glass); }
+        else if (o.shape === 'star') { R(x - 1, GY - 14, 2, 12, frame); R(x - 5, GY - 9, 10, 3, frame); R(x - 3, GY - 11, 6, 7, frame); R(x - 2, GY - 10, 4, 5, glass); R(x, GY - 13, 1, 9, glass); R(x - 4, GY - 8, 8, 1, glass); }
+        else { R(x - 3, GY - 12, 6, 10, frame); R(x - 2, GY - 11, 4, 8, glass); }
+        R(x - 1, GY - 14, 2, 2, frame); R(x - 4, GY - 2, 8, 2, frame);
         if (o.lit) { g.fillStyle = 'rgba(255,200,100,0.14)'; g.beginPath(); g.arc(x, GY - 7, 22, 0, 7); g.fill(); } break;
+      }
+      case 'ball': ball(x, GY - 3, o.color); break;
       case 'crate': R(x - 8, GY - 14, 16, 14, '#8a6238'); R(x - 8, GY - 14, 16, 2, '#6b4a2e'); R(x - 8, GY - 2, 16, 2, '#6b4a2e'); R(x - 1, GY - 14, 2, 14, '#6b4a2e'); if (o.note) R(x - 5, GY - 9, 10, 4, '#f3e6c4'); break;
       default: R(x - 4, GY - 8, 8, 8, '#c08a2e');
     }
+  }
+  function ball(x, y, color) { const c = C.COLORS[color] || '#c0392b'; R(x - 3, y - 2, 6, 5, c); R(x - 2, y - 3, 4, 7, c); R(x - 1, y - 2, 2, 1, '#ffffff'); }
+  /** the upper deck of an extended floor: planks on brackets along the wall */
+  function drawDeck(f) {
+    const y = G.GY - C.DECK_H, x0 = Math.max(deckX0(f), G.cam - 4), x1 = Math.min(f.width - 8, G.cam + G.VW + 4);
+    if (x1 <= x0) return;
+    R(x0, y, x1 - x0, 5, '#6b4a2e'); R(x0, y, x1 - x0, 1, '#8a6238'); R(x0, y + 5, x1 - x0, 1, '#2a1b0e');
+    for (let x = Math.ceil(x0 / 24) * 24; x < x1; x += 24) R(x, y + 1, 1, 4, '#4a3220');
+    for (let x = Math.ceil(x0 / 120) * 120 + 60; x < x1; x += 120) for (let i = 0; i < 9; i++) R(x - i, y + 6 + i, 2, 2, '#4a3220'); // brackets
+    if (deckX0(f) >= G.cam) { R(deckX0(f), y - 10, 2, 10, '#4a3220'); R(deckX0(f), y - 10, 10, 2, '#4a3220'); } // a rail at the open end
   }
   const TUNICS = ['#2f5f9e', '#9c2b22', '#2f6b5a', '#6e2c55', '#8a6424', '#3b4f8a', '#5a7a2e'];
   function drawAvatar(x, groundY, a) {
@@ -298,7 +383,7 @@
     R(d > 0 ? x - 7 : x + 5, y - 15 + (step ? 1 : 0), 2, 7, tun); R(d > 0 ? x + 5 : x - 7, y - 15 - (step ? 1 : 0), 2, 7, tun);
     // what the hand holds
     const held = Bag.held();
-    if (held) { const hx = d > 0 ? x + 6 : x - 9; R(hx, y - 10, 3, 3, held.kind === 'mirror' || held.kind === 'shard' ? '#9fd8f0' : held.kind === 'lantern' ? '#ffd35a' : '#d9bb7a'); }
+    if (held) { const hx = d > 0 ? x + 6 : x - 9, hc = held.o && held.o.data && C.COLORS[held.o.data.color]; R(hx, y - 10, 3, 3, held.kind === 'mirror' || held.kind === 'shard' ? '#9fd8f0' : hc || (held.kind === 'lantern' ? '#ffd35a' : '#d9bb7a')); }
     // head
     R(x - 4, y - 24, 8, 8, skin); R(x - 4, y - 25, 8, 3, hair); R(d > 0 ? x - 4 : x + 2, y - 23, 2, 5, hair); R(x + (d > 0 ? 1 : -2), y - 21, 1, 1, '#2a1b0e');
   }
@@ -360,7 +445,9 @@
     const f = floor(), A = G.A;
     const dir = (G.keys.has('right') ? 1 : 0) - (G.keys.has('left') ? 1 : 0);
     A.moving = !!dir && !A.lying;
-    if (A.moving) { A.dir = dir; A.x = Math.max(12, Math.min(f.width - 12, A.x + dir * (G.shift ? RUN : WALK) * dt)); A.phase += dt * 8; saveAvatar(); G.progress('walk'); }
+    if (A.level && !f.deck) A.level = 0; // the deck is gone
+    const lo = A.level ? deckX0(f) + 6 : 12;
+    if (A.moving) { A.dir = dir; A.x = Math.max(lo, Math.min(f.width - 12, A.x + dir * (G.shift ? RUN : WALK) * dt)); A.phase += dt * 8; saveAvatar(); G.progress('walk'); }
     if (A.y > 0 || A.vy > 0) { A.vy -= GRAV * dt; A.y = Math.max(0, A.y + A.vy * dt); if (A.y === 0) A.vy = 0; }
     G.cam = Math.max(0, Math.min(Math.max(0, f.width - G.VW), A.x - G.VW / 2));
     if (f.width < G.VW) G.cam = (f.width - G.VW) / 2;
@@ -370,10 +457,18 @@
     g.setTransform(G.S, 0, 0, G.S, -Math.round(G.cam * G.S), 0);
     drawWall(f);
     const vis = o => o.x > G.cam - 70 && o.x < G.cam + G.VW + 70;
-    for (const o of f.mapobjs) if (vis(o) && (o.kind === 'pillar' || o.kind === 'window' || o.kind === 'banner')) drawMapObj(o, f);
-    for (const o of f.mapobjs) if (vis(o) && !(o.kind === 'pillar' || o.kind === 'window' || o.kind === 'banner')) drawMapObj(o, f);
-    for (const o of G.objects) if (vis(o)) drawObject(o);
-    drawAvatar(A.x, G.GY, A);
+    const back = o => o.kind === 'pillar' || o.kind === 'window' || o.kind === 'banner' || o.kind === 'painting';
+    for (const o of f.mapobjs) if (vis(o) && back(o)) drawMapObj(o, f);
+    if (f.deck) drawDeck(f);
+    const now = performance.now();
+    G.flights = G.flights.filter(fl => (now - fl.t0) / 1000 < fl.f.T + 0.05);
+    const flying = new Set(G.flights.map(fl => fl.th.id));
+    for (const lv of [0, 1]) { // the floor first, then the deck in front of it; the avatar with its own level
+      for (const o of f.mapobjs) if (vis(o) && !back(o) && (o.level || 0) === lv) drawMapObj(o, f);
+      for (const o of G.objects) if (vis(o) && (o.level || 0) === lv && !flying.has(o.id)) drawObject(o);
+      if ((A.level || 0) === lv) drawAvatar(A.x, gyOf(lv), A);
+    }
+    for (const fl of G.flights) { const p = fl.f.at((now - fl.t0) / 1000); ball(p.x, gyOf(fl.th.level) - 3 - p.y, fl.th.color); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     // names: the sign's floor name, the elevator's floor number
     g.font = `${Math.max(11, Math.round(3.4 * G.S))}px "Noto Serif KR", Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -423,6 +518,7 @@
   }
 
   /** the floors and their permissions again; off a floor that is gone or closed, back to the lobby */
+  G.checkFloor = () => checkFloor();
   async function checkFloor() {
     await reloadSpace();
     if (G.elev) {
@@ -451,14 +547,16 @@
       if (!G.space) throw new Error('ccws 공간을 불러오지 못했습니다');
       resize();
       const av = Bag.kv('avatar', null), want = av && G.space.floors.find(f => f.n === av.floor && f.enter);
-      if (want) { G.n = want.n; G.A.x = av.x; } else { G.n = 1; G.A.x = 120; }
+      if (want) { G.n = want.n; G.A.x = av.x; G.A.level = av.level && want.deck ? 1 : 0; } else { G.n = 1; G.A.x = 120; }
       await Use.recover();
       Use.checkMirrors();
       await G.refresh(); drawHud(); Bag.drawPockets(); initPad();
       const q = W.INST ? '?inst=' + W.INST : '';
       const es = new EventSource('/ccws/api/events' + q);
-      es.addEventListener('objects', ev => { try { const d = JSON.parse(ev.data); if (d.floor === G.n) G.refresh().then(drawHud); } catch (e) { /* ignore */ } });
-      es.addEventListener('map', () => checkFloor());
+      es.addEventListener('objects', ev => { try { const d = JSON.parse(ev.data); if (d.thrown) G.thrown(d.thrown); if (d.floor === G.n) G.refresh().then(drawHud); } catch (e) { /* ignore */ } });
+      es.addEventListener('map', () => checkFloor().then(() => { for (const k in Boards.wins) if (k.endsWith(':shop')) Boards.wins[k].redraw(); }));
+      es.addEventListener('board', ev => { try { const d = JSON.parse(ev.data); Boards.changed(d.floor, d.board); } catch (e) { /* ignore */ } });
+      es.addEventListener('vault', ev => { try { const d = JSON.parse(ev.data); Boards.changed(d.floor, 'vault'); Boards.changed(d.floor, 'shop'); } catch (e) { /* ignore */ } });
       es.addEventListener('notices', () => { if (Use.boardWin && Use.boardWin.el.isConnected) Use.boardWin.redraw(); });
       setInterval(checkFloor, 30000);
       boot.remove();

@@ -138,6 +138,55 @@
   W.chatId = m => `[${m.nick}-${m.inst}:${m.ctx}]`;
 
   /**
+   * A workspace entry as the chat shows it: { entry, name, kind (text | markdown | sbml | skbd | image | entry | cloud),
+   * size, up?, denied? }. Text is shown, markdown rendered, an image previewed, an sboard document drawn (and offered to
+   * the pad); other entries can be opened or downloaded. o: { get () -> Blob, open (), download () }.
+   */
+  W.entryPreview = function (f, o) {
+    const box = $('div', 'chat-file');
+    if (f.denied) { box.innerHTML = `🔒 <span class="muted">${esc(KIND_ICON[f.kind] || '')} 이 엔트리를 볼 권한이 없습니다</span>`; return box; }
+    const head = $('div', '', `${KIND_ICON[f.kind] || '🗂'} <b>${esc(f.name)}</b> <span class="muted">${f.size < 1024 ? f.size + ' B' : (f.size / 1024).toFixed(1) + ' KiB'}${f.up ? '' : ' · 참조'}</span> `);
+    const body = $('div', 'chat-fbody');
+    const get = o.get;
+    const B = (t, fn, title) => { const b = $('button', 'btn small', t); b.title = title || ''; b.onclick = fn; head.append(b); };
+    if (f.kind === 'cloud') { B('⇩', () => o.download && o.download(), 'download the cloud object'); box.append(head, body); return box; } // download only
+    if (o.open) B('↗', () => o.open(), 'open the entry');
+    B('⇩', async () => { const a = $('a'); a.href = URL.createObjectURL(await get()); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'download');
+    box.append(head, body);
+    if (f.kind === 'entry') return box; // other entry types: open or download
+    const raw = t => { const pre = $('pre', 'mono'); pre.textContent = t.length > 200000 ? t.slice(0, 200000) + '\n… (⇩ 로 전체 파일)' : t; pre.title = '눌러서 펼치기 / 접기'; pre.onclick = () => pre.classList.toggle('open'); return pre; };
+    (async () => {
+      try {
+        const b = await get();
+        if (f.kind === 'image') { // preview
+          const img = $('img'); img.src = URL.createObjectURL(b); img.alt = f.name; img.title = '눌러서 원본 크기로';
+          img.onload = () => head.querySelector('.muted').textContent += ` · ${img.naturalWidth}×${img.naturalHeight}`;
+          img.onclick = () => window.open(img.src, '_blank'); body.append(img); return;
+        }
+        const t = await b.text();
+        if (f.kind === 'markdown') { body.innerHTML = `<div class="md">${W.markdown(t)}</div>`; return; } // rendered
+        if (f.kind === 'text') { body.append(raw(t)); return; } // as it is
+        // sbml / skbd: an sboard canvas (or segment / snippet) is drawn, and can be opened in the pad; other documents show as text
+        const cv = $('canvas', 'chat-cv'), info = $('div', 'muted');
+        let r;
+        try { r = await drawSboard(cv, t, 640); } catch (e) { body.append(raw(t)); return; }
+        info.textContent = r.info;
+        cv.title = '패드에서 열기'; cv.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
+        const open = $('button', 'btn small', r.doc.kind === 'canvas' ? '🖊 패드에서 열기' : '🖊 스니펫으로 가져와 패드 열기');
+        open.title = r.doc.kind === 'canvas' ? 'import as a new canvas and open it in the sboard pad' : 'import into the snippet store and open the sboard pad';
+        open.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
+        const src = $('button', 'btn small', '⟨⟩ 원문'); let shown = null;
+        src.onclick = () => { if (shown) { shown.remove(); shown = null; } else body.append(shown = raw(t)); };
+        const row = $('div'); row.style.cssText = 'display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:3px';
+        row.append(info, open, src);
+        body.append(cv, row);
+      } catch (e) { body.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    })();
+    return box;
+  };
+  W.entryKind = name => kindOf(name);
+
+  /**
    * Workspace chat: a lobby of channels (open one, enter one), then the channel room. A channel is a .sbml data entry and
    * every message is a commit of it (the server does both). Files dropped into a message become entries in the
    * channel's folder; workspace entries are embedded by reference, and a participant who may not read one sees it locked.
@@ -319,46 +368,10 @@
       if (near || (me && m.ctx === me.ctx)) list.scrollTop = list.scrollHeight;
     }
     function fileView(f) {
-      const box = $('div', 'chat-file');
-      if (f.denied) { box.innerHTML = `🔒 <span class="muted">${esc(KIND_ICON[f.kind] || '')} 이 엔트리를 볼 권한이 없습니다</span>`; return box; }
-      const head = $('div', '', `${KIND_ICON[f.kind] || '🗂'} <b>${esc(f.name)}</b> <span class="muted">${f.size < 1024 ? f.size + ' B' : (f.size / 1024).toFixed(1) + ' KiB'}${f.up ? '' : ' · 참조'}</span> `);
-      const body = $('div', 'chat-fbody');
-      const get = async () => { if (!blobs.has(f.entry)) blobs.set(f.entry, await W.wsApi('GET', `/entries/${f.entry}/raw`, null, true).then(r => r.blob())); return blobs.get(f.entry); };
-      const B = (t, fn, title) => { const b = $('button', 'btn small', t); b.title = title || ''; b.onclick = fn; head.append(b); };
-      if (f.kind === 'cloud') { B('⇩', () => W.download(f.entry), 'download the cloud object'); box.append(head, body); return box; } // download only
-      B('↗', () => W.openEntry(f.entry, {}), 'open the entry');
-      B('⇩', async () => { const a = $('a'); a.href = URL.createObjectURL(await get()); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'download');
-      box.append(head, body);
-      if (f.kind === 'entry') return box; // other entry types: open or download
-      const raw = t => { const pre = $('pre', 'mono'); pre.textContent = t.length > 200000 ? t.slice(0, 200000) + '\n… (⇩ 로 전체 파일)' : t; pre.title = '눌러서 펼치기 / 접기'; pre.onclick = () => pre.classList.toggle('open'); return pre; };
-      (async () => {
-        try {
-          const b = await get();
-          if (f.kind === 'image') { // preview
-            const img = $('img'); img.src = URL.createObjectURL(b); img.alt = f.name; img.title = '눌러서 원본 크기로';
-            img.onload = () => head.querySelector('.muted').textContent += ` · ${img.naturalWidth}×${img.naturalHeight}`;
-            img.onclick = () => window.open(img.src, '_blank'); body.append(img); return;
-          }
-          const t = await b.text();
-          if (f.kind === 'markdown') { body.innerHTML = `<div class="md">${W.markdown(t)}</div>`; return; } // rendered
-          if (f.kind === 'text') { body.append(raw(t)); return; } // as it is
-          // sbml / skbd: an sboard canvas (or segment / snippet) is drawn, and can be opened in the pad; other documents show as text
-          const cv = $('canvas', 'chat-cv'), info = $('div', 'muted');
-          let r;
-          try { r = await drawSboard(cv, t, 640); } catch (e) { body.append(raw(t)); return; }
-          info.textContent = r.info;
-          cv.title = '패드에서 열기'; cv.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
-          const open = $('button', 'btn small', r.doc.kind === 'canvas' ? '🖊 패드에서 열기' : '🖊 스니펫으로 가져와 패드 열기');
-          open.title = r.doc.kind === 'canvas' ? 'import as a new canvas and open it in the sboard pad' : 'import into the snippet store and open the sboard pad';
-          open.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
-          const src = $('button', 'btn small', '⟨⟩ 원문'); let shown = null;
-          src.onclick = () => { if (shown) { shown.remove(); shown = null; } else body.append(shown = raw(t)); };
-          const row = $('div'); row.style.cssText = 'display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:3px';
-          row.append(info, open, src);
-          body.append(cv, row);
-        } catch (e) { body.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
-      })();
-      return box;
+      return W.entryPreview(f, {
+        get: async () => { if (!blobs.has(f.entry)) blobs.set(f.entry, await W.wsApi('GET', `/entries/${f.entry}/raw`, null, true).then(r => r.blob())); return blobs.get(f.entry); },
+        open: () => W.openEntry(f.entry, {}), download: () => W.download(f.entry),
+      });
     }
     function lost(msg) {
       if (!alive) return;

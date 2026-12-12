@@ -38,7 +38,7 @@ const C = require('../shared/ccws.js');
 
 module.exports = function mountCcws(ctx, wx) {
   const { route, send, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, DATA, ROOT, query, mayEnter, loginPage, instancePage, instances,
-    exchange: X, canvasStateDoc, padCopy, getCanvas } = ctx;
+    exchange: X, canvasStateDoc, padCopy, getCanvas, isDirectParent } = ctx;
   const bad = (m, code) => new SBError(m, code);
   const now = () => Date.now();
   const who = a => a.inst || 'root';
@@ -46,7 +46,7 @@ module.exports = function mountCcws(ctx, wx) {
   const CC = path.join(DATA, 'ccws');
   const LOBBY = path.join(CC, 'lobby'), MIRRORS = path.join(CC, 'mirrors');
   for (const d of [CC, LOBBY, MIRRORS]) fs.mkdirSync(d, { recursive: true });
-  const MAP_FILE = path.join(CC, 'map.sbml'), NOTICE_FILE = path.join(CC, 'notices.json');
+  const MAP_FILE = path.join(CC, 'map.sbml'), NOTICE_FILE = path.join(CC, 'notices.json'), THROW_FILE = path.join(CC, 'throws.json');
   const MAX_OBJECT = 48 * 1024 * 1024, MAX_PER_FLOOR = 500, TICKET_MS = 60000;
   const nextCode = (prev, body) => `${(parseInt(prev, 10) || 0) + 1}-${sha(body).slice(0, 6)}`;
 
@@ -69,6 +69,10 @@ module.exports = function mountCcws(ctx, wx) {
       const f = list.find(x => x.ws === id);
       if (!known.has(id)) { const n = Math.max(1, ...list.map(x => x.n)) + 1; list.push(Object.assign(C.defaultFloor(n, w.name), { ws: id })); changed = true; }
       else if (f && w.name && f.name !== w.name) { f.name = w.name; changed = true; }
+    }
+    // floors made before the boards, the vault and the shop: the new layout, keeping what was bought there
+    for (const f of list) if (f.kind !== 'lobby' && !f.objs.some(o => o.kind === 'quest')) {
+      f.objs = C.defaultFloor(f.n, f.name).objs.concat(f.objs.filter(o => o.by)); changed = true;
     }
     list.sort((p, q) => p.n - q.n);
     if (changed) writeAtomic(MAP_FILE, C.encodeMap(list));
@@ -189,23 +193,32 @@ module.exports = function mountCcws(ctx, wx) {
   route('POST', /^\/ccws\/api\/place$/, async (req, res) => {
     const b = await readJSONBody(req), a = actorOf(req, b), f = floorOf(b.floor);
     needFloor(a, f, true);
-    const id = String(b.id || ''), x = Number(b.x), size = Number(b.size) || 0;
+    const id = String(b.id || ''), size = Number(b.size) || 0, level = b.level ? 1 : 0;
+    let x = Number(b.x), th = null;
     if (!C.OID.test(id)) throw bad('object id must be o + 10 hex digits');
     if (!C.KINDS[b.kind]) throw bad('unknown object kind: ' + b.kind);
+    if (level && !f.deck) throw bad(`floor ${f.n} has no upper deck (buy the extension in its shop)`);
+    if (b.throw) { // a throw: the server works out where it lands from the start and the speed
+      if (!C.KINDS[b.kind].throwable) throw bad(`a ${C.KINDS[b.kind].label} cannot be thrown`);
+      const t = b.throw, n = v => Number(v);
+      th = { x0: n(t.x0), y0: n(t.y0), vx: n(t.vx), vy: n(t.vy), g: C.GRAVITY };
+      if (![th.x0, th.y0, th.vx, th.vy].every(Number.isFinite) || th.x0 < 0 || th.x0 > f.width || th.y0 < 0 || th.y0 > 80 || Math.abs(th.vx) > 400 || th.vy < -100 || th.vy > 400) throw bad('throw: x0 on the floor, y0 0-80, |vx| <= 400, vy -100..400');
+      x = Math.max(16, Math.min(f.width - 16, C.flight(th).x1));
+    }
     if (!(x >= 0 && x <= f.width)) throw bad(`x must be 0-${f.width} on floor ${f.n}`);
     if (size > MAX_OBJECT) throw bad(`an object is at most ${MAX_OBJECT >> 20} MiB`, 'too-large');
     sweep();
     if (locks.has(id) || load(id)) throw bad(`object ${id} is already on the map`, 'conflict');
     if (onFloor(f).length >= MAX_PER_FLOOR) throw bad(`floor ${f.n} holds ${MAX_PER_FLOOR} objects at most`, 'conflict');
-    const k = newTicket({ type: 'place', by: who(a), floor: f.n, x: Math.round(x), id, kind: b.kind, stage: 'allowed' });
-    send(res, 200, { ticket: k, step: 'placement allowed', floor: f.n, x: Math.round(x), expiresAt: tickets.get(k).at + TICKET_MS });
+    const k = newTicket({ type: 'place', by: who(a), floor: f.n, x: Math.round(x), level, id, kind: b.kind, stage: 'allowed', th });
+    send(res, 200, { ticket: k, step: 'placement allowed', floor: f.n, x: Math.round(x), level, expiresAt: tickets.get(k).at + TICKET_MS });
   });
   route('POST', /^\/ccws\/api\/place\/(t[0-9a-f]{16})\/data$/, async (req, res, m) => {
     const b = await readJSONBody(req), a = actorOf(req, b), t = ticketOf(a, m[1], 'place');
     if (t.stage !== 'allowed') throw bad('the object data was already sent', 'conflict');
     let o; try { o = C.decode(String(b.sbml || '')); } catch (e) { throw bad(e.message); }
     if (o.id !== t.id || o.kind !== t.kind) throw bad('the object is not the one the placement was allowed for', 'conflict');
-    o.x = t.x; o.floor = t.floor; o.by = o.by || who(a);
+    o.x = t.x; o.floor = t.floor; o.level = t.level; o.by = o.by || who(a);
     t.o = o; t.stage = 'ready';
     send(res, 200, { ticket: m[1], step: 'object ready to be placed', ready: true });
   });
@@ -216,8 +229,14 @@ module.exports = function mountCcws(ctx, wx) {
     tickets.delete(m[1]); locks.delete(t.id);
     if (load(t.id)) throw bad(`object ${t.id} is already on the map`, 'conflict');
     store(f, acc, t.o, null);
-    emit('objects', { floor: f.n, placed: t.id });
-    send(res, 201, { step: 'placed', object: C.summary(t.o) });
+    let thrown = null;
+    if (t.th) { // kept with the server's ccws data so that everyone can draw the flight
+      thrown = Object.assign({ id: t.id, kind: t.kind, floor: f.n, level: t.level, by: who(a), formula: C.THROW_FORMULA, x1: t.x, t: now() }, t.th, { color: t.o.data && t.o.data.color });
+      const list = (readJSON(THROW_FILE, []) || []).filter(x => now() - x.t < 3600000 && x.id !== t.id);
+      writeAtomic(THROW_FILE, JSON.stringify([thrown].concat(list).slice(0, 200), null, 1));
+    }
+    emit('objects', { floor: f.n, placed: t.id, thrown });
+    send(res, 201, { step: 'placed', object: C.summary(t.o), thrown });
   });
   route('POST', /^\/ccws\/api\/pick$/, async (req, res) => {
     const b = await readJSONBody(req), a = actorOf(req, b), r = load(String(b.id || ''));
@@ -263,7 +282,7 @@ module.exports = function mountCcws(ctx, wx) {
     if (String(b.code || '') !== r.o.code) { const e = bad(`behind: the object is at state ${r.o.code}`, 'behind'); throw e; }
     let o; try { o = C.decode(String(b.sbml || '')); } catch (e) { throw bad(e.message); }
     if (o.id !== r.o.id || o.kind !== r.o.kind) throw bad('the state is for another object');
-    o.x = r.o.x; o.by = r.o.by;
+    o.x = r.o.x; o.by = r.o.by; o.level = r.o.level;
     const code = store(f, acc, o, r);
     emit('objects', { floor: f.n, saved: o.id, code });
     send(res, 200, { code, object: C.summary(o) });
@@ -282,16 +301,190 @@ module.exports = function mountCcws(ctx, wx) {
     send(res, 200, { ok: true, id: m[1] });
   });
 
+  /* ---------------- boards, the vault and the shop (workspace floors) ----------------
+   * Each is one wspc entry in the floor's ccws folder (meta.ccws = 'board' + meta.board, or 'vault'), written like the
+   * objects: atomically, without history. Every change is one request, read-modify-write on the server. */
+  const BOARD_NAMES = { quest: 'quest-board', bounty: 'bounty-board', memo: 'memo-board', image: 'image-board' };
+  const MAX_BOARD = 48 * 1024 * 1024, MAX_IMAGE = 4 * 1024 * 1024, MAX_ITEMS = 300;
+  /** the entry that holds a floor's board (or vault): found by its meta; null when there is none yet */
+  function ccwsEntry(f, kind, board) {
+    const fd = wx.folders(f.ws).find(x => x.ccws === true); if (!fd) return null;
+    const dir = path.join(wx.folderDir(f.ws, fd.id), 'entries');
+    if (!fs.existsSync(dir)) return null;
+    for (const eid of fs.readdirSync(dir)) {
+      let m; try { m = wx.readMeta(path.join(dir, eid)); } catch (e) { continue; }
+      if (m.ccws === kind && (!board || m.board === board)) { try { return wx.entryOf(eid); } catch (e) { return null; } }
+    }
+    return null;
+  }
+  function writeEntry(f, acc, kind, board, body, ext, name) {
+    if (Buffer.byteLength(body) > MAX_BOARD) throw bad(`a board holds at most ${MAX_BOARD >> 20} MiB`, 'too-large');
+    const e = ccwsEntry(f, kind, board);
+    if (e) {
+      writeAtomic(wx.contentFile(e), body); writeAtomic(wx.verFile(e, 0, 'snap'), body);
+      Object.assign(e.meta, { size: Buffer.byteLength(body), updated: now() }); wx.writeMeta(e.dir, e.meta);
+      return;
+    }
+    const sys = { inst: null, caps: [], scope: ['*'] };
+    const ne = wx.createEntry(acc.w, sys, { folder: acc.folder.id, type: 'data', ext, name, body });
+    Object.assign(ne.meta, { ccws: kind }, board ? { board } : {}); wx.writeMeta(ne.dir, ne.meta);
+  }
+  const boardItems = (f, board) => { const e = ccwsEntry(f, 'board', board); if (!e) return []; try { return C.decodeBoard(fs.readFileSync(wx.contentFile(e), 'utf8')).items; } catch (err) { return []; } };
+  const saveBoard = (f, acc, board, items) => writeEntry(f, acc, 'board', board, C.encodeBoard(board, items), 'sbml', BOARD_NAMES[board]);
+  const vaultOf = f => { const e = ccwsEntry(f, 'vault'); if (!e) return { ws: f.ws, gold: 0, ledger: [] }; try { return C.decodeVault(fs.readFileSync(wx.contentFile(e), 'utf8')); } catch (err) { return { ws: f.ws, gold: 0, ledger: [] }; } };
+  function addGold(f, acc, amount, by, reason) {
+    const v = vaultOf(f);
+    if (v.gold + amount < 0) throw bad(`the vault of floor ${f.n} holds ${v.gold} gold (needs ${-amount})`, 'conflict');
+    v.gold += amount; v.ledger.unshift({ t: now(), by, amount, reason });
+    writeEntry(f, acc, 'vault', null, C.encodeVault(v), 'skbd', 'vault');
+    emit('vault', { floor: f.n, gold: v.gold });
+    return v.gold;
+  }
+  /** a workspace floor the actor can enter (write: may change it) — boards live only on workspace floors */
+  function wsFloor(a, n, write) {
+    const f = floorOf(n);
+    if (f.kind === 'lobby') throw bad('the lobby is not a workspace: boards, the vault and the shop are on workspace floors', 'not-found');
+    return { f, acc: needFloor(a, f, write) };
+  }
+  const isOwner = (a, acc) => !a.inst || !!(acc.a && acc.a.wsOwner);
+  const rid = p => p + crypto.randomBytes(5).toString('hex');
+  const str = (v, max, what, min) => { const s = String(v == null ? '' : v).trim(); if (s.length < (min == null ? 1 : min) || s.length > max) throw bad(`${what}: ${min == null ? 1 : min}-${max} characters`); return s; };
+  const int = (v, lo, hi, what) => { const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw bad(`${what} must be an integer ${lo}-${hi}`); return n; };
+  /** who may close / pause / delete an issue: its author, the author's direct parent instance, the workspace owner, the root */
+  const mayManageIssue = (a, acc, it) => isOwner(a, acc) || a.inst === it.by || (!!a.inst && isDirectParent(a.inst, it.by));
+  /** memo and image items: deleted by a member with sys/destructive, or the workspace owner (and the root) */
+  const mayModerate = (a, acc) => isOwner(a, acc) || (acc.enter && a.caps.indexOf('sys/destructive') >= 0);
+
+  route('GET', /^\/ccws\/api\/floors\/(\d{1,4})\/boards\/(quest|bounty|memo|image)$/, (req, res, m) => {
+    const a = actorOf(req, null), { f, acc } = wsFloor(a, +m[1], false);
+    let items = boardItems(f, m[2]);
+    if (m[2] === 'quest') items.sort((p, q) => (q.priority || 0) - (p.priority || 0) || p.t - q.t); // priority, high first
+    else items.sort((p, q) => q.t - p.t); // newest first
+    if (m[2] === 'bounty') items = items.map(it => Object.assign({}, it, { mine: mayManageIssue(a, acc, it) }));
+    send(res, 200, { floor: f.n, board: m[2], items, write: acc.write, moderate: mayModerate(a, acc), me: who(a) });
+  });
+  route('POST', /^\/ccws\/api\/floors\/(\d{1,4})\/boards\/(quest|bounty|memo|image)$/, async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), op = String(b.op || ''), board = m[2];
+    const { f, acc } = wsFloor(a, +m[1], true);
+    const items = boardItems(f, board), at = () => { const i = items.findIndex(x => x.id === b.id); if (i < 0) throw bad('no such item: ' + b.id, 'not-found'); return i; };
+    let out = null;
+    if (op === 'add' && items.length >= MAX_ITEMS) throw bad(`a board holds ${MAX_ITEMS} items at most`, 'conflict');
+    if (board === 'quest') {
+      if (op === 'add') {
+        const phases = int(b.phases == null ? 1 : b.phases, 1, 99, 'phases');
+        out = { id: rid('q'), name: str(b.name, 80, 'quest name'), priority: int(b.priority == null ? 3 : b.priority, 1, 5, 'priority'), phases, done: 0, state: 'active', by: who(a), t: now(), updated: now() };
+        items.push(out);
+      } else {
+        const i = at(), it = items[i];
+        if (op === 'progress') { // set the completed phases (and the phase count)
+          if (it.state === 'completed') throw bad('the quest is completed');
+          if (b.phases != null) it.phases = int(b.phases, 1, 99, 'phases');
+          it.done = int(b.done == null ? it.done : b.done, 0, it.phases, 'done');
+          if (b.name != null) it.name = str(b.name, 80, 'quest name');
+          if (b.priority != null) it.priority = int(b.priority, 1, 5, 'priority');
+        } else if (op === 'complete') { if (it.done < it.phases) throw bad('only a quest at full progress is completed'); it.state = 'completed'; }
+        else if (op === 'pause' || op === 'stop') { if (it.done >= it.phases || it.state === 'completed') throw bad('a quest at full progress is completed, not ' + (op === 'pause' ? 'paused' : 'stopped')); it.state = op === 'pause' ? 'paused' : 'stopped'; }
+        else if (op === 'resume') { if (it.state !== 'paused' && it.state !== 'stopped') throw bad('only a paused or stopped quest resumes'); it.state = 'active'; }
+        else if (op === 'delete') { if (!(it.state === 'completed' || it.state === 'paused' || it.state === 'stopped')) throw bad('complete, pause or stop the quest before deleting it'); items.splice(i, 1); }
+        else throw bad('op: add, progress, complete, pause, stop, resume, delete');
+        it.updated = now(); out = it;
+      }
+    } else if (board === 'bounty') {
+      if (op === 'add') {
+        if (!C.BOUNTY_TYPES[b.type]) throw bad('type: ' + Object.keys(C.BOUNTY_TYPES).join(', '));
+        const att = Array.isArray(b.attach) ? b.attach : [];
+        if (att.length > 20) throw bad('at most 20 attachments');
+        const kinds = new Set(att.map(x => x && x.type));
+        if (kinds.size > 1) throw bad('attachments are tool objects or wspc entries, not both');
+        const attach = att.map(x => {
+          if (x.type === 'object') { const o = C.decode(String(x.sbml || '')); delete o.floor; delete o.x; delete o.level; return { type: 'object', name: o.name, kind: o.kind, sbml: C.encode(o) }; }
+          if (x.type === 'entry') { let e; try { e = wx.entryOf(String(x.entry || '')); } catch (err) { throw bad('no such entry: ' + x.entry, 'not-found'); } if (e.ws !== f.ws) throw bad('attach entries of this floor\'s workspace'); return { type: 'entry', entry: e.meta.id, name: e.meta.name, ext: e.meta.ext }; }
+          throw bad('an attachment is { type: "object", sbml } or { type: "entry", entry }');
+        });
+        const body = String(b.body || ''); if (body.length > 20000) throw bad('the content is at most 20000 characters');
+        out = { id: rid('b'), by: who(a), t: now(), type: b.type, title: str(b.title, 100, 'title'), reward: int(b.reward == null ? 0 : b.reward, 0, 1000, 'reward'), state: 'open', body, attach };
+        items.push(out);
+      } else {
+        const i = at(), it = items[i];
+        if (!mayManageIssue(a, acc, it)) throw bad('only the author, its direct parent instance or the workspace owner manages this issue', 'forbidden');
+        if (op === 'done' || op === 'stop' || op === 'pause') {
+          if (it.state === 'done' || it.state === 'stopped') throw bad('the issue is already ' + it.state);
+          it.state = op === 'done' ? 'done' : op === 'stop' ? 'stopped' : 'paused'; it.closedBy = who(a); it.closedAt = now();
+          if (op === 'done' && it.reward) addGold(f, acc, it.reward, it.by, `현상금: ${it.title}`);
+        } else if (op === 'resume') { if (it.state !== 'paused') throw bad('only a paused issue resumes'); it.state = 'open'; delete it.closedBy; delete it.closedAt; }
+        else if (op === 'delete') items.splice(i, 1);
+        else throw bad('op: add, done, stop, pause, resume, delete');
+        out = it;
+      }
+    } else if (board === 'memo') {
+      if (op === 'add') { out = { id: rid('m'), t: now(), color: ['yellow', 'pink', 'blue', 'green'].indexOf(b.color) >= 0 ? b.color : 'yellow', text: str(b.text, 500, 'memo') }; items.push(out); } // anonymous: no author
+      else if (op === 'delete') { if (!mayModerate(a, acc)) throw bad('deleting a memo needs sys/destructive (or the workspace owner)', 'forbidden'); out = items.splice(at(), 1)[0]; }
+      else throw bad('op: add, delete');
+    } else if (board === 'image') {
+      if (op === 'add') {
+        const mime = { 'image/png': 1, 'image/jpeg': 1, 'image/webp': 1 }[b.mime] ? b.mime : null;
+        if (!mime) throw bad('images are jpeg, png or webp');
+        const data = String(b.data || '');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw bad('image data is base64');
+        const raw = Buffer.from(data, 'base64');
+        if (raw.length > MAX_IMAGE) throw bad(`an image is at most ${MAX_IMAGE >> 20} MiB`, 'too-large');
+        if (X.sniff(raw) !== mime) throw bad(`the file is not ${mime}`);
+        out = { id: rid('i'), t: now(), title: str(b.title, 60, 'title'), mime, data }; items.push(out); // anonymous
+      } else if (op === 'delete') { if (!mayModerate(a, acc)) throw bad('deleting an image needs sys/destructive (or the workspace owner)', 'forbidden'); out = items.splice(at(), 1)[0]; }
+      else throw bad('op: add, delete');
+    }
+    saveBoard(f, acc, board, items);
+    emit('board', { floor: f.n, board });
+    send(res, op === 'add' ? 201 : 200, { ok: true, item: out && board === 'image' ? Object.assign({}, out, { data: undefined }) : out });
+  });
+  route('GET', /^\/ccws\/api\/floors\/(\d{1,4})\/vault$/, (req, res, m) => {
+    const a = actorOf(req, null), { f } = wsFloor(a, +m[1], false), v = vaultOf(f);
+    send(res, 200, { floor: f.n, gold: v.gold, ledger: v.ledger.slice(0, 50) });
+  });
+  /** buy with the floor's vault: { item, x, level, color, shape } -> { gold, mapobj | object (.sbml) | deck } */
+  route('POST', /^\/ccws\/api\/floors\/(\d{1,4})\/shop$/, async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), { f, acc } = wsFloor(a, +m[1], true);
+    const it = C.SHOP.find(x => x.id === b.item); if (!it) throw bad('no such item in the shop: ' + b.item, 'not-found');
+    const color = it.colors ? (C.COLORS[b.color] ? b.color : 'red') : undefined, shape = it.shapes ? (C.SHAPES[b.shape] ? b.shape : 'round') : undefined;
+    const out = {};
+    if (it.type === 'expand' && f.deck) throw bad(`floor ${f.n} is already extended`, 'conflict');
+    if (it.type === 'deco') {
+      const level = b.level ? 1 : 0, x = Math.round(Number(b.x));
+      if (level && !f.deck) throw bad(`floor ${f.n} has no upper deck`);
+      if (!(x >= 20 && x <= f.width - 20)) throw bad(`x must be 20-${f.width - 20}`);
+      if (f.objs.filter(o => o.by).length >= 120) throw bad('a floor holds 120 bought decorations at most', 'conflict');
+    }
+    const KO = { red: '빨강', blue: '파랑', green: '초록', purple: '보라', gold: '금색', white: '흰색' };
+    out.gold = addGold(f, acc, -it.price, who(a), `구입: ${it.label}${color ? ` (${KO[color]}${shape && it.kind === 'lantern' ? ', ' + C.SHAPES[shape] : ''})` : ''}`);
+    const list = floors(), fl = list.find(x => x.n === f.n);
+    if (it.type === 'expand') {
+      fl.deck = 1;
+      const el = fl.objs.find(o => o.kind === 'elevator');
+      fl.objs.push({ id: `m${f.n}-ladder`, kind: 'ladder', x: (el ? el.x : C.ELEVATOR_X) + C.LADDER_DX, by: who(a) });
+      writeAtomic(MAP_FILE, C.encodeMap(list)); emit('map', { floor: f.n }); out.deck = 1;
+    } else if (it.type === 'deco') {
+      const mo = { id: rid('d'), kind: it.id, x: Math.round(Number(b.x)), by: who(a) };
+      if (b.level) mo.level = 1;
+      if (color) mo.color = color;
+      fl.objs.push(mo); writeAtomic(MAP_FILE, C.encodeMap(list)); emit('map', { floor: f.n }); out.mapobj = mo;
+    } else {
+      const o = { id: C.newId(), kind: it.kind, name: `${color ? ({ red: '붉은', blue: '푸른', green: '초록', purple: '보라', gold: '금빛', white: '흰' })[color] + ' ' : ''}${shape && it.kind === 'lantern' ? C.SHAPES[shape] + ' ' : ''}${it.label}`.slice(0, 40), by: who(a), created: now(), code: '0', data: { color, shape } };
+      out.object = C.encode(o);
+    }
+    send(res, 200, out);
+  });
+
   /* ---------------- space, floors, notices, events ---------------- */
   const noticeCaps = a => !a.inst || (a.caps.indexOf('sys/canvas') >= 0 && a.caps.indexOf('sys/destructive') >= 0);
   route('GET', /^\/ccws\/api\/space$/, (req, res) => {
     const a = actorOf(req, null);
-    const out = floors().map(f => { const acc = floorAccess(a, f); return { n: f.n, kind: f.kind, name: f.name, width: f.width, ws: acc.enter ? f.ws : undefined, enter: acc.enter, write: acc.write, mapobjs: f.objs }; });
+    const out = floors().map(f => { const acc = floorAccess(a, f); return { n: f.n, kind: f.kind, name: f.name, width: f.width, deck: f.deck || 0, ws: acc.enter ? f.ws : undefined, enter: acc.enter, write: acc.write, mapobjs: f.objs }; });
     send(res, 200, { name: 'ccws', me: { inst: a.inst, caps: a.caps, notices: noticeCaps(a) }, floors: out, limits: { object: MAX_OBJECT, perFloor: MAX_PER_FLOOR, ticket: TICKET_MS } });
   });
   route('GET', /^\/ccws\/api\/floors\/(\d{1,4})$/, (req, res, m) => {
     const a = actorOf(req, null), f = floorOf(+m[1]), acc = needFloor(a, f, false);
-    send(res, 200, { n: f.n, name: f.name, write: acc.write, objects: onFloor(f) });
+    const throws = (readJSON(THROW_FILE, []) || []).filter(x => x.floor === f.n && now() - x.t < 15000);
+    send(res, 200, { n: f.n, name: f.name, write: acc.write, objects: onFloor(f), throws, now: now() });
   });
   const notices = () => readJSON(NOTICE_FILE, []) || [];
   route('GET', /^\/ccws\/api\/notices$/, (req, res) => { actorOf(req, null); send(res, 200, notices()); });

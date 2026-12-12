@@ -612,11 +612,19 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 
 ### 맵과 층
 
-- `map.sbml`(`kind="ccws-map"`): `<floor n kind name width ws><mapobj id kind x name/>…</floor>`. 1층은 로비(`kind=lobby`, 폭 1600; 성문, 엘리베이터, 안내인 `npc`, 게시판 `board`, 횃불·창문·깃발·기둥). 워크스페이스마다 층 하나(폭 2400; 엘리베이터 x=120, 안내판 `sign`, 서고 `shelf`, 장식). 요청마다 워크스페이스 목록과 맞추어 새 워크스페이스는 다음 번호(생성 순), 사라진 워크스페이스의 층은 지우며 번호는 다시 매기지 않습니다. 워크스페이스 이름이 바뀌면 층 이름도 따라갑니다.
+- `map.sbml`(`kind="ccws-map"`): `<floor n kind name width ws deck?><mapobj id kind x name level? color? by?/>…</floor>`. 1층은 로비(`kind=lobby`, 폭 1600; 성문, 엘리베이터, 안내인 `npc`, 게시판 `board`, 횃불·창문·깃발·기둥). 워크스페이스마다 층 하나(폭 2400; 엘리베이터 x=120, 안내판 `sign` 260, 서고 `shelf` 380, 퀘스트 게시판 `quest` 520, 현상금 게시판 `bounty` 660, 메모 게시판 `memo` 800, 이미지 게시판 `image` 940, 금고 `vault` 1090, 상점 `shop` 1240, 장식은 1400부터). 게시판이 생기기 전의 층은 새 배치로 바뀝니다(산 장식 — `by`가 있는 MapObj — 은 남김). 상점에서 산 장식은 `by`(산 인스턴스), `level`, `color`가 있는 MapObj이고, 층 확장은 `deck="1"`과 사다리 MapObj(`ladder`, 엘리베이터 x + 56)입니다. 요청마다 워크스페이스 목록과 맞추어 새 워크스페이스는 다음 번호(생성 순), 사라진 워크스페이스의 층은 지우며 번호는 다시 매기지 않습니다. 워크스페이스 이름이 바뀌면 층 이름도 따라갑니다.
 - **층 권한**: 로비는 `sync/read`(놓기·줍기·저장은 `sync/write`). 워크스페이스 층은 wspc `access`(인스턴스 인덱스, 루트와 소유자는 항상) + 그 워크스페이스의 `ccws` 폴더에 대한 `mayDo(…, 'sync/read' | 'sync/write')`. `ccws` 폴더는 처음 쓸 때 `wspc-public`(read + write)으로 만들어집니다 — 인덱스에 들면 충분하고, 폴더 모드를 바꾸면 좁힐 수 있습니다.
 - **오브젝트 저장 위치**: 워크스페이스 층은 그 워크스페이스의 `ccws` 폴더 엔트리 `ob-<id>.sbml`(type `data`, 메타 `ccws: object`, `oid`, `kind`, `code`). 로비는 `<data>/ccws/lobby/<id>.sbml`. wspc는 ccws 엔트리의 approval·commit·pad·from-pad와 다른 폴더로의 이동을 403으로 막고(이름 바꾸기, 읽기, 삭제는 됨), `data` 엔트리 검증이 ccws 오브젝트 문서를 받아들이며, `resolveName('ob:<id>')`이 워크스페이스 층 오브젝트의 엔트리를 돌려줍니다(로비 오브젝트는 404).
 - 한 층에 오브젝트 500개, 오브젝트 하나 48 MiB까지.
 
+- **위층 바닥**(층 확장, `deck`): 바닥에서 `DECK_H` = 92 px 위, 사다리 왼쪽부터 층 끝까지. 오브젝트 문서의 `<place floor x level="1"/>`, 요약의 `level`. 놓기 요청의 `level: 1`은 `deck`이 있는 층에서만(그 밖은 400). 아바타의 `level`은 브라우저(`player.avatar.level`)에만 있고, 사다리 앞의 f로 바뀝니다. 위/아래 바닥의 오브젝트·MapObj는 같은 바닥에서만 고를 수 있습니다(사다리는 양쪽).
+- **게시판·금고**(워크스페이스 층): 그 워크스페이스 `ccws` 폴더의 엔트리 하나씩 — `quest-board.sbml`, `bounty-board.sbml`, `memo-board.sbml`, `image-board.sbml`(type `data`, 메타 `ccws: board`, `board`), `vault.skbd`(메타 `ccws: vault`). 오브젝트처럼 원자적으로 쓰고 히스토리는 없으며, wspc는 approval·commit·pad·폴더 이동을 403으로 막고 `data` 검증이 이 문서들을 받아들입니다. 변경은 모두 서버의 읽고-고치고-쓰기 한 번(요청 하나)입니다.
+  - 게시판 문서: `<sbml kind="ccws-board" board="quest|bounty|memo|image"><item …/></sbml>`. quest `id name priority(1-5) phases(1-99) done state(active|paused|stopped|completed) by t updated`. bounty `id by t type(bug|add|remove|review|decide|publish|milestone) title(≤100) reward(0-1000) state(open|paused|stopped|done) closedBy closedAt` + `<body>`(마크다운 ≤ 20000자) + `<attach type="object" name kind>오브젝트 .sbml</attach>`* 또는 `<attach type="entry" entry name ext/>`*(한 종류, 20개까지; 엔트리는 그 층 워크스페이스의 것). memo `id t color` + `<text>`(≤500, 작성자 없음). image `id t title(≤60) mime` + `<data>`(base64, 4 MiB, 내용이 mime과 맞아야 함). 게시판당 300항목.
+  - 금고 문서: `{format:'skbd', version:1, kind:'ccws-vault', app:'sboard', savedAt, ws, gold, ledger:[{t, by, amount, reason}]}`(최근 200). 골드는 현상금 완료(`reward`, 작성자 이름으로 기록)로만 들어오고 상점에서만 나갑니다(모자라면 409).
+  - 권한: 보기는 그 층에 들어갈 수 있으면, 쓰기(추가·진행도 등)는 층의 `sync/write`. 현상금 이슈의 완료·일시정지·중단·재개·삭제는 작성자, `isDirectParent(나, 작성자)`(session 모드에서 정해진 부모), 워크스페이스 소유자, 루트. 메모·이미지 삭제는 층에 들어갈 수 있으면서 `sys/destructive`를 가진 인스턴스, 또는 소유자·루트.
+  - 퀘스트 상태: 진행도가 최대여야 `complete`, 최대가 아니어야 `pause`/`stop`(그 뒤 `resume`), `delete`는 completed·paused·stopped일 때만.
+- **상점**(`SHOP`, `shared/ccws.js`): `expand` 300(층마다 한 번), 장식 `plant` 20 · `painting` 40(색) · `statue` 80 · `rug` 25(색) · `candelabra` 30 · `musicbox` 60 · `bell` 35 · `gramophone` 90(산 사람이 서 있는 x·level에 놓임, 층당 120개), 특수 오브젝트 `lantern` 15(색 6 × 모양 round/square/star) · `ball` 10(색) — 새 오브젝트 문서를 응답으로 주고 브라우저가 가방에 넣습니다. 소리는 WebAudio로 합성(파일 없음): 오르골은 짧은 곡, 종은 효과음, 축음기는 그 층에 있는 동안 반복되는 배경 음악.
+- **던지기**: 오브젝트 종류 `ball`(`throwable`). 놓기 요청에 `throw: {x0, y0(0-80), vx(|vx| ≤ 400), vy(-100..400)}`를 주면 서버가 `flight()`로 도착 x를 정해(요청의 x는 무시) 그 자리에 놓고, ack 때 `{id, kind, floor, level, by, formula, x0, y0, vx, vy, g(520), x1, t, color}`를 `<data>/ccws/throws.json`(최근 1시간, 200개)에 기록하고 SSE `objects {thrown}`으로 보냅니다. `GET /floors/<n>`은 15초 안의 던지기(`throws`)와 서버 시각(`now`)을 함께 주고, 클라이언트는 시계 차를 빼서 15초가 안 된 던지기의 비행을 처음부터 그리고(그동안 그 오브젝트는 숨김), 나머지는 떨어진 상태로만 그립니다.
 ### API (`/ccws/api`)
 
 | 메서드 · 경로 | 설명 |
@@ -625,9 +633,13 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 | `GET /floors/<n>` | `{n, name, write, objects: [{id, kind, name, by, floor, x, code, lit?, note?}]}` (들어갈 수 없으면 403) |
 | `GET /objects/<id>` | `{sbml, code, object, locked}` |
 | `POST /objects/<id>/state {code, sbml}` | 원자적 저장: `code`가 지금 상태 코드가 아니면 409 `behind`, 줍는 중이면 409. 새 상태 코드 `<n>-<sha1 6자리>`를 돌려줌. 히스토리 없음(wspc 엔트리는 버전 0만, 0.snap도 함께 덮어씀) |
-| `POST /place {floor, x, id, kind, size}` → `POST /place/<t>/data {sbml}` → `POST /place/<t>/ack` | 놓기: 배치 허용(티켓, id 예약) → 데이터 송신·검증(배치 준비) → ACK(201, 서버에 배치, SSE). 클라이언트는 데이터를 보낸 뒤 가방에서 숨기고(`hidden`), 201 뒤에 지웁니다 |
+| `POST /place {floor, x, level?, id, kind, size, throw?}` → `POST /place/<t>/data {sbml}` → `POST /place/<t>/ack` | 놓기: 배치 허용(티켓, id 예약) → 데이터 송신·검증(배치 준비) → ACK(201, 서버에 배치, SSE). 클라이언트는 데이터를 보낸 뒤 가방에서 숨기고(`hidden`), 201 뒤에 지웁니다 |
 | `POST /pick {id}` → `GET /pick/<t>` → `POST /pick/<t>/ready` | 줍기(역할 반대): 허용(잠금) → 서버가 데이터 송신(`place` 없이) → 클라이언트가 숨긴 채 저장하고 수령 준비 → ACK(맵에서 제거, SSE) → 클라이언트가 보여 줌 |
-| `GET /events` | SSE: `objects {floor, placed | picked | saved}`, `notices` (`?inst=`로 인스턴스) |
+| `GET /events` | SSE: `objects {floor, placed | picked | saved, thrown?}`, `notices`, `map`, `board {floor, board}`, `vault {floor, gold}` (`?inst=`로 인스턴스) |
+| `GET /floors/<n>/boards/<quest|bounty|memo|image>` | `{floor, board, items, write, moderate, me}` — quest는 중요도 내림차순, 나머지는 최신순; bounty 항목에는 `mine`(관리할 수 있음). 로비는 404 |
+| `POST /floors/<n>/boards/<board> {op, …}` | quest: `add {name, phases, priority}` · `progress {id, done, phases?, name?, priority?}` · `complete` · `pause` · `stop` · `resume` · `delete`. bounty: `add {type, title, body, reward, attach}` · `done`(보상 → 금고) · `pause` · `stop` · `resume` · `delete`. memo: `add {text, color}` · `delete`. image: `add {title, mime, data}` · `delete` |
+| `GET /floors/<n>/vault` | `{floor, gold, ledger}`(최근 50) |
+| `POST /floors/<n>/shop {item, x, level, color, shape}` | 금고에서 값을 빼고 `{gold, deck | mapobj | object(.sbml)}`. 장식·확장은 맵을 고치고 SSE `map` |
 | `GET/POST /notices`, `DELETE /notices/<id>` | 공지. 쓰기·지우기는 `sys/canvas` + `sys/destructive`(루트 포함) |
 | `POST /mirrors {name}` → `{id, key}` | 거울이 처음 쓰일 때 채널 열기(늘 새 id; 사라진 채널을 되살리지 않음) |
 | `POST /mirrors/check {ids}` → `{missing}` | 사라진 채널(깨진 거울). 가방은 열 때와 시작할 때 확인해 `data.broken`을 표시 |
