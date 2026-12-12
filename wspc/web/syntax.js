@@ -183,6 +183,13 @@
         { keyword: '#cba6f7', type: '#f9e2af', constant: '#fab387', builtin: '#f38ba8', string: '#a6e3a1', number: '#fab387', comment: '#7f849c', operator: '#89dceb', punctuation: '#9399b2', function: '#89b4fa', tag: '#cba6f7', attr: '#f9e2af', heading: '#f38ba8', emphasis: '#eba0ac', link: '#b4befe', meta: '#f5c2e7', variable: '#f2cdcd' }) },
   });
   for (const k of ['solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin']) THEMES[k].ide = true;
+  /* ccws-web's own scheme (host: not offered in wspc-web's theme menu): parchment and iron-gall ink by day, a
+     candle-lit stone hall by night; brass for structure, crimson and verdigris for literals */
+  THEMES.ccws = { label: 'ccws · 양피지와 촛불', host: 'ccws',
+    light: v('#f4e9cc', '#3a2a18', '#e8d8b0', '#8f7650', 'rgba(176,122,44,.26)', '#5a3a14', 'rgba(150,110,50,.08)',
+      { keyword: '#8a4b12', type: '#2f6b5a', constant: '#9b2d20', builtin: '#5c4a8a', string: '#3f6b2a', number: '#9b2d20', comment: '#8d7a5c', operator: '#6b4a24', punctuation: '#7d6545', function: '#7a3f0a', tag: '#8a3a2a', attr: '#6b5a12', heading: '#8a4b12', emphasis: '#9b2d20', link: '#2f6b5a', meta: '#857055', variable: '#6e2c55' }),
+    dark: v('#1d1913', '#eadfc4', '#15120d', '#8c7a5a', 'rgba(212,160,74,.28)', '#f0c060', 'rgba(240,192,96,.06)',
+      { keyword: '#e0a64a', type: '#7fc4a8', constant: '#ef8a6a', builtin: '#b8a3e8', string: '#a8c77a', number: '#ef8a6a', comment: '#8f8064', operator: '#d4b88a', punctuation: '#a8957a', function: '#f0c060', tag: '#e58c6a', attr: '#d8c070', heading: '#f0c060', emphasis: '#ef8a6a', link: '#7fc4a8', meta: '#9c8c70', variable: '#e0a0c8' }) };
   /* sboard colour themes, opt-in: a theme name "sb:<preset>" takes its colours from an sboard preset (shared/ui.js
      SBUI.editorScheme: secondary = background, accent = structure tokens, point = literals); a missing one falls back to Paper */
   const SB_PREFIX = 'sb:';

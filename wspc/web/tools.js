@@ -80,11 +80,14 @@ print "1..", R1, " 합 = ", R4`;
     try { const m = await W.wsApi('POST', '/entries', Object.assign({ folder: v.folder, name: v.name.trim() || def }, await make())); await W.refresh(); W.toast(`엔트리 ${m.name}.${m.ext} 를 만들었습니다`); }
     catch (e) { W.toast('내보내기 실패: ' + e.message, 5000); }
   }
+  /** opts.store = { load(key, def), save(key, value) } keeps the app state somewhere else than the instance data
+   *  (ccws-web: in the tool object's .sbml); opts.title / opts.icon rename the window */
   W.apps.calc = async function (opts) {
-    const win = mount(opts, 'engineering & graphing calculator', '∑', 700, 620), C = root.SBCalc;
-    const st = Object.assign({ regs: Array(REGS).fill(0), ans: 0, angle: 'rad', tape: [], script: SCRIPT_SAMPLE }, await W.load('calc', {}));
+    const S = (opts && opts.store) || W;
+    const win = mount(opts, (opts && opts.title) || 'engineering & graphing calculator', (opts && opts.icon) || '∑', 700, 620), C = root.SBCalc;
+    const st = Object.assign({ regs: Array(REGS).fill(0), ans: 0, angle: 'rad', tape: [], script: SCRIPT_SAMPLE }, await S.load('calc', {}));
     while (st.regs.length < REGS) st.regs.push(0);
-    const persist = () => W.save('calc', { regs: st.regs, ans: st.ans, angle: st.angle, tape: st.tape.slice(0, 200), script: st.script });
+    const persist = () => S.save('calc', { regs: st.regs, ans: st.ans, angle: st.angle, tape: st.tape.slice(0, 200), script: st.script });
     const vars = () => { const v = { ans: st.ans }; st.regs.forEach((x, i) => { v['r' + i] = x; }); return v; };
     const KEYS = [
       ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['asin', 'asin('], ['acos', 'acos('], ['atan', 'atan('],
@@ -193,6 +196,7 @@ print "1..", R1, " 합 = ", R4`;
       if (out.el.isConnected) out.body.querySelector('[data-stop]').disabled = true;
     };
     /* export to entries */
+    if (opts && opts.store) q('[data-exp]').hidden = true; // no workspace to export into
     q('[data-exp]').onclick = e => WM.menu(e.clientX - 120, e.clientY + 10, [
       { label: '📝  레지스터와 계산 기록 → 텍스트 엔트리', fn: () => exportEntry('text', 'calc-registers', () => ({ type: 'text', ext: 'txt', body: `# registers (${st.angle})\n` + st.regs.map((v, i) => `${regName(i)} = ${C.fmt(v)}`).join('\n') + `\nans = ${C.fmt(st.ans)}\n\n# tape (newest first)\n` + st.tape.map(h => `${h.x} = ${h.s}`).join('\n') + '\n' })) },
       { label: '🖼  그래프 → 그림 엔트리 (png)', fn: () => { plot(); exportEntry('image', 'graph', () => ({ type: 'image', ext: 'png', b64: q('[data-g]').toDataURL('image/png').split(',')[1] })); } },
@@ -269,7 +273,7 @@ print "1..", R1, " 합 = ", R4`;
   Object.assign(W, { encodeText: encode, md5, baseConvert });
   W.apps.convert = function (opts) {
     opts = opts || {};
-    const win = mount(opts, 'data conversion', '⇄', 700, 560);
+    const win = mount(opts, opts.title || 'data conversion', opts.icon || '⇄', 700, 560);
     const encs = ['utf-8', 'utf-16le', 'cp949', 'ascii', 'latin1'];
     win.body.innerHTML = `<div class="pad" style="display:grid;gap:8px">
       <b>문자열 ↔ 인코딩된 바이트</b>
@@ -292,6 +296,15 @@ print "1..", R1, " 합 = ", R4`;
     q('[data-bn]').onclick = () => { try { const f = +q('[data-from]').value, t = +q('[data-to]').value; if (!(f >= 2 && f <= 36 && t >= 2 && t <= 36)) throw new Error('bases 2-36'); q('[data-bout]').textContent = last = baseConvert(q('[data-num]').value, f, t); } catch (e) { q('[data-bout]').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
     q('[data-h]').onclick = async () => { try { const h = await hashes(encode(q('[data-s]').value, q('[data-e]').value)); q('[data-hout]').innerHTML = Object.keys(h).map(k => `<tr><th>${k}</th><td style="word-break:break-all">${h[k]}</td></tr>`).join(''); last = h['sha-256'] || h.md5; } catch (e) { err(e); } };
     q('[data-ins]').onclick = () => insertIntoEditor(last);
+    if (opts.store) { // the fields are the app state (ccws-web: kept in the tool object)
+      const FIELDS = ['s', 'e', 'r', 'b', 'num', 'from', 'to', 'bout'];
+      const el = k => q(`[data-${k}]`);
+      Promise.resolve(opts.store.load('convert', {})).then(v => {
+        for (const k of FIELDS) if (v && v[k] != null) { if (k === 'bout') el(k).textContent = v[k]; else el(k).value = v[k]; }
+        const keep = () => { const o = {}; for (const k of FIELDS) o[k] = k === 'bout' ? el(k).textContent : el(k).value; opts.store.save('convert', o); };
+        win.body.addEventListener('input', keep); win.body.addEventListener('change', keep); win.body.addEventListener('click', () => setTimeout(keep, 0));
+      });
+    }
     return win;
   };
 

@@ -46,7 +46,8 @@ function syntaxUnit() {
   assert.throws(() => S.compile({ name: 'x', rules: [{ token: 'bogus', pattern: 'a' }] }), /token must be one of/);
   assert.throws(() => S.compile({ name: 'x', rules: [{ token: 'string', pattern: '(' }] }), /rules\[0\]\.pattern/);
   assert.strictEqual(S.highlight(null, '<b>', null).html, '&lt;b&gt;', 'plain text is escaped');
-  assert.strictEqual(Object.keys(S.THEMES).length, 14);
+  assert.strictEqual(Object.keys(S.THEMES).length, 15);
+  assert.deepStrictEqual(Object.keys(S.THEMES).filter(k => S.THEMES[k].host), ['ccws'], 'ccws-web\'s scheme is not offered by wspc-web');
   assert.deepStrictEqual(Object.keys(S.THEMES).filter(k => S.THEMES[k].ide), ['solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin']);
   for (const k of Object.keys(S.THEMES)) for (const m of ['light', 'dark']) { // every scheme colours every token in both modes
     const vars = S.themeVars(k, m === 'dark');

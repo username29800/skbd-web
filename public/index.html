@@ -626,6 +626,9 @@
     graphite: preset('graphite', 'clean', '#4b5563', 'deep', '#6b7280', '#2563eb'),
     mono: preset('mono', 'clean', '#808080', 'flat', '#808080', '#a0a0a0'),
   };
+  /** presets of other hosts — kept out of THEMES, so the pad's mood menus never offer them: ccws-web's sketchboard
+      (brass accent, oak secondary, crimson point; one preset, shown light or dark) */
+  const HOST_THEMES = { ccws: preset('ccws', 'warm', '#b07a2c', 'deep', '#7a5a38', '#a8322a') };
   /** every preset by key: the built-in ones, then the custom ones (custom: true) */
   const THEMES = {};
   for (const k of Object.keys(BUILTIN)) THEMES[k] = Object.assign({ builtin: true }, BUILTIN[k]);
@@ -744,7 +747,7 @@
   /** The full palette of a preset (its key, or a definition object for a preview) in a mode (dark | light | system). */
   function palette(name, mode) {
     let key, t;
-    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] ? name : 'sboard'; t = THEMES[key]; }
+    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] || HOST_THEMES[name] ? name : 'sboard'; t = THEMES[key] || HOST_THEMES[key]; }
     const dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
     return Object.assign({ name: key, label: t.label, mood: t.mood, alter: t.alter, mode: MODES.includes(mode) ? mode : 'dark', dark }, derive(t, dark));
   }
@@ -1148,7 +1151,7 @@
 
   root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
-    THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
+    THEMES, HOST_THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
     palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);
 
@@ -1719,7 +1722,24 @@
   const INST = (/^\/([a-z]+\d{4})\/?$/.exec(location.pathname) || [])[1] || null;
   const isRoot = !INST;
   const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
-  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash');
+  /* ccws-web sketchboard (?ccws=light|dark&only=<prefix>&canvas=<id>) — ccws mode: the original pad with session mode
+     fixed (its switch is not offered), the ccws theme (shared/ui.js HOST_THEMES.ccws; light / dark are the two choices),
+     only the canvases bound to the sketchboard object (ids starting with <prefix>; new canvases come from the
+     sketchboard), and its settings kept in the object instead of the browser: they come from the sketchboard window
+     (parent.CCWSPadSeed[<prefix>]) and every change goes back to it ({ ccws: 'cfg', cfg }) */
+  const QS = new URLSearchParams(location.search);
+  const CCWS = /^(light|dark)$/.test(QS.get('ccws') || '') ? QS.get('ccws') : null;
+  const ONLY = CCWS ? (QS.get('only') || '') : '';
+  const mine = c => !ONLY || c.id.startsWith(ONLY);
+  // the sketchboard keeps its own pad settings and temp buffer: the ordinary pad must not reopen an object's canvas
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey(CCWS ? 'sboard.stash.ccws' : 'sboard.stash');
+  const ccwsSeed = () => { try { const s = parent !== window && parent.CCWSPadSeed && parent.CCWSPadSeed[ONLY]; return s && typeof s === 'object' ? JSON.parse(JSON.stringify(s)) : {}; } catch (e) { return {}; } };
+  let ccwsMode = CCWS;
+  // the sketchboard saves what the server holds: it first asks the pad to commit what is still pending here
+  if (CCWS) addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data || e.data.ccws !== 'flush') return;
+    enqueue(async () => { let ok = false; try { ok = await commit(true); } finally { e.source.postMessage({ ccws: 'flushed', ok, canvas: S.canvasId }, location.origin); } });
+  });
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
@@ -1731,11 +1751,16 @@
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
-  const cfg = Object.assign({}, DEFAULT_CFG, lsGet(CFG_KEY) || {});
+  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : lsGet(CFG_KEY) || {});
+  if (CCWS) cfg.themeMode = CCWS;
   cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
-  const saveCfg = () => lsSet(CFG_KEY, cfg);
+  const saveCfg = () => {
+    if (!CCWS) return lsSet(CFG_KEY, cfg);
+    try { parent.postMessage({ ccws: 'cfg', cfg: JSON.parse(JSON.stringify(cfg)) }, location.origin); } catch (e) { /* opened on its own: kept for this visit only */ }
+    return true;
+  };
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
   document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
@@ -1745,7 +1770,7 @@
   const THEMES_KEY = 'sboard.themes';
   let themeDraft = null;
   UI.setCustomThemes(lsGet(THEMES_KEY) || []);
-  function applyTheme() { UI.applyThemeCss(UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || 'new preset' }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || 'new preset' }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
   /** the server's custom presets (GET /api/themes), kept for the next start */
   async function loadThemes() {
@@ -1827,7 +1852,8 @@
   function instanceGone() {
     if (S.instGone) return;
     S.instGone = true; S.menu.length = 0; S.kb = null;
-    lsSet(CFG_KEY, null); lsSet(STASH_KEY, null);
+    if (!CCWS) lsSet(CFG_KEY, null); // the sketchboard's settings are its object's
+    lsSet(STASH_KEY, null);
     schedule();
   }
   const can = cap => !S.me || S.me.caps.indexOf(cap) >= 0;
@@ -1840,10 +1866,11 @@
       if (!can('sync/read')) throw new Error('this instance lacks sync/read');
       const list = await api('GET', '/api/canvases');
       S.online = true;
-      const live = list.filter(c => !c.migratedTo);
+      const live = list.filter(c => !c.migratedTo && mine(c));
       if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? 'no canvas in this instance\'s role scope' : 'no canvas, and this instance lacks sys/canvas');
       const asked = new URLSearchParams(location.search).get('canvas'); // e.g. a wspc canvas entry opened in the pad
       let id = asked && live.find(c => c.id === asked) ? asked : live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
+      if (CCWS && !id) throw new Error('the sketchboard canvas is not on the server');
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
       // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
       const localLines = [];
@@ -2966,7 +2993,7 @@
       it('save  (commit to output)', () => enqueue(() => commit())),
       it('sync now', () => enqueue(() => sync(true))),
       it('load ▸', () => enqueue(async () => {
-        const list = await api('GET', '/api/canvases');
+        const list = (await api('GET', '/api/canvases')).filter(mine);
         openMenu(() => ({ title: 'load canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(
           `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
@@ -2974,7 +3001,7 @@
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
-      it('new canvas ▸', () => openMenu(sizeEditor({
+      !CCWS && it('new canvas ▸', () => openMenu(sizeEditor({
         title: 'new canvas', w: 1600, h: 1000, apply: '✚\ncreate', presets: true,
         done: (w, h) => enqueue(async () => {
           if (hasPending() && !(await commit(true))) return;
@@ -2989,7 +3016,7 @@
         }));
       }),
       it('delete ▸', () => enqueue(async () => {
-        const list = await api('GET', '/api/canvases');
+        const list = (await api('GET', '/api/canvases')).filter(mine);
         openMenu(() => ({ title: 'delete canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
           title: `delete ${c.id}? this cannot be undone`, layout: 'square', items: [
             it('✕\nkeep', back),
@@ -3002,14 +3029,14 @@
         }))))) }));
       })),
       it('canvas → snippet  (all segments merged)', canvasToSnippet),
-      it('continue on a new canvas (snapshot)', () => enqueue(async () => {
+      !CCWS && it('continue on a new canvas (snapshot)', () => enqueue(async () => {
         if (hasPending() && !(await commit(true))) return;
         loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast('continued on ' + S.canvasId);
       })),
       it('clean up unreferenced sources', () => enqueue(async () => {
         const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/gc`); toast(`removed ${r.removed} source(s)`);
       })),
-    ],
+    ].filter(Boolean),
   });
   const MODES = ['integrated', 'synced', 'local-cached', 'dedicated'], SYNCS = [0, 5, 15, 60];
   const settingsMenu = () => ({
@@ -3020,8 +3047,8 @@
       it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
-      it(`theme:  ${UI.pal.label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
-      it(`light / dark:  ${UI.pal.dark ? 'dark → light' : 'light → dark'}`, () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
+      CCWS ? it(`theme:  ccws sketchboard · ${UI.pal.mode}`, null, { info: true }) : it(`theme:  ${UI.pal.label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
+      it(`light / dark:  ${UI.pal.dark ? 'dark → light' : 'light → dark'}`, () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
       it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it('reconnect', () => enqueue(connect)),
@@ -3113,7 +3140,8 @@
       !isRoot && S.me && !sess() && it(`capabilities:  ${capsLabel(S.me.caps)}`, null, { info: true }),
       !isRoot && sess() && it(`role:  ${roleLabel(S.me.role)}`, null, { info: true }),
       !isRoot && sess() && it(`effective parent:  ${S.me.parent || 'none (root only)'}`, null, { info: true }),
-      isRoot && S.me && it(`session mode:  ${sess() ? 'on — roles, hierarchy, per-instance snippets' : 'off'}`, () => enqueue(async () => {
+      CCWS && it(`session mode:  ${sess() ? 'on' : 'off'} — fixed in the ccws sketchboard`, null, { info: true }),
+      isRoot && !CCWS && S.me && it(`session mode:  ${sess() ? 'on — roles, hierarchy, per-instance snippets' : 'off'}`, () => enqueue(async () => {
         await api('POST', '/api/settings', { sessionMode: !sess() });
         S.me = await api('GET', '/api/whoami'); toast(`session mode ${sess() ? 'on' : 'off'}`);
       }), { active: sess() }),

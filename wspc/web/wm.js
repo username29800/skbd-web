@@ -10,6 +10,8 @@
   const THEMES = { kde3: 'KDE 3 style', plasma4: 'Plasma 4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
   const THEME_ALIAS = { kde: 'kde3' }; // the earlier combined KDE 3/4 theme
   const HUBS = { desktop: 'web desktop', dashboard: 'flat dashboard' };
+  /** themes of other hosts, not offered in the theme menu: ccws-web (windows as popups over the map, no desktop chrome) */
+  const HOST_THEMES = { ccws: 'ccws castle' };
   /** customisation defaults per theme (stored with the theme in the instance data "desktop") */
   const PREFS = {
     kde3: { scale: 1, info: 'normal' }, // UI element scale 0.85-1.4; information shown: minimal | normal | rich
@@ -57,7 +59,7 @@
     },
     setTheme(t) {
       t = THEME_ALIAS[t] || t;
-      if (!THEMES[t]) t = 'kde3';
+      if (!THEMES[t] && !HOST_THEMES[t]) t = 'kde3';
       this.theme = t; this.overview = false;
       if (this.hub === 'dashboard') { this.applyPrefs(); this.renderChrome(); return; } // keeps its flat look; the theme waits
       document.body.className = 'theme-' + t;
@@ -104,6 +106,7 @@
       if (this.theme === 'afterstep') return { x: 0, y: 0, w: W - 62, h: H };
       if (this.theme === 'gnome2') return { x: 0, y: 26, w: W, h: H - 26 - 26 };
       if (this.theme === 'gnome3') return { x: 0, y: 28, w: W, h: H - 28 };
+      if (this.theme === 'ccws') return { x: 0, y: 0, w: W, h: H - 74 }; // the pocket bar
       return { x: 0, y: 0, w: W, h: H };
     },
     /** area a maximised window fills: vtwm/ctwm also keep the icon manager (top right) uncovered; AfterStep's wharf is
@@ -294,6 +297,7 @@
       const ctx = el => el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); this.menu(e.clientX, e.clientY, this.themeItems(e.clientX, e.clientY).filter(i => i !== '-').concat(['-', { label: '✦  테마…', fn: () => this.themeMenu(e.clientX, e.clientY) }]), THEMES[this.theme]); });
       const taskClick = w => () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w));
       if (this.hub === 'dashboard') { this.renderDash(c, clock, st); return; }
+      if (HOST_THEMES[this.theme]) return; // the host draws its own surroundings
       if (this.homeEl) this.homeEl.hidden = true;
       if (this.theme === 'kde3') {
         // Kicker: K menu, quick launcher, taskbar, pager with window dots, system tray (rich), clock. Information level and

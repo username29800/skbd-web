@@ -363,9 +363,15 @@
   W.apps.editor = async function (opts) {
     opts = opts || {};
     await ensureSyntax();
-    const prefs = Object.assign({ theme: 'paper', dark: false, side: false }, await W.load('editor', {}));
-    const savePrefs = () => W.save('editor', prefs);
-    const win = WM.open({ title: 'text editor', icon: '✎', width: 980, height: 600 });
+    /* opts.bound = { name, ext, text, save(text) -> Promise, theme?, icon? }: one text entry bound to something else
+       (ccws-web: a textpad object holds exactly one) — no workspace entries, no new / open / fork / split, Ctrl+S saves
+       it through save(); the colour theme is fixed to bound.theme (light / dark still switch). opts.store: where the
+       editor preferences live (default: the instance data) */
+    const S = opts.store || W, bound = opts.bound || null;
+    const prefs = Object.assign({ theme: 'paper', dark: false, side: false }, await S.load('editor', {}));
+    if (bound) prefs.theme = bound.theme || 'ccws';
+    const savePrefs = () => S.save('editor', prefs);
+    const win = WM.open({ title: 'text editor', icon: bound ? bound.icon || '📜' : '✎', width: 980, height: 600 });
     const root = $('div', 'vfill edwin'); win.body.append(root);
     const tb = $('div', 'toolbar'), area = $('div', 'grow edarea'), status = $('div', 'statusbar');
     root.append(tb, area, status);
@@ -441,6 +447,7 @@
       const c = l.content;
       const label = !c ? '' : c.kind === 'doc' ? `${c.icon()} ${esc(c.title())}${c.dirty() ? ' ●' : ''} <span class="muted">${esc(c.langName())}</span>` : esc(EMBEDS[c.name] || c.name);
       l.head.innerHTML = `<span class="t">${label}</span>`;
+      if (c && c.bound) return; // the bound entry's pane stays
       const x = $('button', '', '✕'); x.title = 'close this pane'; x.onclick = e => { e.stopPropagation(); closeLeaf(l); }; l.head.append(x);
     }
     /** where a document opens: the given / active pane when it holds nothing unsaved, else a new pane to its right */
@@ -486,15 +493,15 @@
     /* ---------- documents ---------- */
     async function newDoc(l, o) {
       l.body.innerHTML = '';
-      const d = { kind: 'doc', leaf: l, meta: o.eid ? W.entry(o.eid) : null, isScratch: !o.eid, base: null, ed: null, lang: null, side: null, snips: [], view: null };
+      const d = { kind: 'doc', leaf: l, meta: o.eid ? W.entry(o.eid) : null, isScratch: !o.eid && !o.bound, bound: o.bound || null, base: null, ed: null, lang: null, side: null, snips: [], view: null };
       l.content = d;
-      d.title = () => d.meta ? `${d.meta.name}.${d.meta.ext}` : (d.scratchName || 'untitled');
-      d.ext = () => d.meta ? d.meta.ext : (d.scratchExt || 'txt');
-      d.icon = () => d.meta ? iconOf(d.meta.type) : '✎';
+      d.title = () => d.meta ? `${d.meta.name}.${d.meta.ext}` : d.bound ? `${d.bound.name}.${d.bound.ext}` : (d.scratchName || 'untitled');
+      d.ext = () => d.meta ? d.meta.ext : d.bound ? d.bound.ext : (d.scratchExt || 'txt');
+      d.icon = () => d.meta ? iconOf(d.meta.type) : d.bound ? d.bound.icon || '📜' : '✎';
       d.dirty = () => !!(d.ed && d.base && d.ed.getText() !== d.base.body && !d.ed.readOnly);
       d.langName = () => d.ed ? (d.lang ? d.lang.name : 'plain text') : (d.meta ? d.meta.type : '');
       d.load = async version => {
-        if (!d.meta) return { body: o.text || '', stamp: 0, version: 0 };
+        if (!d.meta) return { body: d.bound ? d.bound.text : o.text || '', stamp: 0, version: 0 };
         const r = await W.wsApi('GET', `/entries/${d.meta.id}${version != null ? '?version=' + version : ''}`);
         d.meta = r.meta;
         return { body: r.body, stamp: r.meta.stamp, version: r.version, head: r.meta.head, latest: r.meta.latest };
@@ -505,7 +512,7 @@
         else if (d.view) await d.view();
         setHead(l); updateUI();
       };
-      d.setLang = lang => { d.lang = lang; if (d.ed) d.ed.setLang(lang); setHead(l); updateUI(); };
+      d.setLang = lang => { d.lang = lang; if (d.ed) d.ed.setLang(lang); if (d.bound) { prefs.lang = lang ? lang.name : ''; savePrefs(); } setHead(l); updateUI(); };
       d.base = await d.load();
       if (o.ext) d.scratchExt = o.ext;
       const type = d.meta ? d.meta.type : 'text';
@@ -513,12 +520,12 @@
         const box = $('div', 'hsplit'), host = $('div'); host.style.cssText = 'flex:1;min-width:0;position:relative';
         d.side = $('div', 'side'); d.side.style.display = prefs.side ? '' : 'none';
         box.append(host, d.side); l.body.append(box);
-        d.lang = W.Syntax.forExt(d.ext());
+        d.lang = d.bound && prefs.lang != null ? (prefs.lang && W.Syntax.byName(prefs.lang)) || null : W.Syntax.forExt(d.ext()); // a bound entry keeps the language picked for it
         d.ed = new TextEditor(host, d.base.body, { ext: d.ext(), lang: d.lang, snippets: () => d.snips, onChange: () => { setHead(l); updateUI(); renderSide(d); }, onCursor: () => { if (active === l || lastDoc === d) updateStatus(); }, onSave: () => commit(d) });
         d.ed.ime.addEventListener('focus', () => { activate(l); lastDoc = d; });
         W.editors.add(d.ed);
         d.destroy = () => W.editors.delete(d.ed);
-        Promise.all([W.wsApi('GET', '/snippets').catch(() => []), W.wsApi('GET', '/snippets?store=' + (W.INST || 'root')).catch(() => [])]).then(([a, b]) => { d.snips = a.concat(b).filter(s => s.type === 'text'); renderSide(d); });
+        (d.bound ? Promise.resolve([[], []]) : Promise.all([W.wsApi('GET', '/snippets').catch(() => []), W.wsApi('GET', '/snippets?store=' + (W.INST || 'root')).catch(() => [])])).then(([a, b]) => { d.snips = a.concat(b).filter(s => s.type === 'text'); renderSide(d); });
         renderSide(d);
         setTimeout(() => d.ed.focus(), 0);
       } else await viewer(d, type);
@@ -549,6 +556,12 @@
 
     async function commit(d) {
       d = d || doc(); if (!d) return;
+      if (d.bound) { // save the bound entry
+        const t = d.ed.getText();
+        try { await d.bound.save(t); d.bound.text = t; d.base = { body: t, stamp: 0, version: 0 }; setHead(d.leaf); updateUI(); W.toast('저장했습니다'); }
+        catch (e) { W.toast('저장 실패: ' + e.message, 5000); }
+        return;
+      }
       if (!d.meta) return fork(d);
       if (!d.dirty()) return W.toast('바뀐 내용이 없습니다');
       const msg = await W.ask('커밋', '커밋 메시지 (선택)', ''); if (msg === null) return;
@@ -623,13 +636,13 @@
     B('split', '◫ 분할 ▾', e => menuAt(e, [{ label: '⇥ 오른쪽으로 나누기', fn: () => { const n = split(active, 'h'); newDoc(n, { scratch: true }).then(() => activate(n)); } }, { label: '⤓ 아래로 나누기', fn: () => { const n = split(active, 'v'); newDoc(n, { scratch: true }).then(() => activate(n)); } }], 'split'));
     B('embed', '⚒ 넣기 ▾', e => menuAt(e, Object.keys(EMBEDS).map(k => ({ label: EMBEDS[k], fn: () => embed(k) })), '새 pane에 넣기'), 'embed the explorer or a tool in a new pane');
     sep();
-    B('lang', '문법 ▾', e => { const d = doc(); if (!d || !d.ed) return W.toast('텍스트 문서가 아닙니다'); menuAt(e, [{ label: (d.lang ? '○' : '●') + ' plain text', fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? ' (my rules)' : ''}`, fn: () => d.setLang(l) })), ['-', { label: '⚙ 문법 규칙 파일…', fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), '문법 강조'); });
+    B('lang', '문법 ▾', e => { const d = doc(); if (!d || !d.ed) return W.toast('텍스트 문서가 아닙니다'); menuAt(e, [{ label: (d.lang ? '○' : '●') + ' plain text', fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? ' (my rules)' : ''}`, fn: () => d.setLang(l) })), bound ? [] : ['-', { label: '⚙ 문법 규칙 파일…', fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), '문법 강조'); });
     const setEdTheme = k => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); };
     const modeItem = () => ({ label: prefs.dark ? '☀ 라이트 모드로' : '◐ 다크 모드로', fn: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); } });
     B('theme', '🎨 테마 ▾', ev => {
       const at = ev.currentTarget.getBoundingClientRect(), e = { currentTarget: { getBoundingClientRect: () => at } }; // kept for the sboard submenu
       const T = W.Syntax.THEMES, item = k => ({ label: `${prefs.theme === k ? '●' : '○'} ${T[k].label}`, fn: () => setEdTheme(k) });
-      const keys = Object.keys(T), sb = W.Syntax.sboardKey(prefs.theme); // the basic themes, the code-editor / IDE colour schemes, then (opt-in) sboard's
+      const keys = Object.keys(T).filter(k => !T[k].host), sb = W.Syntax.sboardKey(prefs.theme); // the basic themes, the code-editor / IDE colour schemes, then (opt-in) sboard's
       menuAt(e, keys.filter(k => !T[k].ide).map(item).concat(['-'], keys.filter(k => T[k].ide).map(item),
         window.SBUI ? ['-', { label: `${sb ? '●' : '○'} 🖍 sboard 색 테마${sb ? ' · ' + SBUI.THEMES[sb].label : ''} ▸`, fn: () => sboardMenu(e) }] : [],
         ['-', modeItem()]), '색 테마');
@@ -660,7 +673,7 @@
       btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? 'light mode' : 'dark mode';
       btns.side.classList.toggle('on', !!prefs.side);
       btns.lang.textContent = text ? `${d.lang ? d.lang.name : 'plain text'} ▾` : '문법 ▾';
-      WM.setTitle(win, d ? `✎ ${d.title()}${d.dirty() ? ' ●' : ''}` : 'text editor');
+      WM.setTitle(win, d ? `${bound ? '' : '✎ '}${d.title()}${d.dirty() ? ' ●' : ''}` : 'text editor');
       updateStatus();
     }
     function updateStatus() {
@@ -668,7 +681,7 @@
       const ed = d.ed, p = ed && ed.primary, m = d.meta;
       status.innerHTML = [ed ? `Ln ${p.l + 1}, Col ${p.c + 1}` : '', ed ? `${ed.cursors.length} cursor${ed.cursors.length > 1 ? 's' : ''}` : '',
         ed ? (p.dir > 0 ? '→ forward' : '← reverse') + (p.ow ? ' · overwrite' : ' · insert') : '', ed && ed.ghost ? 'snippet overlay ' + (ed.ghost.ow ? '(overwrite)' : '(insert)') : '',
-        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : 'scratch (not saved)', W.Syntax.themeLabel(prefs.theme) + (prefs.dark ? ' dark' : ' light'), d.dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
+        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : d.bound ? 'bound text entry' : 'scratch (not saved)', W.Syntax.themeLabel(prefs.theme) + (prefs.dark ? ' dark' : ' light'), d.dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
     }
     function help() {
       const h = WM.open({ title: 'editor keys', icon: '?', width: 560, height: 520 });
@@ -741,7 +754,12 @@
     /* ---------- start ---------- */
     layout = newLeaf(); active = layout;
     render();
-    await newDoc(layout, opts.eid ? { eid: opts.eid } : { scratch: true, text: opts.text, ext: opts.ext });
+    await newDoc(layout, opts.eid ? { eid: opts.eid } : bound ? { bound } : { scratch: true, text: opts.text, ext: opts.ext });
+    if (bound) { // one entry: only what works on it
+      for (const k of ['new', 'open', 'fork', 'reload', 'history', 'undo', 'redo', 'diff', 'split', 'embed', 'theme', 'snippet']) btns[k].hidden = true;
+      btns.commit.textContent = '💾 저장'; btns.commit.title = 'Ctrl+S: save the text into the object';
+      for (const s of tb.querySelectorAll('.sep')) s.hidden = true;
+    }
     render();
     win.onClose = () => {
       const dirty = docs().filter(d => d.dirty());

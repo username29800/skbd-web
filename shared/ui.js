@@ -57,6 +57,9 @@
     graphite: preset('graphite', 'clean', '#4b5563', 'deep', '#6b7280', '#2563eb'),
     mono: preset('mono', 'clean', '#808080', 'flat', '#808080', '#a0a0a0'),
   };
+  /** presets of other hosts — kept out of THEMES, so the pad's mood menus never offer them: ccws-web's sketchboard
+      (brass accent, oak secondary, crimson point; one preset, shown light or dark) */
+  const HOST_THEMES = { ccws: preset('ccws', 'warm', '#b07a2c', 'deep', '#7a5a38', '#a8322a') };
   /** every preset by key: the built-in ones, then the custom ones (custom: true) */
   const THEMES = {};
   for (const k of Object.keys(BUILTIN)) THEMES[k] = Object.assign({ builtin: true }, BUILTIN[k]);
@@ -175,7 +178,7 @@
   /** The full palette of a preset (its key, or a definition object for a preview) in a mode (dark | light | system). */
   function palette(name, mode) {
     let key, t;
-    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] ? name : 'sboard'; t = THEMES[key]; }
+    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] || HOST_THEMES[name] ? name : 'sboard'; t = THEMES[key] || HOST_THEMES[key]; }
     const dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
     return Object.assign({ name: key, label: t.label, mood: t.mood, alter: t.alter, mode: MODES.includes(mode) ? mode : 'dark', dark }, derive(t, dark));
   }
@@ -579,6 +582,6 @@
 
   root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
-    THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
+    THEMES, HOST_THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
     palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);

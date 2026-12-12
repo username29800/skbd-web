@@ -47,6 +47,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const CC = require('../shared/ccws.js');
 
 module.exports = function mountWspc(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
@@ -138,7 +139,7 @@ module.exports = function mountWspc(ctx) {
         if (!d || d.kind !== 'comment' || typeof d.text !== 'string') throw bad('a comment is { kind: "comment", text }');
         if (/[\r\n]/.test(d.text) || d.text.length > 500) throw bad('a comment is one line of at most 500 characters');
       } else if (type === 'canvas') { if (X.decode(body).kind !== 'canvas') throw bad('not a canvas document'); }
-      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else X.decode(body); }
+      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else X.decode(body); }
       else if (type === 'entryref') { const r = sbml('entry-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.entry) throw bad('an entry reference names an entry'); }
       else if (type === 'folderref') { const r = sbml('folder-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.folder) throw bad('a folder reference names a folder'); }
       else if (type === 'link') { const l = sbml('link').children.find(c => c.name === 'link'); if (!l || !/^https?:\/\//i.test(l.attrs.url || '')) throw bad('a link needs an http(s) url'); }
@@ -322,6 +323,7 @@ module.exports = function mountWspc(ctx) {
   /** a notation or an id -> { id, kind, ws } ; throws when unknown or ambiguous */
   function resolveName(s) {
     s = String(s || '').trim();
+    if (/^ob:/.test(s)) { if (!ccwsApi) throw bad('no ccws object is named ' + s, 'not-found'); return ccwsApi.resolve(s); } // ccws objects (ob:<id>)
     if (!/^(ws|fd|en):/.test(s)) {
       if (locate(s)) return { id: s, kind: 'entry', ws: locate(s).ws, folder: locate(s).fid };
       const f = folderHome(s); if (f) return { id: s, kind: 'folder', ws: f.ws };
@@ -536,6 +538,8 @@ module.exports = function mountWspc(ctx) {
       throw bad(`${e.meta.name}.${e.meta.ext} is a cloud object: it cannot be opened, read or committed inside the workspace — download it (GET …/entries/${e.meta.id}/raw)`, 'cloud');
     mode = mode || 'read'; // 'struct' routes check their own capability with mayEntry
     if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
+    if (e.meta.ccws === 'object' && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
+      throw bad(`${e.meta.name} is a ccws object: ccws-web saves it (atomic saves, no history) and it stays in the ccws folder`, 'forbidden');
     if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && !a.wsOwner && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
     const mayCommit = () => { if (!canUse(a, w, folders(w.id), e.fid, e.meta, true)) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} for commits`, 'forbidden'); };
     return fn(req, res, { a, w, e, b, m, list, mayCommit });
@@ -1283,6 +1287,12 @@ module.exports = function mountWspc(ctx) {
     send(res, 200, fs.readFileSync(f, 'utf8'), STATIC[m[2]]);
   });
   route('GET', /^\/wspc\/calc\.js$/, (req, res) => send(res, 200, fs.readFileSync(path.join(ROOT, 'client', 'calc.js'), 'utf8'), STATIC.js));
+
+  /* ---------------- ccws-web: the 2-D virtual workspace on top of these workspaces (ccws/server.js) ---------------- */
+  const ccwsApi = require('../ccws/server.js')(ctx, {
+    listWs, loadWs, access, folders, makeFolder, folderDir, wsDir, readMeta, writeMeta, createEntry, entryOf, removeEntry, mayDo,
+    contentFile, verFile, blankCanvasBody, chat: { chatParse, withMsg, newChannelBody, issueCtx, NICK_RE },
+  });
 
   return {
     /** write every staged body now (server shutdown) */

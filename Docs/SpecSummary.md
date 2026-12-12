@@ -9,6 +9,7 @@
 | 출력 화면 (software output end) | `display/display.html` | `http://localhost:8080/display` |
 | 소개 페이지 | `about/index.html`, `about/user-manual.html`, `about/use-cases.html` | `/about`, `/about/manual`, `/about/recommend` (공개, 로그인 불필요). 페이지끼리의 `*.html` 링크는 서버가 보낼 때 이 경로로 바꾸고, 파일 이름 주소(`/about/index.html` 등)는 301로 이 경로에 보냄. 색은 sboard 테마(`about/sboard-theme.css`, 라이트·다크·시스템은 `sboard-theme.js`, `localStorage['sboard.about.theme']`), 스크린샷은 `about/img/*.webp`(`/about/img/…`로 공개). `img[data-shot]`은 페이지 모드에 맞는 `-light`/`-dark` 그림을 보임. 스크린샷은 `node about/make-shots.js [이름 필터]`로 다시 만듦(임시 서버 + MCP로 예제 내용을 채우고 헤드리스 Edge/Chrome을 DevTools 프로토콜로 조작, `SB_BROWSER`로 브라우저 지정) |
 | 워크스페이스 (wspc-web, 시작 시 선택) | `wspc/server.js`, `wspc/web/`, `shared/diff.js` | `npm run start:wspc` → `http://localhost:8080/wspc` |
+| 가상 워크스페이스 (ccws-web, wspc-web과 함께) | `ccws/server.js`, `ccws/web/`, `shared/ccws.js` | `http://localhost:8080/ccws` (또는 `/space`) |
 | LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
 | 단일 실행 파일 빌더 | `tools/build-exe.js`, `tools/sea-pe.js` | `npm run build:exe` → `dist/sboard-<os>-<arch>[.exe]` (저장소에는 넣지 않음, `dist/`·`build/`는 gitignore). 테스트: `npm run test:exe`(선택, 실행 파일을 만들어 서버·MCP로 실행해 봄) |
 | 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
@@ -586,6 +587,60 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 활성 컨텍스트는 채널별로 메모리에만 있습니다(`ctx → {user, nick, joined, seen}`). 다른 인스턴스의 컨텍스트로 보내면 403, 없거나 끝난 컨텍스트는 410(`gone`)입니다. 10분 넘게 소식이 없는 컨텍스트는 다음 입장 때 정리합니다.
   - 식별자 표기는 `[nick-inst:ctx]`입니다.
   - 이전 단일 채널 기록 `<ws>/chat/log.jsonl`은 `chat/` 폴더를 만들 때 채널 `general`로 옮기고(첨부는 이름만 본문에 남김) `log.jsonl.migrated`로 이름을 바꿉니다.
+
+## ccws-web (cumulative collaborative workspace)
+
+wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/server.js`, `ccws/web/*`, `shared/ccws.js`). wspc-web이 켜져 있으면 함께 켜지고(wspc가 마운트), 페이지는 `/ccws`, `/space`, `/<code>/ccws`, `/<code>/space`. 서버당 공간 하나, 맵 하나.
+
+- **클라이언트가 하는 일**: 맵 렌더링(캔버스, 논리 픽셀 × S, 절차적 픽셀 아트), 아바타 물리(걷기 80 / 달리기 150 px/s, 점프 175, 중력 520), 입력, 엘리베이터, 가방·주머니(IndexedDB `ccws@<inst|root>`: `objects {id, kind, name, sbml, slot, hidden, t}`, `kv` — 아바타 위치, 손에 든 칸, 튜토리얼; wspc 앱이 인스턴스 데이터에 두던 것(클립보드, 문법 규칙 파일)은 그 방문 동안 메모리에만), 도구 앱(wspc-web의 `W.apps.calc / convert / editor / chat`을 `opts.store`·`opts.bound`·`opts.mirror`로 재사용, WM 테마 `ccws`). 아바타·가방·주머니는 서버로 보내지 않습니다.
+- **서버가 보관하는 것**: 맵(`<data>/ccws/map.sbml`), 놓인 오브젝트의 위치(층, x)와 상태, 공지(`notices.json`), 거울 채널(`mirrors/`), 스케치보드의 패드 캔버스 사본.
+
+### 오브젝트 문서 (`shared/ccws.js`)
+
+`<sbml kind="ccws-object">` — `<object id kind name by created/>`, 맵 위에서만 `<place floor x/>`, `<state code>` 안에 `<data>`(JSON: 앱 상태와 바인딩), `<text ext>`(텍스트패드의 텍스트 엔트리 하나), `<canvas n name>`(스케치보드 캔버스 문서, 이스케이프된 .sbml, 최대 32), `<channel id key name/>`(거울이 가리키는 채널 데이터 엔트리 하나에 대한 참조; 채널 문서는 서버에만 있음. 이전 형식 — `data.channel`과 문서 사본 — 은 읽을 때 참조로 옮기고 사본은 버림). id는 `o` + 16진 10자리, 서버 안의 이름 구분자는 `ob:<id>`.
+
+| kind | 도구 | 상태 |
+|---|---|---|
+| `calc` | 공학용·그래핑 계산기 | `data.calc` (레지스터, ans, 각도, 기록, 스크립트) |
+| `convert` | 데이터 변환 | `data.convert` (입력 칸들) |
+| `sketch` | sboard 패드, ccws 모드 (`?ccws=light|dark&only=ob_<id>_&canvas=ob_<id>_<n>`) | `<canvas>` × n, `data.pad {cfg, canvas}` (패드 설정 전체 — `cfg.themeMode`가 ccws 라이트/다크 — 와 마지막 캔버스) |
+| `textpad` | 텍스트 편집기, ccws 모드 (`opts.bound`, 테마 `ccws`) | `<text>`, `data.editor {dark, side, lang}` |
+| `mirror` | 채팅 (`opts.mirror`, 라이트 테마) | `<channel id key name/>` 참조, `data.broken` (깨진 거울) |
+| `shard` | 채팅 (초대) | `data.shard {id, token, name}` |
+| `note` / `lantern` / `crate` | 쪽지 / 랜턴 / 상자 | `data.text` / `data.lit` / `data.text` |
+
+### 맵과 층
+
+- `map.sbml`(`kind="ccws-map"`): `<floor n kind name width ws><mapobj id kind x name/>…</floor>`. 1층은 로비(`kind=lobby`, 폭 1600; 성문, 엘리베이터, 안내인 `npc`, 게시판 `board`, 횃불·창문·깃발·기둥). 워크스페이스마다 층 하나(폭 2400; 엘리베이터 x=120, 안내판 `sign`, 서고 `shelf`, 장식). 요청마다 워크스페이스 목록과 맞추어 새 워크스페이스는 다음 번호(생성 순), 사라진 워크스페이스의 층은 지우며 번호는 다시 매기지 않습니다. 워크스페이스 이름이 바뀌면 층 이름도 따라갑니다.
+- **층 권한**: 로비는 `sync/read`(놓기·줍기·저장은 `sync/write`). 워크스페이스 층은 wspc `access`(인스턴스 인덱스, 루트와 소유자는 항상) + 그 워크스페이스의 `ccws` 폴더에 대한 `mayDo(…, 'sync/read' | 'sync/write')`. `ccws` 폴더는 처음 쓸 때 `wspc-public`(read + write)으로 만들어집니다 — 인덱스에 들면 충분하고, 폴더 모드를 바꾸면 좁힐 수 있습니다.
+- **오브젝트 저장 위치**: 워크스페이스 층은 그 워크스페이스의 `ccws` 폴더 엔트리 `ob-<id>.sbml`(type `data`, 메타 `ccws: object`, `oid`, `kind`, `code`). 로비는 `<data>/ccws/lobby/<id>.sbml`. wspc는 ccws 엔트리의 approval·commit·pad·from-pad와 다른 폴더로의 이동을 403으로 막고(이름 바꾸기, 읽기, 삭제는 됨), `data` 엔트리 검증이 ccws 오브젝트 문서를 받아들이며, `resolveName('ob:<id>')`이 워크스페이스 층 오브젝트의 엔트리를 돌려줍니다(로비 오브젝트는 404).
+- 한 층에 오브젝트 500개, 오브젝트 하나 48 MiB까지.
+
+### API (`/ccws/api`)
+
+| 메서드 · 경로 | 설명 |
+|---|---|
+| `GET /space` | `{name, me: {inst, caps, notices}, floors: [{n, kind, name, width, ws (들어갈 수 있을 때만), enter, write, mapobjs}], limits}` |
+| `GET /floors/<n>` | `{n, name, write, objects: [{id, kind, name, by, floor, x, code, lit?, note?}]}` (들어갈 수 없으면 403) |
+| `GET /objects/<id>` | `{sbml, code, object, locked}` |
+| `POST /objects/<id>/state {code, sbml}` | 원자적 저장: `code`가 지금 상태 코드가 아니면 409 `behind`, 줍는 중이면 409. 새 상태 코드 `<n>-<sha1 6자리>`를 돌려줌. 히스토리 없음(wspc 엔트리는 버전 0만, 0.snap도 함께 덮어씀) |
+| `POST /place {floor, x, id, kind, size}` → `POST /place/<t>/data {sbml}` → `POST /place/<t>/ack` | 놓기: 배치 허용(티켓, id 예약) → 데이터 송신·검증(배치 준비) → ACK(201, 서버에 배치, SSE). 클라이언트는 데이터를 보낸 뒤 가방에서 숨기고(`hidden`), 201 뒤에 지웁니다 |
+| `POST /pick {id}` → `GET /pick/<t>` → `POST /pick/<t>/ready` | 줍기(역할 반대): 허용(잠금) → 서버가 데이터 송신(`place` 없이) → 클라이언트가 숨긴 채 저장하고 수령 준비 → ACK(맵에서 제거, SSE) → 클라이언트가 보여 줌 |
+| `GET /events` | SSE: `objects {floor, placed | picked | saved}`, `notices` (`?inst=`로 인스턴스) |
+| `GET/POST /notices`, `DELETE /notices/<id>` | 공지. 쓰기·지우기는 `sys/canvas` + `sys/destructive`(루트 포함) |
+| `POST /mirrors {name}` → `{id, key}` | 거울이 처음 쓰일 때 채널 열기(늘 새 id; 사라진 채널을 되살리지 않음) |
+| `POST /mirrors/check {ids}` → `{missing}` | 사라진 채널(깨진 거울). 가방은 열 때와 시작할 때 확인해 `data.broken`을 표시 |
+| `POST /mirrors/<cid>/shards {key}` → `{token}` | 거울 조각(초대). 토큰은 해시로만 보관, 거울당 200개 |
+| `POST /objects/<id>/destroy` | 맵 위의 깨진 거울 파괴(삭제). 거울이고 채널이 사라졌을 때만(그 밖은 403), 층에 `sync/write`. `GET /floors/<n>`의 요약에 `broken`(채널 파일로 그때 판단) |
+| `POST /mirrors/<cid>/join {nick, key | token}` · `GET /mirrors/<cid>?after&wait&ctx` · `POST …/messages {ctx, text, format}` · `POST …/leave {ctx}` | wspc 채팅과 같은 프로토콜(컨텍스트 ID, `[nick-inst:ctx]`, 25초 대기). 텍스트만(파일·엔트리 400). 최근 5000개 메시지 보관 |
+| `POST /sketch/open {id, canvases?}` · `POST /sketch/new {id, n, width?, height?}` · `POST /sketch/pull {id, ns}` | 스케치보드 캔버스를 패드 캔버스 `ob_<id>_<n>`로 열기(지금 사본이 그 문서 그대로면 재사용, 아니면 새로 가져옴; 맵 위 오브젝트는 서버의 문서에서) / 새 캔버스 / 캔버스 상태 문서로 되읽기 |
+
+- 티켓은 60초, 만든 인스턴스만 씁니다(다른 인스턴스 403, 끝났거나 없으면 410, 순서가 틀리면 409).
+- 클라이언트가 시작할 때 `hidden`으로 남은 가방 오브젝트(중단된 절차)는 맵에 있으면 지우고, 없으면 다시 보이게 합니다.
+- 맵 위 오브젝트 저장이 409 `behind`면 최신 상태를 받아 같은 변경을 다시 적용해 보냅니다(최대 3번).
+- 채널이 사라진 뒤의 입장·조회·메시지는 410(`gone`). 거울을 쓰면 클라이언트가 `check`로 먼저 확인하고, 사라졌으면 `data.broken`을 저장하고 파괴를 묻습니다.
+- 스케치보드 설정: 창이 `window.CCWSPadSeed['ob_<id>_'] = data.pad.cfg`를 두고 iframe을 열면, ccws 모드 패드는 `cfg`를 localStorage 대신 이 값에서 읽고(`themeMode`는 URL의 `ccws=`), `saveCfg()`마다 `postMessage({ccws: 'cfg', cfg})`로 돌려보냅니다. 창은 그것을 `data.pad`에 저장합니다(0.5초 모아서). 패드의 인스턴스 종료 처리도 일반 패드 설정을 지우지 않습니다.
+- 스케치보드 저장: 패드 iframe에 `postMessage({ccws: 'flush'})` → 패드가 남은 변경을 커밋하고 `{ccws: 'flushed'}` → `/sketch/pull` → 오브젝트 저장. 패드의 ccws 모드는 테마를 `SBUI.HOST_THEMES.ccws`(라이트/다크)로 고정하고, session 모드 스위치·프리셋 메뉴·새 캔버스·continue를 감추며, `only` 접두사의 캔버스만 보여 줍니다.
 
 ## 스펙 해석 메모
 

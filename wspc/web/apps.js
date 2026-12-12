@@ -142,11 +142,15 @@
    * every message is a commit of it (the server does both). Files dropped into a message become entries in the
    * channel's folder; workspace entries are embedded by reference, and a participant who may not read one sees it locked.
    */
+  /* opts.mirror = { id, name, cred: { key } | { token } } — one channel entered by invitation instead of the workspace's
+     channel list (ccws-web's mirrors: POST /ccws/api/mirrors/<id>/join with the mirror's key or a shard's token); text
+     only, no votes or channel settings. opts.store: where the nickname is kept (default: the instance data). */
   W.apps.chat = function (opts) {
     opts = opts || {};
-    const win = mount(opts, `chat · ${W.listing ? W.listing.name : ''}`, '💬', 620, 640); column(win.body);
+    const M = opts.mirror || null, S = opts.store || W;
+    const win = mount(opts, M ? M.name : `chat · ${W.listing ? W.listing.name : ''}`, M ? '🪞' : '💬', 620, 640); column(win.body);
     win.body.classList.add('chat');
-    const ws = W.ws, CH = `/wspc/api/ws/${ws}/chat`;
+    const ws = W.ws, CH = M ? '/ccws/api/mirrors' : `/wspc/api/ws/${ws}/chat`;
     let me = null, chan = null, seq = 0, alive = true, pending = [], embeds = [];
     const blobs = new Map(); // entry id -> Blob (fetched with the instance header, so <img src> cannot load them directly)
     const PERM_LABEL = { inherit: '폴더를 따름', session: 'session (역할 범위)', 'wspc-public': '공개', 'wspc-alwlist': '화이트리스트', 'wspc-blklist': '블랙리스트' };
@@ -154,7 +158,8 @@
 
     async function enter() {
       me = null; chan = null; seq = 0;
-      const pref = await W.load('chat', {});
+      const pref = await S.load('chat', {});
+      if (M) return join({ id: M.id, name: M.name, password: false, by: null, perm: {} }, pref.nick || W.INST || 'root');
       win.body.innerHTML = `<div class="pad chat-lobby">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:4px 0;flex:1">💬 ${esc(W.listing.name)} 채널</h3>
           <label>닉네임 <input data-nick maxlength="24" style="width:130px"></label><button class="btn" data-new>＋ 새 채널</button><button class="btn" data-re>⟳</button></div>
@@ -201,9 +206,9 @@
     async function join(c, nick, password) {
       try {
         if (c.password && password == null && W.INST !== c.by && W.INST) { const p = await W.ask(`#${c.name} 비밀번호`, '비밀번호'); if (p == null) return; password = p; }
-        me = await W.api('POST', `${CH}/${c.id}/join`, { nick, password });
+        me = await W.api('POST', `${CH}/${c.id}/join`, M ? Object.assign({ nick }, M.cred) : { nick, password });
         chan = c;
-        W.save('chat', Object.assign({}, W.data.chat, { nick: me.nick }));
+        S.save('chat', Object.assign({}, M ? {} : W.data.chat, { nick: me.nick }));
         room(); poll();
       } catch (err) { W.toast(err.message, 5000); }
     }
@@ -216,13 +221,15 @@
       const back = $('button', 'btn', '◀ 채널'); back.title = '나가서 채널 목록으로'; back.onclick = () => { quit(); enter(); };
       const hide = $('button', 'btn', '🙈 숨기기 투표'); hide.title = '지금 참가자의 과반수가 동의하면 채널이 숨겨집니다';
       hide.onclick = async () => { try { const r = await W.api('POST', `${CH}/${chan.id}/hide`, { ctx: me.ctx }); W.toast(r.hidden ? '채널이 숨겨졌습니다' : `숨기기 투표 ${r.votes}/${r.participants} (필요 ${r.needed})`); } catch (e) { W.toast(e.message, 5000); } };
-      head.append(back, $('b', '', `${chan.password ? '🔒' : '#'}${esc(chan.name)}`), $('span', 'mono', esc(W.chatId(me))), who, hide);
-      if (!W.INST || W.INST === chan.by) { const set = $('button', 'btn', '⚙'); set.title = '채널 보호: 화이트리스트 / 블랙리스트, 비밀번호 (채널을 연 인스턴스)'; set.onclick = settings; head.append(set); }
+      if (M) { back.textContent = '✎ 닉네임'; back.title = 'change the nickname (enters again)'; back.onclick = async () => { const n = await W.ask('닉네임', '이 거울에서 쓸 닉네임', me.nick); if (!n || !n.trim()) return; quit(); await S.save('chat', { nick: n.trim() }); join(chan, n.trim()); }; }
+      head.append(back, $('b', '', `${M ? '🪞 ' : chan.password ? '🔒' : '#'}${esc(chan.name)}`), $('span', 'mono', esc(W.chatId(me))), who);
+      if (!M) head.append(hide);
+      if (!M && (!W.INST || W.INST === chan.by)) { const set = $('button', 'btn', '⚙'); set.title = '채널 보호: 화이트리스트 / 블랙리스트, 비밀번호 (채널을 연 인스턴스)'; set.onclick = settings; head.append(set); }
       note = $('div', 'chat-sys'); note.hidden = true;
       list = $('div', 'chat-log');
       const comp = $('div', 'chat-comp');
       chips = $('div', 'chat-chips');
-      input = $('textarea'); input.rows = 2; input.placeholder = '메시지 (Enter 보내기, Shift+Enter 줄바꿈) — 파일을 끌어다 놓아도 됩니다';
+      input = $('textarea'); input.rows = 2; input.placeholder = M ? '메시지 (Enter 보내기, Shift+Enter 줄바꿈)' : '메시지 (Enter 보내기, Shift+Enter 줄바꿈) — 파일을 끌어다 놓아도 됩니다';
       fmt = $('select'); fmt.innerHTML = '<option value="text">텍스트</option><option value="markdown">마크다운</option>'; fmt.title = 'message format';
       const file = $('input'); file.type = 'file'; file.multiple = true; file.accept = '.txt,.md,.markdown,.sbml,.skbd,.png,.jpg,.jpeg,.webp'; file.style.display = 'none';
       file.onchange = () => { addFiles([...file.files]); file.value = ''; };
@@ -230,15 +237,16 @@
       const ent = $('button', 'btn', '🗂'); ent.title = 'embed a workspace entry (by reference; readers need access to it)'; ent.onclick = e => pickEntry(e);
       const go = $('button', 'btn', '보내기'); go.onclick = sendMsg;
       input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(); } };
-      input.addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+      input.addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length && !M) { e.preventDefault(); addFiles(fs); } });
       win.body.addEventListener('dragover', e => e.preventDefault());
-      win.body.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
+      win.body.addEventListener('drop', e => { if (!M && e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
       const row = $('div', 'chat-row'), side = $('div', 'chat-side'), btns = $('div');
-      btns.append(att, ent); side.append(fmt, btns); row.append(input, side, go);
+      if (!M) btns.append(att, ent); // a mirror channel carries text only
+      side.append(fmt, btns); row.append(input, side, go);
       comp.append(chips, row, file);
       if (!me.writable) { input.disabled = true; input.placeholder = '이 채널에 쓸 권한이 없습니다 (읽기만)'; }
       win.body.append(head, note, list, comp);
-      if (!win.embedded) WM.setTitle(win, `chat · #${chan.name} · ${me.nick}`);
+      if (!win.embedded) WM.setTitle(win, M ? `${chan.name} · ${me.nick}` : `chat · #${chan.name} · ${me.nick}`);
       input.focus();
     }
     async function settings() {

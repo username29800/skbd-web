@@ -244,7 +244,7 @@ const ALL = '*';
 const sessionOn = () => settings.sessionMode === true;
 const canvasKey = id => String(id).replace(/~\d+$/, '');
 /** wspc name notation (ws:<name>, fd:<name>++<ws>…, en:<name.ext>++<ws>+<folders>) -> unit id; other ids unchanged */
-const unitKey = s => { if (typeof s === 'string' && /^(ws|fd|en):/.test(s)) { if (!wspcApi) return null; try { return wspcApi.resolve(s); } catch (e) { return null; } } return s; };
+const unitKey = s => { if (typeof s === 'string' && /^(ws|fd|en|ob):/.test(s)) { if (!wspcApi) return null; try { return wspcApi.resolve(s); } catch (e) { return null; } } return s; };
 const emptyRole = () => ({ caps: [], scope: [] });
 const ROOT_ROLE = Object.freeze({ caps: CAPS, scope: [ALL] });
 function normRole(r) {
@@ -1014,7 +1014,7 @@ route('GET', /^\/about\/(sboard-theme\.(css|js)|img\/[a-z0-9-]+\.(webp))$/, (req
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
-route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
 route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(), wspc: WSPC,
   front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));
@@ -1584,6 +1584,7 @@ if (require.main === module) {
     console.log(`  input pad : http://localhost:${PORT}/        display : http://localhost:${PORT}/display`);
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
     console.log(WSPC ? `  wspc-web  : http://localhost:${PORT}/wspc   (instances: /<code>/wspc)` : '  wspc-web  : off (start with --wspc or SB_WSPC=1 to enable; needs a restart)');
+    if (WSPC) console.log(`  ccws-web  : http://localhost:${PORT}/ccws   (or /space; instances: /<code>/ccws)`);
   });
   // Ctrl+C / stop: commits still in their quiet period get their final apply first (step 5)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {

@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const { $, esc } = WM;
-  const INST = (/^\/([a-z]+\d{4})\/wspc\/?$/.exec(location.pathname) || [])[1] || null;
+  const INST = (/^\/([a-z]+\d{4})\/(?:wspc|ccws|space)\/?$/.exec(location.pathname) || [])[1] || null; // ccws-web (/ccws, /space) reuses this app core
 
   const W = root.WSPC = {
     INST, info: null, ws: null, listing: null, editors: new Set(), activeEditor: null, clip: [], data: {},

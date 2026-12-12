@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ccws · 성채의 공동 작업 공간</title>
+<link rel="stylesheet" href="/wspc/web/wspc.css">
+<link rel="stylesheet" href="/ccws/web/ccws.css">
+</head>
+<body>
+<canvas id="world" tabindex="0"></canvas>
+<div id="hud">
+  <div id="hud-floor"></div>
+  <div id="hud-keys">←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · b 가방 · 1-9 주머니 · 0 빈 손</div>
+  <div id="bubble" hidden></div>
+  <div id="pockets"></div>
+</div>
+<div id="desktop"></div>
+<div id="chrome"></div>
+<div id="boot">성문을 여는 중…</div>
+<script src="/shared/core.js"></script>
+<script src="/shared/ui.js"></script>
+<script src="/shared/exchange.js"></script>
+<script src="/shared/diff.js"></script>
+<script src="/shared/ccws.js"></script>
+<script src="/wspc/calc.js"></script>
+<script src="/wspc/web/wm.js"></script>
+<script src="/wspc/web/app.js"></script>
+<script src="/wspc/web/syntax.js"></script>
+<script src="/wspc/web/editor.js"></script>
+<script src="/wspc/web/tools.js"></script>
+<script src="/wspc/web/apps.js"></script>
+<script src="/ccws/web/bag.js"></script>
+<script src="/ccws/web/use.js"></script>
+<script src="/ccws/web/space.js"></script>
+<script>CCWS.boot();</script>
+</body>
+</html>
