@@ -315,22 +315,69 @@
   }
   W.TextEditor = TextEditor;
 
-  /* ================= small markdown renderer (preview) ================= */
+  /* ================= small markdown renderer (preview) =================
+   * Blocks: ``` fenced code, # headings, --- / *** / ___ rules, > quotes (grouped, nested), | tables | (header row +
+   * |---|:-:| alignment row), - / * / + and 1. lists (- [ ] / - [x] tasks), paragraphs (lines joined).
+   * Inline: `code` (kept as it is), **bold** / __bold__, *italic*, ~~strike~~, [text](http… link). */
+  function mdInline(s) {
+    return String(s).split(/(`+[^`]*?`+)/).map((part, k) => {
+      if (k % 2) return '<code>' + esc(part.replace(/^`+|`+$/g, '')) + '</code>'; // code spans: no formatting inside
+      return esc(part).replace(/\*\*([^*]+?)\*\*/g, '<b>$1</b>').replace(/__([^_]+?)__/g, '<b>$1</b>')
+        .replace(/~~([^~]+?)~~/g, '<s>$1</s>').replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<i>$2</i>')
+        .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    }).join('');
+  }
+  const MD_RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/, MD_ROW = /^\s*\|.*\|\s*$/, MD_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  const mdCells = line => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
   function markdown(src) {
-    const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<i>$1</i>')
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    const out = []; let list = null, code = null;
-    for (const line of String(src).split('\n')) {
-      if (code != null) { if (/^```/.test(line)) { out.push('<pre>' + esc(code.join('\n')) + '</pre>'); code = null; } else code.push(line); continue; }
-      if (/^```/.test(line)) { code = []; continue; }
-      const h = /^(#{1,6})\s+(.*)$/.exec(line), li = /^\s*[-*]\s+(.*)$/.exec(line);
-      if (li) { if (!list) { out.push('<ul>'); list = true; } out.push('<li>' + inline(li[1]) + '</li>'); continue; }
-      if (list) { out.push('</ul>'); list = null; }
-      if (h) out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
-      else if (/^>\s?/.test(line)) out.push('<blockquote>' + inline(line.replace(/^>\s?/, '')) + '</blockquote>');
-      else if (line.trim()) out.push('<p>' + inline(line) + '</p>');
+    const lines = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n'), out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) { // fenced code
+        const lang = line.trim().slice(3).trim(), body = [];
+        for (i++; i < lines.length && !/^\s*```\s*$/.test(lines[i]); i++) body.push(lines[i]);
+        i++;
+        out.push(`<pre class="md-code"${lang ? ` data-lang="${esc(lang)}"` : ''}><code>${esc(body.join('\n'))}</code></pre>`);
+        continue;
+      }
+      if (!line.trim()) { i++; continue; }
+      const h = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+      if (h) { out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`); i++; continue; }
+      if (MD_RULE.test(line)) { out.push('<hr>'); i++; continue; }
+      if (/^\s*>/.test(line)) { // a quote: the following > lines, rendered as markdown again
+        const body = [];
+        for (; i < lines.length && /^\s*>/.test(lines[i]); i++) body.push(lines[i].replace(/^\s*>\s?/, ''));
+        out.push('<blockquote>' + markdown(body.join('\n')) + '</blockquote>');
+        continue;
+      }
+      if (MD_ROW.test(line) && i + 1 < lines.length && MD_SEP.test(lines[i + 1])) { // a table
+        const head = mdCells(line), align = mdCells(lines[i + 1]).map(c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : /^:-/.test(c) ? 'left' : '');
+        const td = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${mdInline(c)}</${tag}>`;
+        const rows = [];
+        for (i += 2; i < lines.length && MD_ROW.test(lines[i]); i++) { const c = mdCells(lines[i]); rows.push('<tr>' + head.map((x, k) => td('td', c[k] || '', k)).join('') + '</tr>'); }
+        out.push(`<table class="md-table"><thead><tr>${head.map((c, k) => td('th', c, k)).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`);
+        continue;
+      }
+      const item = /^\s*([-*+]|\d{1,9}[.)])\s+(.*)$/;
+      if (item.test(line)) { // a list: bullets or numbers (the first item decides), tasks with [ ] / [x]
+        const ordered = /^\s*\d/.test(line), start = ordered ? parseInt(line, 10) : 1, lis = [];
+        for (; i < lines.length; i++) {
+          const m = item.exec(lines[i]);
+          if (m && /^\d/.test(m[1]) === ordered) { lis.push(m[2]); continue; }
+          if (m) break; // the other kind of list starts
+          if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && lis.length) { lis[lis.length - 1] += ' ' + lines[i].trim(); continue; } // continued item
+          break;
+        }
+        const li = t => { const task = /^\[([ xX])\]\s+(.*)$/.exec(t); return task ? `<li class="task"><input type="checkbox" disabled${task[1] !== ' ' ? ' checked' : ''}> ${mdInline(task[2])}</li>` : `<li>${mdInline(t)}</li>`; };
+        out.push(ordered ? `<ol${start !== 1 ? ` start="${start}"` : ''}>${lis.map(li).join('')}</ol>` : `<ul>${lis.map(li).join('')}</ul>`);
+        continue;
+      }
+      const para = [];
+      for (; i < lines.length && lines[i].trim() && !/^\s*(```|>|#{1,6}\s)/.test(lines[i]) && !MD_RULE.test(lines[i]) && !item.test(lines[i]) && !(MD_ROW.test(lines[i]) && MD_SEP.test(lines[i + 1] || '')); i++) para.push(mdInline(lines[i].trim()));
+      if (!para.length) { para.push(mdInline(line.trim())); i++; } // always move on
+      out.push('<p>' + para.join('<br>') + '</p>');
     }
-    if (list) out.push('</ul>'); if (code) out.push('<pre>' + esc(code.join('\n')) + '</pre>');
     return out.join('\n');
   }
   W.markdown = markdown;
@@ -482,7 +529,7 @@
       const upd = () => {
         const t = d.ed.getText(); if (t === last) return; last = t;
         const ext = d.ext();
-        if (ext === 'md' || ext === 'markdown') host.innerHTML = `<div class="pad">${markdown(t)}</div>`;
+        if (ext === 'md' || ext === 'markdown') host.innerHTML = `<div class="pad md">${markdown(t)}</div>`;
         else if (/^(html?|svg)$/.test(ext)) { host.innerHTML = ''; const f = $('iframe'); f.sandbox = ''; f.style.cssText = 'border:0;width:100%;height:100%;background:#fff'; f.srcdoc = t; host.append(f); }
         else host.innerHTML = `<pre class="pad mono" style="white-space:pre-wrap">${esc(t)}</pre>`;
       };

@@ -512,6 +512,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - 탐색기: `W.apps.explorer({embed, onOpen})`. 열기는 `W.openEntry(…, {openDoc})`를 통해 편집기 pane으로 갑니다.
     - 도구: `W.apps.<도구>({embed})`
     - 문서 미리 보기: 마크다운 렌더, HTML·SVG는 sandbox iframe, 1초마다 갱신
+    - 마크다운 렌더러(`W.markdown`, 편집기 미리 보기·채팅·ccws 게시판 공용): 블록 — ``` 코드 블록(언어 표시), `#` 제목, `---`/`***`/`___` 구분선, `>` 인용(이어진 줄을 하나로, 안쪽도 마크다운), 표(머리 행 + `|---|:-:|--:|` 정렬 행, `\|`는 칸 안의 `|`), `-`/`*`/`+` 목록과 `1.`/`1)` 번호 목록(`- [ ]`/`- [x]` 할 일), 이어진 줄은 한 문단(`<br>`). 인라인 — `` `코드` ``(안쪽은 서식 없음), `**굵게**`/`__굵게__`, `*기울임*`, `~~취소선~~`, `[글](http…)` 링크(http/https만). 모양은 `wspc.css`의 `.md`(코드·코드 블록·인용·표 머리는 회색 반투명 배경, 테마 밝기와 상관없이 구분됨).
   - 툴바는 활성 pane의 문서(없으면 마지막 문서)에 작용합니다.
   - 열기 위치: 지금 pane이 비었거나 저장 안 한 내용이 없으면 그 pane, 아니면 오른쪽으로 나눈 새 pane입니다. 이미 열린 엔트리는 그 pane으로 갑니다.
   - 포크: 현재 텍스트(바이너리·캔버스는 현재 본문)로 같은 종류의 새 엔트리를 만들고, 그 pane을 새 엔트리로 바꿉니다. 스크래치 문서에서는 "엔트리로 저장"이고, 확장자로 종류를 정합니다. 참조·링크·코멘트는 포크하지 않습니다.
@@ -616,7 +617,6 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 - **층 권한**: 로비는 `sync/read`(놓기·줍기·저장은 `sync/write`). 워크스페이스 층은 wspc `access`(인스턴스 인덱스, 루트와 소유자는 항상) + 그 워크스페이스의 `ccws` 폴더에 대한 `mayDo(…, 'sync/read' | 'sync/write')`. `ccws` 폴더는 처음 쓸 때 `wspc-public`(read + write)으로 만들어집니다 — 인덱스에 들면 충분하고, 폴더 모드를 바꾸면 좁힐 수 있습니다.
 - **오브젝트 저장 위치**: 워크스페이스 층은 그 워크스페이스의 `ccws` 폴더 엔트리 `ob-<id>.sbml`(type `data`, 메타 `ccws: object`, `oid`, `kind`, `code`). 로비는 `<data>/ccws/lobby/<id>.sbml`. wspc는 ccws 엔트리의 approval·commit·pad·from-pad와 다른 폴더로의 이동을 403으로 막고(이름 바꾸기, 읽기, 삭제는 됨), `data` 엔트리 검증이 ccws 오브젝트 문서를 받아들이며, `resolveName('ob:<id>')`이 워크스페이스 층 오브젝트의 엔트리를 돌려줍니다(로비 오브젝트는 404).
 - 한 층에 오브젝트 500개, 오브젝트 하나 48 MiB까지.
-
 - **위층 바닥**(층 확장, `deck`): 바닥에서 `DECK_H` = 92 px 위, 사다리 왼쪽부터 층 끝까지. 오브젝트 문서의 `<place floor x level="1"/>`, 요약의 `level`. 놓기 요청의 `level: 1`은 `deck`이 있는 층에서만(그 밖은 400). 아바타의 `level`은 브라우저(`player.avatar.level`)에만 있고, 사다리 앞의 f로 바뀝니다. 위/아래 바닥의 오브젝트·MapObj는 같은 바닥에서만 고를 수 있습니다(사다리는 양쪽).
 - **게시판·금고**(워크스페이스 층): 그 워크스페이스 `ccws` 폴더의 엔트리 하나씩 — `quest-board.sbml`, `bounty-board.sbml`, `memo-board.sbml`, `image-board.sbml`(type `data`, 메타 `ccws: board`, `board`), `vault.skbd`(메타 `ccws: vault`). 오브젝트처럼 원자적으로 쓰고 히스토리는 없으며, wspc는 approval·commit·pad·폴더 이동을 403으로 막고 `data` 검증이 이 문서들을 받아들입니다. 변경은 모두 서버의 읽고-고치고-쓰기 한 번(요청 하나)입니다.
   - 게시판 문서: `<sbml kind="ccws-board" board="quest|bounty|memo|image"><item …/></sbml>`. quest `id name priority(1-5) phases(1-99) done state(active|paused|stopped|completed) by t updated`. bounty `id by t type(bug|add|remove|review|decide|publish|milestone) title(≤100) reward(0-1000) state(open|paused|stopped|done) closedBy closedAt` + `<body>`(마크다운 ≤ 20000자) + `<attach type="object" name kind>오브젝트 .sbml</attach>`* 또는 `<attach type="entry" entry name ext/>`*(한 종류, 20개까지; 엔트리는 그 층 워크스페이스의 것). memo `id t color` + `<text>`(≤500, 작성자 없음). image `id t title(≤60) mime` + `<data>`(base64, 4 MiB, 내용이 mime과 맞아야 함). 게시판당 300항목.
@@ -625,6 +625,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
   - 퀘스트 상태: 진행도가 최대여야 `complete`, 최대가 아니어야 `pause`/`stop`(그 뒤 `resume`), `delete`는 completed·paused·stopped일 때만.
 - **상점**(`SHOP`, `shared/ccws.js`): `expand` 300(층마다 한 번), 장식 `plant` 20 · `painting` 40(색) · `statue` 80 · `rug` 25(색) · `candelabra` 30 · `musicbox` 60 · `bell` 35 · `gramophone` 90(산 사람이 서 있는 x·level에 놓임, 층당 120개), 특수 오브젝트 `lantern` 15(색 6 × 모양 round/square/star) · `ball` 10(색) — 새 오브젝트 문서를 응답으로 주고 브라우저가 가방에 넣습니다. 소리는 WebAudio로 합성(파일 없음): 오르골은 짧은 곡, 종은 효과음, 축음기는 그 층에 있는 동안 반복되는 배경 음악.
 - **던지기**: 오브젝트 종류 `ball`(`throwable`). 놓기 요청에 `throw: {x0, y0(0-80), vx(|vx| ≤ 400), vy(-100..400)}`를 주면 서버가 `flight()`로 도착 x를 정해(요청의 x는 무시) 그 자리에 놓고, ack 때 `{id, kind, floor, level, by, formula, x0, y0, vx, vy, g(520), x1, t, color}`를 `<data>/ccws/throws.json`(최근 1시간, 200개)에 기록하고 SSE `objects {thrown}`으로 보냅니다. `GET /floors/<n>`은 15초 안의 던지기(`throws`)와 서버 시각(`now`)을 함께 주고, 클라이언트는 시계 차를 빼서 15초가 안 된 던지기의 비행을 처음부터 그리고(그동안 그 오브젝트는 숨김), 나머지는 떨어진 상태로만 그립니다.
+
 ### API (`/ccws/api`)
 
 | 메서드 · 경로 | 설명 |

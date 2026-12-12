@@ -57,8 +57,28 @@ function syntaxUnit() {
   console.log('wspc syntax: ok');
 }
 
+/** the markdown renderer (wspc/web/editor.js W.markdown), taken out of the browser file */
+function markdownUnit() {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'editor.js'), 'utf8');
+  const a = src.indexOf('  function mdInline'), b = src.indexOf('  W.markdown = markdown;');
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const md = new Function('esc', src.slice(a, b) + '; return markdown;')(esc);
+  assert.strictEqual(md('~~취소~~ **굵게** *기울임*'), '<p><s>취소</s> <b>굵게</b> <i>기울임</i></p>');
+  assert.strictEqual(md('`a*b* <c>` 끝'), '<p><code>a*b* &lt;c&gt;</code> 끝</p>', 'nothing is formatted inside code');
+  assert.strictEqual(md('```js\nif (a < b) **x**\n```'), '<pre class="md-code" data-lang="js"><code>if (a &lt; b) **x**</code></pre>');
+  assert.strictEqual(md('> 하나\n> **둘**\n>\n> - 셋'), '<blockquote><p>하나<br><b>둘</b></p>\n<ul><li>셋</li></ul></blockquote>', 'one quote, markdown inside');
+  assert.strictEqual(md('| a | b | c |\n|---|:-:|--:|\n| 1 | x \\| y | 3 |'),
+    '<table class="md-table"><thead><tr><th>a</th><th style="text-align:center">b</th><th style="text-align:right">c</th></tr></thead><tbody><tr><td>1</td><td style="text-align:center">x | y</td><td style="text-align:right">3</td></tr></tbody></table>');
+  for (const r of ['---', '***', '___', '- - -']) assert.strictEqual(md(r), '<hr>', r);
+  assert.strictEqual(md('1. a\n2. b\n- [x] c\n- [ ] d'), '<ol><li>a</li><li>b</li></ol>\n<ul><li class="task"><input type="checkbox" disabled checked> c</li><li class="task"><input type="checkbox" disabled> d</li></ul>');
+  assert.strictEqual(md('# 제목\n줄 하나\n줄 둘\n\n문단 | 파이프'), '<h1>제목</h1>\n<p>줄 하나<br>줄 둘</p>\n<p>문단 | 파이프</p>');
+  assert.strictEqual(md('[링크](https://example.com) [나쁨](javascript:x)'), '<p><a href="https://example.com" target="_blank" rel="noopener">링크</a> [나쁨](javascript:x)</p>');
+  console.log('wspc markdown: ok');
+}
+
 async function main() {
   syntaxUnit();
+  markdownUnit();
   // switched off: no wspc routes, and the server says so
   let data = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-wspc-'));
   let srv = await start({}, data);
