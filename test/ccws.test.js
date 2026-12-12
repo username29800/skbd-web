@@ -335,11 +335,25 @@ async function main() {
     assert.deepStrictEqual(r.data.items.map(x => x.mine), [false, false]);
     assert.strictEqual((await Q('POST', BB, { op: 'done', id: iss.id })).status, 403, 'not the author or its parent');
     assert.strictEqual((await M('GET', BB)).data.items.find(x => x.id === iss.id).mine, true, 'the direct parent manages it');
+    // editing: the author and its direct parent (and the owner); the author and the time of writing stay
+    r = await K('POST', BB, { op: 'edit', id: iss.id, title: '버그 (재현됨)', body: '## 재현\n1. 단계' });
+    assert.deepStrictEqual([r.status, r.data.item.title, r.data.item.body, r.data.item.by, r.data.item.t, r.data.item.editedBy], [200, '버그 (재현됨)', '## 재현\n1. 단계', child, iss.t, child]);
+    assert.deepStrictEqual(r.data.item.attach, iss.attach, 'fields not given stay');
+    r = await M('POST', BB, { op: 'edit', id: iss.id, type: 'review', reward: 120, attach: [] });
+    assert.deepStrictEqual([r.data.item.type, r.data.item.reward, r.data.item.attach, r.data.item.editedBy], ['review', 120, [], member]);
+    assert.strictEqual((await Q('POST', BB, { op: 'edit', id: iss.id, title: 'x' })).status, 403, 'not for others');
+    assert.strictEqual((await K('POST', BB, { op: 'edit', id: iss.id, type: 'nope' })).status, 400);
+    assert.strictEqual((await K('POST', BB, { op: 'edit', id: iss.id })).status, 400, 'something to change');
+    r = await K('POST', BB, { op: 'edit', id: iss.id, reward: 100, attach: [{ type: 'entry', entry: spec.id }] });
+    assert.deepStrictEqual(r.data.item.attach.map(x => x.name), ['spec']);
+    assert.strictEqual(C.decodeBoard(C.encodeBoard('bounty', [r.data.item])).items[0].editedBy, child, 'kept in the board document');
     assert.strictEqual((await M('POST', BB, { op: 'pause', id: iss.id })).data.item.state, 'paused');
     assert.strictEqual((await K('POST', BB, { op: 'resume', id: iss.id })).data.item.state, 'open');
     r = await M('POST', BB, { op: 'done', id: iss.id });
     assert.deepStrictEqual([r.data.item.state, r.data.item.closedBy], ['done', member]);
     assert.strictEqual((await M('POST', BB, { op: 'done', id: iss.id })).status, 400, 'once');
+    assert.strictEqual((await K('POST', BB, { op: 'edit', id: iss.id, reward: 999 })).status, 409, 'a paid reward does not change');
+    assert.strictEqual((await K('POST', BB, { op: 'edit', id: iss.id, reward: 100, title: '버그 (고침)' })).data.item.title, '버그 (고침)', 'the rest still can');
     r = await Q('GET', `/ccws/api/floors/${FN}/vault`);
     assert.strictEqual(r.data.gold, 100, 'the reward went into the floor vault');
     assert.deepStrictEqual([r.data.ledger[0].amount, r.data.ledger[0].by], [100, child]);

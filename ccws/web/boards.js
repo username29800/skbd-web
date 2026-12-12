@@ -94,11 +94,12 @@
       const it = r.items.find(x => x.id === sel);
       if (!it) { detail.innerHTML = '<p class="muted">이슈를 고르면 내용과 첨부 파일이 여기에 나옵니다.</p>'; return; }
       detail.innerHTML = `<h3><span class="badge t-${it.type}">${esc(C.BOUNTY_TYPES[it.type])}</span> ${esc(it.title)}</h3>
-        <div class="muted">작성 ${esc(it.by)} · ${when(it.t)} · 상태 ${BSTATE[it.state]}${it.closedBy ? ` (${esc(it.closedBy)}, ${when(it.closedAt)})` : ''} · 보상 🪙 ${it.reward} (이 층 금고로)</div>
+        <div class="muted">작성 ${esc(it.by)} · ${when(it.t)} · 상태 ${BSTATE[it.state]}${it.closedBy ? ` (${esc(it.closedBy)}, ${when(it.closedAt)})` : ''} · 보상 🪙 ${it.reward} (이 층 금고로)${it.editedAt ? ` · 수정 ${esc(it.editedBy)} ${when(it.editedAt)}` : ''}</div>
         <div class="md bb-body">${it.body ? W.markdown(it.body) : '<p class="muted">(내용 없음)</p>'}</div>`;
       if (it.attach && it.attach.length) detail.append(attachments(f, it));
       if (it.mine) {
         const acts = $('div', 'bb-acts');
+        acts.append(button('✎ 수정', () => issueForm(f, it), '제목·종류·내용·첨부 파일·보상을 고칩니다 (작성자, 그 직계 상위 인스턴스, 워크스페이스 소유자)'));
         if (it.state === 'open' || it.state === 'paused') acts.append(button('✔ 완료', async () => { if (confirm(`"${it.title}"을(를) 완료 처리할까요?${it.reward ? ` 보상 ${it.reward} 골드가 ${f.n}층 금고에 들어갑니다.` : ''}`)) { await op(f, 'bounty', { op: 'done', id: it.id }); if (it.reward) toast(`🪙 ${it.reward} 골드가 금고에 들어왔습니다`); } }));
         if (it.state === 'open') acts.append(button('⏸ 일시정지', () => op(f, 'bounty', { op: 'pause', id: it.id })));
         if (it.state === 'paused') acts.append(button('▶ 재개', () => op(f, 'bounty', { op: 'resume', id: it.id })));
@@ -167,26 +168,40 @@
     return { el, get value() { return ta.value; } };
   }
   B.mdEditor = mdEditor;
-  function newIssue(f) {
-    const win = WM.open({ title: `새 이슈 · ${f.n}층 현상금 게시판`, icon: '📜', width: Math.min(860, innerWidth - 30), height: Math.min(640, innerHeight - 100) });
+  const newIssue = f => issueForm(f, null);
+  /**
+   * The issue form: a new issue, or (it given) an edit of one — by its author, the author's direct parent or the
+   * workspace owner. An edit keeps the author and the time of writing; the reward of a completed issue was paid and
+   * stays. Attachments already on the issue show checked (uncheck to drop them) next to what can be added.
+   */
+  function issueForm(f, it) {
+    const win = WM.open({ title: it ? `이슈 수정 · ${it.title}` : `새 이슈 · ${f.n}층 현상금 게시판`, icon: it ? '✎' : '📜', width: Math.min(860, innerWidth - 30), height: Math.min(640, innerHeight - 100) });
     win.body.classList.add('ccws-board');
     const form = $('div', 'ni');
     const type = $('select'); type.innerHTML = Object.entries(C.BOUNTY_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
     const title = $('input'); title.placeholder = '제목'; title.maxLength = 100;
     const reward = $('input'); reward.type = 'number'; reward.min = 0; reward.max = 1000; reward.value = 50; reward.title = '완료되면 이 층 금고에 들어가는 골드 (0-1000)';
+    if (it) {
+      type.value = it.type; title.value = it.title; reward.value = it.reward;
+      if (it.state === 'done') { reward.disabled = true; reward.title = '완료된 이슈의 보상은 이미 금고에 들어갔습니다'; }
+    }
     const head = $('div', 'ni-head'); head.append(type, title, $('span', 'muted', '보상 🪙'), reward);
-    const ed = mdEditor('');
+    const ed = mdEditor(it ? it.body || '' : '');
+    const had = it && it.attach ? it.attach : [], hadKind = had.length ? had[0].type : 'object';
     const att = $('div', 'ni-att'), chosen = new Set();
-    let mode = 'object', entries = null;
+    let mode = hadKind, entries = null;
+    const keep = () => { if (mode === hadKind) had.forEach((x, k) => chosen.add(x.type === 'entry' ? x.entry : 'att:' + k)); };
+    keep();
     const modeSel = $('select'); modeSel.innerHTML = '<option value="object">도구 오브젝트 (가방에서)</option><option value="entry">wspc 엔트리 (이 층의 워크스페이스)</option>';
-    modeSel.title = '첨부 파일은 한 종류만 고릅니다';
-    modeSel.onchange = () => { mode = modeSel.value; chosen.clear(); drawAtt(); };
+    modeSel.value = mode; modeSel.title = '첨부 파일은 한 종류만 고릅니다';
+    modeSel.onchange = () => { mode = modeSel.value; chosen.clear(); keep(); drawAtt(); };
     const pickBox = $('div', 'ni-pick');
     async function drawAtt() {
       pickBox.innerHTML = '';
       if (mode === 'object') {
+        if (hadKind === 'object') had.forEach((x, k) => pickBox.append(chip('att:' + k, `${(C.KINDS[x.kind] || {}).icon || '?'} ${x.name} (첨부됨)`, '이 이슈에 이미 첨부된 오브젝트')));
         const recs = Bag.visible();
-        if (!recs.length) pickBox.append($('span', 'muted', '가방이 비어 있습니다'));
+        if (!recs.length && !had.length) pickBox.append($('span', 'muted', '가방이 비어 있습니다'));
         for (const r of recs) pickBox.append(chip(r.id, `${C.KINDS[r.kind].icon} ${r.name}`));
       } else {
         if (!entries) { pickBox.append($('span', 'muted', '불러오는 중…')); const l = await api('GET', `/wspc/api/ws/${f.ws}`); entries = l.entries.filter(e => !e.ccws && e.type !== 'cloudobj' && !e.chat); pickBox.innerHTML = ''; }
@@ -196,10 +211,16 @@
     }
     function chip(id, label, title) { const c = $('label', 'chip pick'); const cb = $('input'); cb.type = 'checkbox'; cb.checked = chosen.has(id); cb.onchange = () => { if (cb.checked) chosen.add(id); else chosen.delete(id); }; c.append(cb, document.createTextNode(' ' + label)); if (title) c.title = title; return c; }
     att.append($('div', '', '<b>첨부 파일</b> '), modeSel, pickBox);
-    const send = button('📌 게시하기', async () => {
-      const attach = [...chosen].map(id => mode === 'object' ? { type: 'object', sbml: Bag.sbml(id) } : { type: 'entry', entry: id }).filter(x => x.sbml !== null);
-      await op(f, 'bounty', { op: 'add', type: type.value, title: title.value, reward: +reward.value || 0, body: ed.value, attach });
-      toast('이슈를 게시했습니다'); WM.close(win);
+    const send = button(it ? '💾 수정 저장' : '📌 게시하기', async () => {
+      const attach = [...chosen].map(id => {
+        if (mode === 'entry') return { type: 'entry', entry: id };
+        if (id.startsWith('att:')) return { type: 'object', sbml: had[+id.slice(4)].sbml }; // already on the issue
+        return { type: 'object', sbml: Bag.sbml(id) };
+      }).filter(x => x.sbml !== null);
+      const fields = { type: type.value, title: title.value, body: ed.value, attach };
+      if (!reward.disabled) fields.reward = +reward.value || 0;
+      await op(f, 'bounty', Object.assign(it ? { op: 'edit', id: it.id } : { op: 'add' }, fields));
+      toast(it ? '이슈를 수정했습니다' : '이슈를 게시했습니다'); WM.close(win);
     }, null, 'primary');
     form.append(head, ed.el, att, send);
     win.body.append(form);

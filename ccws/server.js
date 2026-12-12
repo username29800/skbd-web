@@ -390,30 +390,45 @@ module.exports = function mountCcws(ctx, wx) {
         it.updated = now(); out = it;
       }
     } else if (board === 'bounty') {
-      if (op === 'add') {
-        if (!C.BOUNTY_TYPES[b.type]) throw bad('type: ' + Object.keys(C.BOUNTY_TYPES).join(', '));
-        const att = Array.isArray(b.attach) ? b.attach : [];
+      const typeOf = v => { if (!C.BOUNTY_TYPES[v]) throw bad('type: ' + Object.keys(C.BOUNTY_TYPES).join(', ')); return v; };
+      const bodyOf = v => { const s = String(v == null ? '' : v); if (s.length > 20000) throw bad('the content is at most 20000 characters'); return s; };
+      /** attachments: tool objects (kept inside the issue) or entries of this floor's workspace, one kind, 20 at most */
+      const attachOf = v => {
+        const att = Array.isArray(v) ? v : [];
         if (att.length > 20) throw bad('at most 20 attachments');
-        const kinds = new Set(att.map(x => x && x.type));
-        if (kinds.size > 1) throw bad('attachments are tool objects or wspc entries, not both');
-        const attach = att.map(x => {
+        if (new Set(att.map(x => x && x.type)).size > 1) throw bad('attachments are tool objects or wspc entries, not both');
+        return att.map(x => {
           if (x.type === 'object') { const o = C.decode(String(x.sbml || '')); delete o.floor; delete o.x; delete o.level; return { type: 'object', name: o.name, kind: o.kind, sbml: C.encode(o) }; }
           if (x.type === 'entry') { let e; try { e = wx.entryOf(String(x.entry || '')); } catch (err) { throw bad('no such entry: ' + x.entry, 'not-found'); } if (e.ws !== f.ws) throw bad('attach entries of this floor\'s workspace'); return { type: 'entry', entry: e.meta.id, name: e.meta.name, ext: e.meta.ext }; }
           throw bad('an attachment is { type: "object", sbml } or { type: "entry", entry }');
         });
-        const body = String(b.body || ''); if (body.length > 20000) throw bad('the content is at most 20000 characters');
-        out = { id: rid('b'), by: who(a), t: now(), type: b.type, title: str(b.title, 100, 'title'), reward: int(b.reward == null ? 0 : b.reward, 0, 1000, 'reward'), state: 'open', body, attach };
+      };
+      if (op === 'add') {
+        out = { id: rid('b'), by: who(a), t: now(), type: typeOf(b.type), title: str(b.title, 100, 'title'), reward: int(b.reward == null ? 0 : b.reward, 0, 1000, 'reward'), state: 'open', body: bodyOf(b.body), attach: attachOf(b.attach) };
         items.push(out);
       } else {
         const i = at(), it = items[i];
         if (!mayManageIssue(a, acc, it)) throw bad('only the author, its direct parent instance or the workspace owner manages this issue', 'forbidden');
-        if (op === 'done' || op === 'stop' || op === 'pause') {
+        if (op === 'edit') { // the fields given change; the author and the time of writing stay
+          const next = {};
+          if (b.type != null) next.type = typeOf(b.type);
+          if (b.title != null) next.title = str(b.title, 100, 'title');
+          if (b.body != null) next.body = bodyOf(b.body);
+          if (b.attach != null) next.attach = attachOf(b.attach);
+          if (b.reward != null) {
+            const r = int(b.reward, 0, 1000, 'reward');
+            if (it.state === 'done' && r !== it.reward) throw bad('the reward of a completed issue was paid: it does not change', 'conflict');
+            next.reward = r;
+          }
+          if (!Object.keys(next).length) throw bad('edit: give type, title, body, reward or attach');
+          Object.assign(it, next, { editedBy: who(a), editedAt: now() });
+        } else if (op === 'done' || op === 'stop' || op === 'pause') {
           if (it.state === 'done' || it.state === 'stopped') throw bad('the issue is already ' + it.state);
           it.state = op === 'done' ? 'done' : op === 'stop' ? 'stopped' : 'paused'; it.closedBy = who(a); it.closedAt = now();
           if (op === 'done' && it.reward) addGold(f, acc, it.reward, it.by, `현상금: ${it.title}`);
         } else if (op === 'resume') { if (it.state !== 'paused') throw bad('only a paused issue resumes'); it.state = 'open'; delete it.closedBy; delete it.closedAt; }
         else if (op === 'delete') items.splice(i, 1);
-        else throw bad('op: add, done, stop, pause, resume, delete');
+        else throw bad('op: add, edit, done, stop, pause, resume, delete');
         out = it;
       }
     } else if (board === 'memo') {

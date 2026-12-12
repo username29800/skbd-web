@@ -33,7 +33,7 @@
  * Workspace floors also hold boards and a vault (MapObjs whose data is a wspc entry in the floor's ccws folder):
  *   <sbml format="sbml" version="1" kind="ccws-board" board="quest|bounty|memo|image"> <item …attrs>…</item> </sbml>
  *     quest   id name priority (1-5) phases done state (active|paused|stopped|completed) by t
- *     bounty  id by t type title reward state (open|paused|stopped|done) closedBy closedAt; <body> markdown,
+ *     bounty  id by t type title reward state (open|paused|stopped|done) closedBy closedAt editedBy editedAt; <body> markdown,
  *             <attach type="object" name kind>object .sbml</attach>* or <attach type="entry" entry name ext/>*
  *     memo    id t color; <text>   (anonymous: no author is kept)
  *     image   id t title mime; <data> base64
@@ -277,7 +277,7 @@
   /* ---------------- boards (.sbml, kind ccws-board) and the vault (.skbd, kind ccws-vault) ---------------- */
   const BOARD_FIELDS = { // attrs (numbers marked #) and child texts per board
     quest: { attrs: ['id', 'name', '#priority', '#phases', '#done', 'state', 'by', '#t', '#updated'], texts: [] },
-    bounty: { attrs: ['id', 'by', '#t', 'type', 'title', '#reward', 'state', 'closedBy', '#closedAt'], texts: ['body'] },
+    bounty: { attrs: ['id', 'by', '#t', 'type', 'title', '#reward', 'state', 'closedBy', '#closedAt', 'editedBy', '#editedAt'], texts: ['body'] },
     memo: { attrs: ['id', '#t', 'color'], texts: ['text'] },
     image: { attrs: ['id', '#t', 'title', 'mime'], texts: ['data'] },
   };
