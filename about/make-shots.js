@@ -267,12 +267,84 @@ async function shots(P, s) {
       const home = [...document.querySelectorAll('.dash-side *')].find(x => !x.children.length && x.textContent.trim() === '홈'); (home.closest('a, button, li, div') || home).click(); await new Promise(r => setTimeout(r, 800));`);
     await P.shot('feat-dashboard');
   }
+  if (want('feat-ccws')) await ccwsShots(P);
   // web desktop themes (the desktop hub)
   if (want('theme-desk')) for (const t of DESK_THEMES) {
     await P.go('/wspc?hub=desktop');
     await P.js(`WM.setTheme('${t}'); await new Promise(r => setTimeout(r, 300)); ${openApp('editor', { eid: s.codeEntry })} await WSPC.apps.calc(); await new Promise(r => setTimeout(r, 900));`);
     await P.shot(`theme-desk-${t}`, null, 0.5);
   }
+}
+
+/* ccws-web: the castle. Seeds a second workspace (floor 3), objects on the lobby and on floor 2 (the first workspace),
+ * a mirror channel with a few messages and a sketchboard holding the lesson canvas, then shoots the lobby, a floor, the
+ * bag, two tool popups, the sketchboard pad (ccws mode, dark) and the elevator of an instance outside the floors. */
+async function ccwsShots(P) {
+  const C = require('../shared/ccws.js');
+  const api = async (method, p, body) => {
+    const r = await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const t = await r.text(); let d; try { d = JSON.parse(t); } catch (e) { d = t; }
+    if (!r.ok) throw new Error(`${method} ${p}: ${t.slice(0, 200)}`); return d;
+  };
+  await api('POST', '/wspc/api/ws', { name: '연구실' });
+  const floors = (await api('GET', '/ccws/api/space')).floors, F2 = floors.find(f => f.kind === 'floor').n;
+  const place = async (floor, x, o) => {
+    o = Object.assign({ id: C.newId(), by: 'root', created: Date.now(), code: '0', data: {} }, o);
+    const t = await api('POST', '/ccws/api/place', { floor, x, id: o.id, kind: o.kind });
+    await api('POST', `/ccws/api/place/${t.ticket}/data`, { sbml: C.encode(o) });
+    await api('POST', `/ccws/api/place/${t.ticket}/ack`, {});
+    return o.id;
+  };
+  const mir = await api('POST', '/ccws/api/mirrors', { name: '회의실 거울' }), MB = `/ccws/api/mirrors/${mir.id}`;
+  for (const [nick, text] of [['엘레노어', '3층 연구실 열쇠는 게시판 옆에 두었어요.'], ['minji', '고마워요! 그래프 판서는 2층 스케치보드에 올려 둘게요.'], ['jun', '거울 조각을 로비에 놓아 둘 테니 팀 B도 들어오세요 🪞']]) {
+    const j = await api('POST', `${MB}/join`, { nick, key: mir.key });
+    await api('POST', `${MB}/messages`, { ctx: j.ctx, text });
+    await api('POST', `${MB}/leave`, { ctx: j.ctx });
+  }
+  const channel = { id: mir.id, key: mir.key, name: mir.name };
+  await place(1, 560, { kind: 'lantern', name: '현관 랜턴', data: { lit: true } });
+  await place(1, 680, { kind: 'mirror', name: '회의실 거울', channel });
+  await place(1, 820, { kind: 'note', name: '환영 쪽지', data: { text: '처음 오셨다면 안내인에게 말을 걸어 보세요.' } });
+  const lesson = await (await fetch(BASE + '/api/canvases/lesson/export?format=sbml')).text();
+  await place(F2, 650, { kind: 'lantern', name: '책상 랜턴', data: { lit: true } });
+  await place(F2, 720, { kind: 'calc', name: '탄도 계산기', data: { calc: { regs: [12, 45, 9.81, 0, 0, 0, 0, 0, 0, 0], ans: 14.68, angle: 'deg', tape: [{ x: 'R0^2*sin(2*R1)/R2', s: '14.6789' }], script: '' } } });
+  const sketch = await place(F2, 790, { kind: 'sketch', name: '포물선 스케치', canvases: [{ n: 1, name: '포물선', doc: lesson }], data: { pad: { cfg: { themeMode: 'dark', menuOpen: true, drawer: true }, canvas: 1 } } });
+  const textpad = await place(F2, 860, { kind: 'textpad', name: '실험 노트', text: { ext: 'md', body: '# 3주차 실험 노트\n\n- 발사각 45°, 초속 12 m/s\n- 사거리 측정값: **14.5 m** (이론값 14.7 m)\n- 오차 원인: 공기 저항, 발사대 높이\n\n> 다음 주: 각도를 30°·60°로 바꿔 비교\n' }, data: { editor: { dark: false, side: false, lang: 'Markdown' } } });
+  const mirror2 = await place(F2, 1010, { kind: 'mirror', name: '연구실 거울', channel });
+  await place(F2, 940, { kind: 'crate', name: '시료 상자', data: { text: '시료 A-3' } });
+
+  const quiet = `const t = document.getElementById('toast-ccws'); if (t) t.hidden = true; const b = document.getElementById('boot'); if (b) b.remove();`;
+  const stand = (x, ms) => `CCWS.A.x = ${x}; CCWS.A.dir = 1; await new Promise(r => setTimeout(r, ${ms || 700})); ${quiet}`;
+  const at = async (floor, x) => { await P.go('/ccws', 300); await P.js(`await CCWSBag.setKv('welcomed', true); await CCWSBag.setKv('tutorial', Object.fromEntries(CCWSUse.TUTORIAL.map(s => [s[0], true]))); await CCWSBag.setKv('avatar', { floor: ${floor}, x: ${x} });`); await P.go('/ccws', 1800); };
+
+  // the lobby: the guide, the board, a lit lantern, a mirror and a note on the floor
+  await at(1, 624); await P.js(stand(624)); await P.shot('feat-ccws-lobby');
+  // a workspace floor with tools on it
+  await at(F2, 850); await P.js(stand(850)); await P.shot('feat-ccws-floor');
+  // the bag: tiles (pockets, bag, take out) and the detail of one object
+  await P.js(`for (const k of ['calc', 'mirror', 'note']) await CCWSBag.make(k); for (const k of ['textpad', 'convert', 'lantern']) { const r = await CCWSBag.make(k); }
+    const all = [...CCWSBag.items.values()]; await CCWSBag.update(all[0].id, { slot: 1 }); await CCWSBag.update(all[1].id, { slot: 2 }); await CCWSBag.update(all[3].id, { slot: 3 });
+    CCWSBag.hold(2); CCWSBag.open(); CCWSBag.show(all[1].id); await new Promise(r => setTimeout(r, 600)); ${quiet}`);
+  await P.shot('feat-ccws-bag');
+  // tools in the castle theme: the textpad (light) and the mirror's chat
+  await at(F2, 850);
+  await P.js(`await CCWSUse.useMap('${textpad}'); await new Promise(r => setTimeout(r, 900)); await CCWSUse.useMap('${mirror2}'); await new Promise(r => setTimeout(r, 2500));
+    const ws = WM.wins.slice(-2), put = (w, x, y, wd, h) => Object.assign(w.el.style, { left: x + 'px', top: y + 'px', width: wd + 'px', height: h + 'px' });
+    put(ws[0], 24, 24, 700, 560); put(ws[1], 744, 70, 510, 560); for (const e of WSPC.editors) e.render(); await new Promise(r => setTimeout(r, 500)); ${quiet}`);
+  await P.shot('feat-ccws-tools');
+  // the sketchboard: the original pad in ccws mode (dark) on the object's canvas
+  await at(F2, 850);
+  await P.js(`await CCWSUse.useMap('${sketch}'); await new Promise(r => setTimeout(r, 3500)); const w = WM.wins[WM.wins.length - 1]; Object.assign(w.el.style, { left: '30px', top: '20px', width: '1220px', height: '680px' }); await new Promise(r => setTimeout(r, 1500)); ${quiet}`);
+  await P.shot('feat-ccws-sketch');
+  // the elevator of an instance outside the workspace floors: 🔒 floors cannot be left into
+  const inst = (await api('GET', '/api/instances'))[0].code;
+  await P.go(`/${inst}/ccws`, 300);
+  await P.js(`await CCWSBag.setKv('welcomed', true); await CCWSBag.setKv('tutorial', Object.fromEntries(CCWSUse.TUTORIAL.map(s => [s[0], true]))); await CCWSBag.setKv('avatar', { floor: 1, x: 260 });`);
+  await P.go(`/${inst}/ccws`, 1800);
+  await P.js(`${stand(260)} const kd = k => document.getElementById('world').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    kd('f'); await new Promise(r => setTimeout(r, 300)); kd('k'); kd('k'); await new Promise(r => setTimeout(r, 300)); kd('f'); await new Promise(r => setTimeout(r, 2600));
+    kd('f'); await new Promise(r => setTimeout(r, 300));`); // arrived at a locked floor: stepping out is refused (the toast stays)
+  await P.shot('feat-ccws-elevator');
 }
 
 async function main() {

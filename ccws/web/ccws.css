@@ -45,7 +45,7 @@ body { font-family: "Noto Serif KR", "Batang", Georgia, serif; }
 .theme-ccws .toolbar button, .theme-ccws .btn { background: linear-gradient(#f7e7bd, #d9bb7a); border: 1px solid #8a6a36; color: var(--ink); border-radius: 4px; }
 .theme-ccws .toolbar button:hover, .theme-ccws .btn:hover { background: linear-gradient(#fff1c8, #e7c98a); }
 .theme-ccws .toolbar button.on { background: linear-gradient(#c58f3a, #9c6a22); color: #fff8e6; border-color: #5a3d12; }
-.theme-ccws .dialog input, .theme-ccws .dialog select, .theme-ccws .dialog textarea, .theme-ccws .win input, .theme-ccws .win textarea, .theme-ccws .win select {
+.theme-ccws .dialog input, .theme-ccws .dialog select, .theme-ccws .dialog textarea, .theme-ccws .win input, .theme-ccws .win textarea:not(.ime), .theme-ccws .win select { /* not the editor's invisible input field */
   background: #fbf4df; border: 1px solid #a88a56; color: var(--ink); }
 .theme-ccws .muted { color: #7a6446; }
 .theme-ccws .menu { background: var(--parch); border: 2px solid var(--oak); border-radius: 5px; box-shadow: 0 8px 20px rgba(0,0,0,.5); color: var(--ink); }
@@ -68,7 +68,7 @@ body { font-family: "Noto Serif KR", "Batang", Georgia, serif; }
 .theme-ccws .win.ccws-light .body { background: #f8fafd; color: #1d2633; }
 .theme-ccws .win.ccws-light .btn, .theme-ccws .win.ccws-light .toolbar button { background: linear-gradient(#ffffff, #dde4ee); border-color: #8592a6; color: #1d2633; }
 .theme-ccws .win.ccws-light .toolbar { background: linear-gradient(#f4f7fb, #e3e9f2); border-color: #b5c0d0; }
-.theme-ccws .win.ccws-light textarea, .theme-ccws .win.ccws-light select, .theme-ccws .win.ccws-light input { background: #fff; border-color: #a6b2c4; color: #1d2633; }
+.theme-ccws .win.ccws-light textarea:not(.ime), .theme-ccws .win.ccws-light select, .theme-ccws .win.ccws-light input { background: #fff; border-color: #a6b2c4; color: #1d2633; }
 .theme-ccws .win.ccws-light .chat-msg.mine { background: #e7eefb; }
 
 /* ---------- bag: tile space + detail space ---------- */

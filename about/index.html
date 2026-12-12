@@ -66,7 +66,7 @@ code{overflow-wrap:anywhere}
 }
 </style>
 <link rel="stylesheet" href="sboard-theme.css"><script src="sboard-theme.js"></script></head><body>
-<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#stack">구성</a><a href="#wspc">워크스페이스</a><a href="#concept">판서</a><a href="#screens">화면</a><a href="#scenarios">활용 사례</a><a href="#themes">테마</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="#">sboard</a><nav class="navlinks"><a href="#stack">구성</a><a href="#wspc">워크스페이스</a><a href="#ccws">성채</a><a href="#concept">판서</a><a href="#screens">화면</a><a href="#scenarios">활용 사례</a><a href="#themes">테마</a><a href="#tech">기술·운영</a><a href="user-manual.html">사용자 매뉴얼</a><a href="use-cases.html">활용 사례 모음</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">Sketchboard core · Collaborative workspace</div>
 <h1>판서는 자유롭게,<br>협업은 한 공간에서.</h1>
@@ -112,6 +112,20 @@ code{overflow-wrap:anywhere}
 <figure class="shot"><a href="img/feat-chat.webp" target="_blank" rel="noopener"><img src="img/feat-chat.webp" alt="채널 채팅" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>채널 채팅: 마크다운, 엔트리 참조 임베드, 입장·퇴장 기록</figcaption></figure>
 <figure class="shot"><a href="img/feat-console.webp" target="_blank" rel="noopener"><img src="img/feat-console.webp" alt="인스턴스·권한 관리 콘솔" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>루트 전용 관리 콘솔: 인스턴스, 역할, 설정</figcaption></figure></div>
 <div class="callout"><strong>켜는 방법</strong><pre>npm run start:wspc</pre><p class="small">서버를 시작할 때 선택합니다(실행 중에는 바꿀 수 없습니다). 주소는 <code>http://localhost:8080/wspc</code>, 인스턴스는 <code>/&lt;코드&gt;/wspc</code>입니다. 자세한 사용법은 <a href="user-manual.html#wspc">사용자 매뉴얼의 워크스페이스 장</a>을 보세요.</p></div></div></section>
+<section id="ccws"><div class="wrap"><div class="eyebrow">Virtual workspace · ccws-web</div><h2>성채를 걸으며 함께 일합니다.</h2>
+<p class="muted">ccws-web은 wspc-web 위에 지은 몰입형 2D 가상 워크스페이스입니다. 횡스크롤 픽셀 RPG처럼 아바타로 중세 성채 안을 걸으며, 가방에서 도구를 꺼내 바닥에 놓고 함께 씁니다. 층마다 워크스페이스 하나가 있고, 서버 전체가 한 맵을 나눠 씁니다.</p>
+<div class="grid">
+<div class="card"><div class="icon">🏰</div><h3>층 = 워크스페이스</h3><p>1층 로비에는 안내인과 게시판이 있고, 그 위층은 저마다 워크스페이스입니다. 엘리베이터는 독립된 공간이라, 인스턴스 인덱스에 없는 층에서는 문이 열려도 내릴 수 없습니다.</p></div>
+<div class="card"><div class="icon">🎒</div><h3>가방과 주머니</h3><p>가방은 끝없는 개인 보관함이자 도구를 꺼내는 곳, 주머니는 1–9 숫자키로 바로 드는 칸입니다. 아바타와 가방은 브라우저에만 있고, 맵에 놓은 오브젝트만 서버로 건너갑니다.</p></div>
+<div class="card"><div class="icon">🪞</div><h3>도구 오브젝트</h3><p>계산기, 변환의 서판, 스케치보드(원본 패드), 텍스트패드, 대화용 거울. 하던 일은 오브젝트의 .sbml에 남고, 거울 조각을 바닥에 놓아 다른 사람을 대화에 초대합니다.</p></div></div>
+<p class="muted" style="margin-top:22px">←→(hl)로 걷고 ↑(k)로 뛰고 ↓(j)로 눕습니다. f는 쓰기·말 걸기, d는 놓기, b는 가방입니다. 그림을 누르면 원래 크기로 봅니다.</p>
+<div class="gallery"><figure class="shot"><a href="img/feat-ccws-lobby.webp" target="_blank" rel="noopener"><img src="img/feat-ccws-lobby.webp" alt="ccws-web 로비" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>1층 로비: 안내인 엘레노어와 게시판, 바닥에 놓인 랜턴·거울·쪽지</figcaption></figure>
+<figure class="shot"><a href="img/feat-ccws-floor.webp" target="_blank" rel="noopener"><img src="img/feat-ccws-floor.webp" alt="ccws-web 워크스페이스 층" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>워크스페이스 층: 계산기, 스케치보드, 텍스트패드, 상자, 거울이 놓인 연구 공간</figcaption></figure>
+<figure class="shot"><a href="img/feat-ccws-bag.webp" target="_blank" rel="noopener"><img src="img/feat-ccws-bag.webp" alt="ccws-web 가방" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>가방: 주머니·가방·도구 꺼내기 타일과 고른 오브젝트의 세부 정보</figcaption></figure>
+<figure class="shot"><a href="img/feat-ccws-tools.webp" target="_blank" rel="noopener"><img src="img/feat-ccws-tools.webp" alt="ccws-web 텍스트패드와 대화용 거울" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>성채 테마의 텍스트패드(양피지)와 대화용 거울(은빛 라이트 테마)</figcaption></figure>
+<figure class="shot"><a href="img/feat-ccws-sketch.webp" target="_blank" rel="noopener"><img src="img/feat-ccws-sketch.webp" alt="ccws-web 스케치보드" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>스케치보드: 원본 sboard 패드를 ccws 모드(다크)로, 오브젝트에 묶인 캔버스에서</figcaption></figure>
+<figure class="shot"><a href="img/feat-ccws-elevator.webp" target="_blank" rel="noopener"><img src="img/feat-ccws-elevator.webp" alt="ccws-web 엘리베이터" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>엘리베이터: 인덱스에 없는 층(🔒)에는 문이 열려도 내릴 수 없습니다</figcaption></figure></div>
+<div class="callout"><strong>들어가는 주소</strong><pre>http://localhost:8080/ccws</pre><p class="small">wspc-web과 함께 켜집니다(<code>npm run start:wspc</code>). <code>/space</code>도 같은 곳이고, 인스턴스는 <code>/&lt;코드&gt;/ccws</code>입니다.</p></div></div></section>
 <section id="concept"><div class="wrap"><div class="eyebrow">Core · skbd-web</div><h2>판서 화면과 발표 화면을 분리합니다.</h2><p class="muted">작업 중인 내용이 곧바로 청중에게 보이지 않도록, 작성·저장·공개 단계를 나누어 운영합니다. 이 판서 흐름이 sboard의 코어입니다.</p>
 <div class="grid two">
 <div class="card"><div class="icon">✍️</div><h3>입력 패드</h3><p>태블릿이나 노트북에서 글씨, 선, 도형, 텍스트 등을 작성하고 편집하는 작업 공간입니다. 분위기별로 묶인 색 테마 프리셋 16종을 다크·라이트(또는 기기 설정 따르기)로 고르고, 나만의 프리셋도 만듭니다.</p><figure class="shot"><a href="img/theme-pad-sboard-light.webp" target="_blank" rel="noopener"><img src="img/theme-pad-sboard-light.webp" data-shot="theme-pad-sboard" alt="메뉴를 연 입력 패드" width="640" height="400" loading="lazy" decoding="async"></a></figure></div>
