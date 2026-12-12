@@ -150,7 +150,7 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js
 
 ### (선택) node.js 없이 실행하기: 단일 실행 파일 만들기
 
-node.js가 없는 컴퓨터에서도 쓰도록 **skbd-web(패드·출력 화면), skbd-session, wspc-web, MCP 서버를 실행 파일 하나로** 만들 수 있습니다. 실행 파일은 저장소에 들어 있지 않습니다. 이 저장소의 파일로 직접 만들어 배포하세요.
+node.js가 없는 컴퓨터에서도 쓰도록 **skbd-web(패드·출력 화면), skbd-session, wspc-web, ccws-web, MCP 서버를 실행 파일 하나로** 만들 수 있습니다. 실행 파일은 저장소에 들어 있지 않습니다. 이 저장소의 파일로 직접 만들어 배포하세요.
 
 1. node.js가 있는 컴퓨터에서 저장소 폴더를 열고 빌드합니다.
 

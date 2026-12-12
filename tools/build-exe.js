@@ -2,11 +2,12 @@
 /*
  * Single-executable builder: node tools/build-exe.js [options]   (npm run build:exe)
  *
- * Builds ONE executable holding skbd-web (pad, display), skbd-session and wspc-web — plus the MCP server as
+ * Builds ONE executable holding skbd-web (pad, display), skbd-session, wspc-web and ccws-web — plus the MCP server as
  * "<exe> mcp" — from the resources of this repository, at build time. No artifact ships with the repository: users
  * build and distribute their own. Uses Node's single executable applications (SEA):
  *   1. node build.js                  the pad as one html file (public/index.html)
- *   2. bundle                         server.js, wspc/server.js, mcp/server.js and every local module they require,
+ *   2. bundle                         server.js, wspc/server.js (which mounts ccws/server.js), mcp/server.js and every
+ *                                     local module they require,
  *                                     in one script with a small module loader (an SEA script may only require
  *                                     Node's built-in modules), plus the launcher (see LAUNCHER below)
  *   3. assets                         the files the server serves (pad, display, shared/*.js, about pages and their

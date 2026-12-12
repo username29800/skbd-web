@@ -751,11 +751,11 @@ MCP용 한글 벡터 폰트와 음소 분해 IME입니다(`shared/hangul.js`, �
 
 ## 단일 실행 파일 빌더 (`tools/build-exe.js`)
 
-- skbd-web(패드·출력 화면), skbd-session, wspc-web, MCP 서버를 실행 파일 하나로 만듭니다. 실행 파일은 빌드할 때 이 저장소의 파일로 만들어지며, 저장소에는 빌드 결과물을 넣지 않습니다(`dist/`, `build/`는 gitignore). 사용자가 `npm run build:exe`로 직접 만들어 배포합니다.
+- skbd-web(패드·출력 화면), skbd-session, wspc-web, ccws-web, MCP 서버를 실행 파일 하나로 만듭니다. 실행 파일은 빌드할 때 이 저장소의 파일로 만들어지며, 저장소에는 빌드 결과물을 넣지 않습니다(`dist/`, `build/`는 gitignore). 사용자가 `npm run build:exe`로 직접 만들어 배포합니다.
 - Node의 단일 실행 애플리케이션(SEA)을 씁니다. 순서:
   1. `node build.js`: 패드를 HTML 한 파일로(`public/index.html`).
-  2. 번들: `server.js`, `mcp/server.js`에서 `require('./…' | '../…')`를 따라가며 찾은 로컬 모듈(지금 11개)을 저장소 경로를 키로 한 스크립트 하나로 묶고, 작은 모듈 로더와 런처를 붙입니다. SEA 스크립트는 Node 내장 모듈만 `require`할 수 있기 때문입니다. `node --check`로 문법을 확인합니다.
-  3. 에셋: 서버가 내보내는 파일을 저장소에서 찾아 넣습니다(`public/index.html`, `display/display.html`, `client/calc.js`, `shared/*.js`, `about/*.html|css|js`(`make-shots.js` 제외), `about/img/*.webp`, `wspc/web/*`). 지금 87개, 2.1 MiB.
+  2. 번들: `server.js`, `mcp/server.js`에서 `require('./…' | '../…')`를 따라가며 찾은 로컬 모듈(지금 16개 — `wspc/server.js`가 마운트하는 `ccws/server.js`와 `shared/ccws.js`, MCP의 한글 IME `shared/hangul.js`·`shared/ttf.js` 포함)을 저장소 경로를 키로 한 스크립트 하나로 묶고, 작은 모듈 로더와 런처를 붙입니다. SEA 스크립트는 Node 내장 모듈만 `require`할 수 있기 때문입니다. `node --check`로 문법을 확인합니다.
+  3. 에셋: 서버가 내보내는 파일을 저장소에서 찾아 넣습니다(`public/index.html`, `display/display.html`, `client/calc.js`, `shared/*.js`, `about/*.html|css|js`(`make-shots.js` 제외), `about/img/*.webp`, `wspc/web/*`, `ccws/web/*`). 지금 135개, 3.4 MiB.
   4. `node --experimental-sea-config`로 SEA blob(번들 + 에셋)을 만듭니다.
   5. Node 실행 파일(기본: 빌드에 쓴 node, `--node`로 지정) 사본에 blob을 넣습니다.
      - Windows(PE): `tools/sea-pe.js`가 외부 도구 없이 넣습니다. Authenticode 서명을 떼고(더는 맞지 않음), 새 섹션 `.sbsea`에 기존 리소스(아이콘, 버전 정보, 매니페스트 — 데이터도 복사)와 `RT_RCDATA/NODE_SEA_BLOB/0`(blob)을 담은 완전한 리소스 섹션을 만들어 리소스 데이터 디렉터리가 그 섹션 전체를 가리키게 합니다. 그다음 퓨즈 `NODE_SEA_FUSE_…:0`을 `:1`로 바꾸고, 이미지 크기와 체크섬을 고칩니다. 기존 섹션은 옮기지 않습니다.
