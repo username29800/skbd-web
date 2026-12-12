@@ -640,6 +640,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 | `GET /floors/<n>/boards/<quest|bounty|memo|image>` | `{floor, board, items, write, moderate, me}` — quest는 중요도 내림차순, 나머지는 최신순; bounty 항목에는 `mine`(관리할 수 있음). 로비는 404 |
 | `POST /floors/<n>/boards/<board> {op, …}` | quest: `add {name, phases, priority}` · `progress {id, done, phases?, name?, priority?}` · `complete` · `pause` · `stop` · `resume` · `delete`. bounty: `add {type, title, body, reward, attach}` · `done`(보상 → 금고) · `pause` · `stop` · `resume` · `delete`. memo: `add {text, color}` · `delete`. image: `add {title, mime, data}` · `delete` |
 | `GET /floors/<n>/vault` | `{floor, gold, ledger}`(최근 50) |
+| `POST /floors/<n>/mapobjs/<id>/move {x, level}` | 장식(`MAPOBJS[kind].deco`, 상점에서 산 것) 옮기기: 맵의 `x`·`level`만 바꾸고 SSE `map {moved}`. 층에 `sync/write`, x는 20..폭−20, `level: 1`은 `deck`이 있을 때만. 고정 부분(게시판·금고·상점·사다리 등)은 403. 클라이언트: 장식 앞 Shift+F → 옮기기 대기(`G.relocating`, 아바타 앞에 반투명 미리 보기) → d로 보냄, Esc 취소, 층을 옮기면 취소. 가방과 상관없음 |
 | `POST /floors/<n>/shop {item, x, level, color, shape}` | 금고에서 값을 빼고 `{gold, deck | mapobj | object(.sbml)}`. 장식·확장은 맵을 고치고 SSE `map` |
 | `GET/POST /notices`, `DELETE /notices/<id>` | 공지. 쓰기·지우기는 `sys/canvas` + `sys/destructive`(루트 포함) |
 | `POST /mirrors {name}` → `{id, key}` | 거울이 처음 쓰일 때 채널 열기(늘 새 id; 사라진 채널을 되살리지 않음) |

@@ -5,6 +5,8 @@
  * (an object on the map or a MapObj), else the object in the hand · Shift+F pick up the object in front · d put the
  * object in the hand on the floor · t throw the throwable in the hand · b bag · 1-9 hold a pocket · 0 empty hand ·
  * Esc close the top popup. An extended floor has an upper deck: f at the ladder (next to the elevator) climbs it.
+ * Decorations (bought in the shop) move: Shift+F in front of one starts moving it, d sets it down in front of the
+ * avatar (on the level it stands on), Esc cancels — only its place on the map changes, the bag is not involved.
  * Elevator (its own space): ↑↓ / k j choose a floor · f / Enter go there, or step out on the floor it stands at (only
  * where the instance may enter) · ← → / h l / Esc step out. */
 (function (root) {
@@ -18,6 +20,7 @@
     space: null, n: 1, objects: [], torchesOff: new Set(), busy: false,
     A: { x: 520, y: 0, vy: 0, dir: 1, lying: false, phase: 0, moving: false, level: 0 },
     flights: [], seenThrows: new Set(), clockOff: 0, // throws seen flying (replayed when younger than 15 s)
+    relocating: null, // the decoration being moved (Shift+F … d), or null
     elev: null, // { at, sel, move: { from, to, t0, dur } | null, doors (0 closed .. 1 open) }
     keys: new Set(), near: null, cam: 0, S: 3, VW: 0, VH: 0, GY: 0, t: 0,
   };
@@ -56,7 +59,7 @@
     G.n = n; G.objects = [];
     const f = floor(), el = f.mapobjs.find(o => o.kind === 'elevator');
     G.A.x = x != null ? x : el ? el.x : 200; G.A.y = 0; G.A.vy = 0; G.A.lying = false; G.A.level = 0;
-    G.flights = []; Boards.sound.stop(); // the gramophone plays on its floor only
+    G.flights = []; Boards.sound.stop(); G.relocating = null; // the gramophone plays on its floor only
     G.refresh(); saveAvatar(); drawHud();
   }
   const saveAvatar = () => { clearTimeout(G.saveT); G.saveT = setTimeout(() => Bag.setKv('avatar', { floor: G.n, x: Math.round(G.A.x), level: G.A.level || 0 }), 400); };
@@ -109,13 +112,14 @@
   addEventListener('keydown', e => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
+    if (k === 'Escape' && G.relocating) { G.relocating = null; G.toast('옮기기를 취소했습니다', 1500); e.preventDefault(); return; }
     if (k === 'Escape') { const top = WM.focused; if (top && top.el.isConnected) { WM.close(top); e.preventDefault(); return; } if (G.elev) { elevExit(); e.preventDefault(); } return; }
     if (G.elev) { elevKey(k); e.preventDefault(); return; }
     if (/^[0-9]$/.test(k)) { Bag.hold(+k); e.preventDefault(); return; }
     if (k === 'b' || k === 'i') { Bag.open(); e.preventDefault(); return; }
     if (k === 'f') { interact(); e.preventDefault(); return; }
     if (k === 'F') { pickUp(); e.preventDefault(); return; }
-    if (k === 'd') { putDown(); e.preventDefault(); return; }
+    if (k === 'd') { if (G.relocating) relocate(); else putDown(); e.preventDefault(); return; }
     if (k === 't') { throwHeld(); e.preventDefault(); return; }
     if (k === 'ArrowUp' || k === 'k') { if (G.A.lying) { G.A.lying = false; } else if (G.A.y === 0) { G.A.vy = JUMP; G.progress('jump'); } e.preventDefault(); return; }
     if (k === 'ArrowDown' || k === 'j') { if (G.A.y === 0) { G.A.lying = !G.A.lying; if (!G.A.lying) G.progress('lie'); } e.preventDefault(); return; }
@@ -137,7 +141,7 @@
     const x = G.A.x, lv = G.A.level || 0, flying = new Set(G.flights.map(fl => fl.th.id));
     const objs = G.objects.filter(o => (o.level || 0) === lv && !flying.has(o.id) && Math.abs(o.x - x) < RANGE).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
     if (objs.length) return { type: 'obj', item: objs[0] };
-    const mos = floor().mapobjs.filter(o => C.MAPOBJS[o.kind] && C.MAPOBJS[o.kind].interact && ((o.level || 0) === lv || o.kind === 'ladder') && Math.abs(o.x - x) < RANGE + 6).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
+    const mos = floor().mapobjs.filter(o => C.MAPOBJS[o.kind] && (C.MAPOBJS[o.kind].interact || C.MAPOBJS[o.kind].deco) && ((o.level || 0) === lv || o.kind === 'ladder') && Math.abs(o.x - x) < RANGE + 6).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
     return mos.length ? { type: 'map', item: mos[0] } : null;
   }
   function interact() {
@@ -153,6 +157,7 @@
         return G.toast(G.A.level ? '위층 바닥으로 올라왔습니다' : '아래층 바닥으로 내려왔습니다', 1500);
       }
       if (Boards.open(mo, floor()) !== null) return;
+      if (C.MAPOBJS[mo.kind].deco) return G.toast(`${C.MAPOBJS[mo.kind].label}: Shift+F로 옮길 수 있습니다`);
       return Use.mapObj(mo, floor(), G.objects, G.space.me);
     }
     const rec = Bag.held();
@@ -193,8 +198,33 @@
     } catch (e) { G.toast('던지지 못했습니다: ' + e.message, 5000); }
     finally { G.busy = false; }
   }
+  /** where a decoration being moved would go: in front of the avatar, on the level it stands on */
+  function relocateTarget() {
+    const f = floor(), lo = G.A.level ? deckX0(f) + 10 : 20;
+    return { x: Math.round(Math.max(lo, Math.min(f.width - 20, G.A.x + G.A.dir * 16))), level: G.A.level || 0 };
+  }
+  /** d while moving a decoration: send its new place to the server (the map changes; nothing else) */
+  async function relocate() {
+    const mo = G.relocating, f = floor();
+    if (!mo || G.busy) return;
+    const t = relocateTarget();
+    G.busy = true;
+    try {
+      await api('POST', `/ccws/api/floors/${f.n}/mapobjs/${encodeURIComponent(mo.id)}/move`, t);
+      G.relocating = null;
+      await checkFloor();
+      G.toast(`${C.MAPOBJS[mo.kind].label}을(를) 옮겼습니다`, 1800); G.progress('relocate');
+    } catch (e) { G.toast('옮기지 못했습니다: ' + e.message, 5000); }
+    finally { G.busy = false; }
+  }
   async function pickUp() {
     const n = G.near;
+    if (n && n.type === 'map' && C.MAPOBJS[n.item.kind] && C.MAPOBJS[n.item.kind].deco) { // a decoration: start moving it
+      if (!floor().write) return G.toast('이 층에서는 장식을 옮길 수 없습니다 (sync/write 없음)');
+      G.relocating = n.item;
+      return G.toast(`${C.MAPOBJS[n.item.kind].label} 옮기는 중 — 원하는 자리에서 d로 놓기 · Esc 취소`, 3500);
+    }
+    if (G.relocating) return;
     if (!n || n.type !== 'obj') return G.toast('앞에 주울 오브젝트가 없습니다');
     if (!floor().write) return G.toast('이 층에서는 오브젝트를 주울 수 없습니다 (sync/write 없음)');
     if (Use.isOpen(n.item.id)) return G.toast('이 오브젝트의 창을 먼저 닫으세요');
@@ -213,6 +243,10 @@
   }
   function placeBubble() {
     const n = G.near;
+    if (G.relocating && !G.elev) { // the bubble follows the avatar while a decoration is being moved
+      bubble.innerHTML = `✥ <b>${esc(C.MAPOBJS[G.relocating.kind].label)}</b> 옮기는 중 · d 여기에 놓기 · Esc 취소`;
+      bubble.style.left = (relocateTarget().x - G.cam) * G.S + 'px'; bubble.style.top = (gyOf(G.A.level) - 48) * G.S + 'px'; bubble.hidden = false; return;
+    }
     if (!n || G.elev) { bubble.hidden = true; return; }
     const it = n.item, sx = (it.x - G.cam) * G.S, sy = (gyOf(G.A.level) - 40) * G.S;
     if (n.type === 'obj') {
@@ -221,7 +255,7 @@
         : `${esc(K.icon)} <b>${esc(it.name)}</b>${it.note ? ' — ' + esc(it.note.slice(0, 40)) : ''} · f ${K.tool ? '사용' : '보기'} · Shift+F 줍기`;
     } else {
       const M = C.MAPOBJS[it.kind], lbl = it.kind === 'sign' ? `${floor().n}층 ${floor().name}` : it.name || M.label;
-      bubble.innerHTML = `<b>${esc(lbl)}</b> · f ${M.verb || (it.kind === 'elevator' ? '타기' : it.kind === 'npc' ? '말 걸기' : it.kind === 'torch' ? '켜기/끄기' : it.kind === 'shelf' ? 'wspc-web에서 열기' : '보기')}`;
+      bubble.innerHTML = `<b>${esc(lbl)}</b>${M.interact ? ` · f ${M.verb || (it.kind === 'elevator' ? '타기' : it.kind === 'npc' ? '말 걸기' : it.kind === 'torch' ? '켜기/끄기' : it.kind === 'shelf' ? 'wspc-web에서 열기' : '보기')}` : ''}${M.deco ? ' · Shift+F 옮기기' : ''}`;
     }
     bubble.style.left = sx + 'px'; bubble.style.top = sy + 'px'; bubble.hidden = false;
   }
@@ -458,17 +492,25 @@
     drawWall(f);
     const vis = o => o.x > G.cam - 70 && o.x < G.cam + G.VW + 70;
     const back = o => o.kind === 'pillar' || o.kind === 'window' || o.kind === 'banner' || o.kind === 'painting';
-    for (const o of f.mapobjs) if (vis(o) && back(o)) drawMapObj(o, f);
+    if (G.relocating && !f.mapobjs.some(o => o.id === G.relocating.id)) G.relocating = null; // gone meanwhile
+    const moving = G.relocating && G.relocating.id;
+    const drawMO = o => { if (o.id === moving) { g.globalAlpha = 0.3; drawMapObj(o, f); g.globalAlpha = 1; } else drawMapObj(o, f); };
+    for (const o of f.mapobjs) if (vis(o) && back(o)) drawMO(o);
     if (f.deck) drawDeck(f);
     const now = performance.now();
     G.flights = G.flights.filter(fl => (now - fl.t0) / 1000 < fl.f.T + 0.05);
     const flying = new Set(G.flights.map(fl => fl.th.id));
     for (const lv of [0, 1]) { // the floor first, then the deck in front of it; the avatar with its own level
-      for (const o of f.mapobjs) if (vis(o) && !back(o) && (o.level || 0) === lv) drawMapObj(o, f);
+      for (const o of f.mapobjs) if (vis(o) && !back(o) && (o.level || 0) === lv) drawMO(o);
       for (const o of G.objects) if (vis(o) && (o.level || 0) === lv && !flying.has(o.id)) drawObject(o);
       if ((A.level || 0) === lv) drawAvatar(A.x, gyOf(lv), A);
     }
     for (const fl of G.flights) { const p = fl.f.at((now - fl.t0) / 1000); ball(p.x, gyOf(fl.th.level) - 3 - p.y, fl.th.color); }
+    if (moving) { // where d would put it
+      const t = relocateTarget(), mo = Object.assign({}, G.relocating, { x: t.x, level: t.level || undefined });
+      g.globalAlpha = 0.65 + 0.2 * Math.sin(G.t / 180); drawMapObj(mo, f); g.globalAlpha = 1;
+      R(t.x - 14, gyOf(t.level) + 1, 28, 1, '#ffd35a');
+    }
     g.setTransform(1, 0, 0, 1, 0, 0);
     // names: the sign's floor name, the elevator's floor number
     g.font = `${Math.max(11, Math.round(3.4 * G.S))}px "Noto Serif KR", Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';

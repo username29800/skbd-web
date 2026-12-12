@@ -474,6 +474,23 @@ module.exports = function mountCcws(ctx, wx) {
     send(res, 200, out);
   });
 
+  /** move a decoration (a MapObj bought in the shop) to { x, level }: only its place in the map changes — no bag, no
+   *  object; needs sync/write on the floor */
+  route('POST', /^\/ccws\/api\/floors\/(\d{1,4})\/mapobjs\/([a-z0-9-]{1,24})\/move$/, async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), f = floorOf(+m[1]);
+    needFloor(a, f, true);
+    const list = floors(), fl = list.find(x => x.n === f.n), mo = fl.objs.find(o => o.id === m[2]);
+    if (!mo) throw bad('no such MapObj on floor ' + f.n + ': ' + m[2], 'not-found');
+    if (!(C.MAPOBJS[mo.kind] && C.MAPOBJS[mo.kind].deco)) throw bad(`${C.MAPOBJS[mo.kind] ? C.MAPOBJS[mo.kind].label : mo.kind} is a fixed part of the map: only decorations move`, 'forbidden');
+    const x = Math.round(Number(b.x)), level = b.level ? 1 : 0;
+    if (!(x >= 20 && x <= f.width - 20)) throw bad(`x must be 20-${f.width - 20}`);
+    if (level && !fl.deck) throw bad(`floor ${f.n} has no upper deck`);
+    mo.x = x; if (level) mo.level = 1; else delete mo.level;
+    writeAtomic(MAP_FILE, C.encodeMap(list));
+    emit('map', { floor: f.n, moved: mo.id });
+    send(res, 200, { ok: true, mapobj: mo });
+  });
+
   /* ---------------- space, floors, notices, events ---------------- */
   const noticeCaps = a => !a.inst || (a.caps.indexOf('sys/canvas') >= 0 && a.caps.indexOf('sys/destructive') >= 0);
   route('GET', /^\/ccws\/api\/space$/, (req, res) => {

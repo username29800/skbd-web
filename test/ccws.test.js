@@ -383,6 +383,19 @@ async function main() {
     r = await M('POST', SH, { item: 'painting', x: 700, level: 1, color: 'blue' });
     assert.deepStrictEqual([r.data.mapobj.kind, r.data.mapobj.level, r.data.mapobj.color, r.data.gold], ['painting', 1, 'blue', 760]);
     assert.ok(fs.readFileSync(path.join(data, 'ccws', 'map.sbml'), 'utf8').includes('kind="painting"'), 'decorations are MapObjs');
+    // decorations move (only their place in the map); fixed parts do not
+    const pid = r.data.mapobj.id, MV = id => `/ccws/api/floors/${FN}/mapobjs/${id}/move`;
+    r = await M('POST', MV(pid), { x: 900, level: 0 });
+    assert.deepStrictEqual([r.status, r.data.mapobj.x, r.data.mapobj.level], [200, 900, undefined]);
+    r = await M('GET', '/ccws/api/space');
+    assert.deepStrictEqual(r.data.floors.find(f => f.n === FN).mapobjs.filter(o => o.id === pid).map(o => [o.x, o.level || 0, o.color]), [[900, 0, 'blue']]);
+    assert.strictEqual((await M('POST', MV(pid), { x: 640, level: 1 })).data.mapobj.level, 1, 'onto the deck');
+    assert.strictEqual((await M('POST', MV(pid), { x: 5 })).status, 400, 'inside the floor');
+    assert.strictEqual((await O('POST', MV(pid), { x: 700 })).status, 403, 'not for those who cannot enter');
+    assert.strictEqual((await M('POST', MV('nope'), { x: 700 })).status, 404);
+    const fixed = f2b.mapobjs.find(o => o.kind === 'quest').id;
+    assert.strictEqual((await M('POST', MV(fixed), { x: 700 })).status, 403, 'a board is a fixed part');
+    assert.strictEqual((await M('POST', MV(`m${FN}-ladder`), { x: 700 })).status, 403, 'so is the ladder');
     r = await M('POST', SH, { item: 'lantern', color: 'purple', shape: 'star' });
     const lant = C.decode(r.data.object);
     assert.deepStrictEqual([lant.kind, lant.data.color, lant.data.shape], ['lantern', 'purple', 'star']);
