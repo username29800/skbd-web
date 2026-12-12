@@ -421,6 +421,8 @@ async function main() {
       r = await call('sboard_wspc_workspace', { action: 'show' });
       assert.ok(r.isError && /several workspaces/.test(txt(r)), 'several workspaces: name one');
       assert.match(await ok('sboard_wspc_workspace', { action: 'show', workspace: 'Second' }), /"Second" \(ws:Second\)[\s\S]*chat\/  \(f[0-9a-f]+ · wspc-public\) fd:chat\+\+Second/, 'a new workspace has only its public chat/ folder');
+      assert.match(await ok('sboard_wspc_workspace', { action: 'delete', workspace: 'Second' }), /deleted workspace w[0-9a-f]+ "Second"/, 'the root (MCP) deletes a workspace');
+      assert.doesNotMatch(await ok('sboard_wspc_workspace', { action: 'list' }), /Second/);
     } finally { fs.rmSync(wtmp, { recursive: true, force: true }); }
 
     console.log('all mcp tests passed');

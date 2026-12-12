@@ -383,10 +383,11 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - 엔트리 라우트(`eRoute`)의 검사 종류: 읽기(본문, raw, versions, diff, perm 보기)와 approval·pad는 모드, 커밋·from-pad는 approval이 맞은 뒤 커밋 가능 여부, 이름·이동(`sys/canvas`)·삭제(`sys/destructive`)는 핸들러에서 `mayEntry`.
     - 폴더 라우트: 하위 폴더·엔트리 만들기, 이름·이동(대상 폴더 포함)은 `sys/canvas`, 삭제는 `sys/destructive`를 `mayFolder`로 확인합니다.
     - 설정: `POST .../entries/<eid>/perm {perm, list, caps}`, `POST ws/<ws>/folders/<fid>/perm {perm, list, caps}`(`mayGovern`: 루트, 워크스페이스 소유자, 만든 인스턴스, 또는 그 단위를 범위에 가진 `sys/destructive`). `GET .../entries/<eid>/perm` → `{perm, effective, list, caps, from, by}`.
-    - 목록 항목에는 `effective`, `can`(할 수 있는 capability), 엔트리에는 `writable`, 폴더에는 `open`이 붙고, 워크스페이스에는 `mine`(소유자인지)이 붙습니다.
-  - **워크스페이스 소유자**(`workspace.json`의 `owner`, 만든 인스턴스): `access()`가 소유자를 늘 멤버로 보고(`isMember`), 그 요청의 액터를 `wsOwner: true`, 모든 capability, 범위 `*`로 올립니다. 그래서 그 워크스페이스 안에서는 역할 범위·권한 모드·블랙리스트·채널 비밀번호·채널 보호 설정·인스턴스 스니펫 저장소 제한에 걸리지 않습니다. 워크스페이스 밖(패드 캔버스 등)에는 영향이 없습니다.
+    - 목록 항목에는 `effective`, `can`(할 수 있는 capability), 엔트리에는 `writable`, 폴더에는 `open`이 붙고, 워크스페이스에는 `mine`·`mayDelete`(소유자 권한이 있는지; 루트는 늘 true)가 붙습니다. `GET /wspc/api/ws` 목록의 항목에도 `mayDelete`.
+  - **워크스페이스 소유자**(`workspace.json`의 `owner`, 만든 인스턴스. 루트 인스턴스는 모든 워크스페이스에서 소유자 권한): `access()`가 소유자를 늘 멤버로 보고(`isMember`), 그 요청의 액터를 `wsOwner: true`, 모든 capability, 범위 `*`로 올립니다(루트도 같이 표시). 그래서 그 워크스페이스 안에서는 역할 범위·권한 모드·블랙리스트·채널 비밀번호·채널 보호 설정·인스턴스 스니펫 저장소 제한에 걸리지 않습니다. 워크스페이스 밖(패드 캔버스 등)에는 영향이 없습니다.
   - session 모드의 권한: 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
   - 워크스페이스 만들기는 `sys/canvas`이고, 만든 인스턴스가 소유자·첫 멤버가 됩니다.
+  - 워크스페이스 삭제: `DELETE /wspc/api/ws/<ws>` → `{ok, id, name, entries}` (소유자 또는 루트, 그 밖은 403). 쓰기 대기(staged) 본문과 approval 큐를 버리고, 채널을 기다리던 폴링을 깨우며(이후 404), `<data>/wspc/<ws>/`를 지우고, 워크스페이스·폴더·엔트리 id를 모든 역할·프리셋 범위에서 뺍니다(`revokeScope`). ccws-web은 그 층을 맵에서 빼고 SSE `map`을 보냅니다. MCP: `sboard_wspc_workspace` action `delete`.
   - 인덱스 관리는 루트, 소유자, 또는 그 인스턴스의 직속 상위인 멤버만 할 수 있습니다.
   - **범위 단위**: 엔트리(`e…`), 폴더(`f…`), 워크스페이스(`w…`) id가 모두 `canvas:<id>` 태그입니다(`tagOf`는 `wspcApi.unitExists`로 확인). `GET /api/roles`에 `kind: 'entry' | 'folder' | 'workspace'`와 `label`(이름 표기: `ws:…`, `fd:…`, `en:…`)로 나옵니다. `canvas:<표기>`로 태그를 고를 수도 있습니다.
     - 엔트리가 범위 안인 경우: 그 엔트리 id, 그 폴더나 조상 폴더(루트 폴더 제외)의 id, 또는 워크스페이스 id가 범위에 있을 때(`unitIn`).

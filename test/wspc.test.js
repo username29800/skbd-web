@@ -527,6 +527,38 @@ async function main() {
     assert.strictEqual((await root('DELETE', G)).status, 200);
     assert.strictEqual((await root('GET', `${W}/entries/${gen}`)).status, 404, 'gone for good');
     assert.strictEqual((await M('POST', `${CH.replace(/e[0-9a-f]{10}$/, priv.id)}/leave`, { ctx: 'nope' })).status, 200);
+    // workspace owner: every permission everywhere in its workspace, and it deletes the workspace; the root is owner everywhere
+    await root('POST', '/api/settings', { sessionMode: false });
+    const own = await inst(), mem2 = await inst(), OwnC = client(own), MemC = client(mem2);
+    const owd = (await OwnC('POST', '/wspc/api/ws', { name: 'owned' })).data, OWS = `/wspc/api/ws/${owd.id}`;
+    assert.strictEqual(owd.owner, own);
+    assert.strictEqual((await OwnC('POST', `${OWS}/members`, { code: mem2 })).status, 200);
+    const lockedF = (await OwnC('POST', `${OWS}/folders`, { name: 'lockedF', parent: 'root', perm: 'wspc-blklist', list: own })).data;
+    const leE = (await MemC('POST', `${OWS}/entries`, { folder: 'root', type: 'text', name: 'by-member', body: 'm' })).data;
+    assert.strictEqual((await MemC('POST', `${OWS}/folders/${lockedF.id}/perm`, { perm: 'wspc-blklist', list: [own, mem2] })).status, 403);
+    assert.strictEqual((await OwnC('POST', `${OWS}/entries`, { folder: lockedF.id, type: 'text', name: 'still', body: 'x' })).status, 201, 'a blocklist does not bind the owner');
+    assert.strictEqual((await OwnC('DELETE', `${OWS}/entries/${leE.id}`)).status, 200, 'the owner deletes anything in it');
+    let LW2 = (await root('GET', OWS)).data;
+    assert.ok(LW2.mine && LW2.mayDelete, 'the root holds owner rights in every workspace');
+    assert.deepStrictEqual((await MemC('GET', '/wspc/api/ws')).data.filter(x => x.id === owd.id).map(x => x.mayDelete), [false]);
+    assert.deepStrictEqual((await OwnC('GET', '/wspc/api/ws')).data.filter(x => x.id === owd.id).map(x => x.mayDelete), [true]);
+    assert.strictEqual((await MemC('DELETE', OWS)).status, 403, 'a member does not delete the workspace');
+    assert.strictEqual((await O('DELETE', OWS)).status, 403, 'nor an outsider');
+    const owCh = (await MemC('POST', `${OWS}/chat/channels`, { name: 'talk' })).data;
+    await root('POST', '/api/settings', { sessionMode: true });
+    assert.strictEqual((await root('POST', '/api/roles', { name: 'owned-reader', commits: [['cap:sync/read', 'canvas:' + owd.id]] })).status, 201);
+    const roleFiles = () => { const out = []; const walk = d => { for (const n of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, n.name); if (n.isDirectory()) walk(f); else if (n.name.endsWith('.json')) out.push(fs.readFileSync(f, 'utf8')); } }; walk(path.join(data, 'cred')); return out; };
+    assert.ok(roleFiles().some(t => t.includes(owd.id)), 'a role names the workspace');
+    r = await OwnC('DELETE', OWS);
+    assert.deepStrictEqual([r.status, r.data.id], [200, owd.id]);
+    assert.strictEqual((await root('GET', OWS)).status, 404, 'gone');
+    assert.strictEqual((await MemC('GET', `${OWS}/chat/${owCh.id}?after=0`)).status, 404);
+    assert.ok(!fs.existsSync(path.join(data, 'wspc', owd.id)), 'its files are removed');
+    assert.ok(!roleFiles().some(t => t.includes(owd.id)), 'role scopes lose its units');
+    await root('POST', '/api/settings', { sessionMode: false });
+    const ow2 = (await OwnC('POST', '/wspc/api/ws', { name: 'second' })).data;
+    assert.strictEqual(ow2.owner, own);
+    assert.strictEqual((await root('DELETE', `/wspc/api/ws/${ow2.id}`)).status, 200, 'the root deletes any workspace');
     console.log('all wspc tests passed');
   } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }
 }

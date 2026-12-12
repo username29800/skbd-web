@@ -280,8 +280,21 @@
       const list = await W.api('GET', '/wspc/api/ws');
       pad.innerHTML = `<h3 style="margin:4px 0">workspaces</h3>`;
       const t = $('table', 'grid');
-      t.innerHTML = '<tr><th>name</th><th>owner</th><th>members</th><th></th></tr>' + list.map(w => `<tr class="${w.id === W.ws ? 'sel' : ''}"><td>${esc(w.name)}</td><td>${esc(w.owner)}</td><td>${w.members}</td><td>${w.id === W.ws ? '● current' : `<button class="btn" data-ws="${w.id}">열기</button>`}</td></tr>`).join('');
-      t.onclick = async e => { const b = e.target.closest('[data-ws]'); if (b) { await W.useWorkspace(b.dataset.ws); render(); } };
+      t.innerHTML = '<tr><th>name</th><th>owner</th><th>members</th><th></th></tr>' + list.map(w => `<tr class="${w.id === W.ws ? 'sel' : ''}"><td>${esc(w.name)}</td><td>${esc(w.owner)}</td><td>${w.members}</td><td>${w.id === W.ws ? '● current' : `<button class="btn" data-ws="${w.id}">열기</button>`}${w.mayDelete ? ` <button class="btn" data-del="${w.id}" title="delete the workspace (owner or root)">삭제</button>` : ''}</td></tr>`).join('');
+      t.onclick = async e => {
+        const b = e.target.closest('[data-ws]'); if (b) { await W.useWorkspace(b.dataset.ws); render(); return; }
+        const d = e.target.closest('[data-del]'); if (!d) return;
+        const w = list.find(x => x.id === d.dataset.del);
+        const typed = await W.ask('워크스페이스 삭제', `"${w.name}"의 폴더, 엔트리, 버전, 채팅 채널, 스니펫이 모두 사라지며 되돌릴 수 없습니다. 지우려면 워크스페이스 이름을 그대로 입력하세요.`, '');
+        if (typed == null) return;
+        if (typed.trim() !== w.name) return W.toast('이름이 맞지 않아 지우지 않았습니다');
+        try {
+          await W.api('DELETE', `/wspc/api/ws/${w.id}`);
+          W.toast(`워크스페이스 ${w.name}을(를) 삭제했습니다`);
+          if (w.id === W.ws) { const rest = list.filter(x => x.id !== w.id); if (!rest.length) return location.reload(); await W.useWorkspace(rest[0].id); }
+          render();
+        } catch (er) { W.toast(er.message, 5000); }
+      };
       pad.append(t);
       const mk = $('button', 'btn', '+ 새 워크스페이스');
       mk.onclick = async () => { const n = await W.ask('새 워크스페이스', '이름', ''); if (!n) return; try { const w = await W.api('POST', '/wspc/api/ws', { name: n }); await W.useWorkspace(w.id); render(); } catch (e) { W.toast(e.message, 5000); } };
@@ -293,7 +306,7 @@
       pad.append(mt);
       const add = $('button', 'btn', '+ 인스턴스 추가');
       add.onclick = async () => { const c = await W.ask('인스턴스 추가', '인스턴스 코드 (예: mango4821)', ''); if (!c) return; try { await W.wsApi('POST', '/members', { code: c.trim() }); await W.refresh(); render(); } catch (e) { W.toast(e.message, 5000); } };
-      pad.append($('div', '', '<br>'), add, $('p', 'muted', '루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 인덱스를 관리합니다. 엔트리 접근 범위는 역할(role)의 canvas 태그가 정합니다.'));
+      pad.append($('div', '', '<br>'), add, $('p', 'muted', '루트, 워크스페이스 소유자, 또는 그 인스턴스의 직속 상위인 멤버가 인덱스를 관리합니다. 엔트리 접근 범위는 역할(role)의 canvas 태그가 정합니다. 소유자(만든 인스턴스)는 자기 워크스페이스의 모든 범위에서 모든 권한을 가지며 워크스페이스를 삭제할 수 있고, 루트는 모든 워크스페이스에서 소유자 권한을 가집니다.'));
       // cloud object size limits: wspc-wide, set by the root instance only (on its own desktop)
       pad.append($('h3', '', 'cloudObj 용량'));
       const cs = await W.api('GET', '/wspc/api/settings');

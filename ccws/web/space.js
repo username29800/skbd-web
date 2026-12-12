@@ -386,6 +386,20 @@
   addEventListener('keydown', e => { if (e.key === 'Shift') G.shift = true; });
   addEventListener('keyup', e => { if (e.key === 'Shift') G.shift = false; });
 
+  /** the floors and their permissions again; off a floor that is gone or closed, back to the lobby */
+  async function checkFloor() {
+    await reloadSpace();
+    if (G.elev) {
+      if (!G.space.floors.some(f => f.n === G.elev.at)) G.elev.at = 1;
+      G.elev.sel = Math.max(0, Math.min(G.space.floors.length - 1, G.elev.sel)); drawElev();
+    } else {
+      const here = G.space.floors.find(f => f.n === G.n);
+      if (!here) { G.toast('이 층의 워크스페이스가 삭제되었습니다 — 로비로 돌아갑니다', 4500); goFloor(1, null); }
+      else if (!here.enter) { G.toast('이 층에 들어갈 권한이 사라졌습니다 — 로비로 돌아갑니다', 4000); goFloor(1, null); }
+    }
+    drawHud();
+  }
+
   /* ---------------- start ---------------- */
   G.boot = async function () {
     const boot = document.getElementById('boot');
@@ -408,8 +422,9 @@
       const q = W.INST ? '?inst=' + W.INST : '';
       const es = new EventSource('/ccws/api/events' + q);
       es.addEventListener('objects', ev => { try { const d = JSON.parse(ev.data); if (d.floor === G.n) G.refresh().then(drawHud); } catch (e) { /* ignore */ } });
+      es.addEventListener('map', () => checkFloor());
       es.addEventListener('notices', () => { if (Use.boardWin && Use.boardWin.el.isConnected) Use.boardWin.redraw(); });
-      setInterval(async () => { await reloadSpace(); if (!floor().enter && !G.elev) { G.toast('이 층에 들어갈 권한이 사라졌습니다 — 로비로 돌아갑니다', 4000); goFloor(1, null); } drawHud(); }, 30000);
+      setInterval(checkFloor, 30000);
       boot.remove();
       cv.focus();
       requestAnimationFrame(frame);

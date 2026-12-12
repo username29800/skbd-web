@@ -516,5 +516,7 @@ module.exports = function mountCcws(ctx, wx) {
       return { id: r.e.meta.id, kind: 'entry', ws: r.e.ws, folder: r.e.fid };
     },
     floors,
+    /** a workspace was deleted: its floor (and the objects on it) leave the map */
+    workspaceGone() { index = null; floors(); emit('map', {}); },
   };
 };

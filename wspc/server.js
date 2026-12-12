@@ -35,7 +35,8 @@
  *                  enclosing mode gives
  * Grants are capability names: sync/read (read), sync/write (commit), sys/canvas (create inside a folder, rename,
  * move), sys/destructive (delete); default read + write. They add to what the session scope already allows.
- * The workspace owner (the instance that created it) holds every permission everywhere in its workspace.
+ * The workspace owner (the instance that created it) holds every permission everywhere in its workspace and may delete
+ * the workspace (DELETE /wspc/api/ws/<ws>); the root instance holds owner rights in every workspace.
  * The creator, the workspace owner, the root (and an instance with sys/destructive covering the unit) set the mode.
  *
  * Commits: approval ids exactly as on canvases (POST .../approval -> openSyncCurrent queue -> only validSyncHead
@@ -160,11 +161,12 @@ module.exports = function mountWspc(ctx) {
   const saveIndex = (ws, idx) => writeAtomic(path.join(wsDir(ws), 'index.json'), JSON.stringify(idx, null, 1));
   const listWs = () => fs.readdirSync(WS_DIR).filter(n => ID.test(n) && fs.existsSync(path.join(WS_DIR, n, 'workspace.json')));
   const isMember = (w, a) => !a.inst || a.inst === w.owner || !!w.index.members[a.inst];
-  /** the workspace, for a member; its owner holds every permission everywhere in it (marked a.wsOwner) */
+  /** the workspace, for a member; its owner — and the root, in every workspace — holds every permission everywhere in it
+   *  (marked a.wsOwner) */
   function access(a, ws) {
     const w = loadWs(ws);
     if (!isMember(w, a)) throw bad(`instance ${a.inst} is not in the instance index of workspace ${ws}`, 'forbidden');
-    if (a.inst && a.inst === w.owner) { a.wsOwner = true; a.caps = ALL_CAPS.slice(); a.scope = ['*']; }
+    if (!a.inst || a.inst === w.owner) { a.wsOwner = true; a.caps = ALL_CAPS.slice(); a.scope = ['*']; }
     return w;
   }
   const accessNeed = (a, ws, ...caps) => { const w = access(a, ws); need(a, ...caps); return w; };
@@ -573,7 +575,7 @@ module.exports = function mountWspc(ctx) {
   route('GET', /^\/wspc\/api\/ws$/, (req, res) => {
     const a = actorOf(req, null);
     send(res, 200, listWs().map(id => { try { return loadWs(id); } catch (e) { return null; } }).filter(w => w && isMember(w, a))
-      .map(w => ({ id: w.id, name: w.name, owner: w.owner, members: Object.keys(w.index.members).length })));
+      .map(w => ({ id: w.id, name: w.name, owner: w.owner, members: Object.keys(w.index.members).length, mayDelete: !a.inst || a.inst === w.owner })));
   });
   route('POST', /^\/wspc\/api\/ws$/, async (req, res) => {
     const b = await readJSONBody(req), a = need(actorOf(req, b), 'sys/canvas');
@@ -604,7 +606,25 @@ module.exports = function mountWspc(ctx) {
     // folders: those in scope or open by their mode, plus the path down to anything visible (shown with inScope: false)
     for (const f of list) if (unitIn(a.scope, w.id, list, f.id) || openTo(a, w, list, f.id, null)) chainOf(list, f.id).forEach(x => shown.add(x));
     const out = list.filter(f => shown.has(f.id)).map(f => Object.assign({ inScope: unitIn(a.scope, w.id, list, f.id), open: openTo(a, w, list, f.id, null), effective: effPerm(list, f.id, null).mode, can: canList(a, w, list, f.id, null), notation: folderNotation(w.name, list, f) }, f));
-    send(res, 200, { id: w.id, name: w.name, owner: w.owner, mine: !!a.wsOwner, notation: 'ws:' + w.name, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
+    send(res, 200, { id: w.id, name: w.name, owner: w.owner, mine: !!a.wsOwner, mayDelete: !!a.wsOwner, notation: 'ws:' + w.name, members: w.index.members, folders: out, entries, inScope: unitIn(a.scope, w.id, list, 'root') });
+  });
+  /** delete a whole workspace (owner or root): its folders, entries, versions, chat channels, snippet and instance stores
+   *  go; role scopes naming any of its units lose them; its ccws floor leaves the map. Cannot be undone. */
+  wsRoute('DELETE', '', (req, res, m) => {
+    const a = actorOf(req, null), w = access(a, m[1]);
+    if (!a.wsOwner) throw bad(`only the owner of ${w.name} (${w.owner}) or the root deletes the workspace`, 'forbidden');
+    if (!where) scanEntries();
+    const units = [w.id].concat(folders(w.id).filter(f => f.id !== 'root').map(f => f.id));
+    let n = 0;
+    for (const [eid, loc] of [...where]) {
+      if (loc.ws !== w.id) continue;
+      dropEntry(eid); queues.delete(eid); where.delete(eid); units.push(eid); n++;
+      if (chans.has(eid)) { chatChanged(eid); chans.delete(eid); }
+    }
+    fs.rmSync(wsDir(w.id), { recursive: true, force: true });
+    for (const id of units) revokeScope(id);
+    if (ccwsApi) ccwsApi.workspaceGone(w.id);
+    send(res, 200, { ok: true, id: w.id, name: w.name, entries: n });
   });
   /** instance index: root, the owner, or a member that is the direct parent of the instance */
   function manageIndex(a, w, code) {

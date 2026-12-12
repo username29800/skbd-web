@@ -793,11 +793,12 @@ const TOOLS = [
   {
     name: 'sboard_wspc_workspace',
     description: 'wspc-web workspaces: list them, create one, show one as a tree (folders and entries with type, version and size), ' +
+      'delete a whole workspace (action delete; the MCP server acts as the root, which holds owner rights everywhere), ' +
       'manage folders, their permission mode and the instance index (members). Folders and entries can be named by id, by path ("docs/notes") or by ' +
       'name notation (fd:<name>++<workspace>, en:<name.ext>++<workspace>+<folder path>, ws:<name>); resolve shows what a notation names. ' +
       'Workspaces exist only when the sboard server was started with --wspc (or SB_WSPC=1).',
     inputSchema: obj({
-      action: { type: 'string', enum: ['list', 'create', 'show', 'resolve', 'folder_create', 'folder_rename', 'folder_move', 'folder_delete', 'folder_perm', 'member_add', 'member_remove'] },
+      action: { type: 'string', enum: ['list', 'create', 'show', 'delete', 'resolve', 'folder_create', 'folder_rename', 'folder_move', 'folder_delete', 'folder_perm', 'member_add', 'member_remove'] },
       workspace: wsProp,
       name: { type: 'string', description: 'create / folder_create / folder_rename: the name.' },
       folder: { type: 'string', description: 'folder_*: the folder (id or path). folder_create: the parent (default the root folder).' },
@@ -818,6 +819,7 @@ const TOOLS = [
       const ws = await wsResolve(a.workspace), L = await wsListing(ws), B = `/wspc/api/ws/${ws}`;
       switch (a.action) {
         case 'show': return text(wsTree(L));
+        case 'delete': { const r = await wsHttp('DELETE', B); return text(`deleted workspace ${r.id} "${r.name}" (${r.entries} entries) — this cannot be undone`); }
         case 'folder_create': { const f = await wsHttp('POST', `${B}/folders`, { name: a.name, parent: wsFolder(L, a.folder || '') }); return text(`created folder ${wsFolderPath(L, f.parent)}/${f.name} (${f.id})`); }
         case 'folder_rename': { const id = wsFolder(L, a.folder); await wsHttp('POST', `${B}/folders/${id}`, { name: a.name }); return text(`renamed folder ${id} to ${a.name}`); }
         case 'folder_move': { const id = wsFolder(L, a.folder), to = wsFolder(L, a.parent || ''); await wsHttp('POST', `${B}/folders/${id}`, { parent: to }); return text(`moved folder ${id} into ${wsFolderPath(L, to) || '/'}`); }

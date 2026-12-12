@@ -172,7 +172,8 @@ async function main() {
     assert.strictEqual((await M('GET', '/ccws/api/floors/1')).data.objects[0].lit, true);
 
     // a workspace that is gone takes its floor away; the numbers of the others stay
-    fs.rmSync(path.join(data, 'wspc', ws1), { recursive: true, force: true });
+    assert.strictEqual((await M('DELETE', `/wspc/api/ws/${ws1}`)).status, 403, 'only the owner or the root deletes a workspace');
+    assert.strictEqual((await root('DELETE', `/wspc/api/ws/${ws1}`)).status, 200);
     const ws3 = (await root('POST', '/wspc/api/ws', { name: '탑' })).data.id;
     r = await root('GET', '/ccws/api/space');
     assert.deepStrictEqual(r.data.floors.map(f => [f.n, f.ws || null]), [[1, null], [3, ws2], [4, ws3]]);
