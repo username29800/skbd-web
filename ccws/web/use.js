@@ -292,9 +292,9 @@
   /* ---------------- placing (d) and picking up ---------------- */
   /** 1 placement request -> allowed · 2 data -> ready · 3 ACK -> placed on the server, hidden and then removed here */
   Use.place = async function (rec, floor, x) {
-    const o = C.decode(rec.sbml);
-    const t = await api('POST', '/ccws/api/place', { floor, x: Math.round(x), id: o.id, kind: o.kind, size: rec.sbml.length });
-    await api('POST', `/ccws/api/place/${t.ticket}/data`, { sbml: rec.sbml });
+    const sbml = Bag.sbml(rec.id); // the bag keeps .skbd; the server keeps placed objects as .sbml
+    const t = await api('POST', '/ccws/api/place', { floor, x: Math.round(x), id: rec.id, kind: rec.kind, size: sbml.length });
+    await api('POST', `/ccws/api/place/${t.ticket}/data`, { sbml });
     await Bag.update(rec.id, { hidden: true }); // on its way out: hidden until the server has it
     try { await api('POST', `/ccws/api/place/${t.ticket}/ack`, {}); }
     catch (e) { await Bag.update(rec.id, { hidden: false }); throw e; }

@@ -1,8 +1,13 @@
 /* ccws-web: the bag (unlimited inventory and personal storage; tools are taken out of it) and the pockets (slots 1-9 for
  * the number keys, 0 = the empty hand). Both live only in this browser (IndexedDB "ccws@<instance>"): an object goes to
  * the server only when it is placed on the map, and leaves the bag then.
- *   objects store: { id, kind, name, sbml, slot (null = bag, 1-9 = pocket), hidden (on its way to or from the map), t }
- *   kv store:      avatar position, pocket selection, tutorial progress, preferences, wspc app data (W.load / W.save) */
+ * All player data is kept in the skbd format (shared/ccws.js):
+ *   objects store: { id, skbd }   a ccws-object document: the object + bag: { slot (null = bag, 1-9 = pocket),
+ *                                 hidden (on its way to or from the map), broken, t }
+ *   kv store:      { k: 'player', skbd }   one ccws-player document: avatar position, held pocket, tutorial progress,
+ *                                 preferences
+ * Rows of the earlier layout (objects with .sbml text, one kv row per key) are converted when the bag opens.
+ * In memory a record is { id, kind, name, o (the object), slot, hidden, broken, t }. */
 (function (root) {
   'use strict';
   const C = root.SBCcws, { $, esc } = WM;
@@ -22,24 +27,39 @@
         r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('objects', { keyPath: 'id' }); d.createObjectStore('kv', { keyPath: 'k' }); };
         r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
       });
-      for (const rec of await req(tx('objects').getAll())) Bag.items.set(rec.id, rec);
-      for (const x of await req(tx('kv').getAll())) Bag.kvs.set(x.k, x.v);
+      const rows = await req(tx('objects').getAll()), old = [];
+      for (const row of rows) {
+        try {
+          if (row.skbd != null) { const { object, bag } = C.decodeSkbd(row.skbd); Bag.items.set(object.id, record(object, bag || {})); }
+          else if (row.sbml != null) { const o = C.decode(row.sbml); Bag.items.set(o.id, record(o, row)); old.push(o.id); } // earlier layout
+        } catch (e) { console.warn('ccws bag: unreadable object', row.id, e.message); }
+      }
+      let migrate = false;
+      for (const x of await req(tx('kv').getAll())) {
+        if (x.k === 'player') { try { const p = C.decodePlayer(x.skbd).player; for (const k in p) Bag.kvs.set(k, p[k]); } catch (e) { console.warn('ccws bag: unreadable player data', e.message); } }
+        else if (!Bag.kvs.has(x.k)) { Bag.kvs.set(x.k, x.v); migrate = true; } // earlier layout: one row per key
+      }
+      for (const id of old) await writeRec(Bag.items.get(id));
+      if (migrate) { await writePlayer(); const st = tx('kv', 'readwrite'); for (const x of await req(st.getAllKeys())) if (x !== 'player') st.delete(x); }
     },
     changed() { for (const fn of Bag.listeners) try { fn(); } catch (e) { console.error(e); } },
     kv(k, def) { return Bag.kvs.has(k) ? Bag.kvs.get(k) : def; },
-    async setKv(k, v) { Bag.kvs.set(k, v); await req(tx('kv', 'readwrite').put({ k, v })); },
-    /** the decoded object of a record */
-    obj(id) { const r = Bag.items.get(id); return r ? C.decode(r.sbml) : null; },
-    /** store an object (decoded form); keeps its slot unless given */
+    async setKv(k, v) { Bag.kvs.set(k, v); await writePlayer(); },
+    /** a copy of the object of a record (callers change it and put it back) */
+    obj(id) { const r = Bag.items.get(id); return r ? JSON.parse(JSON.stringify(r.o)) : null; },
+    /** the object as .sbml (what the server keeps when it is placed) */
+    sbml(id) { const r = Bag.items.get(id); return r ? C.encode(r.o) : null; },
+    /** store an object; keeps its place in the bag unless extra gives one */
     async put(o, extra) {
       const old = Bag.items.get(o.id) || {};
-      const copy = Object.assign({}, o); delete copy.floor; delete copy.x;
-      const rec = Object.assign({ slot: null, hidden: false }, old, { id: o.id, kind: o.kind, name: o.name, sbml: C.encode(copy), t: Date.now() }, extra || {});
-      await req(tx('objects', 'readwrite').put(rec));
+      const copy = JSON.parse(JSON.stringify(o)); delete copy.floor; delete copy.x;
+      const rec = record(copy, Object.assign({ slot: null, hidden: false, broken: false }, old, extra || {}, { t: Date.now() }));
+      await writeRec(rec);
       Bag.items.set(rec.id, rec); Bag.changed();
       return rec;
     },
-    async update(id, patch) { const rec = Object.assign({}, Bag.items.get(id), patch); await req(tx('objects', 'readwrite').put(rec)); Bag.items.set(id, rec); Bag.changed(); return rec; },
+    /** change a record's place in the bag (slot, hidden, broken) */
+    async update(id, patch) { const rec = Object.assign({}, Bag.items.get(id), patch); await writeRec(rec); Bag.items.set(id, rec); Bag.changed(); return rec; },
     async del(id) { await req(tx('objects', 'readwrite').delete(id)); Bag.items.delete(id); Bag.changed(); },
     visible() { return [...Bag.items.values()].filter(r => !r.hidden); },
     inBag() { return Bag.visible().filter(r => !r.slot).sort((a, b) => a.t - b.t); },
@@ -52,7 +72,30 @@
       if (kind === 'textpad') o.text = { ext: 'txt', body: '' };
       return Bag.put(o, { slot: Bag.landing() });
     },
+    /** all player data as one .skbd document (a backup: the bag with every object, and the player settings) */
+    exportAll() {
+      return C.encodePlayer({ instance: W.INST || 'root', player: Object.fromEntries(Bag.kvs), objects: [...Bag.items.values()].filter(r => !r.hidden).map(r => ({ object: r.o, bag: r })) });
+    },
+    /** replace all player data with a backup document (objects on their way to or from the map stay) */
+    async importAll(text) {
+      const p = C.decodePlayer(text);
+      if (!p.objects) throw new Error('이 파일에는 가방이 없습니다 (ccws-player 백업 파일이 아님)');
+      for (const r of [...Bag.items.values()]) if (!r.hidden) await Bag.del(r.id);
+      for (const x of p.objects) {
+        if (Bag.items.has(x.object.id)) x.object.id = C.newId();
+        const rec = record(x.object, Object.assign({}, x.bag || {}, { hidden: false }));
+        await writeRec(rec); Bag.items.set(rec.id, rec);
+      }
+      Bag.kvs.clear(); for (const k in p.player) Bag.kvs.set(k, p.player[k]);
+      await writePlayer(); Bag.changed();
+      return p.objects.length;
+    },
   };
+  function record(o, b) { return { id: o.id, kind: o.kind, name: o.name, o, slot: b.slot || null, hidden: !!b.hidden, broken: !!b.broken, t: +b.t || Date.now() }; }
+  const writeRec = rec => req(tx('objects', 'readwrite').put({ id: rec.id, skbd: C.encodeSkbd(rec.o, rec) }));
+  const writePlayer = () => req(tx('kv', 'readwrite').put({ k: 'player', skbd: C.encodePlayer({ instance: W.INST || 'root', player: Object.fromEntries(Bag.kvs) }) }));
+
+  function download(text, name) { const a = $('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 
   /* ---------------- pocket bar (HUD) ---------------- */
   function drawPockets() {
@@ -115,7 +158,7 @@
       const box = win.body.querySelector('.bag-detail'), rec = sel && Bag.items.get(sel);
       if (!rec || rec.hidden) { box.innerHTML = '<p class="muted">오브젝트를 고르면 설명과 할 수 있는 일이 여기에 나옵니다.</p><p class="muted">주머니에 든 오브젝트는 숫자키로 손에 들고, <b>d</b>로 바닥에 놓고, <b>f</b>로 씁니다.</p>'; return; }
       const K = C.KINDS[rec.kind];
-      let o = null; try { o = C.decode(rec.sbml); } catch (e) { /* broken */ }
+      const o = rec.o;
       const facts = [K.label, rec.slot ? `주머니 ${rec.slot}` : '가방', o && o.created ? new Date(o.created).toLocaleDateString() : '', o ? `상태 ${o.code}` : '',
         o && o.canvases ? `캔버스 ${o.canvases.length}개` : '', o && o.text ? `텍스트 ${o.text.body.length}자` : '', o && o.kind === 'mirror' ? (rec.broken ? '깨짐 — 채널이 사라졌습니다' : o.channel ? `채널 ${o.channel.id} 참조` : '채널은 처음 쓸 때 열립니다') : ''].filter(Boolean);
       box.innerHTML = `<div class="big${rec.broken ? ' broken' : ''}">${esc(K.icon)}</div><h3>${rec.broken ? '깨진 거울 · ' : ''}${esc(rec.name)}</h3><div class="muted" style="text-align:center">${facts.map(esc).join(' · ')}</div><p style="margin:2px 0">${esc(K.desc)}</p><div class="acts"></div>`;
@@ -133,7 +176,7 @@
         const v = await W.ask('이름 바꾸기', '새 이름 (1-40자)', rec.name); if (!v || !v.trim()) return;
         const ob = Bag.obj(rec.id); ob.name = v.trim(); await Bag.put(ob);
       });
-      A('⇩ .sbml로 내보내기', () => { const a = $('a'); a.href = URL.createObjectURL(new Blob([rec.sbml], { type: 'application/xml' })); a.download = `${rec.name}.sbml`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
+      A('⇩ .skbd로 내보내기', () => download(C.encodeSkbd(rec.o), `${rec.name}.skbd`));
       A('🗑 버리기', async () => { if (confirm(`${rec.name}을(를) 버릴까요? 가방에서 영구히 사라집니다.`)) { await Bag.del(rec.id); sel = null; draw(); } });
     };
     const firstFree = () => { for (let n = 1; n <= 9; n++) if (!Bag.inSlot(n)) return n; return null; };
@@ -143,13 +186,18 @@
       await Bag.update(rec.id, { slot: n });
     }
     Bag.show = id => { sel = id; draw(); };
-    let imp = null;
-    imp = $('button', 'btn', '⇧ .sbml 가져오기'); imp.title = 'import an object document into the bag';
-    imp.onclick = () => {
-      const f = $('input'); f.type = 'file'; f.accept = '.sbml,application/xml';
-      f.onchange = async () => { try { const o = C.decode(await f.files[0].text()); if (Bag.items.has(o.id)) o.id = C.newId(); delete o.floor; delete o.x; const r = await Bag.put(o); Bag.show(r.id); } catch (e) { root.CCWS.toast('가져오지 못했습니다: ' + e.message, 5000); } };
-      f.click();
-    };
+    const pick = (accept, fn) => { const f = $('input'); f.type = 'file'; f.accept = accept; f.onchange = async () => { try { await fn(await f.files[0].text()); } catch (e) { root.CCWS.toast('가져오지 못했습니다: ' + e.message, 5000); } }; f.click(); };
+    const imp = $('div', 'bag-io');
+    const io = (label, title, fn) => { const b = $('button', 'btn', esc(label)); b.title = title; b.onclick = fn; imp.append(b); };
+    io('⇧ 오브젝트 가져오기', '오브젝트 문서(.skbd, 또는 예전의 .sbml)를 가방에 넣습니다', () => pick('.skbd,.sbml,application/json,application/xml', async t => {
+      const o = C.decodeAny(t); if (Bag.items.has(o.id)) o.id = C.newId(); delete o.floor; delete o.x; const r = await Bag.put(o, { slot: null }); Bag.show(r.id);
+    }));
+    io('⇩ 플레이어 데이터 내보내기', '가방의 모든 오브젝트와 주머니·아바타·설정을 .skbd 파일 하나로 저장합니다', () => download(Bag.exportAll(), `ccws-player-${W.INST || 'root'}.skbd`));
+    io('⇧ 플레이어 데이터 가져오기', '내보낸 .skbd 파일로 가방·주머니·설정을 바꿉니다', () => pick('.skbd,application/json', async t => {
+      C.decodePlayer(t); // check before asking
+      if (!confirm('지금 가방의 오브젝트와 주머니·설정을 이 파일의 내용으로 바꿀까요? 지금 가방에 있는 것은 사라집니다.')) return;
+      const n = await Bag.importAll(t); sel = null; draw(); root.CCWS.toast(`플레이어 데이터를 가져왔습니다 — 오브젝트 ${n}개`);
+    }));
     const l = () => draw();
     Bag.listeners.push(l);
     const prev = win.onClose; win.onClose = () => { Bag.listeners = Bag.listeners.filter(x => x !== l); return prev && prev(); };

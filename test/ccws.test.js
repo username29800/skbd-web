@@ -78,6 +78,35 @@ function documents() {
   x = m3('1\n2\n3\n4\n5\n6', '1\nB\n3\n4\n5\nM', '1\nX\n3\n4\n5\n6');
   assert.deepStrictEqual([x.conflicts, x.chunks.map(c => c.ok ? c.ok.join('') : 'C')], [1, ['1', 'C', '345M']], 'a conflict next to a one-sided change');
   assert.deepStrictEqual(m3('a', 'a', 'a').lines, ['a']);
+
+  // player data in the skbd format
+  {
+    const tp = { id: 'o0123456789', kind: 'textpad', name: '일지 "1" &', by: 'abc1234', created: 1700000000000, code: '3-local', data: { lang: 'md' }, text: { ext: 'md', body: '# hi\n"quoted" & <tag>' } };
+    const sk = C.encodeSkbd(tp, { slot: 3, hidden: false, broken: false, t: 5 });
+    const d = JSON.parse(sk);
+    assert.deepStrictEqual([d.format, d.version, d.kind, d.app], ['skbd', 1, 'ccws-object', 'sboard']);
+    const back = C.decodeSkbd(sk);
+    assert.deepStrictEqual(back.bag, { slot: 3, hidden: false, broken: false, t: 5 });
+    assert.strictEqual(C.encode(back.object), C.encode(tp), 'skbd and sbml carry the same object');
+    assert.strictEqual(C.decodeSkbd(C.encodeSkbd(tp)).bag, null, 'an exported object has no bag place');
+    assert.strictEqual(C.encode(C.decodeAny(C.encode(tp))), C.encode(tp), 'import takes .sbml');
+    assert.strictEqual(C.encode(C.decodeAny(sk)), C.encode(tp), 'import takes .skbd');
+    const sketch = { id: 'o00000000ab', kind: 'sketch', name: 's', code: '0', data: {}, canvases: [{ n: 1, name: 'c1', doc: '<sbml/>' }] };
+    const mir = { id: 'o00000000cd', kind: 'mirror', name: 'm', code: '0', data: {}, channel: { id: 'c0123456789', key: 'ab12cd34', name: 'ch' } };
+    for (const o of [sketch, mir]) assert.strictEqual(C.encode(C.decodeSkbd(C.encodeSkbd(o)).object), C.encode(o));
+    assert.throws(() => C.decodeSkbd(JSON.stringify({ format: 'skbd', version: 1, kind: 'canvas', app: 'sboard' })), /not a ccws-object/);
+    assert.throws(() => C.decodeSkbd(JSON.stringify({ format: 'skbd', version: 1, kind: 'ccws-object', app: 'sboard', object: { id: 'x', kind: 'calc' } })), /object id/);
+    assert.throws(() => C.decodeSkbd('{nope'), /bad skbd/);
+    assert.strictEqual(C.decodeSkbd(C.encodeSkbd(tp, { slot: 12 })).bag.slot, null, 'slots are 1-9');
+    const pl = C.encodePlayer({ instance: 'abc1234', player: { avatar: { floor: 2, x: 400 }, hand: 3, tutorial: { walk: true }, pad: true },
+      objects: [{ object: tp, bag: { slot: 3, t: 5 } }, { object: mir }] });
+    const p = C.decodePlayer(pl);
+    assert.strictEqual(JSON.parse(pl).kind, 'ccws-player');
+    assert.deepStrictEqual(p.player, { avatar: { floor: 2, x: 400 }, hand: 3, tutorial: { walk: true }, pad: true });
+    assert.deepStrictEqual(p.objects.map(x => [x.object.id, x.bag.slot]), [['o0123456789', 3], ['o00000000cd', null]]);
+    assert.strictEqual(C.decodePlayer(C.encodePlayer({ player: { hand: 0 } })).objects, undefined, 'the stored settings document has no objects');
+    assert.throws(() => C.decodePlayer(sk), /not a ccws-player/);
+  }
   console.log('ccws documents: ok');
 }
 

@@ -17,6 +17,18 @@
  *
  * The map's fixed parts (MapObj) are .sbml too, kind "ccws-map": <floor n= kind= width=><mapobj id= kind= x= …/></floor>.
  * Object ids are "o" + 10 hex digits; inside the server they are named ob:<id> (the ob: name prefix).
+ *
+ * Player data (what a player keeps in the browser: the bag, the pockets, the avatar, preferences) is kept in the skbd
+ * format — the JSON encoding of the sboard exchange documents (shared/exchange.js) — with two ccws kinds:
+ *
+ *   { format: 'skbd', version: 1, kind: 'ccws-object', app: 'sboard', savedAt,
+ *     object: { id, kind, name, by, created, code, data, text?, canvases?, channel? },   the same fields as the .sbml
+ *     bag?: { slot, hidden, broken, t } }                       where it lies in the bag (absent in an exported file)
+ *   { format: 'skbd', version: 1, kind: 'ccws-player', app: 'sboard', savedAt, instance,
+ *     player: { avatar: { floor, x }, hand, tutorial, welcomed, pad, … },
+ *     objects?: [ { object, bag } ] }                           the whole bag (a backup file; the browser keeps each
+ *                                                               object as its own ccws-object document)
+ * The server keeps placed objects as .sbml (wspc entries); an object is converted when it is placed or picked up.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./exchange.js'));
@@ -114,6 +126,62 @@
     check(o);
     return o;
   }
+  /* ---------------- skbd (player data) ---------------- */
+  const SKBD = (kind, body) => Object.assign({ format: 'skbd', version: 1, kind, app: 'sboard', savedAt: Date.now() }, body);
+  /** the object's fields as plain JSON (validated; no map place) */
+  function body(o) {
+    const name = check(o), b = { id: o.id, kind: o.kind, name, by: o.by || null, created: o.created || null, code: o.code || '0', data: o.data || {} };
+    if (o.text) b.text = { ext: /^[a-z0-9]{1,8}$/.test(o.text.ext || '') ? o.text.ext : 'txt', body: o.text.body };
+    if (o.canvases && o.canvases.length) b.canvases = o.canvases.map((c, k) => ({ n: c.n || k + 1, name: c.name || `canvas ${k + 1}`, doc: c.doc || '' }));
+    if (o.channel) b.channel = { id: o.channel.id, key: o.channel.key, name: o.channel.name || '' };
+    return b;
+  }
+  function fromBody(b) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail('a ccws-object document holds an object');
+    const o = { id: b.id, kind: b.kind, name: b.name, by: b.by || null, created: b.created != null ? +b.created : null, code: String(b.code || '0'), data: b.data || {} };
+    if (b.text != null) o.text = { ext: b.text.ext || 'txt', body: b.text.body };
+    if (b.canvases != null) o.canvases = b.canvases;
+    if (b.channel != null) o.channel = b.channel;
+    check(o);
+    return o;
+  }
+  const SLOT = v => (Number.isInteger(v) && v >= 1 && v <= 9 ? v : null);
+  const bagOf = b => (b && typeof b === 'object' ? { slot: SLOT(b.slot), hidden: !!b.hidden, broken: !!b.broken, t: +b.t || 0 } : null);
+  /** object (+ its place in the bag) -> .skbd text */
+  function encodeSkbd(o, bag) {
+    const d = SKBD('ccws-object', { object: body(o) });
+    if (bag) d.bag = bagOf(bag);
+    return JSON.stringify(d);
+  }
+  function parseSkbd(text, kind) {
+    let d;
+    try { d = JSON.parse(String(text)); } catch (e) { throw fail('bad skbd document: ' + e.message); }
+    if (!d || d.format !== 'skbd' || d.app !== 'sboard' && d.app != null) throw fail('not an skbd document');
+    if (d.version !== 1) throw fail('unsupported skbd version ' + d.version);
+    if (d.kind !== kind) throw fail(`not a ${kind} document (kind ${d.kind})`);
+    return d;
+  }
+  /** .skbd text -> { object, bag } */
+  function decodeSkbd(text) { const d = parseSkbd(text, 'ccws-object'); return { object: fromBody(d.object), bag: bagOf(d.bag) }; }
+  /** an object document in either encoding (an imported file) -> object */
+  const decodeAny = text => (/^\s*\{/.test(String(text)) ? decodeSkbd(text).object : decode(text));
+  /** player data -> .skbd text; objects: [{ object, bag }] for a backup file */
+  function encodePlayer(p) {
+    const d = SKBD('ccws-player', { instance: p.instance || null, player: Object.assign({}, p.player || {}) });
+    if (p.objects) d.objects = p.objects.map(x => ({ object: body(x.object), bag: bagOf(x.bag) || { slot: null, hidden: false, broken: false, t: 0 } }));
+    return JSON.stringify(d);
+  }
+  function decodePlayer(text) {
+    const d = parseSkbd(text, 'ccws-player');
+    if (!d.player || typeof d.player !== 'object' || Array.isArray(d.player)) throw fail('a ccws-player document holds player: { … }');
+    const out = { instance: d.instance || null, player: d.player, savedAt: d.savedAt || null };
+    if (d.objects != null) {
+      if (!Array.isArray(d.objects)) throw fail('objects must be a list');
+      out.objects = d.objects.map(x => ({ object: fromBody(x && x.object), bag: bagOf(x.bag) }));
+    }
+    return out;
+  }
+
   /** the summary the map shows (no state) */
   const summary = o => ({ id: o.id, kind: o.kind, name: o.name, by: o.by, floor: o.floor, x: o.x, code: o.code, lit: o.kind === 'lantern' ? !!(o.data && o.data.lit) : undefined,
     note: o.kind === 'note' || o.kind === 'crate' ? String((o.data && o.data.text) || '').slice(0, 200) : undefined,
@@ -156,5 +224,5 @@
     if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b); else for (let i = 0; i < 5; i++) b[i] = Math.floor(Math.random() * 256);
     return 'o' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
   };
-  return { OID, NAME, KINDS, MAPOBJS, LOBBY_WIDTH, FLOOR_WIDTH, ELEVATOR_X, encode, decode, isObjectDoc, summary, defaultFloor, encodeMap, decodeMap, newId };
+  return { OID, NAME, KINDS, MAPOBJS, LOBBY_WIDTH, FLOOR_WIDTH, ELEVATOR_X, encode, decode, isObjectDoc, encodeSkbd, decodeSkbd, decodeAny, encodePlayer, decodePlayer, summary, defaultFloor, encodeMap, decodeMap, newId };
 });

@@ -104,6 +104,7 @@ body.win-max #pad-toggle, body.win-max #pad { display: none; }
 .bag-tiles { overflow: auto; padding: 10px; background: repeating-linear-gradient(0deg, rgba(90,60,30,.06) 0 2px, transparent 2px 18px), #ead9ae; }
 .bag-tiles h4 { margin: 4px 0 6px; font-size: 13px; color: #5a3d1e; letter-spacing: .04em; }
 .bag-grid { display: grid; grid-template-columns: repeat(auto-fill, 64px); gap: 6px; margin-bottom: 12px; }
+.bag-io { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .tile { width: 64px; height: 64px; position: relative; display: grid; place-items: center; font-size: 26px; cursor: pointer; border-radius: 6px;
   background: radial-gradient(#fbf0d2, #dcc08a); border: 2px solid #8a6a36; box-shadow: inset 0 -3px 0 rgba(0,0,0,.12); }
 .tile .nm { position: absolute; left: 2px; right: 2px; bottom: 1px; font-size: 10px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #3a2a18; }
