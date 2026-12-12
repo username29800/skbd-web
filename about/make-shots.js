@@ -276,9 +276,11 @@ async function shots(P, s) {
   }
 }
 
-/* ccws-web: the castle. Seeds a second workspace (floor 3), objects on the lobby and on floor 2 (the first workspace),
- * a mirror channel with a few messages and a sketchboard holding the lesson canvas, then shoots the lobby, a floor, the
- * bag, two tool popups, the sketchboard pad (ccws mode, dark) and the elevator of an instance outside the floors. */
+/* ccws-web: the castle. Seeds objects on the lobby and on floor 2 (the first workspace), a mirror channel with a few
+ * messages and a sketchboard holding the lesson canvas, then shoots the lobby, a floor, the bag, two tool popups, the
+ * sketchboard pad (ccws mode, dark) and the elevator of an instance outside the floors. A second workspace floor gets
+ * the MapObjs that keep data in the workspace — quest, bounty, memo and image boards, the vault, the shop — with an
+ * extended floor (upper deck, ladder), decorations, coloured lanterns and a thrown ball. */
 async function ccwsShots(P) {
   const C = require('../shared/ccws.js');
   const api = async (method, p, body) => {
@@ -313,9 +315,9 @@ async function ccwsShots(P) {
   const mirror2 = await place(F2, 1010, { kind: 'mirror', name: '연구실 거울', channel });
   await place(F2, 940, { kind: 'crate', name: '시료 상자', data: { text: '시료 A-3' } });
 
-  const quiet = `const t = document.getElementById('toast-ccws'); if (t) t.hidden = true; const b = document.getElementById('boot'); if (b) b.remove();`;
+  const quiet = `{ const t = document.getElementById('toast-ccws'); if (t) t.hidden = true; const b = document.getElementById('boot'); if (b) b.remove(); }`;
   const stand = (x, ms) => `CCWS.A.x = ${x}; CCWS.A.dir = 1; await new Promise(r => setTimeout(r, ${ms || 700})); ${quiet}`;
-  const at = async (floor, x) => { await P.go('/ccws', 300); await P.js(`await CCWSBag.setKv('welcomed', true); await CCWSBag.setKv('tutorial', Object.fromEntries(CCWSUse.TUTORIAL.map(s => [s[0], true]))); await CCWSBag.setKv('avatar', { floor: ${floor}, x: ${x} });`); await P.go('/ccws', 1800); };
+  const at = async (floor, x, level) => { await P.go('/ccws', 300); await P.js(`await CCWSBag.setKv('welcomed', true); await CCWSBag.setKv('tutorial', Object.fromEntries(CCWSUse.TUTORIAL.map(s => [s[0], true]))); await CCWSBag.setKv('avatar', { floor: ${floor}, x: ${x}, level: ${level ? 1 : 0} });`); await P.go('/ccws', 1800); };
 
   // the lobby: the guide, the board, a lit lantern, a mirror and a note on the floor
   await at(1, 624); await P.js(stand(624)); await P.shot('feat-ccws-lobby');
@@ -345,6 +347,89 @@ async function ccwsShots(P) {
     kd('f'); await new Promise(r => setTimeout(r, 300)); kd('k'); kd('k'); await new Promise(r => setTimeout(r, 300)); kd('f'); await new Promise(r => setTimeout(r, 2600));
     kd('f'); await new Promise(r => setTimeout(r, 300));`); // arrived at a locked floor: stepping out is refused (the toast stays)
   await P.shot('feat-ccws-elevator');
+
+  // ---- a workspace floor with its boards, vault and shop (a second workspace) ----
+  const ws = await api('POST', '/wspc/api/ws', { name: '공방' });
+  const F3 = (await api('GET', '/ccws/api/space')).floors.find(f => f.ws === ws.id).n, BD = `/ccws/api/floors/${F3}/boards`;
+  const spec = await api('POST', `/wspc/api/ws/${ws.id}/entries`, { type: 'markdown', name: '문 개선안', body: '# 엘리베이터 문 개선안\n\n| 항목 | 지금 | 목표 |\n|---|:-:|--:|\n| 닫힘 지연 | 0.9 s | 0.4 s |\n| 끼임 감지 | 없음 | 적외선 |\n\n> 3층 공방 회의에서 합의' });
+  for (const [name, phases, priority, done, state] of [['성채 지도 다시 그리기', 5, 5, 3], ['실험 노트 정리', 4, 4, 4, 'complete'], ['연구실 장식 고르기', 3, 3, 1], ['도서관 목록 옮기기', 6, 2, 2, 'pause'], ['예비 열쇠 만들기', 2, 1, 0]]) {
+    const q = (await api('POST', `${BD}/quest`, { op: 'add', name, phases, priority })).item;
+    if (done) await api('POST', `${BD}/quest`, { op: 'progress', id: q.id, done });
+    if (state) await api('POST', `${BD}/quest`, { op: state, id: q.id });
+  }
+  const bounty = async (b, close) => { const it = (await api('POST', `${BD}/bounty`, Object.assign({ op: 'add' }, b))).item; if (close) await api('POST', `${BD}/bounty`, { op: close, id: it.id }); return it; };
+  await bounty({ type: 'milestone', title: '1분기: 공방 열기', reward: 800, body: '## 목표\n- [x] 작업대 놓기\n- [x] 게시판 달기\n- [x] 금고 열기' }, 'done');
+  await bounty({ type: 'decide', title: '회의 시간 정하기', reward: 120, body: '매주 **화요일 10시** 와 ~~목요일~~ 중에서 투표' }, 'done');
+  await bounty({ type: 'add', title: '탄도 계산기 공유', reward: 150, body: '2층 계산기의 레지스터 설정을 오브젝트로 첨부합니다.', attach: [{ type: 'object', sbml: C.encode({ id: C.newId(), kind: 'calc', name: '탄도 계산기', by: 'root', created: Date.now(), code: '0', data: {} }) }] });
+  await bounty({ type: 'review', title: '도서관 분류표 검토', reward: 60, body: '분류 기호가 겹치는 곳이 있는지 봐 주세요.' }, 'pause');
+  const bug = await bounty({ type: 'bug', title: '엘리베이터 문이 늦게 닫힘', reward: 200, attach: [{ type: 'entry', entry: spec.id }],
+    body: '## 재현\n1. 1층에서 엘리베이터에 탄다\n2. **바로** 3층을 고른다\n\n문이 `0.9 s` 동안 열려 있다.\n\n```js\ndoors.close({ delay: 0.4, sensor: true });\n```\n\n> 끼임 감지를 같이 넣을 것\n\n---\n- [x] 원인 찾기\n- [ ] 고치기' });
+  for (const [text, color] of [['점심은 12시에 공방 앞에서 🍞', 'yellow'], ['사다리 올라갈 때 조심하세요!', 'pink'], ['축음기 노래 추천 받아요 🎵', 'blue'], ['이번 주 현상금으로 920 골드 모았어요', 'green'], ['석상 자리 바꿔도 되나요?', 'yellow'], ['도서관 목록 절반 옮김 📚', 'pink']])
+    await api('POST', `${BD}/memo`, { op: 'add', text, color });
+  const pic = async q => Buffer.from(await (await fetch(BASE + '/api/canvases/lesson/render.png' + q)).arrayBuffer()).toString('base64');
+  await api('POST', `${BD}/image`, { op: 'add', title: '포물선 판서', mime: 'image/png', data: await pic('') });
+  await api('POST', `${BD}/image`, { op: 'add', title: '격자 위 판서', mime: 'image/png', data: await pic('?grid=100') });
+  // the shop: the extension, decorations on both levels, lanterns and a ball (into the bag, then placed)
+  const buy = b => api('POST', `/ccws/api/floors/${F3}/shop`, b);
+  await buy({ item: 'expand' });
+  for (const [item, x, level, color] of [['plant', 1040, 0], ['rug', 1170, 0, 'purple'], ['statue', 1330, 0], ['musicbox', 1180, 0], ['painting', 1120, 1, 'blue'], ['candelabra', 1210, 1], ['gramophone', 1300, 1], ['plant', 1370, 1], ['bell', 990, 1]]) await buy({ item, x, level, color });
+  const placeAt = async (o, x, level, th) => {
+    const t = await api('POST', '/ccws/api/place', { floor: F3, x, level, id: o.id, kind: o.kind, throw: th });
+    await api('POST', `/ccws/api/place/${t.ticket}/data`, { sbml: C.encode(o) });
+    return (await api('POST', `/ccws/api/place/${t.ticket}/ack`, {}));
+  };
+  for (const [color, shape, x] of [['purple', 'star', 1240], ['gold', 'round', 1260], ['green', 'square', 1060]]) {
+    const o = C.decode((await buy({ item: 'lantern', color, shape })).object); o.data.lit = true;
+    await placeAt(o, x, 1);
+  }
+  const ball = C.decode((await buy({ item: 'ball', color: 'red' })).object);
+
+  // the boards on the floor (the deck above them)
+  await at(F3, 680); await P.js(stand(680)); await P.shot('feat-ccws-boards');
+  // the quest board and the vault
+  await at(F3, 600);
+  await P.js(`const f = CCWS.space.floors.find(x => x.n === ${F3}); CCWSBoards.quest(f); await new Promise(r => setTimeout(r, 600)); CCWSBoards.vault(f); await new Promise(r => setTimeout(r, 700));
+    const ws = WM.wins.slice(-2), put = (w, x, y, wd, h) => Object.assign(w.el.style, { left: x + 'px', top: y + 'px', width: wd + 'px', height: h + 'px' });
+    put(ws[0], 24, 24, 680, 590); put(ws[1], 726, 60, 520, 520); await new Promise(r => setTimeout(r, 300)); ${quiet}`);
+  await P.shot('feat-ccws-quest');
+  // the bounty board: an issue with markdown and an attached wspc entry (previewed)
+  await at(F3, 660);
+  await P.js(`const f = CCWS.space.floors.find(x => x.n === ${F3}); CCWSBoards.bounty(f); await new Promise(r => setTimeout(r, 700));
+    [...document.querySelectorAll('.bb-item')].find(e => e.textContent.includes('엘리베이터 문')).click(); await new Promise(r => setTimeout(r, 1500));
+    Object.assign(WM.wins[WM.wins.length - 1].el.style, { left: '24px', top: '16px', width: '1232px', height: '670px' }); await new Promise(r => setTimeout(r, 300)); ${quiet}`);
+  await P.shot('feat-ccws-bounty');
+  // the bounty editor: markdown with a live preview and the formatting ribbon
+  await P.js(`document.querySelectorAll('.win .btns .x').forEach(b => b.click()); const f = CCWS.space.floors.find(x => x.n === ${F3}); CCWSBoards.bounty(f); await new Promise(r => setTimeout(r, 600));
+    [...document.querySelectorAll('.bb-tools .btn')].find(b => b.textContent.includes('새 이슈')).click(); await new Promise(r => setTimeout(r, 500));
+    const w = WM.wins[WM.wins.length - 1]; Object.assign(w.el.style, { left: '60px', top: '24px', width: '1160px', height: '650px' });
+    w.el.querySelector('.ni-head select').value = 'publish'; w.el.querySelector('.ni-head input').value = '공방 소개 페이지 공개'; w.el.querySelector('.ni-head input[type=number]').value = 250;
+    const ta = w.el.querySelector('.mde-text'); ta.value = '## 공개할 내용\\n- 공방 위치: **3층**\\n- 운영 시간: 매일 9–18시\\n\\n| 자리 | 담당 |\\n|---|---|\\n| 작업대 | 민지 |\\n| 도서관 | 준 |\\n\\n> 사진은 이미지 게시판에 있어요\\n\\n~~초안~~ → 검토 완료'; ta.dispatchEvent(new Event('input'));
+    await new Promise(r => setTimeout(r, 400)); ${quiet}`);
+  await P.shot('feat-ccws-editor');
+  // the memo and image boards (anonymous)
+  await at(F3, 870);
+  await P.js(`const f = CCWS.space.floors.find(x => x.n === ${F3}); CCWSBoards.memo(f); await new Promise(r => setTimeout(r, 600)); CCWSBoards.image(f); await new Promise(r => setTimeout(r, 900));
+    const ws = WM.wins.slice(-2), put = (w, x, y, wd, h) => Object.assign(w.el.style, { left: x + 'px', top: y + 'px', width: wd + 'px', height: h + 'px' });
+    put(ws[0], 24, 24, 560, 560); put(ws[1], 604, 40, 650, 560); await new Promise(r => setTimeout(r, 300)); ${quiet}`);
+  await P.shot('feat-ccws-memo');
+  // the extended floor: the deck with decorations and lanterns, a ball in flight, a statue being moved
+  await at(F3, 1180, 1);
+  await P.js(`${stand(1180, 300)} CCWSBoards.sound.bgm = 1; // the gramophone's notes (no sound here)
+    const kd = (k, s) => dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: !!s, bubbles: true }));
+    for (const x of [...CCWSBag.items.values()].filter(x => x.slot === 9)) await CCWSBag.update(x.id, { slot: null });
+    await CCWSBag.put(SBCcws.decode(${JSON.stringify(C.encode(ball))}), { slot: 9 }); CCWSBag.hold(9);
+    CCWS.A.dir = -1; await new Promise(r => setTimeout(r, 300));
+    kd('t'); await new Promise(r => setTimeout(r, 330)); ${quiet}`);
+  await P.shot('feat-ccws-deck');
+  // the shop: decorations, special objects and the extension, paid from the vault
+  await at(F3, 1240);
+  await P.js(`CCWSBoards.sound.bgm = 1; const f = CCWS.space.floors.find(x => x.n === ${F3}); CCWSBoards.shop(f); await new Promise(r => setTimeout(r, 800));
+    Object.assign(WM.wins[WM.wins.length - 1].el.style, { left: '24px', top: '16px', width: '470px', height: '680px' });
+    CCWS.A.x = 1330; await new Promise(r => setTimeout(r, 500));
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'F', shiftKey: true, bubbles: true })); await new Promise(r => setTimeout(r, 200));
+    CCWS.A.x = 1372; CCWS.A.dir = 1; await new Promise(r => setTimeout(r, 600)); ${quiet}`);
+  await P.shot('feat-ccws-shop');
+  void bug;
 }
 
 async function main() {
