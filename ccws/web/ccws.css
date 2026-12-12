@@ -101,6 +101,16 @@ body.win-max #pad-toggle, body.win-max #pad { display: none; }
 
 /* ---------- bag: tile space + detail space ---------- */
 .bag { display: grid; grid-template-columns: 1fr 260px; height: 100%; min-height: 0; }
+.bag.folded { grid-template-columns: 1fr 30px; }
+.bag-side { display: flex; min-height: 0; min-width: 0; border-left: 2px solid #a88a56; background: #f6ead0; position: relative; }
+.bag-fold { position: absolute; left: 4px; top: 4px; z-index: 1; width: 22px; height: 22px; padding: 0; border: 1px solid #a88a56; border-radius: 4px;
+  background: #ead9ae; color: #5a3d1e; font-family: inherit; font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer; }
+.bag-fold:hover { background: #e0c88f; }
+.bag.folded .bag-fold { inset: 0; width: auto; height: auto; border: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 8px; }
+.bag.folded .bag-fold:hover { background: #ecdcb5; }
+.bag-fold .lbl { display: none; }
+.bag.folded .bag-fold .lbl { display: block; writing-mode: vertical-rl; font-size: 12px; font-weight: 600; letter-spacing: .08em; white-space: nowrap; overflow: hidden; max-height: calc(100% - 40px); }
+.bag.folded .bag-detail { display: none; }
 .bag-tiles { overflow: auto; padding: 10px; background: repeating-linear-gradient(0deg, rgba(90,60,30,.06) 0 2px, transparent 2px 18px), #ead9ae; }
 .bag-tiles h4 { margin: 4px 0 6px; font-size: 13px; color: #5a3d1e; letter-spacing: .04em; }
 .bag-grid { display: grid; grid-template-columns: repeat(auto-fill, 64px); gap: 6px; margin-bottom: 12px; }
@@ -115,7 +125,7 @@ body.win-max #pad-toggle, body.win-max #pad { display: none; }
 .tile .crack, .pk .crack { position: absolute; right: 3px; bottom: 12px; font-size: 13px; filter: none; }
 .bag-detail .big.broken { filter: grayscale(1); opacity: .7; }
 .tile.new { background: radial-gradient(#fff8e2, #e9d4a2); border-style: dashed; }
-.bag-detail { border-left: 2px solid #a88a56; padding: 12px; overflow: auto; background: #f6ead0; display: flex; flex-direction: column; gap: 8px; }
+.bag-detail { flex: 1; min-width: 0; padding: 12px 12px 12px 32px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .bag-detail .big { font-size: 42px; text-align: center; }
 .bag-detail h3 { margin: 0; text-align: center; }
 .bag-detail .acts { display: grid; gap: 5px; }

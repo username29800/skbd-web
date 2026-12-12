@@ -115,14 +115,24 @@
   Bag.listeners.push(drawPockets);
   Bag.drawPockets = drawPockets;
 
-  /* ---------------- the bag window: tile space (pockets, bag, take out) + detail space ---------------- */
+  /* ---------------- the bag window: tile space (pockets, bag, take out) + detail space ----------------
+   * The detail space folds into a narrow strip (»/«, kept as player data 'bagFolded'; on a narrow screen it starts
+   * folded) so the tiles get the whole window; the strip names the chosen object and opens the space again. */
   const MAKE = ['calc', 'convert', 'sketch', 'textpad', 'mirror', 'note', 'lantern', 'crate'];
   Bag.open = function () {
     if (Bag.win && Bag.win.el.isConnected) { WM.focus(Bag.win); return Bag.win; }
     const win = Bag.win = WM.open({ title: '가방', icon: '🎒', width: Math.min(820, innerWidth - 40), height: Math.min(560, innerHeight - 110), onClose: () => { Bag.win = null; } });
-    win.body.innerHTML = '<div class="bag"><div class="bag-tiles"></div><div class="bag-detail"></div></div>';
-    const tiles = win.body.querySelector('.bag-tiles');
+    win.body.innerHTML = '<div class="bag"><div class="bag-tiles"></div><div class="bag-side"><button type="button" class="bag-fold"></button><div class="bag-detail"></div></div></div>';
+    const tiles = win.body.querySelector('.bag-tiles'), bagEl = win.body.querySelector('.bag'), fold = win.body.querySelector('.bag-fold');
     let sel = null;
+    const drawFold = () => {
+      const folded = Bag.kv('bagFolded', innerWidth < 640), rec = sel && Bag.items.get(sel);
+      bagEl.classList.toggle('folded', folded);
+      fold.innerHTML = folded ? `<span class="arrow">«</span><span class="lbl">정보${rec && !rec.hidden ? ` · ${esc(C.KINDS[rec.kind].icon)} ${esc(rec.name)}` : ''}</span>` : '<span class="arrow">»</span>';
+      fold.title = folded ? '정보 패널 펼치기' : '정보 패널 접기 (타일 공간을 넓게)';
+      fold.setAttribute('aria-expanded', String(!folded));
+    };
+    fold.onclick = () => { Bag.setKv('bagFolded', !bagEl.classList.contains('folded')); drawFold(); };
     const tile = (rec, extra) => {
       const t = $('div', 'tile' + (rec && rec.id === sel ? ' sel' : '') + (rec && rec.broken ? ' broken' : ''), rec ? `${esc(C.KINDS[rec.kind].icon)}<span class="nm">${esc(rec.name)}</span>${rec.slot ? `<span class="slot">${rec.slot}</span>` : ''}${rec.broken ? '<span class="crack">⚡</span>' : ''}` : '');
       if (rec) { t.title = `${rec.name} — ${rec.broken ? '깨진 거울' : C.KINDS[rec.kind].label}`; t.onclick = () => Bag.show(rec.id); }
@@ -155,6 +165,7 @@
       detail();
     };
     const detail = () => {
+      drawFold();
       const box = win.body.querySelector('.bag-detail'), rec = sel && Bag.items.get(sel);
       if (!rec || rec.hidden) { box.innerHTML = '<p class="muted">오브젝트를 고르면 설명과 할 수 있는 일이 여기에 나옵니다.</p><p class="muted">주머니에 든 오브젝트는 숫자키로 손에 들고, <b>d</b>로 바닥에 놓고, <b>f</b>로 씁니다.</p>'; return; }
       const K = C.KINDS[rec.kind];
