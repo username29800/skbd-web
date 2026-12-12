@@ -14,7 +14,7 @@ body { font-family: "Noto Serif KR", "Batang", Georgia, serif; }
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; color: #f3e2b8; text-shadow: 0 1px 0 #000, 0 0 4px #000; }
 #hud-floor { position: absolute; left: 12px; top: 10px; font-size: 15px; font-weight: 700; letter-spacing: .03em; }
 #hud-floor small { display: block; font-weight: 400; font-size: 12px; opacity: .85; }
-#hud-keys { position: absolute; right: 12px; top: 12px; font-size: 12px; opacity: .8; text-align: right; max-width: 52vw; }
+#hud-keys { position: absolute; right: 62px; top: 12px; font-size: 12px; opacity: .8; text-align: right; max-width: 52vw; }
 #bubble { position: absolute; transform: translate(-50%, -100%); background: rgba(243,230,196,.96); color: var(--ink); text-shadow: none; border: 2px solid var(--oak); border-radius: 6px;
   padding: 3px 9px; font-size: 13px; white-space: nowrap; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
 #bubble b { color: var(--crimson); }
@@ -26,6 +26,34 @@ body { font-family: "Noto Serif KR", "Batang", Georgia, serif; }
 .pk .nm { position: absolute; left: 0; right: 0; bottom: 1px; font-size: 9px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; color: #f3e2b8; }
 .pk.sel { border-color: var(--brass2); box-shadow: 0 0 0 2px var(--brass), 0 0 12px rgba(231,184,90,.7); }
 .pk.empty-hand { font-size: 20px; }
+/* button UI (mobile): the toggle at the top right, a d-pad bottom left, the actions bottom right; a maximised window
+   covers them (body.win-max hides them outright so they never peek out under its edges) */
+#pad-toggle { position: absolute; right: 10px; top: 8px; width: 42px; height: 42px; pointer-events: auto; cursor: pointer; font-size: 21px; line-height: 1;
+  border: 2px solid #2a1b0e; border-radius: 8px; background: linear-gradient(#5a3d26, #3b2716); color: #fbe9c0; box-shadow: inset 0 1px 0 rgba(255,220,160,.25), 0 3px 8px rgba(0,0,0,.5);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#pad-toggle.on { border-color: var(--brass2); box-shadow: 0 0 0 2px var(--brass), 0 0 10px rgba(231,184,90,.6); }
+body.pad-on #hud-keys { display: none; }
+body.win-max #pad-toggle, body.win-max #pad { display: none; }
+#pad { position: absolute; left: 0; right: 0; bottom: 84px; pointer-events: none; user-select: none; -webkit-user-select: none; }
+#pad[hidden] { display: none; }
+#pad button { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; cursor: pointer; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1; color: #fbe9c0; text-shadow: 0 1px 0 #000;
+  background: radial-gradient(rgba(122,86,54,.88), rgba(79,53,32,.88)); border: 2px solid #2a1b0e; border-radius: 10px; box-shadow: 0 3px 0 rgba(0,0,0,.45); }
+#pad button small { display: block; font-size: 10px; font-weight: 400; margin-top: 2px; opacity: .9; }
+#pad button.on, #pad button:active { border-color: var(--brass2); background: radial-gradient(rgba(192,138,46,.95), rgba(122,84,24,.95)); }
+.pad-dir { position: absolute; left: 14px; bottom: 0; display: grid; grid-template: repeat(3, 54px) / repeat(3, 54px); gap: 4px; }
+.pad-dir .u { grid-area: 1 / 2; } .pad-dir .l { grid-area: 2 / 1; } .pad-dir .r { grid-area: 2 / 3; } .pad-dir .d { grid-area: 3 / 2; }
+.pad-act { position: absolute; right: 14px; bottom: 0; display: grid; grid-template-columns: repeat(3, 58px); grid-auto-rows: 54px; gap: 6px; }
+.pad-act .big { grid-row: span 2; font-size: 26px; }
+@media (max-width: 640px) {
+  #pockets { gap: 2px; padding: 3px 4px; max-width: calc(100vw - 12px); }
+  .pk { width: 32px; height: 40px; font-size: 17px; }
+  .pk .nm { display: none; }
+  #pad { bottom: 64px; }
+  .pad-dir { left: 8px; grid-template: repeat(3, 46px) / repeat(3, 46px); }
+  .pad-act { right: 8px; grid-template-columns: repeat(3, 48px); grid-auto-rows: 46px; gap: 4px; }
+  #hud-keys { display: none; }
+}
+
 #toast-ccws { position: fixed; left: 50%; top: 52px; transform: translateX(-50%); z-index: 70000; background: rgba(30,22,14,.94); color: #f3e2b8; border: 1px solid var(--brass);
   border-radius: 6px; padding: 7px 14px; max-width: 80vw; pointer-events: none; }
 

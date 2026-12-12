@@ -353,6 +353,7 @@
         drawElevatorCab();
       } else step(dt);
     }
+    padCovered();
     requestAnimationFrame(frame);
   }
   function step(dt) {
@@ -386,6 +387,41 @@
   addEventListener('keydown', e => { if (e.key === 'Shift') G.shift = true; });
   addEventListener('keyup', e => { if (e.key === 'Shift') G.shift = false; });
 
+  /* ---------------- button UI (mobile) ----------------
+   * The toggle at the top right shows / hides on-screen buttons that send the same keys as the keyboard, so the
+   * elevator, the windows and the bag behave alike. The toggle and the buttons sit under the windows (HUD layer)
+   * and step aside while a window is maximised. The choice is kept per instance in the bag's kv store. */
+  const padEl = document.getElementById('pad'), padToggle = document.getElementById('pad-toggle');
+  const sendKey = (type, key) => dispatchEvent(new KeyboardEvent(type, { key, shiftKey: key === 'F' || key === 'Shift', bubbles: true }));
+  function setPad(on) {
+    padEl.hidden = !on; padToggle.classList.toggle('on', on); padToggle.setAttribute('aria-pressed', String(on));
+    document.body.classList.toggle('pad-on', on);
+    if (!on && G.shift) { sendKey('keyup', 'Shift'); }
+    G.keys.clear(); padEl.querySelectorAll('.on').forEach(b => b.classList.remove('on'));
+  }
+  function initPad() {
+    for (const b of padEl.querySelectorAll('button[data-key]')) {
+      const key = b.dataset.key, hold = b.hasAttribute('data-hold'), latch = b.hasAttribute('data-latch');
+      b.addEventListener('pointerdown', e => {
+        e.preventDefault(); // no focus change, no text selection, no synthetic mouse events
+        if (latch) { const on = !b.classList.contains('on'); b.classList.toggle('on', on); sendKey(on ? 'keydown' : 'keyup', key); return; }
+        sendKey('keydown', key);
+        if (!hold) return;
+        b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+        const up = ev => { if (ev.pointerId !== e.pointerId) return; b.classList.remove('on'); sendKey('keyup', key); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up); };
+        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+      });
+      b.addEventListener('contextmenu', e => e.preventDefault());
+    }
+    padToggle.addEventListener('click', () => { const on = padEl.hidden; Bag.setKv('pad', on); setPad(on); });
+    setPad(Bag.kv('pad', matchMedia('(pointer: coarse)').matches));
+  }
+  /** a maximised window hides the toggle and the buttons */
+  function padCovered() {
+    const any = WM.wins.some(w => w.max && !w.min && w.el.isConnected);
+    if (any !== document.body.classList.contains('win-max')) document.body.classList.toggle('win-max', any);
+  }
+
   /** the floors and their permissions again; off a floor that is gone or closed, back to the lobby */
   async function checkFloor() {
     await reloadSpace();
@@ -418,7 +454,7 @@
       if (want) { G.n = want.n; G.A.x = av.x; } else { G.n = 1; G.A.x = 120; }
       await Use.recover();
       Use.checkMirrors();
-      await G.refresh(); drawHud(); Bag.drawPockets();
+      await G.refresh(); drawHud(); Bag.drawPockets(); initPad();
       const q = W.INST ? '?inst=' + W.INST : '';
       const es = new EventSource('/ccws/api/events' + q);
       es.addEventListener('objects', ev => { try { const d = JSON.parse(ev.data); if (d.floor === G.n) G.refresh().then(drawHud); } catch (e) { /* ignore */ } });

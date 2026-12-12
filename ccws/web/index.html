@@ -14,6 +14,23 @@
   <div id="hud-keys">←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · b 가방 · 1-9 주머니 · 0 빈 손</div>
   <div id="bubble" hidden></div>
   <div id="pockets"></div>
+  <button id="pad-toggle" type="button" title="버튼 UI 켜기/끄기 (모바일)" aria-pressed="false">🎮</button>
+  <div id="pad" hidden>
+    <div class="pad-dir">
+      <button type="button" data-key="ArrowUp" class="u" title="점프 / 일어나기 (↑)">▲</button>
+      <button type="button" data-key="ArrowLeft" data-hold class="l" title="왼쪽 (←)">◀</button>
+      <button type="button" data-key="ArrowRight" data-hold class="r" title="오른쪽 (→)">▶</button>
+      <button type="button" data-key="ArrowDown" class="d" title="눕기 (↓)">▼</button>
+    </div>
+    <div class="pad-act">
+      <button type="button" data-key="f" class="big" title="사용 (f)">f<small>사용</small></button>
+      <button type="button" data-key="d" title="놓기 (d)">d<small>놓기</small></button>
+      <button type="button" data-key="F" title="줍기 (F)">F<small>줍기</small></button>
+      <button type="button" data-key="b" title="가방 (b)">🎒<small>가방</small></button>
+      <button type="button" data-key="Shift" data-latch title="달리기 (Shift)">»<small>달리기</small></button>
+      <button type="button" data-key="Escape" title="닫기 / 내리기 (Esc)">✕<small>닫기</small></button>
+    </div>
+  </div>
 </div>
 <div id="desktop"></div>
 <div id="chrome"></div>

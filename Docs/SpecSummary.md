@@ -593,7 +593,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 
 wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/server.js`, `ccws/web/*`, `shared/ccws.js`). wspc-web이 켜져 있으면 함께 켜지고(wspc가 마운트), 페이지는 `/ccws`, `/space`, `/<code>/ccws`, `/<code>/space`. 서버당 공간 하나, 맵 하나.
 
-- **클라이언트가 하는 일**: 맵 렌더링(캔버스, 논리 픽셀 × S, 절차적 픽셀 아트), 아바타 물리(걷기 80 / 달리기 150 px/s, 점프 175, 중력 520), 입력, 엘리베이터, 가방·주머니(IndexedDB `ccws@<inst|root>`: `objects {id, kind, name, sbml, slot, hidden, t}`, `kv` — 아바타 위치, 손에 든 칸, 튜토리얼; wspc 앱이 인스턴스 데이터에 두던 것(클립보드, 문법 규칙 파일)은 그 방문 동안 메모리에만), 도구 앱(wspc-web의 `W.apps.calc / convert / editor / chat`을 `opts.store`·`opts.bound`·`opts.mirror`로 재사용, WM 테마 `ccws`). 아바타·가방·주머니는 서버로 보내지 않습니다.
+- **클라이언트가 하는 일**: 맵 렌더링(캔버스, 논리 픽셀 × S, 절차적 픽셀 아트), 아바타 물리(걷기 80 / 달리기 150 px/s, 점프 175, 중력 520), 입력(키보드, 그리고 우상단 🎮 토글로 켜고 끄는 모바일 버튼 UI — 같은 키 이벤트를 보내며, 기본값은 `pointer: coarse`, 상태는 kv `pad`, 창이 최대화되면 숨김), 엘리베이터, 가방·주머니(IndexedDB `ccws@<inst|root>`: `objects {id, kind, name, sbml, slot, hidden, t}`, `kv` — 아바타 위치, 손에 든 칸, 튜토리얼; wspc 앱이 인스턴스 데이터에 두던 것(클립보드, 문법 규칙 파일)은 그 방문 동안 메모리에만), 도구 앱(wspc-web의 `W.apps.calc / convert / editor / chat`을 `opts.store`·`opts.bound`·`opts.mirror`로 재사용, WM 테마 `ccws`). 아바타·가방·주머니는 서버로 보내지 않습니다.
 - **서버가 보관하는 것**: 맵(`<data>/ccws/map.sbml`), 놓인 오브젝트의 위치(층, x)와 상태, 공지(`notices.json`), 거울 채널(`mirrors/`), 스케치보드의 패드 캔버스 사본.
 
 ### 오브젝트 문서 (`shared/ccws.js`)
