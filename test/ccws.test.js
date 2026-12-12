@@ -65,6 +65,19 @@ function documents() {
   assert.ok(UI.HOST_THEMES.ccws && !UI.THEMES.ccws);
   assert.strictEqual(UI.palette('ccws', 'light').name, 'ccws');
   assert.ok(UI.palette('ccws', 'dark').dark && !UI.palette('ccws', 'light').dark, 'one preset, light and dark');
+  // three-way merge of concurrent textpad saves (shared/diff.js)
+  const D = require('../shared/diff.js');
+  const m3 = (b, m, t) => D.merge3Text(b, m, t);
+  assert.deepStrictEqual(m3('a\nb\nc\nd\ne', 'A\nb\nc\nd\ne', 'a\nb\nc\nd\nE').lines, ['A', 'b', 'c', 'd', 'E'], 'changes apart are merged');
+  assert.deepStrictEqual(m3('a\nb\nc', 'a\nB\nc', 'a\nB\nc').lines, ['a', 'B', 'c'], 'the same change on both sides counts once');
+  assert.deepStrictEqual(m3('a\nb\nc', 'a\nc', 'a\nb\nc\nz').lines, ['a', 'c', 'z'], 'a deletion and an append');
+  let x = m3('a\nb\nc', 'a\nB\nc', 'a\nX\nc');
+  assert.deepStrictEqual([x.conflicts, x.lines, x.chunks], [1, null, [{ ok: ['a'] }, { conflict: { base: ['b'], mine: ['B'], theirs: ['X'] } }, { ok: ['c'] }]]);
+  x = m3('a\nb', 'a\nb\nm', 'a\nb\nt');
+  assert.deepStrictEqual(x.chunks[1], { conflict: { base: [], mine: ['m'], theirs: ['t'] } }, 'two insertions at the same place conflict');
+  x = m3('1\n2\n3\n4\n5\n6', '1\nB\n3\n4\n5\nM', '1\nX\n3\n4\n5\n6');
+  assert.deepStrictEqual([x.conflicts, x.chunks.map(c => c.ok ? c.ok.join('') : 'C')], [1, ['1', 'C', '345M']], 'a conflict next to a one-sided change');
+  assert.deepStrictEqual(m3('a', 'a', 'a').lines, ['a']);
   console.log('ccws documents: ok');
 }
 

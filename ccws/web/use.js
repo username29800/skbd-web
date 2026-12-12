@@ -58,7 +58,8 @@
       case 'convert': win = W.apps.convert({ store, title: titled(h), icon: '⇄' }); break;
       case 'textpad': {
         const t = o.text || { ext: 'txt', body: '' };
-        win = await W.apps.editor({ store, bound: { name: o.name, ext: t.ext, text: t.body, theme: 'ccws', icon: '📜', save: body => h.save(x => { x.text = { ext: (x.text && x.text.ext) || t.ext, body }; }) } });
+        const save = h.where === 'map' ? textpadMapSave(h) : body => h.save(x => { x.text = { ext: (x.text && x.text.ext) || t.ext, body }; });
+        win = await W.apps.editor({ store, bound: { name: o.name, ext: t.ext, text: t.body, theme: 'ccws', icon: '📜', save } });
         break;
       }
       case 'sketch': win = await sketch(h, store); break;
@@ -87,6 +88,68 @@
     async useMap(id) { try { await use(await mapHandle(id)); } catch (e) { toast(e.message, 5000); } },
     isOpen: id => open.has(id) && open.get(id).el.isConnected,
   };
+
+  /* textpad on the map: several people may edit it at once. Each editor keeps the text it started from (the common
+     base). A save that finds the object moved on (someone saved in between) merges three ways — base, mine, the
+     latest — with SBDiff.merge3Text: changes that do not overlap are merged and saved; overlapping ones are not saved
+     but come back to the editor as in-place branches, one variant per side (the other users' version, named after them,
+     mine, and the common original), to be chosen, kept and saved again. data.textEdits logs who saved which state
+     ({ by, n: state number, t }, the last 30) so the variants can be named. */
+  const codeN = c => parseInt(c, 10) || 0;
+  function textpadMapSave(h) {
+    const me = W.INST || 'root';
+    let base = { body: (h.o.text || {}).body || '', n: codeN(h.o.code) };
+    const latest = async () => C.decode((await api('GET', `/ccws/api/objects/${h.o.id}`)).sbml);
+    const authors = cur => {
+      const since = ((cur.data && cur.data.textEdits) || []).filter(e => e.n > base.n), others = [...new Set(since.filter(e => e.by !== me).map(e => e.by))];
+      return others.length ? others.join(', ') : since.length ? `${me} (다른 창)` : '다른 사용자';
+    };
+    return async mine => {
+      let cur = h.o;
+      for (let i = 0; i < 5; i++) {
+        const theirs = (cur.text || {}).body || '';
+        let out = mine, res = { saved: mine };
+        if (theirs !== base.body) { // saved by someone else since this editor's base
+          const who = authors(cur), m = SBDiff.merge3Text(base.body, mine, theirs);
+          if (m.conflicts) {
+            h.o = cur; base = { body: theirs, n: codeN(cur.code) }; // the next save starts from what is on the map now
+            return Object.assign(branchesOf(m, who, me), { saved: theirs });
+          }
+          out = m.lines.join('\n'); res = { saved: out, text: out, message: `${who}의 변경과 합쳐 저장했습니다` };
+        }
+        const o = JSON.parse(JSON.stringify(cur));
+        o.text = { ext: (cur.text && cur.text.ext) || 'txt', body: out };
+        o.data = Object.assign({}, o.data, { textEdits: ((o.data && o.data.textEdits) || []).concat({ by: me, n: codeN(cur.code) + 1, t: Date.now() }).slice(-30) });
+        try {
+          const r = await api('POST', `/ccws/api/objects/${h.o.id}/state`, { code: cur.code, sbml: C.encode(o) });
+          o.code = r.code; h.o = o; base = { body: out, n: codeN(r.code) };
+          return res;
+        } catch (e) { if (e.code !== 'behind') throw e; cur = await latest(); }
+      }
+      throw new Error('다른 사람이 계속 저장하고 있습니다 — 잠시 뒤 다시 저장하세요');
+    };
+  }
+  /** the merged document with each conflict as an in-place branch: variants [others, mine, original], mine shown */
+  function branchesOf(m, who, me) {
+    const chunks = m.chunks.map(c => c.ok ? { ok: c.ok.slice() } : { v: { base: c.conflict.base.slice(), mine: c.conflict.mine.slice(), theirs: c.conflict.theirs.slice() } });
+    const lines = [], branches = [];
+    chunks.forEach((c, k) => {
+      if (c.ok) { lines.push(...c.ok); return; }
+      const v = c.v, three = [v.theirs, v.mine, v.base];
+      if (three.some(x => !x.length)) { // a branch holds at least one line in every variant: take a neighbouring line along
+        const prevFree = lines.length && !(branches.length && branches[branches.length - 1].end === lines.length - 1), next = chunks[k + 1];
+        if (prevFree) { const l = lines.pop(); for (const x of three) x.unshift(l); }
+        else if (next && next.ok && next.ok.length) { const l = next.ok.shift(); for (const x of three) x.push(l); }
+        else for (const x of three) if (!x.length) x.push('');
+      }
+      const start = lines.length;
+      lines.push(...v.mine);
+      branches.push({ id: 'm' + Math.random().toString(36).slice(2, 7), start, end: start + v.mine.length - 1, merge: true, active: 1,
+        variants: three.map(x => x.slice()), names: [`${who}의 변경`, `나 (${me})`, '원래 (공통)'] });
+    });
+    return { text: lines.join('\n'), branches,
+      message: `${who}이(가) 같은 부분을 먼저 고쳐 저장했습니다 — 겹친 ${branches.length}곳을 분기로 나눴습니다(아직 저장 안 됨). 남길 변형을 고르고 keep ✓ 한 뒤 다시 저장하세요` };
+  }
 
   /* note: a sheet of writing */
   function note(h, store) {

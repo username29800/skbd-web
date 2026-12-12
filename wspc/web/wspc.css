@@ -236,6 +236,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ed .caret.sec { background: #2f6bd6; }
 .ed .selr { position: absolute; height: 20px; background: var(--ed-sel, rgba(80,130,240,.28)); pointer-events: none; }
 .ed .brband { position: absolute; left: 0; right: 0; background: rgba(255,196,0,.08); border-left: 3px solid rgba(230,160,0,.7); pointer-events: none; }
+.ed .brband.merge { background: rgba(220,60,60,.09); border-left-color: rgba(200,40,40,.8); } /* concurrent changes to choose from */
 .ed textarea.ime { position: absolute; width: 2em; height: 20px; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; z-index: 5; font: inherit; }
 .ed textarea.ime.composing { color: #111; background: #fffbe0; width: auto; min-width: 2em; box-shadow: 0 0 0 1px #e0c060; }
 @keyframes blink { 50% { opacity: 0; } }

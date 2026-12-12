@@ -217,7 +217,7 @@
       this.gut.innerHTML = this.lines.map((_, i) => `<div>${i + 1}</div>`).join('') + '<div></div>'.repeat(extra);
       // overlays: branch bands, selections, carets
       let ov = '';
-      for (const b of this.branches) { ov += `<div class="brband" style="top:${4 + b.start * 20}px;height:${(b.end - b.start + 1) * 20}px" title="${esc(b.names[b.active])}"></div>`; }
+      for (const b of this.branches) { ov += `<div class="brband${b.merge ? ' merge' : ''}" style="top:${4 + b.start * 20}px;height:${(b.end - b.start + 1) * 20}px" title="${esc(b.names[b.active])}"></div>`; }
       for (const k of this.cursors) {
         const s = this.sel(k);
         if (s) {
@@ -540,7 +540,8 @@
       for (const b of ed.branches) {
         const box = $('div', 'pad'); box.style.borderBottom = '1px dotted rgba(128,128,128,.4)';
         box.append($('div', '', `<b>lines ${b.start + 1}–${b.end + 1}</b>`));
-        b.variants.forEach((_, k) => { const x = $('button', 'btn', esc(b.names[k])); if (k === b.active) x.style.outline = '2px solid #4b7bd8'; x.onclick = () => ed.switchVariant(b, k); box.append(x, ' '); });
+        if (b.merge) box.append($('div', 'muted', '동시 수정: 남길 변형을 고르고 keep ✓ — 고친 뒤 저장'));
+        b.variants.forEach((_, k) => { const x = $('button', 'btn', esc(b.names[k])); if (k === b.active) x.style.outline = '2px solid #4b7bd8'; x.onclick = () => { ed.switchVariant(b, k); renderSide(d); }; box.append(x, ' '); });
         const add = $('button', 'btn', '+'); add.onclick = () => ed.addVariant(b);
         const keep = $('button', 'btn', 'keep ✓'); keep.onclick = () => ed.dropBranch(b);
         box.append(add, ' ', keep); side.append(box);
@@ -556,17 +557,33 @@
 
     async function commit(d) {
       d = d || doc(); if (!d) return;
-      if (d.bound) { // save the bound entry
-        const t = d.ed.getText();
-        try { await d.bound.save(t); d.bound.text = t; d.base = { body: t, stamp: 0, version: 0 }; setHead(d.leaf); updateUI(); W.toast('저장했습니다'); }
-        catch (e) { W.toast('저장 실패: ' + e.message, 5000); }
-        return;
-      }
+      if (d.bound) return saveBound(d);
       if (!d.meta) return fork(d);
       if (!d.dirty()) return W.toast('바뀐 내용이 없습니다');
       const msg = await W.ask('커밋', '커밋 메시지 (선택)', ''); if (msg === null) return;
       try { const r = await W.commit(d.meta.id, d.base, d.ed.getText(), msg); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del})`); await d.reload(); }
       catch (e) { W.toast('커밋 실패: ' + e.message, 5000); }
+    }
+    /* Saving a bound entry. bound.save(text) may answer with what happened on the other side:
+         { saved }                          the text now kept (default: the text sent)
+         { saved, text, message }           merged with someone else's changes: the editor shows `text`
+         { saved, text, branches, message } concurrent changes that overlap: nothing was saved; `text` holds the merged
+                                            document and `branches` its conflicting regions as in-place branches (merge:
+                                            true, one variant per side), shown in the side panel until each is kept */
+    async function saveBound(d) {
+      const ed = d.ed, open = ed.branches.filter(b => b.merge);
+      if (open.length && !confirm(`동시 수정으로 생긴 분기가 ${open.length}곳 남아 있습니다. 지금 보이는 변형으로 저장할까요?`)) return;
+      const t = ed.getText();
+      let r;
+      try { r = await d.bound.save(t); } catch (e) { W.toast('저장 실패: ' + e.message, 5000); return; }
+      r = r && typeof r === 'object' ? r : {};
+      const saved = r.saved != null ? r.saved : t;
+      if (r.text != null && r.text !== t) ed.setText(r.text, true);
+      ed.branches = ed.branches.filter(b => !b.merge).concat(r.branches || []);
+      if (r.branches && r.branches.length && d.side) d.side.style.display = '';
+      d.bound.text = saved; d.base = { body: saved, stamp: 0, version: 0 };
+      ed.render(); renderSide(d); setHead(d.leaf); updateUI();
+      W.toast(r.message || '저장했습니다', r.branches && r.branches.length ? 7000 : 3200);
     }
     async function headStep(d, step) {
       if (!d || !d.meta) return W.toast('엔트리 문서가 아닙니다');

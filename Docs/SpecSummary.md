@@ -605,7 +605,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 | `calc` | 공학용·그래핑 계산기 | `data.calc` (레지스터, ans, 각도, 기록, 스크립트) |
 | `convert` | 데이터 변환 | `data.convert` (입력 칸들) |
 | `sketch` | sboard 패드, ccws 모드 (`?ccws=light|dark&only=ob_<id>_&canvas=ob_<id>_<n>`) | `<canvas>` × n, `data.pad {cfg, canvas}` (패드 설정 전체 — `cfg.themeMode`가 ccws 라이트/다크 — 와 마지막 캔버스) |
-| `textpad` | 텍스트 편집기, ccws 모드 (`opts.bound`, 테마 `ccws`) | `<text>`, `data.editor {dark, side, lang}` |
+| `textpad` | 텍스트 편집기, ccws 모드 (`opts.bound`, 테마 `ccws`) | `<text>`, `data.editor {dark, side, lang}`, `data.textEdits [{by, n, t}]` (맵 위 저장 기록, 최근 30개: 저장한 인스턴스와 그 저장의 상태 번호) |
 | `mirror` | 채팅 (`opts.mirror`, 라이트 테마) | `<channel id key name/>` 참조, `data.broken` (깨진 거울) |
 | `shard` | 채팅 (초대) | `data.shard {id, token, name}` |
 | `note` / `lantern` / `crate` | 쪽지 / 랜턴 / 상자 | `data.text` / `data.lit` / `data.text` |
@@ -639,6 +639,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 - 티켓은 60초, 만든 인스턴스만 씁니다(다른 인스턴스 403, 끝났거나 없으면 410, 순서가 틀리면 409).
 - 클라이언트가 시작할 때 `hidden`으로 남은 가방 오브젝트(중단된 절차)는 맵에 있으면 지우고, 없으면 다시 보이게 합니다.
 - 맵 위 오브젝트 저장이 409 `behind`면 최신 상태를 받아 같은 변경을 다시 적용해 보냅니다(최대 3번).
+- 맵 위 텍스트패드의 동시 수정: 편집기마다 공통 기준(연 때나 마지막으로 저장·병합한 텍스트와 그 상태 번호)을 둡니다. 저장할 때 맵의 텍스트가 기준과 다르면(또는 409 `behind`) `SBDiff.merge3Text(기준, 내 것, 최신)`으로 합칩니다(`shared/diff.js` `merge3`: 양쪽 hunk 중 겹치거나 맞닿는 것을 한 영역으로 묶고, 한쪽만 바꿨거나 똑같이 바꿨으면 그대로, 아니면 충돌). 충돌이 없으면 합친 텍스트를 저장하고 편집기에 돌려줍니다. 충돌이 있으면 저장하지 않고, 합친 문서와 충돌 영역마다 편집기 분기(`{start, end, variants: [최신, 내 것, 기준], names: ['<인스턴스들>의 변경', '나 (<코드>)', '원래 (공통)'], active: 1, merge: true}`)를 돌려줍니다. 변형이 빈 영역은 이웃한 줄을 함께 넣어 한 줄 이상으로 만듭니다. 이름은 `data.textEdits` 중 기준 이후의 저장자(자기 자신은 "다른 창")입니다. 기준은 맵의 최신 텍스트로 옮겨져, 분기를 정리한 다음 저장은 그대로 들어갑니다. 편집기의 `bound.save`는 `{saved, text?, branches?, message?}`를 돌려줄 수 있습니다.
 - 채널이 사라진 뒤의 입장·조회·메시지는 410(`gone`). 거울을 쓰면 클라이언트가 `check`로 먼저 확인하고, 사라졌으면 `data.broken`을 저장하고 파괴를 묻습니다.
 - 스케치보드 설정: 창이 `window.CCWSPadSeed['ob_<id>_'] = data.pad.cfg`를 두고 iframe을 열면, ccws 모드 패드는 `cfg`를 localStorage 대신 이 값에서 읽고(`themeMode`는 URL의 `ccws=`), `saveCfg()`마다 `postMessage({ccws: 'cfg', cfg})`로 돌려보냅니다. 창은 그것을 `data.pad`에 저장합니다(0.5초 모아서). 패드의 인스턴스 종료 처리도 일반 패드 설정을 지우지 않습니다.
 - 스케치보드 저장: 패드 iframe에 `postMessage({ccws: 'flush'})` → 패드가 남은 변경을 커밋하고 `{ccws: 'flushed'}` → `/sketch/pull` → 오브젝트 저장. 패드의 ccws 모드는 테마를 `SBUI.HOST_THEMES.ccws`(라이트/다크)로 고정하고, session 모드 스위치·프리셋 메뉴·새 캔버스·continue를 감추며, `only` 접두사의 캔버스만 보여 줍니다.

@@ -12,6 +12,10 @@
  *       <replace encoding="base64">...</replace>        (binary bodies: the whole new body)
  *     </sbml>
  *   stats(hunks) -> { add, del }
+ *   merge3(base, mine, theirs) -> { chunks, conflicts, lines }   three-way merge of line arrays (merge3Text on strings):
+ *     chunks are { ok: [lines] } (unchanged, or changed on one side only, or the same change on both) and
+ *     { conflict: { base, mine, theirs } } (both sides changed overlapping or touching lines differently);
+ *     lines = the merged result when conflicts === 0
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./exchange.js'));
@@ -85,6 +89,29 @@
   const applyText = (a, hunks) => applyHunks(split(a), hunks).join('\n');
   const stats = hunks => hunks.reduce((s, h) => ({ add: s.add + h.add.length, del: s.del + h.del.length }), { add: 0, del: 0 });
 
+  /** Three-way merge: the changes base -> mine and base -> theirs, taken together. Changes that overlap or touch (share a
+   *  boundary, or insert at the same place) form one region; a region changed by one side, or the same way by both, is
+   *  merged; otherwise it is a conflict carrying the three versions of the region. */
+  function merge3(base, mine, theirs) {
+    const side = (b, x, who) => diffLines(b, x).map(h => ({ s: h.at, e: h.at + h.del.length, add: h.add, who }));
+    const all = side(base, mine, 'm').concat(side(base, theirs, 't')).sort((p, q) => p.s - q.s || p.e - q.e);
+    const chunks = [], push = ls => { if (!ls.length) return; const last = chunks[chunks.length - 1]; if (last && last.ok) last.ok.push(...ls); else chunks.push({ ok: ls.slice() }); };
+    let pos = 0, conflicts = 0;
+    for (let i = 0; i < all.length;) {
+      const g = [all[i]]; let s = all[i].s, e = all[i].e; i++;
+      while (i < all.length && all[i].s <= e) { g.push(all[i]); e = Math.max(e, all[i].e); i++; }
+      push(base.slice(pos, s)); pos = e;
+      const build = who => { const out = []; let p = s; for (const h of g.filter(x => x.who === who)) { out.push(...base.slice(p, h.s), ...h.add); p = h.e; } out.push(...base.slice(p, e)); return out; };
+      const m = build('m'), t = build('t'), hasM = g.some(x => x.who === 'm'), hasT = g.some(x => x.who === 't');
+      if (!hasT || (hasM && m.join('\n') === t.join('\n') && m.length === t.length)) push(m);
+      else if (!hasM) push(t);
+      else { chunks.push({ conflict: { base: base.slice(s, e), mine: m, theirs: t } }); conflicts++; }
+    }
+    push(base.slice(pos));
+    return { chunks, conflicts, lines: conflicts ? null : [].concat(...chunks.map(c => c.ok)) };
+  }
+  const merge3Text = (base, mine, theirs) => merge3(split(base), split(mine), split(theirs));
+
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\r/g, '&#13;').replace(/\t/g, '&#9;');
   const attrs = o => Object.keys(o).filter(k => o[k] != null && o[k] !== '').map(k => ` ${k}="${esc(o[k])}"`).join('');
   /** diff = { entry, from, to, at, by, message, hunks } or { ..., replace: base64 } */
@@ -109,5 +136,5 @@
     return d;
   }
 
-  return { diffLines, applyHunks, invertHunks, diffText, applyText, stats, toSBML, fromSBML };
+  return { diffLines, applyHunks, invertHunks, diffText, applyText, stats, merge3, merge3Text, toSBML, fromSBML };
 });
