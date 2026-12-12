@@ -141,7 +141,7 @@
       const fields = TYPE_FORMS[type].map(f => Object.assign({}, f, { options: typeof f.options === 'function' ? f.options() : f.options }));
       const v = await W.form(`새 ${W.info.types.find(t => t.type === type).label}`, [{ name: 'name', label: '이름', value: type === 'comment' ? 'comment' : '' }].concat(fields), '만들기');
       if (!v) return;
-      if (type === 'cloudobj') { if (!v.file) return W.toast('파일을 고르세요'); await cloudUp(v.file, null); return W.refresh(); }
+      if (type === 'cloudobj') { if (!v.file) return W.toast('파일을 고르세요'); await uploadOne(v.file, 'cloud', v.name); return W.refresh(); }
       const body = Object.assign({ folder: cur().folder, type }, v);
       try {
         if (v.file) { body.ext = v.file.name.split('.').pop().toLowerCase(); if (type === 'data') body.body = await v.file.text(); else body.b64 = await W.fileB64(v.file); delete body.file; }
@@ -151,29 +151,42 @@
         if (['text', 'markdown', 'xml'].includes(type)) W.apps.editor({ eid: m.id });
       } catch (e) { W.toast(e.message, 5000); }
     }
-    /** upload one file as a cloud object, with progress in a toast-like line */
-    async function cloudUp(f, why) {
+    /** Upload one file the way the entry formats allow (the server classifies it first; see wspc/server.js uploadPlan):
+     *  a supported format becomes a regular entry of any size; an unsupported one a cloud object; a supported file of the
+     *  cloud size asks which; one over the cloud maximum needs sys/destructive and becomes a regular entry.
+     *  want = 'cloud' when the cloudObj form was picked by hand. Progress shows in a toast-like line. */
+    async function uploadOne(f, want, name) {
+      let c;
+      try { c = await W.classify(f, cur().folder); } catch (e) { return W.toast(`${f.name}: ${e.message}`, 6000); }
+      const range = `${W.fmtBytes(c.cloudMin)} – ${W.fmtBytes(c.cloudMax)}`;
+      let as = c.decision === 'cloud' ? 'cloud' : 'entry';
+      if (c.decision === 'refuse') return W.toast(`${f.name}: ${c.type ? `cloudObj 최대 크기(${W.fmtBytes(c.cloudMax)})를 넘는 파일은 sys/destructive 권한이 있어야 일반 엔트리로 올릴 수 있습니다` : `맞는 엔트리 형식이 없어 cloudObj로만 올릴 수 있는데, cloudObj 최대 크기(${W.fmtBytes(c.cloudMax)})를 넘습니다`}`, 7000);
+      if (want === 'cloud') {
+        if (c.decision === 'entry') return W.toast(`${f.name}: ${c.label} 파일은 cloudObj 최소 크기(${W.fmtBytes(c.cloudMin)})보다 작으면 일반 엔트리로만 올립니다`, 7000);
+        if (c.decision === 'destructive') return W.toast(`${f.name}: cloudObj 최대 크기(${W.fmtBytes(c.cloudMax)})를 넘습니다`, 7000);
+        as = 'cloud';
+      } else if (c.decision === 'choose') {
+        const v = await W.form(`${f.name} 올리기`, [
+          { type: 'note', label: `${fmtSize(f.size)} · ${c.label}. cloudObj 크기 구간(${range})이라 형식을 고를 수 있습니다.` },
+          { name: 'as', label: '올릴 형식', type: 'select', options: [{ value: 'entry', label: `일반 엔트리 (${c.label}: 워크스페이스에서 열고 편집·버전 관리)` }, { value: 'cloud', label: 'cloudObj (내려받기 전용, 그대로 보관)' }] }], '올리기', 480);
+        if (!v) return;
+        as = v.as;
+      } else if (c.decision === 'destructive') {
+        if (!confirm(`${f.name} (${fmtSize(f.size)})은 cloudObj 최대 크기(${W.fmtBytes(c.cloudMax)})를 넘습니다.\nsys/destructive 권한으로 일반 엔트리(${c.label})로 올릴까요?`)) return;
+      }
       const tip = $('div'); Object.assign(tip.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', background: 'rgba(20,24,32,.9)', color: '#fff', padding: '7px 14px', borderRadius: '6px', zIndex: 70000 });
-      const label = `☁ ${f.name} (${fmtSize(f.size)}${why === 'large' ? ', 큰 파일' : why === 'binary' ? ', 엔트리 형식이 없는 파일' : ''}) → cloudObj`;
+      const label = as === 'cloud' ? `☁ ${f.name} (${fmtSize(f.size)}${c.decision === 'cloud' ? ', 엔트리 형식이 없는 파일' : ''}) → cloudObj` : `⤒ ${f.name} (${fmtSize(f.size)}) → ${c.label}`;
       tip.textContent = label; document.body.append(tip);
-      if (f.size < W.info.cloudMin || f.size > W.info.cloudMax) { tip.remove(); return W.toast(`${f.name}: cloudObj는 ${W.fmtBytes(W.info.cloudMin)} 이상 ${W.fmtBytes(W.info.cloudMax)} 이하입니다 (루트 인스턴스가 정함)`, 6000); }
-      try { await W.cloudUpload(f, cur().folder, p => { tip.textContent = `${label} ${Math.round(p * 100)}%`; }); W.toast(`${f.name}: cloudObj로 저장했습니다 (내려받기 전용)`); }
-      catch (e) { W.toast(`${f.name}: ${e.message}`, 6000); }
-      finally { tip.remove(); }
+      try {
+        const m = await W.rawUpload(f, cur().folder, as, p => { tip.textContent = `${label} ${Math.round(p * 100)}%`; }, name ? { name } : null);
+        if (m.type === 'cloudobj') W.toast(`${f.name}: cloudObj로 저장했습니다 (내려받기 전용)`);
+        return m;
+      } catch (e) { W.toast(`${f.name}: ${e.message}`, 6000); } finally { tip.remove(); }
     }
     function upload() {
       const inp = $('input'); inp.type = 'file'; inp.multiple = true;
       inp.onchange = async () => {
-        for (const f of inp.files) {
-          const why = await W.cloudFor(f);
-          if (why === 'binary') { W.toast(`${f.name}: 맞는 엔트리 형식이 없고, cloudObj 최소 크기(${W.fmtBytes(W.info.cloudMin)})보다 작아 올릴 수 없습니다`, 6000); continue; }
-          if (why) { await cloudUp(f, why); continue; } // large: a cloud object
-          const ext = (f.name.split('.').pop() || 'txt').toLowerCase(), name = f.name.replace(/\.[^.]+$/, '');
-          const type = ext === 'pdf' ? 'pdf' : ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? 'image' : ext === 'md' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text';
-          const body = { folder: cur().folder, type, name, ext };
-          if (type === 'pdf' || type === 'image') body.b64 = await W.fileB64(f); else body.body = await f.text();
-          try { await W.wsApi('POST', '/entries', body); } catch (e) { W.toast(`${f.name}: ${e.message}`, 5000); }
-        }
+        for (const f of inp.files) await uploadOne(f);
         await W.refresh();
       };
       inp.click();
@@ -295,7 +308,7 @@
           try { const r = await W.api('POST', '/wspc/api/settings', { cloudMin: min, cloudMax: max }); W.info.cloudMin = r.cloudMin; W.info.cloudMax = r.cloudMax; W.toast(`cloudObj: ${W.fmtBytes(r.cloudMin)} 이상 ${W.fmtBytes(r.cloudMax)} 이하`); }
           catch (e) { W.toast(e.message, 5000); }
         };
-        pad.append($('p', 'muted', `이 크기 이상인 파일은 올릴 때 cloudObj(내려받기 전용)가 됩니다. 모든 워크스페이스에 적용됩니다.`));
+        pad.append($('p', 'muted', `지원 형식 파일이 최소 크기 이상이면 올릴 때 일반 엔트리와 cloudObj(내려받기 전용) 중에서 고르고, 최대 크기를 넘으면 sys/destructive 권한으로 일반 엔트리로만 올립니다. 지원되지 않는 형식은 크기와 관계없이(최대 크기까지) cloudObj가 됩니다. 모든 워크스페이스에 적용됩니다.`));
       }
       pad.append($('h3', '', 'desktop theme'));
       const sel = $('select'); for (const k of Object.keys(WM.THEMES)) { const o = $('option'); o.value = k; o.textContent = WM.THEMES[k]; if (k === WM.theme) o.selected = true; sel.append(o); }

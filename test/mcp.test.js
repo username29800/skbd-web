@@ -356,10 +356,17 @@ async function main() {
       assert.match(await ok('sboard_wspc_snippet', { action: 'list' }), /sig  \(text\)/);
       assert.strictEqual(await ok('sboard_wspc_snippet', { action: 'get', name: 'sig' }), 'Best,\n${1:name}');
       assert.match(await ok('sboard_wspc_snippet', { action: 'delete', name: 'sig' }), /deleted/);
-      // cloud objects: a local file at least the root's minimum size becomes one; download only
+      // local files: the entry type from the file; no entry type fits -> a cloud object (download only); the cloud size range asks for a choice
       assert.match(await ok('sboard_settings', { cloud_min: 2000, cloud_max: 100000 }), /cloud objects 2000-100000 bytes/);
       const bigFile = path.join(wtmp, 'data.bin'); fs.writeFileSync(bigFile, Buffer.alloc(3000, 7));
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'text', path: bigFile, folder: 'notes' }), /created cloud object e[0-9a-f]+: notes\/data\.bin \(3000 bytes, sha256 [0-9a-f]{64}\)[\s\S]*stored as a cloud object/);
+      r = await call('sboard_wspc_entry', { action: 'create', type: 'text', path: bigFile, folder: 'notes' });
+      assert.ok(r.isError && /no entry type fits/.test(txt(r)), 'binary bytes are not a text entry');
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', path: bigFile, folder: 'notes' }), /created cloud object e[0-9a-f]+: notes\/data\.bin \(3000 bytes, sha256 [0-9a-f]{64}\)/);
+      const midFile = path.join(wtmp, 'mid.txt'); fs.writeFileSync(midFile, 'text line\n'.repeat(300));
+      r = await call('sboard_wspc_entry', { action: 'create', path: midFile, folder: 'notes' });
+      assert.ok(r.isError && /give type \(a regular entry\) or type cloudobj/.test(txt(r)), 'the cloud size range asks for a choice');
+      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'text', path: midFile, folder: 'notes' }), /created text entry e[0-9a-f]+: notes\/mid\.txt \(3000 bytes, version 0\)/);
+      assert.match(await ok('sboard_wspc_entry', { action: 'delete', entry: 'mid.txt' }), /deleted/);
       assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'data.bin' }), /cloud object, 3000 bytes[\s\S]*give save_to/);
       assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'data.bin', save_to: path.join(wtmp, 'out', 'data.bin') }), /downloaded the cloud object data\.bin \(3000 bytes\)/);
       assert.deepStrictEqual(fs.readFileSync(path.join(wtmp, 'out', 'data.bin')), fs.readFileSync(bigFile));

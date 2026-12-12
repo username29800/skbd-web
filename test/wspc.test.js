@@ -358,7 +358,7 @@ async function main() {
     assert.strictEqual((await O('DELETE', `${OW}/entries/${ofile.id}`)).status, 200, 'and deletes without sys/destructive');
     assert.strictEqual((await O('GET', OW)).data.mine, true);
 
-    // cloud objects: raw uploads within the root's size limits, download only
+    // cloud objects: raw uploads within the root's size limits, download only; the upload rules of the entry formats
     const raw = (inst, url, bytes) => fetch(BASE + url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/octet-stream' }, inst ? { 'X-SB-Instance': inst } : {}), body: bytes }).then(async x => ({ status: x.status, data: await x.json() }));
     let cs = (await root('GET', '/wspc/api/settings')).data;
     assert.deepStrictEqual([cs.cloudMin, cs.cloudMax], [8 * 1024 * 1024, 4 * 1024 ** 3], 'defaults: 8 MiB - 4 GiB');
@@ -368,7 +368,10 @@ async function main() {
     assert.deepStrictEqual([cs.cloudMin, cs.cloudMax], [1000, 4000]);
     assert.deepStrictEqual([(await root('GET', '/wspc/api/info')).data.cloudMin, (await M('GET', '/wspc/api/settings')).data.cloudMax], [1000, 4000], 'everyone sees them');
     const blob = crypto.randomBytes(2500);
-    assert.strictEqual((await raw(null, `${W}/cloud?name=small&ext=bin`, crypto.randomBytes(500))).status, 400, 'under the minimum');
+    r = await raw(null, `${W}/cloud?name=small&ext=bin`, crypto.randomBytes(500));
+    assert.strictEqual(r.status, 201, 'an unsupported format is always a cloud object, under the minimum too');
+    assert.strictEqual(r.data.type, 'cloudobj');
+    await root('DELETE', `${W}/entries/${r.data.id}`);
     assert.strictEqual((await raw(null, `${W}/cloud?name=big&ext=bin`, crypto.randomBytes(5000))).status, 413, 'over the maximum');
     r = await raw(null, `${W}/cloud?folder=fd:shared%2B%2BTeam&name=archive&ext=tar.gz`, blob);
     assert.strictEqual(r.status, 400, 'extension rules still apply (no dots)');
@@ -390,6 +393,54 @@ async function main() {
     assert.strictEqual((await fetch(`${BASE}${W}/entries/${co.id}/raw?inst=${member}`)).status, 403, 'permission modes apply to downloads');
     assert.ok((await root('GET', W)).data.entries.some(x => x.id === co.id && x.type === 'cloudobj'), 'listed');
     assert.strictEqual((await root('DELETE', `${W}/entries/${co.id}`)).status, 200);
+
+    // which form a file takes (cloudMin 1000, cloudMax 4000 here): classify before the upload, the same rules on it
+    const clsf = (who, name, bytes, size) => who('POST', `${W}/classify`, { name, size: size != null ? size : bytes.length, head: Buffer.from(bytes).subarray(0, 8192).toString('base64') });
+    const ttx = n => Buffer.from('line of text\n'.repeat(Math.ceil(n / 13))).subarray(0, n);
+    const fpdf = n => Buffer.concat([Buffer.from('%PDF-1.4\n'), crypto.randomBytes(n - 9)]);
+    for (const [name, bytes, type, decision] of [
+      ['notes.txt', ttx(500), 'text', 'entry'], ['notes.log', ttx(500), 'text', 'entry'], ['README', ttx(300), 'text', 'entry'],
+      ['page.md', ttx(300), 'markdown', 'entry'], ['page.html', Buffer.from('<p>hi</p>'), 'xml', 'entry'], ['doc.pdf', fpdf(600), 'pdf', 'entry'],
+      ['fake.png', crypto.randomBytes(600), null, 'cloud'], ['blob.dat', crypto.randomBytes(600), null, 'cloud'], ['bigt.bin', crypto.randomBytes(9000), null, 'refuse'],
+      ['mid.txt', ttx(2000), 'text', 'choose'], ['mid.pdf', fpdf(3000), 'pdf', 'choose'], ['huge.txt', ttx(5000), 'text', 'destructive'],
+      ['link.sbml', Buffer.from('<?xml version="1.0"?>\n<sbml format="sbml" version="1" kind="link">\n  <link url="https://example.com" name="x"/>\n</sbml>\n'), 'link', 'entry'],
+      ['note.skbd', Buffer.from(JSON.stringify({ format: 'skbd', version: 1, kind: 'comment', text: 'one line' })), 'comment', 'entry'],
+    ]) {
+      const c = (await clsf(root, name, bytes)).data;
+      assert.deepStrictEqual([c.type, c.decision], [type, decision], `${name}: ${JSON.stringify(c)}`);
+    }
+    r = (await clsf(M, 'huge.txt', ttx(5000))).data;
+    assert.ok(r.decision === 'refuse' && /sys\/destructive/.test(r.reason), 'over cloudMax without sys/destructive: refused');
+    const upl = (who, q, bytes) => raw(who, `${W}/upload?${q}`, bytes);
+    // supported, under cloudMin: a regular entry only
+    r = await upl(null, 'name=small&ext=txt', ttx(500));
+    assert.deepStrictEqual([r.status, r.data.type, r.data.size], [201, 'text', 500]);
+    assert.strictEqual((await root('GET', `${W}/entries/${r.data.id}`)).data.body, ttx(500).toString(), 'readable and versioned like any text entry');
+    assert.strictEqual((await upl(null, 'name=small2&ext=txt&as=cloud', ttx(500))).status, 400, 'not a cloud object under the minimum');
+    // unsupported: only a cloud object
+    assert.strictEqual((await upl(null, 'name=fake&ext=png&as=entry', crypto.randomBytes(600))).status, 400, 'no entry type fits');
+    r = await upl(null, 'name=fake&ext=png', crypto.randomBytes(600));
+    assert.deepStrictEqual([r.status, r.data.type], [201, 'cloudobj'], 'a .png that is not a PNG is a cloud object');
+    // supported, cloudMin..cloudMax: the uploader chooses
+    assert.strictEqual((await upl(null, 'name=mid&ext=txt', ttx(2000))).status, 409, 'the choice is asked for');
+    r = await upl(null, 'name=mid&ext=txt&as=entry', ttx(2000)); assert.deepStrictEqual([r.status, r.data.type], [201, 'text'], 'as a regular entry');
+    r = await upl(null, 'name=mid-cloud&ext=txt&as=cloud', ttx(2000)); assert.deepStrictEqual([r.status, r.data.type], [201, 'cloudobj'], 'or as a cloud object');
+    const midPdf = fpdf(3000);
+    r = await upl(null, 'name=mid&ext=pdf&as=entry', midPdf); assert.deepStrictEqual([r.status, r.data.type, r.data.size], [201, 'pdf', 3000]);
+    const pdfRaw = await fetch(`${BASE}${W}/entries/${r.data.id}/raw`);
+    assert.strictEqual(pdfRaw.headers.get('content-type'), 'application/pdf'); assert.deepStrictEqual(Buffer.from(await pdfRaw.arrayBuffer()), midPdf, 'streamed back as it went upl');
+    assert.strictEqual(fs.readFileSync(path.join(data, 'wspc', ws, 'folders', 'root', 'entries', r.data.id, 'versions', '0.snap'), 'utf8'), midPdf.toString('base64'), 'version 0 kept in base64');
+    // supported, over cloudMax: a regular entry with sys/destructive only — and regular entries have no size limit
+    const bigt = ttx(17 * 1024 * 1024);
+    r = await upl(member, 'name=huge&ext=txt', bigt);
+    assert.strictEqual(r.status, 403, 'without sys/destructive');
+    assert.strictEqual((await upl(null, 'name=huge&ext=txt&as=cloud', bigt)).status, 413, 'never a cloud object over the maximum');
+    r = await upl(null, 'name=huge&ext=txt', bigt);
+    assert.deepStrictEqual([r.status, r.data.type, r.data.size], [201, 'text', bigt.length], 'past the old 16 MiB limit');
+    assert.strictEqual((await fetch(`${BASE}${W}/entries/${r.data.id}/raw`).then(x => x.arrayBuffer())).byteLength, bigt.length);
+    r = await upl(null, 'name=lnk&ext=sbml', Buffer.from('<?xml version="1.0"?>\n<sbml format="sbml" version="1" kind="link">\n  <link url="https://example.com" name="x"/>\n</sbml>\n'));
+    assert.deepStrictEqual([r.status, r.data.type], [201, 'link'], '.sbml by its kind');
+    for (const x of (await root('GET', W)).data.entries.filter(x => /^(small|fake|mid|mid-cloud|huge|lnk)$/.test(x.name))) await root('DELETE', `${W}/entries/${x.id}`);
     await root('POST', '/wspc/api/settings', { cloudMin: 8 * 1024 * 1024, cloudMax: 4 * 1024 ** 3 });
 
     // workspace chat: channels are .sbml data entries; a message is a commit

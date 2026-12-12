@@ -408,15 +408,30 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   | `pdf` / `image` | pdf / png, jpg, jpeg, webp | skbd | base64, 내용 스니핑이 형식과 일치 |
   | `entryref` / `folderref` / `link` | sbml | sbml | `<sbml kind="entry-ref"><ref workspace entry name/>`, `folder-ref` + `folder`, `<sbml kind="link"><link url name/>`(http/https) |
   | `comment` | skbd | skbd | `{format: 'skbd', kind: 'comment', text}`, 한 줄, 500자 이하 |
-  | `cloudobj` | ASCII 임의 | skbd | 없음(바이트 그대로). `POST …/cloud`로만 만듦 |
+  | `cloudobj` | ASCII 임의 | skbd | 없음(바이트 그대로). `POST …/upload?as=cloud`(또는 `…/cloud`)로만 만듦 |
+
+  - cloudobj를 뺀 모든 형식은 용량 제한이 없습니다(예전 16 MiB 제한 삭제). JSON 라우트(`POST …/entries`, 커밋)는 요청 크기 한도(128 MiB)만 받고, 큰 파일은 `POST …/upload`로 디스크에 스트리밍합니다. 바이너리(pdf·image)는 문자열을 거치지 않습니다: `content.<ext>`는 올린 파일 그대로, `versions/0.snap`은 `b64File`이 3 MiB씩 base64로 씁니다. 텍스트 계열은 검증을 위해 문자열로 읽습니다(JS 문자열 한도를 넘으면 413).
+  - `GET …/raw`는 현재 버전이 디스크에 있으면(대기 중인 최종 적용이 없으면) 파일을 스트리밍합니다. 이전 버전은 예전처럼 재구성해서 보냅니다.
+- **업로드 규칙** (`fileType`, `uploadPlan`): 파일의 엔트리 형식은 확장자와 앞부분 8 KiB로 정합니다. pdf·png/jpg/jpeg/webp는 내용 스니핑이 맞아야 하고, 그 밖에는 UTF-8 텍스트(제어 문자는 탭·줄바꿈·FF·ESC만)여야 합니다. md → markdown, xml/html/htm/svg → xml, sbml → `kind`(canvas, entry-ref, folder-ref, link, 그 밖은 data), skbd → 파일 전체가 `kind: comment`면 comment, 아니면 data, 그 밖의 ASCII 확장자 → text. 확장자가 없으면 텍스트는 `txt`, 아니면 `bin`.
+
+  | 파일 | decision | 결과 |
+  |---|---|---|
+  | 맞는 형식 없음, ≤ cloudMax | `cloud` | 항상 cloudObj (`as=entry`면 400) |
+  | 맞는 형식 없음, > cloudMax | `refuse` | 413 |
+  | 지원 형식, < cloudMin | `entry` | 일반 엔트리 (`as=cloud`면 400) |
+  | 지원 형식, cloudMin–cloudMax | `choose` | `as=entry` 또는 `as=cloud`; 없으면 409 |
+  | 지원 형식, > cloudMax | `destructive` / `refuse` | `sys/destructive`(루트 포함)가 있으면 일반 엔트리, 없으면 403; `as=cloud`면 413 |
+
+  - `POST /wspc/api/ws/<ws>/classify {name, size, head(base64, 앞 8 KiB), folder?}` → `{type, label, ext, decision, reason, cloudMin, cloudMax}`: 올리기 전에 묻습니다.
+  - `POST /wspc/api/ws/<ws>/upload?folder=&name=&ext=&as=entry|cloud&perm=&list=&caps=`: 원본 바이트를 `upload.part`로 스트리밍한 뒤, 도착한 내용으로 같은 규칙을 다시 적용합니다. 도중에 가능한 최대 크기(cloud 또는 `sys/destructive`가 없으면 cloudMax)를 넘으면 끊고 지웁니다. 대상 폴더에 `sys/canvas`가 필요합니다. `…/cloud`는 `as=cloud`와 같습니다.
 
 - **cloudObj** (`type: 'cloudobj'`, `TYPES.cloudobj.cloud`): 대용량 파일을 그대로 두는 내려받기 전용 엔트리입니다.
-  - 업로드: `POST /wspc/api/ws/<ws>/cloud?folder=<id|fd:…>&name=&ext=&perm=&list=&caps=`, 본문은 원본 바이트(`application/octet-stream`). 서버는 `upload.part`로 스트리밍하며 크기와 SHA-256을 세고, 끝나면 `content.<ext>`로 바꾸고 메타 `{…, size, sha256}`(.skbd)를 씁니다. 버전 스냅샷(`versions/0.snap`)은 만들지 않습니다. 대상 폴더에 `sys/canvas`(범위 또는 권한 모드)가 필요합니다. `POST …/entries {type: 'cloudobj'}`는 400입니다.
-  - 크기: `cloudMin` 이상 `cloudMax` 이하. `Content-Length`가 넘으면 바로 413(`too-large`), 스트리밍 중 넘으면 연결을 끊고 지웁니다. 작으면 400.
+  - 업로드: `POST …/upload?as=cloud`(= `…/cloud`), 본문은 원본 바이트(`application/octet-stream`). 서버는 `upload.part`로 스트리밍하며 크기와 SHA-256을 세고, 끝나면 `content.<ext>`로 바꾸고 메타 `{…, size, sha256}`(.skbd)를 씁니다. 버전 스냅샷(`versions/0.snap`)은 만들지 않습니다. `POST …/entries {type: 'cloudobj'}`는 400입니다.
+  - 크기: 지원되지 않는 형식은 크기와 관계없이 `cloudMax` 이하, 지원 형식은 `cloudMin` 이상 `cloudMax` 이하(위 업로드 규칙). `Content-Length`가 넘으면 바로 413(`too-large`), 스트리밍 중 넘으면 연결을 끊고 지웁니다.
   - 접근: 엔트리 라우트 중 `GET …/raw`(항상 `Content-Disposition: attachment`, 스트리밍), `GET|POST …/perm`, 이름·이동(`POST …/<eid>`), 삭제만 됩니다. 본문 읽기, versions, diff, approval·커밋, pad는 400(`cloud`)입니다. 권한 모드는 내려받기(읽기)에도 적용됩니다.
   - 채팅에 넣으면 `kind: 'cloud'` 첨부가 되고, 클라이언트는 ⇩ 내려받기만 보여 줍니다.
   - **크기 설정** `<data>/wspc/settings.json {cloudMin, cloudMax}`(기본값 환경 변수 `SB_CLOUD_MIN`·`SB_CLOUD_MAX`, 없으면 8 MiB·4 GiB; 1바이트–1 TiB, min ≤ max). `GET /wspc/api/settings`는 누구나, `POST /wspc/api/settings {cloudMin?, cloudMax?}`는 루트 인스턴스만(그 밖은 403) 합니다. `/wspc/api/info`에도 `cloudMin`, `cloudMax`가 나옵니다.
-  - 클라이언트: `W.cloudFor(file)`은 `cloudMin` 이상이면 `large`, 바이트에 NUL이 있고 pdf·그림이 아니면 `binary`(최소 크기보다 작으면 올릴 수 없다고 알림). `W.cloudUpload`(XHR, 진행률), `W.download`/`W.rawUrl`. 내려받기 링크는 헤더를 보낼 수 없으므로 액터를 `?inst=<코드>`로도 밝힐 수 있습니다(`actorOf`, 헤더와 같은 신뢰 수준).
+  - 클라이언트: 탐색기 ⤒ upload는 파일마다 `W.classify`로 묻고, `choose`면 형식 고르기 창(일반 엔트리 / cloudObj), `destructive`면 확인 창, `refuse`면 이유를 알린 뒤 `W.rawUpload(file, folder, as)`(XHR, 진행률)로 올립니다. `W.cloudUpload`는 `as=cloud`. MCP `sboard_wspc_entry create path`도 `…/upload`를 씁니다(type cloudobj → `as=cloud`, 다른 type → `as=entry`, 없으면 서버가 정함). `W.download`/`W.rawUrl`. 내려받기 링크는 헤더를 보낼 수 없으므로 액터를 `?inst=<코드>`로도 밝힐 수 있습니다(`actorOf`, 헤더와 같은 신뢰 수준).
   - 루트의 ⚙ Workspace settings에 MiB 단위 입력이 있고, 다른 인스턴스에게는 비활성으로 보입니다.
 
 - **커밋** (리비전 없이 커밋 = 버전):

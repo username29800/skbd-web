@@ -27,12 +27,14 @@
     rawUrl(eid, extra) { const q = [W.INST ? 'inst=' + W.INST : '', extra || ''].filter(Boolean).join('&'); return `/wspc/api/ws/${W.ws}/entries/${eid}/raw${q ? '?' + q : ''}`; },
     /** download an entry's file (cloud objects stream straight to disk) */
     download(eid) { const e = W.entry(eid), a = document.createElement('a'); a.href = W.rawUrl(eid); a.download = e ? `${e.name}.${e.ext}` : ''; document.body.append(a); a.click(); a.remove(); },
-    /** upload a file as a cloud object (raw bytes, streamed); onProgress(fraction) */
-    cloudUpload(file, folder, onProgress, opts) {
+    /** upload a file as raw bytes (streamed): as = 'entry' | 'cloud' | null (the server decides; see W.classify);
+     *  onProgress(fraction); resolves with the new entry's meta */
+    rawUpload(file, folder, as, onProgress, opts) {
       return new Promise((resolve, reject) => {
-        const dot = file.name.lastIndexOf('.'), name = (opts && opts.name) || (dot > 0 ? file.name.slice(0, dot) : file.name), ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : 'bin';
+        const dot = file.name.lastIndexOf('.'), name = (opts && opts.name) || (dot > 0 ? file.name.slice(0, dot) : file.name), ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : '';
+        const q = [['folder', folder || 'root'], ['name', name], ['ext', ext], ['as', as || '']].filter(p => p[1]).map(p => p[0] + '=' + encodeURIComponent(p[1])).join('&');
         const x = new XMLHttpRequest();
-        x.open('POST', `/wspc/api/ws/${W.ws}/cloud?folder=${encodeURIComponent(folder || 'root')}&name=${encodeURIComponent(name)}&ext=${encodeURIComponent(ext)}`);
+        x.open('POST', `/wspc/api/ws/${W.ws}/upload?${q}`);
         if (W.INST) x.setRequestHeader('X-SB-Instance', W.INST);
         x.setRequestHeader('Content-Type', 'application/octet-stream');
         if (onProgress) x.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
@@ -41,14 +43,15 @@
         x.send(file);
       });
     },
-    /** is this file a cloud object? 'large' when it reaches the minimum size the root set (W.info.cloudMin), 'binary'
-     *  when it has no entry type (binary content that is not pdf / png / jpg / webp) and is too small for one */
-    async cloudFor(file) {
-      if (W.info && file.size >= W.info.cloudMin) return 'large';
-      const ext = (file.name.split('.').pop() || '').toLowerCase();
-      if (['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) return null;
+    /** upload a file as a cloud object */
+    cloudUpload(file, folder, onProgress, opts) { return W.rawUpload(file, folder, 'cloud', onProgress, opts); },
+    /** which form a file takes, asked before uploading it: { type, label, ext, decision, reason, cloudMin, cloudMax }
+     *  decision: 'entry' (a regular entry), 'cloud' (no entry type fits: a cloud object), 'choose' (a supported file of the
+     *  cloud size: the uploader picks), 'destructive' (over cloudMax: a regular entry, sys/destructive), 'refuse' */
+    async classify(file, folder) {
       const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
-      return head.includes(0) ? 'binary' : null;
+      let bin = ''; for (let i = 0; i < head.length; i++) bin += String.fromCharCode(head[i]);
+      return W.wsApi('POST', '/classify', { name: file.name, size: file.size, head: btoa(bin), folder: folder || undefined });
     },
     fmtBytes: n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MiB' : (n / 1073741824).toFixed(2) + ' GiB',
 

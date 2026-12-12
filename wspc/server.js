@@ -66,7 +66,6 @@ module.exports = function mountWspc(ctx) {
   const grantList = v => (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).filter(c => GRANTABLE.indexOf(c) >= 0);
   const permList = v => (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).map(x => String(x).trim()).filter(x => INST_RE.test(x));
   const SNIP = /^[\p{L}\p{N} _.-]{1,60}$/u;
-  const MAX_BODY = 16 * 1024 * 1024;
   const SNAP_EVERY = 16;
   const rid = p => p + crypto.randomBytes(5).toString('hex');
   const now = () => Date.now();
@@ -89,12 +88,15 @@ module.exports = function mountWspc(ctx) {
     comment: { label: 'comment', meta: 'skbd', exts: ['skbd'], def: 'skbd' },
     cloudobj: { label: 'cloud object (download only)', meta: 'skbd', exts: null, def: 'bin', binary: true, cloud: true },
   };
-  /* cloud objects: large files kept as they are. Uploaded raw (POST …/cloud, streamed to disk), never opened, read,
-   * versioned or committed inside the workspace — only downloaded (GET …/entries/<eid>/raw, as an attachment).
-   * Renaming, moving, deleting and permission modes work as for any entry.
-   * Sizes: a cloud object is at least cloudMin and at most cloudMax bytes; files of cloudMin bytes or more are uploaded
-   * as cloud objects. Only the root instance sets them (POST /wspc/api/settings, stored in <data>/wspc/settings.json);
-   * SB_CLOUD_MIN / SB_CLOUD_MAX give the defaults (8 MiB / 4 GiB). */
+  /* Every type but cloudobj has no size limit (uploads stream to disk: POST …/upload; the JSON routes are bounded by the
+   * request size only). Cloud objects: files kept as they are — anything without an entry type, or a large file of a
+   * supported type when the uploader picks it. Uploaded raw (POST …/upload?as=cloud or …/cloud, streamed to disk),
+   * never opened, read, versioned or committed inside the workspace — only downloaded (GET …/entries/<eid>/raw, as an
+   * attachment). Renaming, moving, deleting and permission modes work as for any entry.
+   * Sizes: cloudMin (where the choice between a regular entry and a cloud object starts for supported formats) and
+   * cloudMax (the largest cloud object; beyond it only regular entries, with sys/destructive) — see uploadPlan(). Only
+   * the root instance sets them (POST /wspc/api/settings, stored in <data>/wspc/settings.json); SB_CLOUD_MIN /
+   * SB_CLOUD_MAX give the defaults (8 MiB / 4 GiB). */
   const SETTINGS_FILE = path.join(WS_DIR, 'settings.json');
   const CLOUD_LIMIT = 1024 ** 4; // 1 TiB: the largest cloudMax accepted
   const cloudDefaults = () => { const min = Math.max(1, parseInt(process.env.SB_CLOUD_MIN, 10) || 8 * 1024 * 1024); return { cloudMin: min, cloudMax: Math.max(min, parseInt(process.env.SB_CLOUD_MAX, 10) || 4 * 1024 ** 3) }; };
@@ -124,7 +126,6 @@ module.exports = function mountWspc(ctx) {
   /** Throws when a body does not fit its entry type. */
   function validate(type, ext, body) {
     if (typeof body !== 'string') throw bad('body must be a string');
-    if (body.length > MAX_BODY) throw bad('entry body over 16 MiB');
     const T = TYPES[type];
     const sbml = kind => { const r = X.parseXML(body); if (r.name !== 'sbml' || r.attrs.kind !== kind) throw bad(`not an .sbml ${kind} document`); return r; };
     try {
@@ -665,45 +666,170 @@ module.exports = function mountWspc(ctx) {
     delete b.chat;
     send(res, 201, publicMeta(createEntry(w, a, b)));
   });
-  /** cloud object upload: the raw file as the request body (any type), ?folder=<id | fd:…>&name=&ext=&perm=&list=&caps= */
-  wsRoute('POST', '\\/cloud', async (req, res, m) => {
-    const a = actorOf(req, null), w = access(a, m[1]), q = query(req), list = folders(w.id);
-    let folder = q.get('folder') || 'root';
+  /* ---------------- file uploads: the entry type of a file, and where it may go ----------------
+   * A file of a supported format (every type but cloudobj) becomes a regular entry of any size; anything else is a
+   * cloud object. The cloud sizes (cloudMin / cloudMax, set by the root instance) decide the rest:
+   *   unsupported format                         -> always a cloud object (refused above cloudMax: no form can hold it)
+   *   supported, smaller than cloudMin           -> a regular entry
+   *   supported, cloudMin .. cloudMax            -> the uploader chooses: a regular entry or a cloud object (?as=)
+   *   supported, larger than cloudMax            -> a regular entry, only with the sys/destructive capability
+   * POST …/classify answers this from the name, the size and the first bytes (before a long upload); POST …/upload
+   * takes the raw file (streamed to disk) and applies the same rules to what actually arrived.
+   */
+  const HEAD_BYTES = 8192;
+  /** is the start of a file UTF-8 text? (no control bytes but tab, line breaks, form feed and escape; a sequence cut
+   *  at the end of the head is fine) */
+  function utf8Head(head, whole) {
+    for (const c of head) if (c < 32 && c !== 9 && c !== 10 && c !== 11 && c !== 12 && c !== 13 && c !== 27 || c === 127) return false;
+    const dec = new TextDecoder('utf-8', { fatal: true });
+    for (let cut = 0; cut <= (whole ? 0 : 3) && cut < head.length + 1; cut++) { try { dec.decode(head.subarray(0, head.length - cut)); return true; } catch (e) { /* try a shorter head */ } }
+    return false;
+  }
+  /** the entry type for a file (its extension and first bytes), or null when no entry type fits it */
+  function fileType(ext, head, whole) {
+    ext = String(ext || '').toLowerCase();
+    const sniffed = X.sniff(head);
+    if (ext === 'pdf') return sniffed === 'application/pdf' ? 'pdf' : null;
+    if (IMAGE_MIME[ext]) return sniffed === IMAGE_MIME[ext] ? 'image' : null;
+    if (!utf8Head(head, whole)) return null; // binary content without a binary entry type
+    const t = head.toString('utf8');
+    if (ext === 'md') return 'markdown';
+    if (TYPES.xml.exts.indexOf(ext) >= 0) return 'xml';
+    if (ext === 'sbml') {
+      const k = (/<sbml\b[^>]*\bkind="([^"]*)"/.exec(t) || [])[1];
+      return k === 'canvas' ? 'canvas' : k === 'entry-ref' ? 'entryref' : k === 'folder-ref' ? 'folderref' : k === 'link' ? 'link' : 'data';
+    }
+    if (ext === 'skbd') return whole && /"kind"\s*:\s*"comment"/.test(t) ? 'comment' : 'data';
+    return EXT_RE.test(ext) ? 'text' : null; // plain text: .txt or any extension in the ASCII range
+  }
+  const hasCap = (a, c) => !a.inst || a.caps.indexOf(c) >= 0;
+  /** what may happen to a file of this type and size: { decision: entry | cloud | choose | destructive | refuse, reason, code } */
+  function uploadPlan(a, type, size) {
+    const { cloudMin, cloudMax } = wsSettings();
+    if (!type) return size > cloudMax
+      ? { decision: 'refuse', code: 'too-large', reason: `no entry type fits this file, and a cloud object is at most ${cloudMax} bytes (set by the root instance)` }
+      : { decision: 'cloud', reason: 'no entry type fits this file: it is stored as a cloud object (download only)' };
+    if (size < cloudMin) return { decision: 'entry', reason: `a ${TYPES[type].label} smaller than the cloud object minimum (${cloudMin} bytes)` };
+    if (size <= cloudMax) return { decision: 'choose', reason: `a ${TYPES[type].label} of the cloud object size (${cloudMin}-${cloudMax} bytes): a regular entry or a cloud object` };
+    return hasCap(a, 'sys/destructive')
+      ? { decision: 'destructive', reason: `over the cloud object maximum (${cloudMax} bytes): stored as a regular ${TYPES[type].label} (sys/destructive)` }
+      : { decision: 'refuse', code: 'forbidden', reason: `over the cloud object maximum (${cloudMax} bytes): a regular entry this large needs the sys/destructive capability` };
+  }
+  /** "name.ext" -> [name, ext] ("" when there is none) */
+  const splitName = n => { const s = String(n || ''), d = s.lastIndexOf('.'); return d > 0 ? [s.slice(0, d), s.slice(d + 1).toLowerCase()] : [s, '']; };
+  const uploadFolder = (a, w, folder) => {
+    folder = folder || 'root';
     if (/^(fd|ws):/.test(folder)) { const u = resolveName(folder); folder = u.id === w.id ? 'root' : u.id; }
     const f = folderOf(w.id, folder);
-    mayFolder(a, w, list, f.id, 'sys/canvas', 'upload a cloud object into it');
-    const name = String(q.get('name') || '').trim(), ext = String(q.get('ext') || 'bin').toLowerCase().replace(/^\./, '');
+    mayFolder(a, w, folders(w.id), f.id, 'sys/canvas', 'upload into it');
+    return f;
+  };
+  /** before an upload: { type, label, decision, reason, ext, cloudMin, cloudMax } for { name (with the extension), size, head (base64 of the first bytes) } */
+  wsRoute('POST', '\\/classify', async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]);
+    if (b.folder) uploadFolder(a, w, b.folder);
+    const size = Number(b.size);
+    if (!(size >= 0)) throw bad('size (bytes) is required');
+    const head = Buffer.from(String(b.head || ''), 'base64').subarray(0, HEAD_BYTES), whole = head.length >= size;
+    let [, ext] = splitName(b.name);
+    const type = fileType(ext || 'txt', head, whole); // no extension: plain text (.txt) when it reads as text
+    if (!ext) ext = type ? 'txt' : 'bin';
+    const p = uploadPlan(a, type, size), { cloudMin, cloudMax } = wsSettings();
+    send(res, 200, { type, label: type ? TYPES[type].label : TYPES.cloudobj.label, ext, decision: p.decision, reason: p.reason, cloudMin, cloudMax });
+  });
+  /** the raw file as the request body (streamed to disk): ?folder=<id | fd:…>&name=&ext=&as=entry|cloud&perm=&list=&caps=
+   *  (/cloud is the same with as=cloud) */
+  async function rawUpload(req, res, m, forced) {
+    const a = actorOf(req, null), w = access(a, m[1]), q = query(req), f = uploadFolder(a, w, q.get('folder'));
+    const name = String(q.get('name') || '').trim();
+    let ext = String(q.get('ext') || '').toLowerCase().replace(/^\./, '');
     if (!NAME_RE.test(name)) throw bad('bad entry name');
-    if (!EXT_RE.test(ext)) throw bad('the extension must be ASCII letters, digits or _ + - ~ ! # $ % & \' ( ) = @ ^ [ ] { } ; , (1-16)');
-    const { cloudMin, cloudMax } = wsSettings(), declared = parseInt(req.headers['content-length'], 10);
-    if (declared > cloudMax) throw bad(`a cloud object is at most ${cloudMax} bytes (set by the root instance)`, 'too-large');
-    if (declared >= 0 && declared < cloudMin) throw bad(`a cloud object is at least ${cloudMin} bytes (set by the root instance); upload smaller files as regular entries`);
+    if (ext && !EXT_RE.test(ext)) throw bad('the extension must be ASCII letters, digits or _ + - ~ ! # $ % & \' ( ) = @ ^ [ ] { } ; , (1-16)');
+    const as = forced || q.get('as') || '';
+    if (as && as !== 'entry' && as !== 'cloud') throw bad('as must be entry or cloud');
     const perm = q.get('perm');
     if (perm != null && PERMS.indexOf(perm) < 0) throw bad('perm must be ' + PERMS.join(' / '));
+    const { cloudMax } = wsSettings(), destructive = hasCap(a, 'sys/destructive');
+    // the largest file that can go anywhere: a cloud object up to cloudMax, a regular entry of any size with sys/destructive
+    const limit = as === 'cloud' || !destructive ? cloudMax : Infinity;
+    const tooBig = () => as === 'entry' ? bad(`over the cloud object maximum (${cloudMax} bytes): a regular entry this large needs the sys/destructive capability`, 'forbidden')
+      : bad(`a cloud object is at most ${cloudMax} bytes (set by the root instance)`, 'too-large');
+    const declared = parseInt(req.headers['content-length'], 10);
+    if (declared > limit) throw tooBig();
     const eid = rid('e'), dir = entryDir(w.id, f.id, eid), tmp = path.join(dir, 'upload.part');
     fs.mkdirSync(dir, { recursive: true });
     const hash = crypto.createHash('sha256');
-    let size = 0;
+    let size = 0, e;
     try {
       await new Promise((resolve, reject) => {
         const out = fs.createWriteStream(tmp);
         req.on('data', d => {
           size += d.length; hash.update(d);
-          if (size > cloudMax) { req.unpipe(out); out.destroy(); req.destroy(); reject(bad(`a cloud object is at most ${cloudMax} bytes (set by the root instance)`, 'too-large')); }
+          if (size > limit) { req.unpipe(out); out.destroy(); req.destroy(); reject(tooBig()); }
         });
         req.on('error', reject); out.on('error', reject); out.on('finish', resolve);
         req.pipe(out);
       });
-      if (size < cloudMin) throw bad(`a cloud object is at least ${cloudMin} bytes (set by the root instance); upload smaller files as regular entries`);
+      const fd = fs.openSync(tmp, 'r'), head = Buffer.alloc(Math.min(HEAD_BYTES, size));
+      try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+      const whole = size <= HEAD_BYTES;
+      const type = fileType(ext || 'txt', head, whole);
+      if (!ext) ext = type ? 'txt' : 'bin';
+      const p = uploadPlan(a, type, size);
+      let final;
+      if (p.decision === 'refuse') throw bad(p.reason, p.code);
+      else if (p.decision === 'cloud') { if (as === 'entry') throw bad(`${name}.${ext}: no entry type fits this file — it can only be stored as a cloud object`); final = 'cloud'; }
+      else if (p.decision === 'entry') { if (as === 'cloud') throw bad(`${name}.${ext} is a ${TYPES[type].label} smaller than the cloud object minimum (${wsSettings().cloudMin} bytes): it is stored as a regular entry`); final = 'entry'; }
+      else if (p.decision === 'choose') { if (!as) throw bad(`${name}.${ext}: ${p.reason} — choose with ?as=entry or ?as=cloud`, 'conflict'); final = as; }
+      else { if (as === 'cloud') throw tooBig(); final = 'entry'; }
+      e = final === 'cloud' ? cloudFromFile(w, a, f, eid, dir, tmp, name, ext, size, hash.digest('hex'))
+        : entryFromFile(w, a, f, eid, dir, tmp, type, name, ext);
     } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
-    fs.renameSync(tmp, path.join(dir, 'content.' + ext));
-    const meta = { id: eid, name, type: 'cloudobj', ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size, sha256: hash.digest('hex'), perm: 'inherit' };
-    if (perm) putPerm(meta, perm, q.get('list'), q.has('caps') ? q.get('caps') : null);
-    writeMeta(dir, meta);
+    if (perm) { putPerm(e.meta, perm, q.get('list'), q.has('caps') ? q.get('caps') : null); writeMeta(dir, e.meta); }
     if (!where) scanEntries(); where.set(eid, { ws: w.id, fid: f.id });
     if (sessionOn() && a.inst && !unitIn(a.scope, w.id, folders(w.id), f.id)) grantScope(a.inst, eid);
-    send(res, 201, publicMeta({ ws: w.id, fid: f.id, dir, meta }));
-  });
+    send(res, 201, publicMeta(e));
+  }
+  function cloudFromFile(w, a, f, eid, dir, tmp, name, ext, size, sha256) {
+    fs.renameSync(tmp, path.join(dir, 'content.' + ext));
+    const meta = { id: eid, name, type: 'cloudobj', ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size, sha256, perm: 'inherit' };
+    writeMeta(dir, meta);
+    return { ws: w.id, fid: f.id, dir, meta };
+  }
+  /** a regular entry from an uploaded file: no size limit (binary bodies never pass through a string) */
+  function entryFromFile(w, a, f, eid, dir, tmp, type, name, ext) {
+    const T = TYPES[type];
+    if (T.exts && T.exts.indexOf(ext) < 0) throw bad(`${T.label} extension must be ${T.exts.join(' / ')}`);
+    const meta = { id: eid, name, type, ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size: 0, perm: 'inherit' };
+    const e = { ws: w.id, fid: f.id, dir, meta };
+    fs.mkdirSync(path.join(dir, 'versions'), { recursive: true });
+    if (T.binary) { fs.renameSync(tmp, contentFile(e)); b64File(contentFile(e), verFile(e, 0, 'snap')); }
+    else {
+      let body;
+      try { body = fs.readFileSync(tmp, 'utf8'); } catch (err) { throw bad(`${name}.${ext} is too large to read as text here (${err.message}); upload it as a cloud object`, 'too-large'); }
+      validate(type, ext, body);
+      fs.renameSync(tmp, contentFile(e)); fs.writeFileSync(verFile(e, 0, 'snap'), body);
+    }
+    meta.size = fs.statSync(contentFile(e)).size;
+    writeMeta(dir, meta);
+    return e;
+  }
+  /** base64 of a file into another, a few MiB at a time (whole 3-byte groups, so the pieces join) */
+  function b64File(src, dst) {
+    const fin = fs.openSync(src, 'r'), out = fs.openSync(dst, 'w'), buf = Buffer.alloc(3 * 1024 * 1024);
+    try {
+      for (;;) {
+        let n = 0, r;
+        while (n < buf.length && (r = fs.readSync(fin, buf, n, buf.length - n, null)) > 0) n += r;
+        if (!n) break;
+        fs.writeSync(out, buf.toString('base64', 0, n));
+        if (n < buf.length) break;
+      }
+    } finally { fs.closeSync(fin); fs.closeSync(out); }
+  }
+  wsRoute('POST', '\\/upload', (req, res, m) => rawUpload(req, res, m, null));
+  /** cloud object upload: the raw file as the request body, ?folder=<id | fd:…>&name=&ext=&perm=&list=&caps= (as=cloud) */
+  wsRoute('POST', '\\/cloud', (req, res, m) => rawUpload(req, res, m, 'cloud'));
   eRoute('GET', '', (req, res, { a, e }) => {
     const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head;
     send(res, 200, { meta: publicMeta(e), version: n, body: bodyAt(e, n) });
@@ -715,7 +841,14 @@ module.exports = function mountWspc(ctx) {
         'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}` });
       return new Promise((resolve, reject) => fs.createReadStream(file).on('error', reject).on('end', resolve).pipe(res));
     }
-    const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head, body = bodyAt(e, n);
+    const q = query(req), n = q.has('version') ? parseInt(q.get('version'), 10) : e.meta.head;
+    if (n === e.meta.head && !staged.has(e.meta.id) && (e.meta.applied == null || e.meta.applied === e.meta.head)) { // the file on disk: streamed (any size)
+      const file = contentFile(e), size = fs.statSync(file).size;
+      res.writeHead(200, { 'Content-Type': mimeOf(e.meta.type, e.meta.ext), 'Content-Length': size, 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}` });
+      return new Promise((resolve, reject) => fs.createReadStream(file).on('error', reject).on('end', resolve).pipe(res));
+    }
+    const body = bodyAt(e, n);
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}`);
     send(res, 200, TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8'), mimeOf(e.meta.type, e.meta.ext));
   });

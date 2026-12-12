@@ -834,8 +834,10 @@ const TOOLS = [
     description: 'wspc-web entries (the files of a workspace). read: the body of the current or an earlier version (text; binary ' +
       'entries can be saved with save_to). create: types text, markdown, xml (xml/html/svg), canvas (blank, or from a pad canvas), ' +
       'data (.skbd/.sbml file), pdf, image (png/jpg/webp; from a local file with path), entryref, folderref, link, comment, cloudobj (any local file, ' +
-      'download only: it cannot be read inside the workspace; read with save_to downloads it). A local file of at least the cloud minimum size ' +
-      '(set by the root, see sboard_settings) is always stored as a cloudobj. ' +
+      'download only: it cannot be read inside the workspace; read with save_to downloads it). A local file (path) is uploaded as it is and its entry ' +
+      'type comes from its extension and content; regular entries have no size limit. With the cloud sizes the root sets (sboard_settings): a file ' +
+      'no entry type fits is always a cloudobj (up to the maximum); a supported file under the minimum is a regular entry; between minimum and ' +
+      'maximum give type (a regular entry) or type cloudobj; over the maximum it is a regular entry and needs sys/destructive. ' +
       'rename / move / delete. perm: show or set the permission mode (session = skbd-session scope; wspc-public / wspc-alwlist = the chosen caps opened to ' +
       'every / only the listed instances, on top of the scope; wspc-blklist = the listed instances lose every permission, the others get the enclosing mode; ' +
       'inherit = the folder\'s; the workspace owner always holds everything). Name an entry by id, by path ("docs/notes.md"; the extension may be ' +
@@ -867,27 +869,22 @@ const TOOLS = [
       if (a.action === 'create') {
         const b = { type: a.type, name: a.name, ext: a.ext, folder: wsFolder(L, a.folder || ''), perm: a.perm, list: a.list, caps: a.caps };
         if (!b.type && !a.path) throw new ToolError('create needs type');
-        if (a.path) { // cloud objects: asked for, or the file reaches the minimum size the root set
+        if (a.path) { // the raw file (streamed): the server picks the entry type and applies the upload rules (wspc/server.js uploadPlan)
           const file = path.resolve(a.path); let st;
           try { st = fs.statSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
-          const lim = await wsHttp('GET', '/wspc/api/settings');
-          if (a.type === 'cloudobj' || st.size >= lim.cloudMin) {
-            if (st.size < lim.cloudMin) throw new ToolError(`a cloud object is at least ${lim.cloudMin} bytes (${file} has ${st.size}); create a regular entry instead`);
-            if (st.size > lim.cloudMax) throw new ToolError(`${file} has ${st.size} bytes; cloud objects are at most ${lim.cloudMax} bytes`);
-            const q = new URLSearchParams({ folder: b.folder, name: a.name || path.basename(file).replace(/\.[^.]+$/, ''), ext: a.ext || path.extname(file).slice(1).toLowerCase() || 'bin' });
-            if (a.perm) { q.set('perm', a.perm); if (a.list) q.set('list', a.list.join(',')); if (a.caps) q.set('caps', a.caps.join(',')); }
-            const m = await uploadFile(`${B}/cloud?${q}`, file, st.size);
-            return text(`created cloud object ${m.id}: ${wsFolderPath(L, m.folder)}/${m.name}.${m.ext} (${m.size} bytes, sha256 ${m.sha256}) — download only (read with save_to)${a.type && a.type !== 'cloudobj' ? ` [stored as a cloud object: ${st.size} bytes reaches the ${lim.cloudMin}-byte minimum]` : ''}`);
+          const q = new URLSearchParams({ folder: b.folder, name: a.name || path.basename(file).replace(/\.[^.]+$/, '') });
+          const ext = a.ext || path.extname(file).slice(1).toLowerCase(); if (ext) q.set('ext', ext);
+          const as = a.type === 'cloudobj' ? 'cloud' : a.type ? 'entry' : ''; if (as) q.set('as', as);
+          if (a.perm) { q.set('perm', a.perm); if (a.list) q.set('list', a.list.join(',')); if (a.caps) q.set('caps', a.caps.join(',')); }
+          let m;
+          try { m = await uploadFile(`${B}/upload?${q}`, file, st.size); } catch (e) {
+            throw new ToolError(/choose with/.test(e.message) ? `${file} (${st.size} bytes) is in the cloud object size range: give type (a regular entry) or type cloudobj` : e.message);
           }
+          if (m.type === 'cloudobj') return text(`created cloud object ${m.id}: ${wsFolderPath(L, m.folder)}/${m.name}.${m.ext} (${m.size} bytes, sha256 ${m.sha256}) — download only (read with save_to)${a.type && a.type !== 'cloudobj' ? ' [no entry type fits this file]' : ''}`);
+          return text(`created ${m.type} entry ${m.id}: ${wsFolderPath(L, m.folder)}/${m.name}.${m.ext} (${m.size} bytes, version 0)${a.type && a.type !== m.type ? ` [the file reads as ${m.type}]` : ''}`);
         }
         if (!b.type) throw new ToolError('create needs type');
-        if (a.path) {
-          const file = path.resolve(a.path); let bytes;
-          try { bytes = fs.readFileSync(file); } catch (e) { throw new ToolError(`cannot read ${file}: ${e.code || e.message}`); }
-          if (!b.ext) b.ext = path.extname(file).slice(1).toLowerCase() || undefined;
-          if (!b.name) b.name = path.basename(file).replace(/\.[^.]+$/, '');
-          if (a.type === 'pdf' || a.type === 'image') b.b64 = bytes.toString('base64'); else b.body = bytes.toString('utf8');
-        } else if (a.body != null) b.body = a.body;
+        if (a.body != null) b.body = a.body;
         if (a.type === 'entryref') Object.assign(b, { workspace: ws, entry: wsEntry(L, a.target), title: a.title });
         if (a.type === 'folderref') Object.assign(b, { workspace: ws, target: wsFolder(L, a.target), title: a.title });
         if (a.type === 'link') Object.assign(b, { url: a.url, title: a.title });
