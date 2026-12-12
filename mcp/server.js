@@ -1482,7 +1482,8 @@ const TOOLS = [
       'progress {id, done, phases?, name?, priority?}, complete (at full progress), pause, stop, resume, delete (completed / paused / ' +
       'stopped)). bounty: issue tracker (add {type, title, body (markdown), reward 0-1000, attach_entries or attach_objects}, edit {id, …}, ' +
       'complete (pays the reward into the floor vault), pause, stop, resume, delete). memo: anonymous memos (add {text, color}, delete). ' +
-      'image: anonymous images (add {title, file (png / jpg / webp path) or data + mime}, delete). list shows the items.',
+      'image: anonymous images (add {title, file (png / jpg / webp path) or data + mime}, delete; an image must be smaller than the ' +
+      'cloud object minimum at upload time — sboard_settings cloud_min). list shows the items.',
     inputSchema: obj({
       floor: floorProp,
       board: { type: 'string', enum: CC.BOARDS },

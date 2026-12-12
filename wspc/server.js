@@ -1312,6 +1312,7 @@ module.exports = function mountWspc(ctx) {
   const ccwsApi = require('../ccws/server.js')(ctx, {
     listWs, loadWs, access, folders, makeFolder, folderDir, wsDir, readMeta, writeMeta, createEntry, entryOf, removeEntry, mayDo,
     contentFile, verFile, blankCanvasBody, chat: { chatParse, withMsg, newChannelBody, issueCtx, NICK_RE },
+    cloudSettings: () => wsSettings(), // { cloudMin, cloudMax } as the root has set them now
   });
 
   return {

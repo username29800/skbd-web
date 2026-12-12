@@ -379,6 +379,16 @@ async function main() {
     assert.strictEqual(r.status, 201);
     r = await Q('GET', IB);
     assert.deepStrictEqual([r.data.items[0].title, r.data.items[0].data, r.data.items[0].by], ['그림', png, undefined]);
+    assert.strictEqual(r.data.imageMax, (await root('GET', '/wspc/api/info')).data.cloudMin, 'the image limit is the cloud object minimum');
+    // the limit is read at upload time: a smaller cloud object minimum refuses the same image
+    const pngLen = Buffer.from(png, 'base64').length;
+    assert.strictEqual((await root('POST', '/wspc/api/settings', { cloudMin: pngLen })).status, 200);
+    r = await Q('POST', IB, { op: 'add', title: '큰 그림', mime: 'image/png', data: png });
+    assert.ok(r.status === 413 && /smaller than the cloud object minimum \(\d+ bytes/.test(r.data.error), JSON.stringify(r));
+    assert.strictEqual((await Q('GET', IB)).data.imageMax, pngLen);
+    await root('POST', '/wspc/api/settings', { cloudMin: pngLen + 1 });
+    assert.strictEqual((await Q('POST', IB, { op: 'add', title: '딱 맞는 그림', mime: 'image/png', data: png })).status, 201, 'one byte smaller is fine');
+    await root('POST', '/wspc/api/settings', { cloudMin: 8 * 1024 * 1024 });
 
     // the shop: pays from the vault; the floor extension adds a deck and a ladder; decorations and special objects
     const SH = `/ccws/api/floors/${FN}/shop`;

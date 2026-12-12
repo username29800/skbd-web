@@ -305,7 +305,10 @@ module.exports = function mountCcws(ctx, wx) {
    * Each is one wspc entry in the floor's ccws folder (meta.ccws = 'board' + meta.board, or 'vault'), written like the
    * objects: atomically, without history. Every change is one request, read-modify-write on the server. */
   const BOARD_NAMES = { quest: 'quest-board', bounty: 'bounty-board', memo: 'memo-board', image: 'image-board' };
-  const MAX_BOARD = 48 * 1024 * 1024, MAX_IMAGE = 4 * 1024 * 1024, MAX_ITEMS = 300;
+  const MAX_BOARD = 48 * 1024 * 1024, MAX_ITEMS = 300;
+  /** an image on the image board is smaller than the cloud object minimum as the root has set it at upload time
+   *  (what wspc-web would keep as a regular entry rather than a cloud object) */
+  const imageMax = () => wx.cloudSettings().cloudMin;
   /** the entry that holds a floor's board (or vault): found by its meta; null when there is none yet */
   function ccwsEntry(f, kind, board) {
     const fd = wx.folders(f.ws).find(x => x.ccws === true); if (!fd) return null;
@@ -361,7 +364,7 @@ module.exports = function mountCcws(ctx, wx) {
     if (m[2] === 'quest') items.sort((p, q) => (q.priority || 0) - (p.priority || 0) || p.t - q.t); // priority, high first
     else items.sort((p, q) => q.t - p.t); // newest first
     if (m[2] === 'bounty') items = items.map(it => Object.assign({}, it, { mine: mayManageIssue(a, acc, it) }));
-    send(res, 200, { floor: f.n, board: m[2], items, write: acc.write, moderate: mayModerate(a, acc), me: who(a) });
+    send(res, 200, Object.assign({ floor: f.n, board: m[2], items, write: acc.write, moderate: mayModerate(a, acc), me: who(a) }, m[2] === 'image' ? { imageMax: imageMax() } : {}));
   });
   route('POST', /^\/ccws\/api\/floors\/(\d{1,4})\/boards\/(quest|bounty|memo|image)$/, async (req, res, m) => {
     const b = await readJSONBody(req), a = actorOf(req, b), op = String(b.op || ''), board = m[2];
@@ -442,7 +445,8 @@ module.exports = function mountCcws(ctx, wx) {
         const data = String(b.data || '');
         if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw bad('image data is base64');
         const raw = Buffer.from(data, 'base64');
-        if (raw.length > MAX_IMAGE) throw bad(`an image is at most ${MAX_IMAGE >> 20} MiB`, 'too-large');
+        const lim = imageMax();
+        if (raw.length >= lim) throw bad(`an image must be smaller than the cloud object minimum (${lim} bytes; this one is ${raw.length})`, 'too-large');
         if (X.sniff(raw) !== mime) throw bad(`the file is not ${mime}`);
         out = { id: rid('i'), t: now(), title: str(b.title, 60, 'title'), mime, data }; items.push(out); // anonymous
       } else if (op === 'delete') { if (!mayModerate(a, acc)) throw bad('deleting an image needs sys/destructive (or the workspace owner)', 'forbidden'); out = items.splice(at(), 1)[0]; }

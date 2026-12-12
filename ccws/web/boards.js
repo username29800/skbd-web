@@ -9,6 +9,7 @@
   const G = () => root.CCWS;
   const toast = (m, ms) => G().toast(m, ms);
   const B = root.CCWSBoards = { wins: {} };
+  const size = n => n >= 1048576 ? `${+(n / 1048576).toFixed(n % 1048576 ? 1 : 0)} MiB` : n >= 1024 ? `${+(n / 1024).toFixed(n % 1024 ? 1 : 0)} KiB` : `${n} B`;
   const when = t => new Date(t).toLocaleString([], { year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   const button = (label, fn, title, cls) => { const b = $('button', 'btn' + (cls ? ' ' + cls : ''), label); if (title) b.title = title; b.onclick = async e => { e.stopPropagation(); try { await fn(); } catch (err) { toast(err.message, 5000); } }; return b; };
   /** one window per board and floor; reopening focuses it. redraw() is called again when the board changes */
@@ -254,9 +255,12 @@
     if (r.write) {
       const add = $('div', 'mb-add'), t = $('input'); t.placeholder = '제목 (익명으로 올라갑니다)'; t.maxLength = 60;
       const file = $('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp';
-      add.append(t, file, button('⇧ 올리기', async () => {
+      const lim = $('span', 'muted', `${size(r.imageMax)} 미만`); lim.title = 'cloudObj 최소 용량보다 작아야 합니다 (루트가 정한 값, 올릴 때 다시 확인)';
+      add.append(t, file, lim, button('⇧ 올리기', async () => {
         const fl = file.files[0]; if (!fl) throw new Error('jpeg / png / webp 파일을 고르세요');
-        if (fl.size > 4 * 1024 * 1024) throw new Error('이미지는 4 MiB까지입니다');
+        const max = (await api('GET', '/wspc/api/info')).cloudMin; // the cloud object minimum at upload time
+        lim.textContent = `${size(max)} 미만`;
+        if (fl.size >= max) throw new Error(`이미지는 cloudObj 최소 용량(${size(max)})보다 작아야 합니다 — 이 파일은 ${size(fl.size)}`);
         const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(fl); });
         await op(f, 'image', { op: 'add', title: t.value, mime: fl.type, data }); t.value = ''; file.value = '';
       }));
