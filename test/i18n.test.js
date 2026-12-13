@@ -23,7 +23,7 @@ ok('seven languages: four full, three partial with an English fallback');
 
 // the rows
 const names = I18N.catalogs.map(c => c.name);
-for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-ccws']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
+for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-wspc-en', 'i18n-ccws']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
 const all = new Set();
 for (const c of I18N.catalogs) {
   for (const k of c.keys) {
@@ -90,5 +90,13 @@ ok('ccws objects, shop, bounties and the pad\'s shapes, moods, accent effects an
 const pad = I18N.catalogs.find(c => c.name === 'i18n-pad');
 assert.ok(pad.keys.every(k => I18N.row(k).feature), 'every pad row has all six languages');
 ok(`pad: ${pad.keys.length} rows in all seven languages`);
+
+// wspc-web's launchers: the label and the short name (looked up with _t(short)) are feature text, and both pages load the
+// catalog of the English-written workspace text
+const launches = [...read('wspc/web/app.js').matchAll(/launch\('[^']*', _t\('([^']+)'\), '([^']+)'/g)];
+assert.ok(launches.length >= 13, 'the launchers are found');
+for (const m of launches) { feature(m[1]); feature(m[2]); }
+for (const f of ['wspc/web/index.html', 'ccws/web/index.html']) assert.ok(read(f).includes('/shared/i18n-wspc-en.js'), `${f} loads i18n-wspc-en`);
+ok(`wspc-web: ${launches.length} launchers and their short names are feature text`);
 
 console.log(`i18n: ${n} tests passed`);

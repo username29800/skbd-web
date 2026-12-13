@@ -65,7 +65,7 @@
     save(key, value) {
       W.data[key] = value;
       clearTimeout(W['_t' + key]);
-      W['_t' + key] = setTimeout(() => W.wsApi('POST', '/me/' + key, { value }).catch(e => W.toast('saving ' + key + ' failed: ' + e.message)), 400);
+      W['_t' + key] = setTimeout(() => W.wsApi('POST', '/me/' + key, { value }).catch(e => W.toast(_t('saving {0} failed: {1}', key, e.message))), 400);
     },
 
     /* ---------- commits: approval (step 1) -> diff against the base version (step 3), in one gzipped request (not split
@@ -135,7 +135,7 @@
           l.append(inp); f.append(l);
         }
         const row = $('div'); row.style.cssText = 'display:flex;gap:6px;justify-content:flex-end';
-        const ok = $('button', 'btn', esc(okLabel || 'OK')), cancel = $('button', 'btn', _t('취소')); cancel.type = 'button';
+        const ok = $('button', 'btn', esc(okLabel || _t('OK'))), cancel = $('button', 'btn', _t('취소')); cancel.type = 'button';
         cancel.onclick = () => WM.close(win);
         row.append(cancel, ok); f.append(row);
         f.onsubmit = e => {
@@ -156,22 +156,22 @@
 
     /* ---------- boot ---------- */
     async boot() {
-      const launch = (icon, label, short, fn) => ({ icon, label, short, fn: () => fn() });
+      const launch = (icon, label, short, fn) => ({ icon, label, short: _t(short), key: short, fn: () => fn() }); // key: the untranslated short name
       WM.init([
-        launch('🗂', 'Workspace explorer', 'explorer', () => W.apps.explorer()),
-        launch('✎', 'Text editor (scratch)', 'editor', () => W.apps.editor({ scratch: true })),
-        launch('∑', 'Calculator & graph', 'calc', () => W.apps.calc()),
-        launch('☁', 'Word cloud', 'cloud', () => W.apps.cloud()),
-        launch('⬡', 'Diagram & knowledge graph', 'graph', () => W.apps.diagram()),
-        launch('⇄', 'Data conversion', 'convert', () => W.apps.convert()),
-        launch('⟨⟩', 'Markup templates', 'markup', () => W.apps.templates()),
-        launch('📋', 'Clipboards', 'clips', () => W.apps.clipboard()),
-        launch('✂', 'Snippets', 'snippets', () => W.apps.snippets()),
-        launch('🖊', 'sboard pad', 'pad', () => W.apps.pad()),
-        launch('🌐', 'Web browser', 'web', () => W.apps.browser()),
-        launch('💬', 'Workspace chat', 'chat', () => W.apps.chat()),
-        launch('⚙', 'Workspace settings', 'settings', () => W.apps.settings()),
-      ].concat(INST ? [] : [launch('🛡', 'Instance & permission console', 'console', () => W.apps.console())])); // root only
+        launch('🗂', _t('Workspace explorer'), 'explorer', () => W.apps.explorer()),
+        launch('✎', _t('Text editor (scratch)'), 'editor', () => W.apps.editor({ scratch: true })),
+        launch('∑', _t('Calculator & graph'), 'calc', () => W.apps.calc()),
+        launch('☁', _t('Word cloud'), 'cloud', () => W.apps.cloud()),
+        launch('⬡', _t('Diagram & knowledge graph'), 'graph', () => W.apps.diagram()),
+        launch('⇄', _t('Data conversion'), 'convert', () => W.apps.convert()),
+        launch('⟨⟩', _t('Markup templates'), 'markup', () => W.apps.templates()),
+        launch('📋', _t('Clipboards'), 'clips', () => W.apps.clipboard()),
+        launch('✂', _t('Snippets'), 'snippets', () => W.apps.snippets()),
+        launch('🖊', _t('sboard pad'), 'pad', () => W.apps.pad()),
+        launch('🌐', _t('Web browser'), 'web', () => W.apps.browser()),
+        launch('💬', _t('Workspace chat'), 'chat', () => W.apps.chat()),
+        launch('⚙', _t('Workspace settings'), 'settings', () => W.apps.settings()),
+      ].concat(INST ? [] : [launch('🛡', _t('Instance & permission console'), 'console', () => W.apps.console())])); // root only
       const boot = document.getElementById('boot');
       try {
         W.info = await W.api('GET', '/wspc/api/info');

@@ -8,12 +8,12 @@
   'use strict';
   const $ = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const THEMES = { kde3: 'KDE 3 style', plasma4: 'Plasma 4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
+  const THEMES = { kde3: _t('{0} style', 'KDE 3'), plasma4: _t('{0} style', 'Plasma 4'), twm: _t('{0} style', 'vtwm / ctwm'), cde: _t('{0} style', 'CDE / Motif'), afterstep: _t('{0} style', 'AfterStep'), gnome2: _t('{0} style', 'GNOME 2'), gnome3: _t('{0} style', 'GNOME 3') };
   const THEME_ALIAS = { kde: 'kde3' }; // the earlier combined KDE 3/4 theme
   const HUBS = { desktop: 'web desktop', dashboard: 'flat dashboard', modern: 'modern dashboard' };
   const HUB_KO = { desktop: _t('웹 데스크톱'), dashboard: _t('플랫 대시보드'), modern: _t('모던 대시보드') };
   /** themes of other hosts, not offered in the theme menu: ccws-web (windows as popups over the map, no desktop chrome) */
-  const HOST_THEMES = { ccws: 'ccws castle' };
+  const HOST_THEMES = { ccws: _t('ccws castle') };
   /** customisation defaults per theme (stored with the theme in the instance data "desktop") */
   const PREFS = {
     kde3: { scale: 1, info: 'normal' }, // UI element scale 0.85-1.4; information shown: minimal | normal | rich
@@ -600,7 +600,7 @@
         const tasks = $('div', 'tasks');
         for (const w of winsHere) {
           const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : ''));
-          t.innerHTML = min ? esc(w.icon) : `${esc(w.icon)} ${esc(w.min ? '[' + w.title + ']' : w.title)}${rich ? `<small>desk ${w.desk}${w.max ? (' · ' + _t('최대화')) : ''}</small>` : ''}`;
+          t.innerHTML = min ? esc(w.icon) : `${esc(w.icon)} ${esc(w.min ? '[' + w.title + ']' : w.title)}${rich ? `<small>${_t('desk {0}', w.desk)}${w.max ? (' · ' + _t('최대화')) : ''}</small>` : ''}`;
           t.title = w.title; t.onclick = taskClick(w); tasks.append(t);
         }
         const pager = $('div', 'pager');
@@ -619,7 +619,7 @@
         const tasks = $('div', 'tasks');
         for (const w of winsHere) {
           const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : ''));
-          t.innerHTML = det ? `<span class="i">${esc(w.icon)}</span><span class="t">${esc(w.title)}<small>${w.min ? _t('최소화됨') : w.max ? _t('최대화') : _t('창')} · desk ${w.desk}</small></span>` : `<span class="i">${esc(w.icon)}</span>`;
+          t.innerHTML = det ? `<span class="i">${esc(w.icon)}</span><span class="t">${esc(w.title)}<small>${w.min ? _t('최소화됨') : w.max ? _t('최대화') : _t('창')} · ${_t('desk {0}', w.desk)}</small></span>` : `<span class="i">${esc(w.icon)}</span>`;
           t.title = w.title; t.onclick = taskClick(w); tasks.append(t);
         }
         const tray = $('div', 'p4-tray', det && st ? `<span>🗂 ${esc(st.ws)}</span><span>${_t('{0} 엔트리', st.entries)}</span>` : '<span>🔊</span><span>🔋</span>');
@@ -635,21 +635,21 @@
         const h = $('div', 'h', `<span>Icon Manager</span><span>${this.wins.length}</span>`); m.append(h);
         for (const w of this.wins) { const r = $('div', 'row' + (w.min ? ' min' : '')); r.textContent = `${w.desk}: ${w.title}`; r.onclick = () => (w.min || w !== this.focused ? this.restore(w) : this.minimize(w)); m.append(r); }
         m.append(desks('ws', n => 'ws' + n));
-        c.append(m, $('div', 'twm-hint', 'click the root window for the menu'));
+        c.append(m, $('div', 'twm-hint', _t('click the root window for the menu')));
       } else if (this.theme === 'cde') {
         const p = $('div', 'cde-panel');
         p.append(clock());
         for (const l of this.launchers.slice(0, 4)) { const cell = $('div', 'cell', `<div class="g">${esc(l.icon)}</div>${esc(l.short || l.label)}`); cell.onclick = l.fn; p.append(cell); }
         p.append(desks('switch', n => ['One', 'Two', 'Three', 'Four'][n - 1]));
         for (const l of this.launchers.slice(4, 8)) { const cell = $('div', 'cell', `<div class="g">${esc(l.icon)}</div>${esc(l.short || l.label)}`); cell.onclick = l.fn; p.append(cell); }
-        const more = $('div', 'cell', '<div class="g">☰</div>more'); more.onclick = e => this.rootMenu(e.clientX, e.clientY - 220); p.append(more);
+        const more = $('div', 'cell', '<div class="g">☰</div>' + _t('more')); more.onclick = e => this.rootMenu(e.clientX, e.clientY - 220); p.append(more);
         c.append(p);
         this.iconify(this.icons);
       } else if (this.theme === 'gnome2') {
         // top panel: Applications / Places / System menus, launcher icons, clock; bottom panel: show desktop, window list, workspaces
         const top = $('div', 'g2-panel g2-top'), bot = $('div', 'g2-panel g2-bottom');
         const drop = (label, items, title) => { const b = $('div', 'g2-menu', label); b.onclick = () => { const r = b.getBoundingClientRect(); this.menu(r.left, r.bottom, items(), title); }; return b; };
-        const places = this.launchers.filter(l => /explorer|settings/i.test(l.short + l.label));
+        const places = this.launchers.filter(l => /^(explorer|settings)$/.test(l.key || l.short));
         top.append($('div', 'g2-foot', '🦶'),
           drop(_t('프로그램'), () => this.launchItems(), 'Applications'),
           drop(_t('위치'), () => (places.length ? places : this.launchers.slice(0, 1)).map(l => ({ label: `${l.icon}  ${l.label}`, fn: l.fn })), 'Places'),
@@ -1044,7 +1044,7 @@
       }
       if (!wins.children.length) wins.append($('div', 'g3-none', q ? _t('일치하는 창이 없습니다') : _t('이 작업 공간에 열린 창이 없습니다')));
       const apps = $('div', 'g3-apps');
-      for (const l of this.launchers.filter(l => !q || (l.label + ' ' + (l.short || '')).toLowerCase().includes(q))) { const t = $('div', 'g3-tile', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); t.onclick = pick(l.fn); apps.append(t); }
+      for (const l of this.launchers.filter(l => !q || (l.label + ' ' + (l.short || '') + ' ' + (l.key || '')).toLowerCase().includes(q))) { const t = $('div', 'g3-tile', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); t.onclick = pick(l.fn); apps.append(t); }
       mid.append(wins, apps);
       const ws = $('div', 'g3-wsl');
       for (let n = 1; n <= 4; n++) {

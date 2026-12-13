@@ -286,11 +286,11 @@
       if (this.ghost) {
         if (k === 'Tab') { stop(); return this.ghostAccept(); }
         if (k === 'Escape') { stop(); this.ghost = null; return this.render(); }
-        if (ctrl && k.toLowerCase() === 'o') { stop(); this.ghost.ow = !this.ghost.ow; W.toast('snippet overlay: ' + (this.ghost.ow ? _t('덮어쓰기') : _t('끼워 넣기'))); return this.render(); }
+        if (ctrl && k.toLowerCase() === 'o') { stop(); this.ghost.ow = !this.ghost.ow; W.toast((_t('snippet overlay') + ': ') + (this.ghost.ow ? _t('덮어쓰기') : _t('끼워 넣기'))); return this.render(); }
       }
       // index-based clipboards: Ctrl+Shift+C store, Ctrl+Shift+1..0 paste
       if (ctrl && shift && k.toLowerCase() === 'c') { stop(); return W.clipPush(this.selectedText()); }
-      if (ctrl && shift && /^Digit\d$/.test(e.code)) { stop(); const n = +e.code.slice(5), t = W.clip[(n + 9) % 10]; if (t == null) return W.toast('clipboard ' + n + ' is empty'); return this.apply((c, s, o) => s ? { from: s[0], to: s[1], ins: t, caret: t.length } : { from: o, to: o, ins: t, caret: t.length }, 'edit'); }
+      if (ctrl && shift && /^Digit\d$/.test(e.code)) { stop(); const n = +e.code.slice(5), t = W.clip[(n + 9) % 10]; if (t == null) return W.toast(_t('clipboard {0} is empty', n)); return this.apply((c, s, o) => s ? { from: s[0], to: s[1], ins: t, caret: t.length } : { from: o, to: o, ins: t, caret: t.length }, 'edit'); }
       if (ctrl && shift && k.toLowerCase() === 'm') { stop(); return W.apps.templates({ editor: this }); }
       if (ctrl && k.toLowerCase() === 'b') { stop(); return this.branch(); }
       if (ctrl && alt && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(); return this.addCursorVertical(k === 'ArrowUp' ? -1 : 1); }
@@ -404,7 +404,7 @@
    */
   const TEXTUAL = ['text', 'markdown', 'xml', 'data'];
   const FORKABLE = TEXTUAL.concat(['canvas', 'pdf', 'image']);
-  const EMBEDS = { explorer: '🗂 workspace explorer', calc: '∑ calculator & graph', cloud: '☁ word cloud', diagram: '⬡ diagram & knowledge graph', convert: '⇄ data conversion', templates: '⟨⟩ markup templates', clipboard: '📋 clipboards', snippets: '✂ snippets', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat', preview: '👁 document preview' };
+  const EMBEDS = { explorer: ('🗂 ' + _t('workspace explorer')), calc: ('∑ ' + _t('calculator & graph')), cloud: ('☁ ' + _t('word cloud')), diagram: ('⬡ ' + _t('diagram & knowledge graph')), convert: ('⇄ ' + _t('data conversion')), templates: ('⟨⟩ ' + _t('markup templates')), clipboard: ('📋 ' + _t('clipboards')), snippets: ('✂ ' + _t('snippets')), pad: ('🖊 ' + _t('sboard pad')), browser: ('🌐 ' + _t('web browser')), chat: ('💬 ' + _t('workspace chat')), preview: ('👁 ' + _t('document preview')) };
   async function ensureSyntax() { if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; } }
 
   W.apps.editor = async function (opts) {
@@ -418,7 +418,7 @@
     const prefs = Object.assign({ theme: 'paper', dark: false, side: false }, await S.load('editor', {}));
     if (bound) prefs.theme = bound.theme || 'ccws';
     const savePrefs = () => S.save('editor', prefs);
-    const win = WM.open({ title: 'text editor', icon: bound ? bound.icon || '📜' : '✎', width: 980, height: 600 });
+    const win = WM.open({ title: _t('text editor'), icon: bound ? bound.icon || '📜' : '✎', width: 980, height: 600 });
     const root = $('div', 'vfill edwin'); win.body.append(root);
     const tb = $('div', 'toolbar ribbon'), area = $('div', 'grow edarea'), status = $('div', 'statusbar');
     root.append(tb, area, status);
@@ -495,7 +495,7 @@
       const label = !c ? '' : c.kind === 'doc' ? `${c.icon()} ${esc(c.title())}${c.dirty() ? ' ●' : ''} <span class="muted">${esc(c.langName())}</span>` : esc(EMBEDS[c.name] || c.name);
       l.head.innerHTML = `<span class="t">${label}</span>`;
       if (c && c.bound) return; // the bound entry's pane stays
-      const x = $('button', '', '✕'); x.title = 'close this pane'; x.onclick = e => { e.stopPropagation(); closeLeaf(l); }; l.head.append(x);
+      const x = $('button', '', '✕'); x.title = _t('close this pane'); x.onclick = e => { e.stopPropagation(); closeLeaf(l); }; l.head.append(x);
     }
     /** where a document opens: the given / active pane when it holds nothing unsaved, else a new pane to its right */
     function target(l) {
@@ -546,7 +546,7 @@
       d.ext = () => d.meta ? d.meta.ext : d.bound ? d.bound.ext : (d.scratchExt || 'txt');
       d.icon = () => d.meta ? iconOf(d.meta.type) : d.bound ? d.bound.icon || '📜' : '✎';
       d.dirty = () => !!(d.ed && d.base && d.ed.getText() !== d.base.body && !d.ed.readOnly);
-      d.langName = () => d.ed ? (d.lang ? d.lang.name : 'plain text') : (d.meta ? d.meta.type : '');
+      d.langName = () => d.ed ? (d.lang ? d.lang.name : _t('plain text')) : (d.meta ? d.meta.type : '');
       d.load = async version => {
         if (!d.meta) return { body: d.bound ? d.bound.text : o.text || '', stamp: 0, version: 0 };
         const r = await W.wsApi('GET', `/entries/${d.meta.id}${version != null ? '?version=' + version : ''}`);
@@ -582,21 +582,21 @@
     function renderSide(d) {
       const side = d.side, ed = d.ed; if (!side || !ed) return;
       side.innerHTML = '';
-      side.append($('h4', '', 'branches (in-place diff)'));
+      side.append($('h4', '', _t('branches (in-place diff)')));
       if (!ed.branches.length) side.append($('div', 'item muted', _t('선택한 줄에서 Ctrl+B')));
       for (const b of ed.branches) {
         const box = $('div', 'pad'); box.style.borderBottom = '1px dotted rgba(128,128,128,.4)';
-        box.append($('div', '', `<b>lines ${b.start + 1}–${b.end + 1}</b>`));
+        box.append($('div', '', `<b>${_t('lines {0}–{1}', b.start + 1, b.end + 1)}</b>`));
         if (b.merge) box.append($('div', 'muted', _t('동시 수정: 남길 변형을 고르고 keep ✓ — 고친 뒤 저장')));
         b.variants.forEach((_, k) => { const x = $('button', 'btn', esc(b.names[k])); if (k === b.active) x.style.outline = '2px solid #4b7bd8'; x.onclick = () => { ed.switchVariant(b, k); renderSide(d); }; box.append(x, ' '); });
         const add = $('button', 'btn', '+'); add.onclick = () => ed.addVariant(b);
-        const keep = $('button', 'btn', 'keep ✓'); keep.onclick = () => ed.dropBranch(b);
+        const keep = $('button', 'btn', _t('keep') + ' ✓'); keep.onclick = () => ed.dropBranch(b);
         box.append(add, ' ', keep); side.append(box);
       }
-      side.append($('h4', '', 'clipboards (Ctrl+Shift+N)'));
+      side.append($('h4', '', _t('clipboards (Ctrl+Shift+N)')));
       W.clip.forEach((c, i) => { const it = $('div', 'item mono', `<b>${(i + 1) % 10}</b> ${esc(c.slice(0, 60))}`); it.onclick = () => { ed.apply((k, s, o) => s ? { from: s[0], to: s[1], ins: c, caret: c.length } : { from: o, to: o, ins: c, caret: c.length }, 'edit'); ed.focus(); }; side.append(it); });
       if (!W.clip.length) side.append($('div', 'item muted', _t('선택 후 Ctrl+Shift+C')));
-      side.append($('h4', '', 'text snippets'));
+      side.append($('h4', '', _t('text snippets')));
       for (const s of d.snips) { const it = $('div', 'item', `✂ ${esc(s.name)} <span class="muted">${esc(s.store)}</span>`); it.onclick = () => ed.startGhost(s.text); side.append(it); }
     }
     const clipListener = x => { if (x === 'clip') for (const d of docs()) renderSide(d); };
@@ -608,7 +608,7 @@
       if (!d.meta) return fork(d);
       if (!d.dirty()) return W.toast(_t('바뀐 내용이 없습니다'));
       const msg = await W.ask(_t('커밋'), _t('커밋 메시지 (선택)'), ''); if (msg === null) return;
-      try { const r = await W.commit(d.meta.id, d.base, d.ed.getText(), msg); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del})`); await d.reload(); }
+      try { const r = await W.commit(d.meta.id, d.base, d.ed.getText(), msg); W.toast(_t('committed version {0} (+{1} −{2})', r.version, r.stats.add, r.stats.del)); await d.reload(); }
       catch (e) { W.toast((_t('커밋 실패') + ': ') + e.message, 5000); }
     }
     /* Saving a bound entry. bound.save(text) may answer with what happened on the other side:
@@ -637,7 +637,7 @@
       const m = d.meta, to = m.head + step;
       if (to < 0 || to > m.latest) return W.toast(step < 0 ? _t('더 되돌릴 커밋이 없습니다') : _t('다시 실행할 커밋이 없습니다'));
       if (d.dirty() && !confirm(_t('커밋하지 않은 변경을 버리고 이동할까요?'))) return;
-      try { await W.moveHead(m.id, m.stamp, to); await d.reload(); W.toast(`head → version ${to}`); } catch (e) { W.toast(e.message, 5000); }
+      try { await W.moveHead(m.id, m.stamp, to); await d.reload(); W.toast(_t('head → version {0}', to)); } catch (e) { W.toast(e.message, 5000); }
     }
     /**
      * Fork: save the document as another entry (its current text, uncommitted changes included) and keep working
@@ -700,19 +700,19 @@
     };
     const sep = () => tb.append($('span', 'sep'));
     const menuAt = (e, items, title) => { const r = e.currentTarget.getBoundingClientRect(); WM.menu(r.left, r.bottom + 2, items, title); };
-    B('new', ('📄 ' + _t('새로 만들기')), () => place({ scratch: true }), 'new scratch document');
-    B('open', ('📂 ' + _t('열기') + '…'), openDialog, 'open an entry');
-    B('fork', ('⑂ ' + _t('포크') + '…'), () => fork(), 'save as another entry and keep working on it');
+    B('new', ('📄 ' + _t('새로 만들기')), () => place({ scratch: true }), _t('new scratch document'));
+    B('open', ('📂 ' + _t('열기') + '…'), openDialog, _t('open an entry'));
+    B('fork', ('⑂ ' + _t('포크') + '…'), () => fork(), _t('save as another entry and keep working on it'));
     B('commit', ('⬆ ' + _t('커밋')), () => commit(), 'Ctrl+S');
     B('reload', '⟳', () => { const d = doc(); if (d && d.meta) d.reload(); }, 'reload');
     B('history', '🕘', () => { const d = doc(); if (d && d.meta) W.apps.history(d.meta.id, v => d.reload(v)); }, 'history');
-    B('undo', '◀', () => headStep(doc(), -1), 'undo a commit'); B('redo', '▶', () => headStep(doc(), 1), 'redo a commit');
-    B('diff', '⇩ diff', () => { const d = doc(); if (d && d.meta) location.assign(`/wspc/api/ws/${W.ws}/entries/${d.meta.id}/diff`); }, 'the last change as an .sbml diff');
+    B('undo', '◀', () => headStep(doc(), -1), _t('undo a commit')); B('redo', '▶', () => headStep(doc(), 1), _t('redo a commit'));
+    B('diff', '⇩ ' + _t('diff'), () => { const d = doc(); if (d && d.meta) location.assign(`/wspc/api/ws/${W.ws}/entries/${d.meta.id}/diff`); }, _t('the last change as an .sbml diff'));
     sep();
     B('split', ('◫ ' + _t('분할') + ' ▾'), e => menuAt(e, [{ label: ('⇥ ' + _t('오른쪽으로 나누기')), fn: () => { const n = split(active, 'h'); newDoc(n, { scratch: true }).then(() => activate(n)); } }, { label: ('⤓ ' + _t('아래로 나누기')), fn: () => { const n = split(active, 'v'); newDoc(n, { scratch: true }).then(() => activate(n)); } }], 'split'));
-    B('embed', ('⚒ ' + _t('넣기') + ' ▾'), e => menuAt(e, Object.keys(EMBEDS).map(k => ({ label: EMBEDS[k], fn: () => embed(k) })), _t('새 pane에 넣기')), 'embed the explorer or a tool in a new pane');
+    B('embed', ('⚒ ' + _t('넣기') + ' ▾'), e => menuAt(e, Object.keys(EMBEDS).map(k => ({ label: EMBEDS[k], fn: () => embed(k) })), _t('새 pane에 넣기')), _t('embed the explorer or a tool in a new pane'));
     sep();
-    B('lang', (_t('문법') + ' ▾'), e => { const d = doc(); if (!d || !d.ed) return W.toast(_t('텍스트 문서가 아닙니다')); menuAt(e, [{ label: (d.lang ? '○' : '●') + ' plain text', fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? ' (my rules)' : ''}`, fn: () => d.setLang(l) })), bound ? [] : ['-', { label: ('⚙ ' + _t('문법 규칙 파일') + '…'), fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), _t('문법 강조')); });
+    B('lang', (_t('문법') + ' ▾'), e => { const d = doc(); if (!d || !d.ed) return W.toast(_t('텍스트 문서가 아닙니다')); menuAt(e, [{ label: (d.lang ? '○' : '●') + (' ' + _t('plain text')), fn: () => d.setLang(null) }].concat(W.Syntax.langs.map(l => ({ label: `${d.lang === l ? '●' : '○'} ${l.name}${l.user ? (' (' + _t('my rules') + ')') : ''}`, fn: () => d.setLang(l) })), bound ? [] : ['-', { label: ('⚙ ' + _t('문법 규칙 파일') + '…'), fn: () => W.apps.syntax({ onChange: () => { for (const x of docs()) if (x.ed) x.setLang(x.lang ? W.Syntax.byName(x.lang.name) : W.Syntax.forExt(x.ext())); } }) }]), _t('문법 강조')); });
     const setEdTheme = k => { prefs.theme = k; savePrefs(); applyTheme(); updateUI(); };
     const modeItem = () => ({ label: prefs.dark ? ('☀ ' + _t('라이트 모드로')) : ('◐ ' + _t('다크 모드로')), fn: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); } });
     B('theme', ('🎨 ' + _t('테마') + ' ▾'), ev => {
@@ -734,33 +734,33 @@
       }
       menuAt(e, items.concat(['-'], sb ? [{ label: ('↩ ' + _t('편집기 기본 테마로 (Paper)')), fn: () => setEdTheme('paper') }] : [], [modeItem()]), _t('sboard 색 테마 (편집기)'));
     }
-    B('dark', '◐', () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); }, 'dark / light mode');
-    B('side', '≡', () => { prefs.side = !prefs.side; savePrefs(); for (const d of docs()) if (d.side) d.side.style.display = prefs.side ? '' : 'none'; updateUI(); }, 'side panel: branches, clipboards, snippets');
+    B('dark', '◐', () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); }, _t('dark / light mode'));
+    B('side', '≡', () => { prefs.side = !prefs.side; savePrefs(); for (const d of docs()) if (d.side) d.side.style.display = prefs.side ? '' : 'none'; updateUI(); }, _t('side panel: branches, clipboards, snippets'));
     sep();
-    B('branch', '⎇', () => { const d = doc(); if (d && d.ed) d.ed.branch(); }, 'Ctrl+B: branch the selected lines in place');
-    B('snippet', '✂', e => { const d = doc(); if (!d || !d.ed) return; if (!d.snips.length) return W.toast(_t('텍스트 스니펫이 없습니다')); menuAt(e, d.snips.map(x => ({ label: x.name, fn: () => d.ed.startGhost(x.text) })), 'snippet overlay'); }, 'snippet overlay');
-    B('tpl', '⟨⟩', () => { const d = doc(); if (d && d.ed) W.apps.templates({ editor: d.ed }); }, 'Ctrl+Shift+M: markup template');
+    B('branch', '⎇', () => { const d = doc(); if (d && d.ed) d.ed.branch(); }, _t('Ctrl+B: branch the selected lines in place'));
+    B('snippet', '✂', e => { const d = doc(); if (!d || !d.ed) return; if (!d.snips.length) return W.toast(_t('텍스트 스니펫이 없습니다')); menuAt(e, d.snips.map(x => ({ label: x.name, fn: () => d.ed.startGhost(x.text) })), _t('snippet overlay')); }, _t('snippet overlay'));
+    B('tpl', '⟨⟩', () => { const d = doc(); if (d && d.ed) W.apps.templates({ editor: d.ed }); }, _t('Ctrl+Shift+M: markup template'));
     B('help', '?', help);
     function updateUI() {
       const d = doc(), isEntry = !!(d && d.meta), text = !!(d && d.ed);
       for (const k of ['reload', 'history', 'undo', 'redo', 'diff']) btns[k].disabled = !isEntry;
       for (const k of ['branch', 'snippet', 'tpl', 'lang']) btns[k].disabled = !text;
       btns.commit.disabled = !d || (!!d.meta && !text) ; btns.fork.disabled = !d;
-      btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? 'light mode' : 'dark mode'; btns.dark.dataset.rl = prefs.dark ? ('☀ ' + _t('라이트 모드로')) : ('◐ ' + _t('다크 모드로'));
+      btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? _t('light mode') : _t('dark mode'); btns.dark.dataset.rl = prefs.dark ? ('☀ ' + _t('라이트 모드로')) : ('◐ ' + _t('다크 모드로'));
       btns.side.classList.toggle('on', !!prefs.side);
-      btns.lang.textContent = text ? `${d.lang ? d.lang.name : 'plain text'} ▾` : (_t('문법') + ' ▾'); btns.lang.dataset.rl = text ? (_t('문법 강조: {0}', d.lang ? d.lang.name : 'plain text') + '…') : (_t('문법 강조') + '…');
-      WM.setTitle(win, d ? `${bound ? '' : '✎ '}${d.title()}${d.dirty() ? ' ●' : ''}` : 'text editor');
+      btns.lang.textContent = text ? `${d.lang ? d.lang.name : _t('plain text')} ▾` : (_t('문법') + ' ▾'); btns.lang.dataset.rl = text ? (_t('문법 강조: {0}', d.lang ? d.lang.name : _t('plain text')) + '…') : (_t('문법 강조') + '…');
+      WM.setTitle(win, d ? `${bound ? '' : '✎ '}${d.title()}${d.dirty() ? ' ●' : ''}` : _t('text editor'));
       updateStatus();
     }
     function updateStatus() {
       const d = doc(); if (!d) { status.textContent = ''; return; }
       const ed = d.ed, p = ed && ed.primary, m = d.meta;
-      status.innerHTML = [ed ? `Ln ${p.l + 1}, Col ${p.c + 1}` : '', ed ? `${ed.cursors.length} cursor${ed.cursors.length > 1 ? 's' : ''}` : '',
-        ed ? (p.dir > 0 ? '→ forward' : '← reverse') + (p.ow ? ' · overwrite' : ' · insert') : '', ed && ed.ghost ? 'snippet overlay ' + (ed.ghost.ow ? '(overwrite)' : '(insert)') : '',
-        m ? `version ${m.head}/${m.latest} · stamp ${m.stamp}` : d.bound ? 'bound text entry' : 'scratch (not saved)', W.Syntax.themeLabel(prefs.theme) + (prefs.dark ? ' dark' : ' light'), d.dirty() ? '<b>● uncommitted</b>' : ''].filter(Boolean).join(' · ');
+      status.innerHTML = [ed ? _t('Ln {0}, Col {1}', p.l + 1, p.c + 1) : '', ed ? (ed.cursors.length > 1 ? _t('{0} cursors', ed.cursors.length) : _t('1 cursor')) : '',
+        ed ? (p.dir > 0 ? '→ ' + _t('forward') : '← ' + _t('reverse')) + ' · ' + (p.ow ? _t('overwrite') : _t('insert')) : '', ed && ed.ghost ? _t('snippet overlay') + ' (' + (ed.ghost.ow ? _t('overwrite') : _t('insert')) + ')' : '',
+        m ? _t('version {0}/{1} · stamp {2}', m.head, m.latest, m.stamp) : d.bound ? _t('bound text entry') : _t('scratch (not saved)'), W.Syntax.themeLabel(prefs.theme) + ' ' + (prefs.dark ? _t('dark') : _t('light')), d.dirty() ? `<b>● ${_t('uncommitted')}</b>` : ''].filter(Boolean).join(' · ');
     }
     function help() {
-      const h = WM.open({ title: 'editor keys', icon: '?', width: 560, height: 520 });
+      const h = WM.open({ title: _t('editor keys'), icon: '?', width: 560, height: 520 });
       h.body.innerHTML = `<div class="pad"><table class="grid">${[
         ['📄 / 📂 / ⑂', _t('새 문서 / 엔트리 열기 / 다른 엔트리로 포크 (다른 이름으로 저장하고 그 엔트리에서 계속)')], [('◫ ' + _t('분할 · ⚒ 넣기')), _t('pane 나누기 / 새 pane에 탐색기·도구 넣기 · pane 경계를 끌어 크기 조절')],
         [(_t('문법') + ' ▾ · 🎨 · ◐'), _t('문법 강조 규칙 / 색 테마 / 다크·라이트 모드')],
@@ -777,7 +777,7 @@
     async function viewer(d, type) {
       const l = d.leaf, area = $('div', 'pad'); l.body.append(area);
       const rawUrl = () => W.rawUrl(d.meta.id, 't=' + d.meta.stamp);
-      const commitBody = async (body, msg) => { try { await W.commit(d.meta.id, d.base, body, msg); await d.reload(); W.toast('committed'); } catch (e) { W.toast(e.message, 5000); } };
+      const commitBody = async (body, msg) => { try { await W.commit(d.meta.id, d.base, body, msg); await d.reload(); W.toast(_t('committed')); } catch (e) { W.toast(e.message, 5000); } };
       const replaceFile = async accept => {
         const v = await W.form(_t('새 파일로 교체'), [{ name: 'file', label: _t('파일'), type: 'file', accept }, { name: 'msg', label: _t('커밋 메시지'), value: '' }], _t('커밋'));
         if (v && v.file) commitBody(await fileB64(v.file), v.msg);
@@ -799,7 +799,7 @@
           area.append(v, open, ' ', ok);
         } else if (type === 'entryref' || type === 'folderref') {
           const r = SBExchange.parseXML(d.base.body).children.find(c => c.name === 'ref').attrs;
-          area.append($('div', '', `<p><b>${esc(r.name || '')}</b></p><p class="mono">workspace ${esc(r.workspace || W.ws)} · ${type === 'entryref' ? 'entry ' + esc(r.entry) : 'folder ' + esc(r.folder)}</p>`));
+          area.append($('div', '', `<p><b>${esc(r.name || '')}</b></p><p class="mono">${_t('workspace {0}', esc(r.workspace || W.ws))} · ${type === 'entryref' ? _t('entry {0}', esc(r.entry)) : _t('folder {0}', esc(r.folder))}</p>`));
           const go = $('button', 'btn', _t('대상 열기')); go.onclick = async () => {
             if ((r.workspace || W.ws) !== W.ws) await W.useWorkspace(r.workspace);
             if (type === 'entryref') { if (!W.entry(r.entry)) return W.toast(_t('대상 엔트리를 찾을 수 없거나 범위 밖입니다')); place({ eid: r.entry }, split(l, 'h')); }
@@ -816,11 +816,11 @@
             try {
               const ap = await W.wsApi('POST', `/entries/${d.meta.id}/approval`, { stamp: d.base.stamp });
               const r = await W.wsApi('POST', `/entries/${d.meta.id}/from-pad`, { approval: ap.approval, stamp: d.base.stamp }, false, true);
-              await W.refresh(); await d.reload(); W.toast(`committed version ${r.version} (+${r.stats.add} −${r.stats.del} lines of .sbml)`);
+              await W.refresh(); await d.reload(); W.toast(_t('committed version {0} (+{1} −{2} lines of .sbml)', r.version, r.stats.add, r.stats.del));
             } catch (e) { W.toast(e.message, 5000); }
           };
           bar.append(pad, back, fresh); area.append(bar, cv, info);
-          try { const doc2 = await drawCanvasDoc(cv, d.base.body); info.textContent = `${doc2.canvas.base.size.w}×${doc2.canvas.base.size.h} · ${doc2.canvas.base.order.length} segments · state version ${d.meta.head}`; } catch (e) { info.textContent = 'cannot draw: ' + e.message; }
+          try { const doc2 = await drawCanvasDoc(cv, d.base.body); info.textContent = _t('{0}×{1} · {2} segments · state version {3}', doc2.canvas.base.size.w, doc2.canvas.base.size.h, doc2.canvas.base.order.length, d.meta.head); } catch (e) { info.textContent = (_t('cannot draw') + ': ') + e.message; }
         }
         updateUI();
       };
@@ -833,7 +833,7 @@
     await newDoc(layout, opts.eid ? { eid: opts.eid } : bound ? { bound } : { scratch: true, text: opts.text, ext: opts.ext });
     if (bound) { // one entry: only what works on it
       for (const k of ['new', 'open', 'fork', 'reload', 'history', 'undo', 'redo', 'diff', 'split', 'embed', 'theme', 'snippet']) btns[k].hidden = true;
-      btns.commit.textContent = ('💾 ' + _t('저장')); btns.commit.title = 'Ctrl+S: save the text into the object';
+      btns.commit.textContent = ('💾 ' + _t('저장')); btns.commit.title = _t('Ctrl+S: save the text into the object');
       for (const s of tb.querySelectorAll('.sep')) s.hidden = true;
     }
     render();
@@ -856,7 +856,7 @@
     function render() {
       win.body.innerHTML = `<div class="pad">
         <p class="muted">${_t('규칙 파일은 JSON입니다')}: <code>name</code>, <code>extensions</code>, <code>rules</code>(${_t('token + 정규식 pattern')}), <code>multiline</code>(begin/end), <code>keywords</code>(${_t('token → 단어 목록')}), <code>ignoreCase</code>. ${_t('내장 규칙을 열어 보고 고쳐서 내 규칙으로 등록할 수 있습니다. 같은 이름의 내 규칙은 내장 규칙을 대신합니다.')}</p>
-        <table class="grid"><tr><th>name</th><th>extensions</th><th>source</th><th></th></tr>${W.Syntax.langs.map((l, i) => `<tr><td>${esc(l.name)}</td><td class="mono">${esc(l.exts.join(' '))}</td><td>${l.user ? 'my rules' : 'built-in'}</td><td><button class="btn" data-view="${i}">${_t('JSON 열기')}</button>${l.user ? ` <button class="btn" data-del="${i}">${_t('삭제')}</button>` : ''}</td></tr>`).join('')}</table>
+        <table class="grid"><tr><th>${_t('name')}</th><th>${_t('extensions')}</th><th>${_t('source')}</th><th></th></tr>${W.Syntax.langs.map((l, i) => `<tr><td>${esc(l.name)}</td><td class="mono">${esc(l.exts.join(' '))}</td><td>${l.user ? _t('my rules') : _t('built-in')}</td><td><button class="btn" data-view="${i}">${_t('JSON 열기')}</button>${l.user ? ` <button class="btn" data-del="${i}">${_t('삭제')}</button>` : ''}</td></tr>`).join('')}</table>
         <p><button class="btn" data-paste>+ ${_t('JSON 붙여넣기')}</button> <button class="btn" data-file>+ ${_t('파일에서')}…</button> <button class="btn" data-entry>+ ${_t('엔트리에서')}…</button> <button class="btn" data-cur>+ ${_t('지금 편집 중인 문서를 규칙으로')}</button></p>
         <p class="muted">${_t('토큰: {0}', W.Syntax.TOKENS.join(', '))}</p></div>`;
     }
@@ -877,7 +877,7 @@
   };
   W.apps.history = async function (eid, onPick) {
     const meta = W.entry(eid);
-    const win = WM.open({ title: `history · ${meta ? meta.name : eid}`, icon: '🕘', width: 720, height: 460 });
+    const win = WM.open({ title: _t('history · {0}', meta ? meta.name : eid), icon: '🕘', width: 720, height: 460 });
     const box = $('div', 'vfill'); win.body.append(box);
     const tb = $('div', 'toolbar ribbon'), split = $('div', 'grow hsplit'); box.append(tb, split);
     const list = $('div'); list.style.cssText = 'width:52%;overflow:auto;border-right:1px solid #ddd';
@@ -886,19 +886,19 @@
     let data, picked = null;
     async function load() {
       data = await W.wsApi('GET', `/entries/${eid}/versions`);
-      list.innerHTML = `<table class="grid"><tr><th>v</th><th>when</th><th>by</th><th>message</th><th>±</th></tr>${data.versions.slice().reverse().map(v => `<tr data-n="${v.n}" class="${v.n === picked ? 'sel' : ''}"><td>${v.n}${v.n === data.head ? ' ●' : ''}</td><td>${new Date(v.at).toLocaleString()}</td><td>${esc(v.by || '')}</td><td>${esc(v.message || '')}</td><td>${v.stats ? (v.stats.replaced ? 'file' : `+${v.stats.add} −${v.stats.del}`) : ''}</td></tr>`).join('')}</table>`;
+      list.innerHTML = `<table class="grid"><tr><th>v</th><th>${_t('when')}</th><th>${_t('by')}</th><th>${_t('message')}</th><th>±</th></tr>${data.versions.slice().reverse().map(v => `<tr data-n="${v.n}" class="${v.n === picked ? 'sel' : ''}"><td>${v.n}${v.n === data.head ? ' ●' : ''}</td><td>${new Date(v.at).toLocaleString()}</td><td>${esc(v.by || '')}</td><td>${esc(v.message || '')}</td><td>${v.stats ? (v.stats.replaced ? _t('file') : `+${v.stats.add} −${v.stats.del}`) : ''}</td></tr>`).join('')}</table>`;
     }
     list.onclick = async e => {
       const tr = e.target.closest('tr[data-n]'); if (!tr) return;
       picked = +tr.dataset.n; await load();
       const t = await (await W.wsApi('GET', `/entries/${eid}/diff?from=${Math.max(0, picked - 1)}&to=${picked}`, null, true)).text();
       const d = SBDiff.fromSBML(t);
-      view.innerHTML = d.replace != null ? '(binary file replaced)' : d.hunks.map(h => `<span style="color:#888">@@ line ${h.at + 1}</span>\n` + h.del.map(l => `<span style="background:#ffe3e3">- ${esc(l)}</span>`).join('\n') + (h.del.length ? '\n' : '') + h.add.map(l => `<span style="background:#e3ffe8">+ ${esc(l)}</span>`).join('\n')).join('\n') || '(no change)';
+      view.innerHTML = d.replace != null ? ('(' + _t('binary file replaced') + ')') : d.hunks.map(h => `<span style="color:#888">@@ ${_t('line {0}', h.at + 1)}</span>\n` + h.del.map(l => `<span style="background:#ffe3e3">- ${esc(l)}</span>`).join('\n') + (h.del.length ? '\n' : '') + h.add.map(l => `<span style="background:#e3ffe8">+ ${esc(l)}</span>`).join('\n')).join('\n') || ('(' + _t('no change') + ')');
     };
     const B = (l, fn) => { const b = $('button', '', esc(l)); b.onclick = fn; b.dataset.rg = _t('버전'); tb.append(b); return b; }; // one ribbon group (wm.js rbBuild)
     B(_t('이 버전 보기'), () => { if (picked == null) return W.toast(_t('버전을 고르세요')); if (onPick) onPick(picked); });
-    B(_t('head를 여기로 (커밋 단위 undo/redo)'), async () => { if (picked == null) return; try { await W.moveHead(eid, data.stamp, picked); await load(); if (onPick) onPick(); W.toast('head → ' + picked); } catch (e) { W.toast(e.message, 5000); } });
-    B('⇩ .sbml diff', () => { if (picked == null) return; location.assign(`/wspc/api/ws/${W.ws}/entries/${eid}/diff?from=${Math.max(0, picked - 1)}&to=${picked}`); });
+    B(_t('head를 여기로 (커밋 단위 undo/redo)'), async () => { if (picked == null) return; try { await W.moveHead(eid, data.stamp, picked); await load(); if (onPick) onPick(); W.toast(_t('head → version {0}', picked)); } catch (e) { W.toast(e.message, 5000); } });
+    B(('⇩ .' + _t('sbml diff')), () => { if (picked == null) return; location.assign(`/wspc/api/ws/${W.ws}/entries/${eid}/diff?from=${Math.max(0, picked - 1)}&to=${picked}`); });
     B('⟳', load).dataset.rl = ('⟳ ' + _t('다시 불러오기'));
     await load();
     return win;

@@ -131,6 +131,7 @@ $env:PORT = "9000"; $env:SB_DATA = "D:\sboard-data"; npm run start:wspc
 - 바꾸는 곳: 패드 메뉴 패널 → ⚙ settings → `display language`, wspc-web 테마 메뉴 → 🌐 표시 언어 (대시보드 허브는 위쪽 🌐 단추, 모던 허브는 ◐ 설정 패널), ccws-web 오른쪽 위 🌐 단추.
 - 패드는 그 자리에서 바뀌고, wspc-web과 ccws-web은 페이지를 다시 불러옵니다. 커밋하지 않은 문서가 열려 있으면 먼저 물어봅니다.
 - 서버가 저장한 글(엔트리 이름, 기록, ccws 장부의 사유 등)과 이 문서, 패드 안내서(F1)는 번역하지 않습니다.
+- 고전 데스크톱 테마가 흉내 내는 원래 이름(Root Menu, Icon Manager, Kickoff, Applications/Places/System 등), 계산기 키 이름(sin, STO, RCL 등), 예제 코드와 규칙 파일의 필드 이름, 단위(MiB 등)도 원문 그대로 둡니다.
 
 ### 5. 데이터 보관과 백업
 

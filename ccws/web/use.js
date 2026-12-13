@@ -214,7 +214,7 @@
     const drawBar = () => {
       bar.innerHTML = '';
       for (const c of list) { const b = $('button', 'btn' + (c === cur ? ' on' : ''), esc(c.name)); b.title = c.pad; b.onclick = async () => { if (c === cur) return; await flush(); cur = c; drawBar(); go(); }; bar.append(b); }
-      const add = $('button', 'btn', ('＋ ' + _t('캔버스'))); add.title = 'a new canvas bound to this sketchboard';
+      const add = $('button', 'btn', ('＋ ' + _t('캔버스'))); add.title = _t('a new canvas bound to this sketchboard');
       add.onclick = async () => {
         try {
           const n = Math.max(0, ...list.map(c => c.n)) + 1;
@@ -222,11 +222,11 @@
           list.push(c); await flush(); cur = c; await save(true); drawBar(); go();
         } catch (e) { toast(e.message, 5000); }
       };
-      const ren = $('button', 'btn', '✎'); ren.title = 'rename this canvas';
+      const ren = $('button', 'btn', '✎'); ren.title = _t('rename this canvas');
       ren.onclick = async () => { const v = await W.ask(_t('캔버스 이름'), _t('이름'), cur.name); if (!v || !v.trim()) return; cur.name = v.trim().slice(0, 40); drawBar(); save(true).catch(e => toast(e.message, 5000)); };
-      const theme = $('button', 'btn', mode === 'dark' ? ('☀ ' + _t('라이트')) : ('◐ ' + _t('다크'))); theme.title = 'ccws light / dark theme of the pad';
+      const theme = $('button', 'btn', mode === 'dark' ? ('☀ ' + _t('라이트')) : ('◐ ' + _t('다크'))); theme.title = _t('ccws light / dark theme of the pad');
       theme.onclick = async () => { await flush(); mode = mode === 'dark' ? 'light' : 'dark'; pad.cfg = Object.assign({}, pad.cfg, { themeMode: mode }); keep(); drawBar(); go(); };
-      const sv = $('button', 'btn', ('💾 ' + _t('저장'))); sv.title = 'keep the canvases in the object'; sv.onclick = () => save().catch(e => toast((_t('저장 실패') + ': ') + e.message, 5000));
+      const sv = $('button', 'btn', ('💾 ' + _t('저장'))); sv.title = _t('keep the canvases in the object'); sv.onclick = () => save().catch(e => toast((_t('저장 실패') + ': ') + e.message, 5000));
       bar.append(add, ren, $('span', 'grow'), theme, sv);
     };
     drawBar(); go();
