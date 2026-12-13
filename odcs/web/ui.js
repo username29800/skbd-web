@@ -163,7 +163,7 @@
         const card = btn('odcs-card' + (st.avatar === k ? ' on' : ''), '', label, () => { st.avatar = k; draw(); });
         card.setAttribute('aria-pressed', st.avatar === k ? 'true' : 'false');
         const pv = h('div', 'odcs-pv'); card.append(pv, h('span', '', esc(label)));
-        pv.innerHTML = k === 'mascot' ? AV.mascotSVG('setm' + g, 'smile', 0) : AV.humanSVG('seth' + g, hm, g, 'smile', 0);
+        pv.innerHTML = k === 'mascot' ? AV.mascotSVG('setm' + g, 'smile', 0) : AV.humanSVG('seth' + g, hm, g, 'smile');
         pick.append(card);
       }
     }
@@ -195,10 +195,10 @@
     const P = PART_NAMES(), PL = PART_LABELS();
     function draw() {
       for (const b of q('[data-kind]').children) b.classList.toggle('on', b.dataset.v === draft.kind);
-      q('[data-pv]').innerHTML = draft.kind === 'mascot' ? AV.mascotSVG('cfgm', 'smile', 0)
-        : AV.humanSVG('cfgh', O.human(draft.human, g), g, 'smile', 0) + `<div class="sd">${AV.sdSVG('cfgs', O.human(draft.human, g), g, 'smile', 0)}</div>`;
+      q('[data-pv]').innerHTML = draft.kind === 'mascot' ? AV.mascotSVG('cfgm', 'smile', 0) : AV.humanSVG('cfgh', O.human(draft.human, g), g, 'smile');
       const parts = q('[data-parts]'); parts.innerHTML = ''; parts.hidden = draft.kind !== 'human';
-      for (const k of Object.keys(O.HUMAN_PARTS)) {
+      const shown = AV.partsOf(g); // the drawings of this gender can change only these (the rest stay as drawn)
+      for (const k of Object.keys(O.HUMAN_PARTS).filter(k => shown.indexOf(k) >= 0)) {
         const row = h('div', 'odcs-part'), vals = O.HUMAN_PARTS[k];
         row.append(h('span', 'odcs-part-l', esc(PL[k])));
         const colour = /Color$/.test(k), box = h('div', colour ? 'odcs-swatches' : 'odcs-chips');
