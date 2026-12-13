@@ -1014,7 +1014,7 @@ route('GET', /^\/about\/(sboard-theme\.(css|js)|img\/[a-z0-9-]+\.(webp))$/, (req
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
-route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|i18n|i18n-pad|i18n-wspc|i18n-ccws)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|i18n|i18n-pad|i18n-wspc|i18n-wspc-en|i18n-ccws)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
 route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(), wspc: WSPC,
   front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));

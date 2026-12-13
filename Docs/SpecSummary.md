@@ -680,7 +680,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 패드, wspc-web, ccws-web이 함께 쓰는 하나의 번역 층입니다. 외부 패키지 없이 브라우저에서만 쓰며, 서버와 MCP 도구 이름, API 식별자, 저장되는 데이터는 바꾸지 않습니다.
 
 - 언어: 주요 언어 ko, ja, en, es (모든 UI 문구), 보조 언어 fr, de, pt (기능 문구만, 나머지는 en으로 대체).
-- 카탈로그: `shared/i18n-pad.js` (원문 영어), `shared/i18n-wspc.js`, `shared/i18n-ccws.js` (원문 한국어). 원문이 키이며(`_t('원문', ...인자)`, `{0}` 자리 표시), 뜻이 둘인 짧은 말은 `I18N.tc(문맥, 원문)`.
+- 카탈로그: `shared/i18n-pad.js` (원문 영어), `shared/i18n-wspc.js`, `shared/i18n-ccws.js` (원문 한국어), `shared/i18n-wspc-en.js` (wspc-web과 ccws-web에서 영어로 쓴 문구, 원문 영어. 패드 카탈로그와 같은 키는 같은 행). 원문이 키이며(`_t('원문', ...인자)`, `{0}` 자리 표시), 뜻이 둘인 짧은 말은 `I18N.tc(문맥, 원문)`.
   6개 열이 모두 있는 행이 기능 문구이고, 3개 열(주요 언어만)인 행은 설명·도움말입니다.
 - 정적 마크업: `data-i18n`, `data-i18n-title`, `data-i18n-ph`, `data-i18n-aria`에 원문을 두고 `I18N.apply()`가 채웁니다.
 - 설정: `localStorage['sboard.lang']` (같은 서버의 세 화면이 공유), 없으면 `navigator.languages`, `?lang=xx`는 그 페이지만. 다른 탭의 변경은 storage 이벤트로 따라갑니다.

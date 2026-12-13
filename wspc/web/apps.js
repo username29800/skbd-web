@@ -19,14 +19,14 @@
   /* ================= sboard pad (the handwriting pad of this instance, in a frame) ================= */
   W.apps.pad = function (opts) {
     opts = opts || {};
-    const win = mount(opts, 'sboard pad', '🖊', 900, 640); column(win.body);
+    const win = mount(opts, _t('sboard pad'), '🖊', 900, 640); column(win.body);
     const bar = $('div', 'toolbar ribbon'), sel = $('select'), f = frame(null);
     const go = id => { f.src = padBase() + (id ? '?canvas=' + encodeURIComponent(id) : ''); };
     const B = (t, fn, title) => { const b = $('button', 'btn', t); b.onclick = fn; if (title) b.title = title; bar.append(b); return b; };
     bar.append($('span', 'muted', 'canvas'), sel);
     // ribbon groups for the modern dashboard (wm.js rbBuild): data-rg = group, data-rl = the item's label in the menu
-    Object.assign(B('⟳', () => go(sel.value), 'reload the pad').dataset, { rg: _t('패드'), rl: ('⟳ ' + _t('패드 다시 불러오기')) });
-    Object.assign(B(('↗ ' + _t('새 탭')), () => window.open(f.src, '_blank'), 'open this pad in a browser tab').dataset, { rg: _t('패드'), rl: ('↗ ' + _t('새 탭에서 열기')) });
+    Object.assign(B('⟳', () => go(sel.value), _t('reload the pad')).dataset, { rg: _t('패드'), rl: ('⟳ ' + _t('패드 다시 불러오기')) });
+    Object.assign(B(('↗ ' + _t('새 탭')), () => window.open(f.src, '_blank'), _t('open this pad in a browser tab')).dataset, { rg: _t('패드'), rl: ('↗ ' + _t('새 탭에서 열기')) });
     sel.onchange = () => go(sel.value);
     win.body.append(bar, f);
     (async () => {
@@ -43,15 +43,15 @@
   /* ================= web browser (a frame; bookmarks are the workspace's web link entries) ================= */
   W.apps.browser = function (opts) {
     opts = opts || {};
-    const win = mount(opts, 'web browser', '🌐', 960, 640); column(win.body);
+    const win = mount(opts, _t('web browser'), '🌐', 960, 640); column(win.body);
     const bar = $('div', 'toolbar ribbon'), url = $('input', 'mono'), host = $('div');
     url.placeholder = _t('https://… (주소 또는 검색어)'); url.style.cssText = 'flex:1;min-width:160px;padding:4px';
     host.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto';
     const hist = [], fwd = [];
     let cur = null, f = null;
     const B = (t, fn, title) => { const b = $('button', 'btn', t); b.onclick = fn; if (title) b.title = title; return b; };
-    const back = B('◀', () => { if (!hist.length) return; if (cur) fwd.push(cur); show(hist.pop(), true); }, 'back');
-    const next = B('▶', () => { if (!fwd.length) return; if (cur) hist.push(cur); show(fwd.pop(), true); }, 'forward');
+    const back = B('◀', () => { if (!hist.length) return; if (cur) fwd.push(cur); show(hist.pop(), true); }, _t('back'));
+    const next = B('▶', () => { if (!fwd.length) return; if (cur) hist.push(cur); show(fwd.pop(), true); }, _t('forward'));
     const norm = s => {
       s = s.trim(); if (!s) return null;
       if (/^https?:\/\//i.test(s)) return s;
@@ -76,7 +76,7 @@
     async function home() {
       const box = $('div', 'pad'); host.append(box);
       const links = (W.listing ? W.listing.entries : []).filter(e => e.type === 'link');
-      box.innerHTML = `<h3 style="margin:4px 0">🌐 web browser</h3><p class="muted">${_t('주소를 입력하거나, 워크스페이스의 웹 링크 엔트리를 고르세요.')} ${_t('{0}처럼 /로 시작하면 이 서버의 페이지입니다.', '<code>/about</code>')}</p>`
+      box.innerHTML = `<h3 style="margin:4px 0">🌐 ${_t('web browser')}</h3><p class="muted">${_t('주소를 입력하거나, 워크스페이스의 웹 링크 엔트리를 고르세요.')} ${_t('{0}처럼 /로 시작하면 이 서버의 페이지입니다.', '<code>/about</code>')}</p>`
         + (links.length ? `<h4 style="margin:8px 0 4px">${_t('워크스페이스 링크')}</h4>` : `<p class="muted">${_t('워크스페이스에 웹 링크 엔트리가 없습니다.')}</p>`);
       for (const e of links) {
         const it = $('div', 'item', `🔗 ${esc(e.name)}`); it.style.cursor = 'pointer';
@@ -89,9 +89,9 @@
     }
     url.onkeydown = e => { if (e.key === 'Enter') { const u = norm(url.value); if (u) show(u); } };
     const G = (b, rg, rl) => { Object.assign(b.dataset, { rg, rl }); return b; }; // ribbon groups (wm.js rbBuild); the address and → stay in the bar
-    bar.append(G(back, _t('이동'), ('◀ ' + _t('뒤로'))), G(next, _t('이동'), ('▶ ' + _t('앞으로'))), G(B('⟳', () => { if (f && cur) f.src = cur; }, 'reload'), _t('이동'), ('⟳ ' + _t('다시 불러오기'))),
-      G(B('⌂', () => show(null), 'bookmarks'), _t('이동'), ('⌂ ' + _t('북마크 (워크스페이스 링크)'))), url,
-      B('→', () => { const u = norm(url.value); if (u) show(u); }, 'go'), G(B(('↗ ' + _t('새 탭')), () => { if (cur) window.open(cur, '_blank', 'noopener'); }, 'open in a browser tab'), _t('페이지'), ('↗ ' + _t('새 탭에서 열기'))));
+    bar.append(G(back, _t('이동'), ('◀ ' + _t('뒤로'))), G(next, _t('이동'), ('▶ ' + _t('앞으로'))), G(B('⟳', () => { if (f && cur) f.src = cur; }, _t('reload')), _t('이동'), ('⟳ ' + _t('다시 불러오기'))),
+      G(B('⌂', () => show(null), _t('bookmarks')), _t('이동'), ('⌂ ' + _t('북마크 (워크스페이스 링크)'))), url,
+      B('→', () => { const u = norm(url.value); if (u) show(u); }, _t('go')), G(B(('↗ ' + _t('새 탭')), () => { if (cur) window.open(cur, '_blank', 'noopener'); }, _t('open in a browser tab')), _t('페이지'), ('↗ ' + _t('새 탭에서 열기'))));
     win.body.append(bar, host);
     show(opts.url ? norm(opts.url) : null);
     return win;
@@ -115,7 +115,7 @@
         const sg = c.base.segs[id], b64 = d.sources[sg.src]; if (!b64) continue;
         g.drawImage(SBUI.canvasFromRaster(await SBUI.decodeBlob(SBCore.b64decode(b64))), sg.x, sg.y);
       }
-      return { doc: d, info: `canvas ${c.id || ''} · ${c.base.size.w}×${c.base.size.h} · ${c.base.order.length} segments` };
+      return { doc: d, info: _t('canvas {0} · {1}×{2} · {3} segments', c.id || '', c.base.size.w, c.base.size.h, c.base.order.length) };
     }
     const r = await SBUI.decodeBlob(SBCore.b64decode(d.raster)), s = Math.min(1, (maxW || 900) / r.w);
     cv.width = Math.max(1, Math.round(r.w * s)); cv.height = Math.max(1, Math.round(r.h * s));
@@ -152,8 +152,8 @@
     const body = $('div', 'chat-fbody');
     const get = o.get;
     const B = (t, fn, title) => { const b = $('button', 'btn small', t); b.title = title || ''; b.onclick = fn; head.append(b); };
-    if (f.kind === 'cloud') { B('⇩', () => o.download && o.download(), 'download the cloud object'); box.append(head, body); return box; } // download only
-    if (o.open) B('↗', () => o.open(), 'open the entry');
+    if (f.kind === 'cloud') { B('⇩', () => o.download && o.download(), _t('download the cloud object')); box.append(head, body); return box; } // download only
+    if (o.open) B('↗', () => o.open(), _t('open the entry'));
     B('⇩', async () => { const a = $('a'); a.href = URL.createObjectURL(await get()); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'download');
     box.append(head, body);
     if (f.kind === 'entry') return box; // other entry types: open or download
@@ -176,7 +176,7 @@
         info.textContent = r.info;
         cv.title = _t('패드에서 열기'); cv.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
         const open = $('button', 'btn small', r.doc.kind === 'canvas' ? ('🖊 ' + _t('패드에서 열기')) : ('🖊 ' + _t('스니펫으로 가져와 패드 열기')));
-        open.title = r.doc.kind === 'canvas' ? 'import as a new canvas and open it in the sboard pad' : 'import into the snippet store and open the sboard pad';
+        open.title = r.doc.kind === 'canvas' ? _t('import as a new canvas and open it in the sboard pad') : _t('import into the snippet store and open the sboard pad');
         open.onclick = () => openInPad(t, f.name).catch(e => W.toast(e.message, 5000));
         const src = $('button', 'btn small', ('⟨⟩ ' + _t('원문'))); let shown = null;
         src.onclick = () => { if (shown) { shown.remove(); shown = null; } else body.append(shown = raw(t)); };
@@ -200,7 +200,7 @@
   W.apps.chat = function (opts) {
     opts = opts || {};
     const M = opts.mirror || null, S = opts.store || W;
-    const win = mount(opts, M ? M.name : `chat · ${W.listing ? W.listing.name : ''}`, M ? '🪞' : '💬', 620, 640); column(win.body);
+    const win = mount(opts, M ? M.name : _t('chat · {0}', W.listing ? W.listing.name : ''), M ? '🪞' : '💬', 620, 640); column(win.body);
     win.body.classList.add('chat');
     const ws = W.ws, CH = M ? '/ccws/api/mirrors' : `/wspc/api/ws/${ws}/chat`;
     let me = null, chan = null, seq = 0, alive = true, pending = [], embeds = [];
@@ -273,7 +273,7 @@
       const back = $('button', 'btn', ('◀ ' + _t('채널'))); back.title = _t('나가서 채널 목록으로'); back.onclick = () => { quit(); enter(); };
       const hide = $('button', 'btn', ('🙈 ' + _t('숨기기 투표'))); hide.title = _t('지금 참가자의 과반수가 동의하면 채널이 숨겨집니다');
       hide.onclick = async () => { try { const r = await W.api('POST', `${CH}/${chan.id}/hide`, { ctx: me.ctx }); W.toast(r.hidden ? _t('채널이 숨겨졌습니다') : _t('숨기기 투표 {0}/{1} (필요 {2})', r.votes, r.participants, r.needed)); } catch (e) { W.toast(e.message, 5000); } };
-      if (M) { back.textContent = ('✎ ' + _t('닉네임')); back.title = 'change the nickname (enters again)'; back.onclick = async () => { const n = await W.ask(_t('닉네임'), _t('이 거울에서 쓸 닉네임'), me.nick); if (!n || !n.trim()) return; quit(); await S.save('chat', { nick: n.trim() }); join(chan, n.trim()); }; }
+      if (M) { back.textContent = ('✎ ' + _t('닉네임')); back.title = _t('change the nickname (enters again)'); back.onclick = async () => { const n = await W.ask(_t('닉네임'), _t('이 거울에서 쓸 닉네임'), me.nick); if (!n || !n.trim()) return; quit(); await S.save('chat', { nick: n.trim() }); join(chan, n.trim()); }; }
       back.dataset.rg = _t('채널'); hide.dataset.rg = _t('채널'); // ribbon groups (wm.js rbBuild); the channel's name and id stay in the bar
       head.append(back, $('b', '', `${M ? '🪞 ' : chan.password ? '🔒' : '#'}${esc(chan.name)}`), $('span', 'mono', esc(W.chatId(me))), who);
       if (!M) head.append(hide);
@@ -283,11 +283,11 @@
       const comp = $('div', 'chat-comp');
       chips = $('div', 'chat-chips');
       input = $('textarea'); input.rows = 2; input.placeholder = M ? _t('메시지 (Enter 보내기, Shift+Enter 줄바꿈)') : _t('메시지 (Enter 보내기, Shift+Enter 줄바꿈) — 파일을 끌어다 놓아도 됩니다');
-      fmt = $('select'); fmt.innerHTML = `<option value="text">${_t('텍스트')}</option><option value="markdown">${_t('마크다운')}</option>`; fmt.title = 'message format';
+      fmt = $('select'); fmt.innerHTML = `<option value="text">${_t('텍스트')}</option><option value="markdown">${_t('마크다운')}</option>`; fmt.title = _t('message format');
       const file = $('input'); file.type = 'file'; file.multiple = true; file.accept = '.txt,.md,.markdown,.sbml,.skbd,.png,.jpg,.jpeg,.webp'; file.style.display = 'none';
       file.onchange = () => { addFiles([...file.files]); file.value = ''; };
-      const att = $('button', 'btn', '📎'); att.title = 'upload files (text, markdown, sbml, skbd, image): they become entries in the channel folder'; att.onclick = () => file.click();
-      const ent = $('button', 'btn', '🗂'); ent.title = 'embed a workspace entry (by reference; readers need access to it)'; ent.onclick = e => pickEntry(e);
+      const att = $('button', 'btn', '📎'); att.title = _t('upload files (text, markdown, sbml, skbd, image): they become entries in the channel folder'); att.onclick = () => file.click();
+      const ent = $('button', 'btn', '🗂'); ent.title = _t('embed a workspace entry (by reference; readers need access to it)'); ent.onclick = e => pickEntry(e);
       const go = $('button', 'btn', _t('보내기')); go.onclick = sendMsg;
       input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(); } };
       input.addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if (fs.length && !M) { e.preventDefault(); addFiles(fs); } });
@@ -299,7 +299,7 @@
       comp.append(chips, row, file);
       if (!me.writable) { input.disabled = true; input.placeholder = _t('이 채널에 쓸 권한이 없습니다 (읽기만)'); }
       win.body.append(head, note, list, comp);
-      if (!win.embedded) WM.setTitle(win, M ? `${chan.name} · ${me.nick}` : `chat · #${chan.name} · ${me.nick}`);
+      if (!win.embedded) WM.setTitle(win, M ? `${chan.name} · ${me.nick}` : _t('chat · #{0} · {1}', chan.name, me.nick));
       input.focus();
     }
     async function settings() {

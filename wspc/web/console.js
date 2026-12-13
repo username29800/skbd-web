@@ -79,7 +79,7 @@
       if (v) act(() => W.api('POST', `/api/instances/${i.code}/parent`, { parent: v.parent || null }), _t('위임했습니다'));
     }
     async function caps(i) {
-      const v = await W.form(`${i.code} capability`, [{ name: 'caps', label: 'capability', type: 'checks', value: i.caps || [], options: CAPS.map(c => ({ value: c, label: c })) }], _t('저장'));
+      const v = await W.form(_t('{0} capability', i.code), [{ name: 'caps', label: _t('capability'), type: 'checks', value: i.caps || [], options: CAPS.map(c => ({ value: c, label: c })) }], _t('저장'));
       if (v) act(() => W.api('POST', `/api/instances/${i.code}/caps`, { caps: v.caps }), _t('권한을 바꿨습니다'));
     }
     async function password(code) {
@@ -106,7 +106,7 @@
             return `<div class="muted" style="margin-top:4px">${l}</div>` + ts.map(t => `<label style="display:flex;gap:4px" data-tag="${esc(t.id)}"><input type="checkbox" value="${esc(t.id)}"${pick.has(t.id) ? ' checked' : ''}> <span class="mono">${esc(t.id)}</span>${t.label ? ` <span class="muted">${esc(t.label)}</span>` : ''}</label>`).join('');
           }).join('')}</div><button class="btn" data-commit style="margin-top:4px">${_t('골라 둔 태그 커밋')} →</button></div>
           <div><b>${_t('커밋')}</b><ol data-commits style="margin:4px 0;padding-left:20px;font-size:12px">${commits.map((c, k) => `<li class="mono">${c.map(esc).join(', ')} <a data-uncommit="${k}" style="cursor:pointer;color:#c0392b">✕</a></li>`).join('') || `<li class="muted">${_t('없음')}</li>`}</ol>
-            <b>override</b><div style="font-size:12px">${_t('더하기: {0}', capChecks('add', []))}<br><input data-addscope placeholder="${_t('더할 범위 (id 또는 ws:/fd:/en: 표기, 쉼표로)')}" style="width:100%"><br>${_t('빼기: {0}', capChecks('rm', []))}<br><input data-rmscope placeholder="${_t('뺄 범위')}" style="width:100%"></div>
+            <b>${_t('override')}</b><div style="font-size:12px">${_t('더하기: {0}', capChecks('add', []))}<br><input data-addscope placeholder="${_t('더할 범위 (id 또는 ws:/fd:/en: 표기, 쉼표로)')}" style="width:100%"><br>${_t('빼기: {0}', capChecks('rm', []))}<br><input data-rmscope placeholder="${_t('뺄 범위')}" style="width:100%"></div>
             <div style="display:flex;gap:6px;margin-top:6px;align-items:center"><input data-name placeholder="${_t('역할 이름')}" style="flex:1"><button class="btn" data-preview>${_t('미리 보기')}</button><button class="btn" data-build>${_t('빌드')}</button></div>
             <pre data-out class="mono" style="font-size:11px;white-space:pre-wrap;margin:6px 0 0"></pre></div></div>`;
       const q = s => body.querySelector(s);

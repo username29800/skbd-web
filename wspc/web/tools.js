@@ -85,7 +85,7 @@
    *  (ccws-web: in the tool object's .sbml); opts.title / opts.icon rename the window */
   W.apps.calc = async function (opts) {
     const S = (opts && opts.store) || W;
-    const win = mount(opts, (opts && opts.title) || 'engineering & graphing calculator', (opts && opts.icon) || '∑', 700, 620), C = root.SBCalc;
+    const win = mount(opts, (opts && opts.title) || _t('engineering & graphing calculator'), (opts && opts.icon) || '∑', 700, 620), C = root.SBCalc;
     const st = Object.assign({ regs: Array(REGS).fill(0), ans: 0, angle: 'rad', tape: [], script: SCRIPT_SAMPLE }, await S.load('calc', {}));
     while (st.regs.length < REGS) st.regs.push(0);
     const persist = () => S.save('calc', { regs: st.regs, ans: st.ans, angle: st.angle, tape: st.tape.slice(0, 200), script: st.script });
@@ -101,7 +101,7 @@
     ];
     win.body.innerHTML = `<div class="calc">
       <div class="toolbar ribbon"><button data-tab="keys" class="on" data-rg="${_t('보기')}">∑ ${_t('계산')}</button><button data-tab="graph" data-rg="${_t('보기')}">📈 ${_t('그래프')}</button><button data-tab="script" data-rg="${_t('보기')}">⌨ ${_t('스크립트')}</button>
-        <span class="grow"></span><button data-ang data-rg="${_t('설정')}"></button><button data-exp data-rg="${_t('내보내기')}" data-rl="⇪ ${_t('엔트리로')}…">⇪ ${_t('엔트리로')} ▾</button><button data-ins title="${_t('결과를 열린 편집기에 넣기')}" data-rg="${_t('내보내기')}" data-rl="→ ${_t('편집기에 넣기')}">→ editor</button></div>
+        <span class="grow"></span><button data-ang data-rg="${_t('설정')}"></button><button data-exp data-rg="${_t('내보내기')}" data-rl="⇪ ${_t('엔트리로')}…">⇪ ${_t('엔트리로')} ▾</button><button data-ins title="${_t('결과를 열린 편집기에 넣기')}" data-rg="${_t('내보내기')}" data-rl="→ ${_t('편집기에 넣기')}">→ ${_t('editor')}</button></div>
       <div class="calc-main">
         <div class="calc-left">
           <div data-p="keys"><div class="calc-disp"><input class="mono" data-x placeholder="${_t('식을 누르거나 입력하세요')}"><div class="mono calc-res" data-out></div></div>
@@ -274,17 +274,17 @@
   Object.assign(W, { encodeText: encode, md5, baseConvert });
   W.apps.convert = function (opts) {
     opts = opts || {};
-    const win = mount(opts, opts.title || 'data conversion', opts.icon || '⇄', 700, 560);
+    const win = mount(opts, opts.title || _t('data conversion'), opts.icon || '⇄', 700, 560);
     const encs = ['utf-8', 'utf-16le', 'cp949', 'ascii', 'latin1'];
     win.body.innerHTML = `<div class="pad" style="display:grid;gap:8px">
       <b>${_t('문자열 ↔ 인코딩된 바이트')}</b>
       <textarea data-s rows="3" class="mono" style="width:100%"></textarea>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">encoding <select data-e>${encs.map(e => `<option>${e}</option>`).join('')}</select>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${_t('encoding')} <select data-e>${encs.map(e => `<option>${e}</option>`).join('')}</select>
         as <select data-r>${Object.keys(REPR).map(e => `<option>${e}</option>`).join('')}</select>
         <button class="btn" data-enc>${_t('문자열 → 바이트')} ↓</button><button class="btn" data-dec>${_t('바이트 → 문자열')} ↑</button><span data-n class="muted"></span></div>
       <textarea data-b rows="3" class="mono" style="width:100%"></textarea>
       <b>${_t('base-n 변환')}</b>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-num class="mono" value="255" style="flex:1;min-width:120px"> from base <input data-from type="number" value="10" min="2" max="36" style="width:56px"> to base <input data-to type="number" value="16" min="2" max="36" style="width:56px"><button class="btn" data-bn>${_t('변환')}</button></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-num class="mono" value="255" style="flex:1;min-width:120px"> ${_t('from base')} <input data-from type="number" value="10" min="2" max="36" style="width:56px"> ${_t('to base')} <input data-to type="number" value="16" min="2" max="36" style="width:56px"><button class="btn" data-bn>${_t('변환')}</button></div>
       <div data-bout class="mono"></div>
       <b>${_t('해시')}</b><div><button class="btn" data-h>${_t('위 문자열의 해시 (선택한 인코딩)')}</button></div>
       <table class="grid mono" data-hout style="font-size:12px"></table>
@@ -325,7 +325,7 @@
   W.applyTemplate = applyTemplate;
   W.apps.templates = async function (opts) {
     opts = opts || {};
-    const win = mount(opts, 'markup templates', '⟨⟩', 640, 480), ed = opts.editor;
+    const win = mount(opts, _t('markup templates'), '⟨⟩', 640, 480), ed = opts.editor;
     const custom = await W.load('templates', {});
     win.body.innerHTML = `<div class="pad" style="display:grid;gap:6px">
       <div style="display:flex;gap:6px"><select data-t style="flex:1"></select><button class="btn" data-save>${_t('템플릿 저장')}…</button></div>
@@ -352,7 +352,7 @@
 
   /* ================= clipboards and snippets ================= */
   W.apps.clipboard = function (opts) {
-    const win = mount(opts, 'clipboards', '📋', 460, 420);
+    const win = mount(opts, _t('clipboards'), '📋', 460, 420);
     const render = () => {
       win.body.innerHTML = `<div class="pad"><div class="muted">${_t('편집기에서 Ctrl+Shift+C 로 저장, Ctrl+Shift+1…0 으로 붙여넣기. 여기서 눌러도 됩니다.')}</div>
         <table class="grid mono">${W.clip.map((c, i) => `<tr data-i="${i}"><td><b>${(i + 1) % 10}</b></td><td style="white-space:pre-wrap">${esc(c.slice(0, 300))}</td><td><button class="btn" data-x="${i}">✕</button></td></tr>`).join('')}</table>
@@ -368,7 +368,7 @@
     render(); return win;
   };
   W.apps.snippets = async function (opts) {
-    const win = mount(opts, 'snippets', '✂', 560, 460), me = W.INST || 'root';
+    const win = mount(opts, _t('snippets'), '✂', 560, 460), me = W.INST || 'root';
     async function render() {
       const [pub, mine] = await Promise.all([W.wsApi('GET', '/snippets'), W.wsApi('GET', '/snippets?store=' + me).catch(() => [])]);
       win.body.innerHTML = `<div class="pad"><table class="grid"><tr><th>${_t('이름')}</th><th>${_t('저장소')}</th><th>${_t('종류')}</th><th></th></tr>${pub.concat(mine).map(s => `<tr><td>${esc(s.name)}</td><td>${s.store}</td><td>${s.type}</td><td>${s.type === 'text' ? `<button class="btn" data-use="${esc(s.name)}" data-st="${s.store}">${_t('오버레이')}</button> ` : ''}<button class="btn" data-del="${esc(s.name)}" data-st="${s.store}">✕</button></td></tr>`).join('')}</table>
@@ -391,7 +391,7 @@
   const STOP = new Set('the a an and or of to in on for is are was were be by with as at it this that from 이 그 저 및 또는 그리고 은 는 이 가 을 를 의 에 에서 로 으로 와 과 도 만 수 것 등'.split(' '));
   W.apps.cloud = function (opts) {
     opts = opts || {};
-    const win = mount(opts, 'word cloud', '☁', 760, 560);
+    const win = mount(opts, _t('word cloud'), '☁', 760, 560);
     win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon">
       <button data-src data-rg="${_t('텍스트')}">${_t('편집기 텍스트 가져오기')}</button> ${_t('크기 지수 k')} <input data-k type="range" min="0.2" max="3" step="0.1" value="1"><span data-kv>1.0</span>
       ${_t('최소')} <input data-min type="number" value="12" style="width:50px"> ${_t('최대')} <input data-max type="number" value="64" style="width:50px"> ${_t('단어')} <input data-n type="number" value="80" style="width:56px">
@@ -425,7 +425,7 @@
           g.restore(); break;
         }
       });
-      q('[data-info]').textContent = `${placed.length}/${list.length} words · size = ${mn} + (${mx}−${mn})·(f/fmax)^${k.toFixed(1)}`;
+      q('[data-info]').textContent = _t('{0}/{1} words', placed.length, list.length) + ` · size = ${mn} + (${mx}−${mn})·(f/fmax)^${k.toFixed(1)}`;
     }
     draw(); return win;
   };
@@ -468,10 +468,10 @@
   W.parseGraph = parseGraph;
   W.apps.diagram = function (opts) {
     opts = opts || {};
-    const win = mount(opts, 'diagram & knowledge graph', '⬡', 900, 600);
+    const win = mount(opts, _t('diagram & knowledge graph'), '⬡', 900, 600);
     win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon"><button data-src data-rg="${_t('그래프')}" data-rl="${_t('편집기 텍스트 가져오기')}">${_t('편집기 텍스트')}</button><button data-run data-rg="${_t('그래프')}">${_t('그리기')}</button>
-      time <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play data-rg="${_t('시간')}">▶ ${_t('진행')}</button>
-      <span>scenarios:</span><span data-sc></span><label><input data-all type="checkbox" checked> ${_t('전체 시간')}</label><button data-png data-rg="${_t('그래프')}" data-rl="${_t('PNG로 저장')}">PNG</button></div>
+      ${_t('time')} <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play data-rg="${_t('시간')}">▶ ${_t('진행')}</button>
+      <span>${_t('scenarios')}:</span><span data-sc></span><label><input data-all type="checkbox" checked> ${_t('전체 시간')}</label><button data-png data-rg="${_t('그래프')}" data-rl="${_t('PNG로 저장')}">PNG</button></div>
       <div class="grow hsplit"><textarea data-in class="mono" style="width:34%;border:0;border-right:1px solid #ddd;padding:6px;font-size:12px"></textarea>
       <div style="flex:1;overflow:auto;position:relative"><canvas data-c width="1000" height="700" style="width:100%"></canvas><div data-info class="muted pad"></div></div></div></div>`;
     const q = s => win.body.querySelector(s);
@@ -524,7 +524,7 @@ review |==| feedback
         g.beginPath(); g.roundRect ? g.roundRect(p.x - w / 2, p.y - 14, w, 28, 14) : g.rect(p.x - w / 2, p.y - 14, w, 28); g.fill(); g.stroke();
         g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.id, p.x, p.y);
       }
-      q('[data-info]').textContent = `${shownN.size} nodes · ${shownE.length} edges shown (of ${G.nodes.length} / ${G.edges.length}) · axes: x, y (layout) · time ${q('[data-tv]').textContent} · ${scList.filter(s => scen.get(s)).length}/${scList.length} scenarios`;
+      q('[data-info]').textContent = [_t('{0} nodes · {1} edges shown (of {2} / {3})', shownN.size, shownE.length, G.nodes.length, G.edges.length), _t('axes: x, y (layout)'), _t('time {0}', q('[data-tv]').textContent), _t('{0}/{1} scenarios', scList.filter(s => scen.get(s)).length, scList.length)].join(' · ');
     }
     q('[data-run]').onclick = build; q('[data-src]').onclick = () => { if (W.activeEditor) { q('[data-in]').value = W.activeEditor.getText(); build(); } };
     q('[data-t]').oninput = () => { q('[data-all]').checked = false; draw(); }; q('[data-all]').onchange = draw;
