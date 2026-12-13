@@ -168,6 +168,7 @@
         launch('📋', _t('Clipboards'), 'clips', () => W.apps.clipboard()),
         launch('✂', _t('Snippets'), 'snippets', () => W.apps.snippets()),
         launch('🖊', _t('sboard pad'), 'pad', () => W.apps.pad()),
+        launch('✍', _t('sboard pad (original)'), 'original pad', () => W.apps.sboard()),
         launch('🌐', _t('Web browser'), 'web', () => W.apps.browser()),
         launch('💬', _t('Workspace chat'), 'chat', () => W.apps.chat()),
         launch('⚙', _t('Workspace settings'), 'settings', () => W.apps.settings()),

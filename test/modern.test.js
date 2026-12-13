@@ -461,6 +461,90 @@ function render(state) {
   has('desk.js', 'data-rg="보기"');
 }
 
+// the original sboard pad app (W.apps.sboard): its window opts out of the ribbon (noRibbon). The framed pad's ask
+// { wspc: 'ribbon?' } goes unanswered and nothing is posted to it, so the pad keeps its menu panel as in a tab of its
+// own; the dock's icon has no ribbon to fold; the embeddable pad's window is unchanged
+{
+  const handlers = [], posted = [];
+  const prev = { add: w.addEventListener, loc: w.location, wins: WM.wins, watching: WM.ribbonWatching };
+  w.addEventListener = (t, f) => { if (t === 'message') handlers.push(f); };
+  w.location = { origin: 'http://sboard.test', pathname: '/wspc', search: '' };
+  const mk = (id, noRibbon) => {
+    const el = new El('div'); el.className = 'win tile'; const body = new El('div'); body.className = 'body'; el.append(body);
+    const f = new El('iframe'); f.className = 'iframe'; // the stand-in DOM matches by class
+    f.contentWindow = { postMessage: (m, o) => posted.push([id, JSON.parse(JSON.stringify(m)), o]) }; body.append(f); // a copy: the message comes from the vm's realm
+    return { id, title: id, icon: '✍', min: false, el, body, frame: f, noRibbon: noRibbon || undefined };
+  };
+  const orig = mk('orig', true), emb = mk('emb', false);
+  WM.wins = [orig, emb]; WM.ribbonWatching = false; WM.ribbonWatch();
+  assert.strictEqual(handlers.length, 1, 'the ribbon watch listens for messages');
+  const ask = (win, origin) => handlers[0]({ origin: origin || 'http://sboard.test', source: win.frame.contentWindow, data: { wspc: 'ribbon?' } });
+
+  ask(emb);
+  assert.ok(emb.ribbonFrame && WM.hasRibbon(emb), "the embeddable pad's window gets a ribbon from its frame's ask");
+  assert.deepStrictEqual(posted, [['emb', { wspc: 'ribbon', show: true }, 'http://sboard.test']], '... and the frame is told the state');
+  posted.length = 0;
+
+  ask(orig);
+  assert.ok(!orig.ribbonFrame && !WM.hasRibbon(orig), "the original pad's window has no ribbon, even after its frame asks");
+  assert.deepStrictEqual(posted, [], '... and its frame hears nothing back');
+  WM.setRibbon(orig, false); WM.setRibbon(orig); WM.ribbonPost(orig);
+  assert.ok(!orig.ribbonOff && !orig.el.classList.contains('no-ribbon') && posted.length === 0, 'setRibbon and ribbonPost leave it alone');
+
+  // the dock: a click on its (selected) icon folds nothing
+  const calls = [];
+  render({ cur: orig, wm: { wins: [orig], dashCur: orig, moHome: false, focus: x => calls.push('focus ' + x.id), close() {}, minimize() {} } });
+  const icon = WM.chrome.querySelectorAll('.mo-dwin')[0];
+  dispatch(w.document, 'click', icon, { detail: 0 });
+  assert.ok(!orig.ribbonOff && !icon.classList.contains('noribbon') && calls.length === 0 && posted.length === 0, 'the dock icon of the original pad folds nothing');
+
+  // the embeddable pad still folds its menu panel from the dock
+  WM.setRibbon(emb, false);
+  assert.deepStrictEqual(posted, [['emb', { wspc: 'ribbon', show: false }, 'http://sboard.test']], 'the embeddable pad still hears the ribbon state');
+
+  // WM.open keeps the option on the window
+  const wmSrc = fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8');
+  assert.ok(/if \(o\.noRibbon\) win\.noRibbon = true/.test(wmSrc), 'WM.open({ noRibbon: true }) marks the window');
+
+  // the app itself: run apps.js with WM.open caught; one frame of this instance's pad, no bar, no ribbon, not embeddable
+  const opened = [];
+  const prevOpen = WM.open;
+  WM.open = o => { const body = new El('div'); body.className = 'body'; const win = { body, noRibbon: !!o.noRibbon }; opened.push(o); return win; };
+  w.WSPC = { apps: {}, INST: 'mango4821' };
+  vm.runInContext(fs.readFileSync(path.join(WEB, 'apps.js'), 'utf8'), w, { filename: 'apps.js' });
+  assert.strictEqual(typeof w.WSPC.apps.sboard, 'function', 'apps.js defines W.apps.sboard');
+  const a1 = w.WSPC.apps.sboard();
+  assert.strictEqual(opened.length, 1, 'it opens one window');
+  assert.ok(opened[0].noRibbon === true && opened[0].icon === '✍', 'a window with no ribbon and its own icon');
+  assert.strictEqual(opened[0].title, 'sboard 패드 (원본)', 'its title is the translated name');
+  assert.strictEqual(a1.body.children.length, 1, 'the window holds the pad and nothing else');
+  const fr = a1.body.children[0];
+  assert.strictEqual(fr.tagName, 'IFRAME');
+  assert.strictEqual(fr.src, '/mango4821/', "the frame is this instance's pad page, as it runs on its own");
+  assert.strictEqual(fr.getAttribute('sandbox'), null, 'not sandboxed: same origin, like the pad tab');
+  assert.ok(!a1.body.querySelector('.ribbon'), 'no ribbon bar of wspc');
+  const a2 = w.WSPC.apps.sboard({ canvas: 'my board' });
+  assert.strictEqual(a2.body.children[0].src, '/mango4821/?canvas=my%20board', 'a canvas can be named');
+  const embedHost = new El('div');
+  w.WSPC.apps.sboard({ embed: embedHost });
+  assert.ok(embedHost.children.length === 0 && opened.length === 3, 'it never draws into a pane: always its own window');
+  w.WSPC.INST = null;
+  assert.strictEqual(w.WSPC.apps.sboard().body.children[0].src, '/', "the root instance's pad");
+  WM.open = prevOpen;
+
+  // the launcher list and the names
+  const appSrc = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
+  assert.ok(/launch\('✍', _t\('sboard pad \(original\)'\), 'original pad', \(\) => W\.apps\.sboard\(\)\)/.test(appSrc), 'the dash / app list launches it');
+  assert.ok(/launch\('🖊', _t\('sboard pad'\), 'pad', \(\) => W\.apps\.pad\(\)\)/.test(appSrc), 'the embeddable pad stays in the list');
+  for (const k of ['sboard pad (original)', 'original pad']) {
+    const row = w.I18N.row(k);
+    assert.ok(row && row.src === 'en', `"${k}" is in the English-keyed wspc catalog`);
+    for (const l of ['ko', 'ja', 'es', 'fr', 'de', 'pt']) assert.ok(row[l], `"${k}" has ${l}`);
+  }
+
+  w.addEventListener = prev.add; w.location = prev.loc; WM.wins = prev.wins; WM.ribbonWatching = prev.watching; delete w.WSPC;
+}
+
 const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
 assert.ok(/\.mo-now-hidden \.mo-now \{[^}]*translateY\(/.test(css) && /\.mo-dock-hidden \.mo-dock \{[^}]*translateY\(/.test(css), 'both panels slide when hidden');
 console.log('all modern hub tests passed');

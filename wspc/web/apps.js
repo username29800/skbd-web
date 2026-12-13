@@ -1,5 +1,6 @@
 /* wspc-web embeddable apps: the sboard pad, a web browser and the workspace chat.
- * Each opens as a window or draws into an editor / explorer pane (opts.embed), like the tools in tools.js. */
+ * Each opens as a window or draws into an editor / explorer pane (opts.embed), like the tools in tools.js.
+ * Also the original sboard pad app (W.apps.sboard): a window only, not embeddable. */
 (function (root) {
   'use strict';
   const W = root.WSPC, { $, esc } = WM;
@@ -37,6 +38,21 @@
       } catch (e) { sel.innerHTML = `<option value="">(${_t('pad 기본')})</option>`; }
       sel.value = opts.canvas || ''; go(sel.value);
     })();
+    return win;
+  };
+
+  /* ================= original sboard pad (the pad page as it runs in a tab of its own, as an app window) =================
+   * Unlike the pad above (W.apps.pad: wspc's canvas bar, a ribbon that folds the pad's menu panel, embeddable in panes),
+   * this window holds the pad page and nothing else. It opts out of the ribbon (noRibbon, wm.js), so the pad never hears
+   * the dock's ribbon state and keeps its menu panel, its own settings and its own canvas choice as in its own tab.
+   * Same origin and instance as the rest of wspc-web (padBase), so the session cookie and X-SB-Instance work as there.
+   * Its canvases are the instance's pad canvases, the same ones the embeddable pad and the pad's own tab use. */
+  W.apps.sboard = function (opts) {
+    opts = opts || {};
+    const win = WM.open({ title: _t('sboard pad (original)'), icon: '✍', width: 960, height: 680, noRibbon: true }); column(win.body);
+    const f = frame(null); f.title = _t('sboard pad (original)');
+    f.src = padBase() + (opts.canvas ? '?canvas=' + encodeURIComponent(opts.canvas) : '');
+    win.body.append(f);
     return win;
   };
 
