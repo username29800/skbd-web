@@ -47,7 +47,10 @@ class El {
   removeEventListener() {}
   contains(o) { for (let x = o; x; x = x.parentNode) if (x === this) return true; return false; }
   all() { return this.children.flatMap(c => [c, ...c.all()]); }
-  querySelectorAll(sel) { const cls = sel.replace(/^\./, '').split('.'); return this.all().filter(e => cls.every(c => e.classList.contains(c))); }
+  querySelectorAll(sel) {
+    const alts = sel.split(',').map(x => x.trim().replace(/^\./, '').split('.'));
+    return this.all().filter(e => alts.some(cls => cls.every(c => e.classList.contains(c))));
+  }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   closest(sel) { for (let x = this; x; x = x.parentNode) if (x.querySelectorAll && sel.replace(/^\./, '').split('.').every(c => x.classList.contains(c))) return x; return null; }
   matches() { return false; }
@@ -61,6 +64,12 @@ function makeWindow() {
   const win = { document, innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
     setInterval: () => 0, clearInterval() {}, requestAnimationFrame: f => 0, matchMedia: () => ({ matches: false, addEventListener() {} }),
     localStorage: { getItem: () => null, setItem() {} }, console, Date, Math, JSON, Object, Array, String, Map, Set, Promise };
+  // style reads: each call is noted (which element, its inline transform, and whether the panels were hidden then)
+  win.styleReads = [];
+  win.getComputedStyle = el => {
+    win.styleReads.push({ el, inline: el.style.transform || '', nowHidden: body.classList.contains('mo-now-hidden'), dockHidden: body.classList.contains('mo-dock-hidden') });
+    return { transform: el.style.transform || 'matrix(1, 0, 0, 1, 0, -16)' };
+  };
   win.window = win; win.self = win;
   return win;
 }
@@ -212,6 +221,41 @@ function render(state) {
   WM.moBarHide('now', true);
   dispatch(doc, 'pointerdown', body, { clientX: 600, clientY: 400 });
   assert.ok(WM.moHid.now, 'a press outside the area leaves the now panel hidden');
+  WM.moBarHide('now', false);
+}
+// a button that draws the panels anew before the click reaches the panel (minimise, close): the new panel's style is
+// read while it still stands shown, so that hiding it slides it; and a redraw while a panel slides starts the new
+// panel from where the old one was
+{
+  const doc = w.document, body = doc.body;
+  const win = { id: 'w3', title: 'Draw', icon: '✎', min: false, el: new El('div') };
+  const clock = () => new El('div');
+  let now = render({ cur: win, wm: { wins: [win], dashCur: win, moHome: false, moBarAt: 0,
+    // like changed() → renderChrome(): the chrome is emptied and drawn again, synchronously, inside the click
+    minimize: x => { x.min = true; WM.moCarryTake(); WM.chrome.children = []; WM.renderModern(WM.chrome, clock, {}); },
+    focus() {}, close() {} } });
+  const min = now.querySelectorAll('.mo-nbtn')[0];
+  w.styleReads.length = 0;
+  dispatch(doc, 'click', min, { clientX: 1100, clientY: 30 });
+  assert.ok(WM.moHid.now, 'minimise hides the now panel');
+  const fresh = WM.chrome.querySelector('.mo-now');
+  assert.notStrictEqual(fresh, now, 'minimise drew the panels anew');
+  const read = w.styleReads.find(r => r.el === fresh);
+  assert.ok(read && !read.nowHidden, "the new now panel's style is read before it is marked hidden (so it slides)");
+
+  // a redraw right after: the new panel starts from where the old one was, then the inline style goes
+  w.styleReads.length = 0;
+  WM.moCarryTake();
+  WM.chrome.children = [];
+  WM.renderModern(WM.chrome, clock, {});
+  const again = WM.chrome.querySelector('.mo-now');
+  const start = w.styleReads.find(r => r.el === again && r.inline);
+  assert.ok(start, 'a redraw during the slide sets the new now panel off from the old one\'s place');
+  assert.strictEqual(again.style.transform, '', 'then lets the class take it on');
+  WM.moBarAt = 0;
+  w.styleReads.length = 0;
+  WM.moCarryTake(); WM.chrome.children = []; WM.renderModern(WM.chrome, clock, {});
+  assert.ok(!w.styleReads.some(r => r.inline), 'a redraw long after the slide does not move the panels');
   WM.moBarHide('now', false);
 }
 const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
