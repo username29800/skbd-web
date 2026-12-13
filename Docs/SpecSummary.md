@@ -491,10 +491,17 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - GNOME 3 풍(`gnome3`): Adwaita 풍 창(닫기 버튼만, 최대화는 제목 표시줄 두 번 누르기), 28 px 위 막대. 개요(`overview`, `overviewEl`)는 `#chrome` 안에 그리며 대시·검색·창 카드·프로그램 격자·작업 공간 열로 이루어집니다. 마우스 핫 코너(0,0)와 Esc로 열고 닫습니다. 640 px 이하에서는 세로 배치입니다.
       - 투명·블러: 위 막대(알파 0.72 + 블러), 개요 배경(알파 0.62 + 블러 18 px), 대시, 메뉴, 포커스 없는 창의 제목 표시줄.
     - 테마를 바꾸면 창을 새 테마의 패널 밖으로 옮깁니다. 이전 테마 이름 `kde`는 `kde3`로 엽니다.
-  - **대시보드 허브** (`WM.setHub('dashboard' | 'desktop')`, `desktop.hub`, 주소 `?hub=`는 저장하지 않고 우선):
+  - **대시보드 허브** (`WM.setHub('dashboard' | 'modern' | 'desktop')`, `desktop.hub`, 주소 `?hub=`는 저장하지 않고 우선; `WM.dashLike()` = 플랫·모던 대시보드):
     - `body.hub-dash`(테마 클래스 대신). 왼쪽 내비게이션 `.dash-side`(홈, 열린 창(× 닫기), 앱; 800 px 이하는 56 px 아이콘 띠), 위 막대 `.dash-top`(제목, 시계, "🖥 데스크톱").
     - 창 하나(`dashCur`)만 `.dash-on`으로 내용 영역(`area()` = 사이드 폭 × 52 px 아래)을 CSS로 채웁니다. 창 위치·크기 값은 건드리지 않아 데스크탑으로 돌아가면 그대로입니다. 이동·크기 조절·최대화는 하지 않고, 최소화나 닫기는 홈으로 돌아갑니다.
     - 홈 `.dash-home`(`hooks.dashHome`): 엔트리 검색(이름·확장자·종류·폴더 경로, Enter = 첫 결과), 통계, 최근에 바뀐 엔트리 12개(`updated` 순), 도구 타일, 최상위 폴더, 종류별 수, 워크스페이스 목록(전환). 목록이 바뀌면 다시 그립니다(검색 칸에 입력 중일 때는 제외).
+  - **모던 대시보드 허브** (alternative-2, `hub: 'modern'`, `body.hub-modern`): 플랫 대시보드처럼 창 하나(`dashCur`)와 홈(`hooks.dashHome`, 같은 내용)을 보이되, 모양과 조작이 다릅니다.
+    - 떠 있는 위 막대 `.mo-bar`(☰ 왼쪽 패널, ⌂ 홈, 제목, 열린 창 알약 `.mo-pill`(누르면 그 창), 시계, ◐ 오른쪽 패널). 창은 막대 아래(`area()` = y 72)에 둥근 카드로 뜨고, 창 본문은 밝은 내용 시트(`color-scheme: light` — 앱들이 밝은 바탕을 전제로 하므로).
+    - **슬라이딩 팝업 패널**(`WM.moToggle` / `moClose`, CSS transform 전환 0.26 s, 뒤 가림막·Esc·×로 닫음; 다시 그려도 열린 채, 스크롤 위치 유지): 왼쪽 — 홈, 열린 창(× 닫기), 앱 격자, 허브 전환(웹 데스크톱 / 플랫 / 모던). 오른쪽(`hooks.modernSettings`, desk.js) — 색 테마, 모드, 배경 화면, 반투명.
+    - **sboard 색 테마**: `SBUI.palette(theme, mode)`(내장 프리셋 16개 + 서버의 사용자 프리셋 `GET /api/themes`, 1분에 한 번까지 다시 읽음; 모드 라이트/다크/시스템 — 시스템은 OS 설정 변경을 따라감)를 CSS 변수 `--mo-*`로 넣습니다. **뉴모피즘**: 표면 톤 `--mo-base`(라이트 = surface, 다크 = surface와 bg의 중간)의 밝은 그림자 `--mo-sh-l`과 어두운 그림자 `--mo-sh-d`로 돌출(`--mo-out`)과 눌림(`--mo-in`, 선택·입력칸).
+    - **배경 화면**: 그래픽(색 테마의 accent·point·bg로 그리는 오로라 / 색 메시 / 물결 / 점 격자 / 단색) 또는 이미지(이 워크스페이스의 이미지 엔트리, http(s)·data:image 주소; 맞춤 채우기·맞추기·바둑판·가운데). GNOME 2 배경과 같은 코드(`setWall`).
+    - **반투명**: 표면 불투명도 0.2–1(`--mo-surf`), 뒤쪽 흐림(`backdrop-filter`, 끄기 가능).
+    - 설정은 `prefs.modern {theme, mode, wallpaper:{kind: graphic|entry|url|color, value, fit}, opacity, blur}`로 인스턴스 데이터 `desktop`에 저장(다른 테마 prefs와 같은 곳). 640 px 이하에서는 막대의 시계·알약을 감추고 패널은 화면 폭.
   - 탐색기: 창 최대 4개, 창 사이 끌어 놓기로 이동, 유틸리티 임베딩(새로 고쳐도 유지)
   - 열기 (`explorer.js` `W.openEntry`):
     - 더블 클릭, Enter(목록에 포커스), ↗ 열기 버튼으로 엽니다. 앱은 엔트리 종류의 연결표 `ASSOC`로 정합니다.

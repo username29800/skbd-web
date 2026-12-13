@@ -1,15 +1,17 @@
 /* wspc-web window manager: windows (move, resize, minimise, maximise, close, focus), four virtual desks, the
  * per-theme desktop chrome (KDE 3 Kicker panel, Plasma 4 translucent panel, vtwm/ctwm root menu + icon manager, CDE front
  * panel, AfterStep wharf, GNOME 2 top and bottom panels with script widgets, GNOME 3 top bar with the Activities
- * overview) and the alternative hub, a flat web dashboard. Customisation dialogs, the dashboard home page and the
- * built-in panel widgets live in desk.js (WM.hooks). */
+ * overview) and the alternative hubs: a flat web dashboard, and the modern dashboard (neumorphic surfaces in an sboard
+ * colour theme over a wallpaper, translucent, with sliding panels). Customisation dialogs, the dashboard home page, the
+ * modern dashboard's look and the built-in panel widgets live in desk.js (WM.hooks). */
 (function (root) {
   'use strict';
   const $ = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const THEMES = { kde3: 'KDE 3 style', plasma4: 'Plasma 4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
   const THEME_ALIAS = { kde: 'kde3' }; // the earlier combined KDE 3/4 theme
-  const HUBS = { desktop: 'web desktop', dashboard: 'flat dashboard' };
+  const HUBS = { desktop: 'web desktop', dashboard: 'flat dashboard', modern: 'modern dashboard' };
+  const HUB_KO = { desktop: '웹 데스크톱', dashboard: '플랫 대시보드', modern: '모던 대시보드' };
   /** themes of other hosts, not offered in the theme menu: ccws-web (windows as popups over the map, no desktop chrome) */
   const HOST_THEMES = { ccws: 'ccws castle' };
   /** customisation defaults per theme (stored with the theme in the instance data "desktop") */
@@ -17,13 +19,20 @@
     kde3: { scale: 1, info: 'normal' }, // UI element scale 0.85-1.4; information shown: minimal | normal | rich
     plasma4: { detail: 'compact', pos: 'bottom', opacity: 0.72, accent: '#3daee9', glass: true }, // detail: compact | detailed
     gnome2: { wallpaper: { kind: 'preset', value: 'tango' }, widgets: null }, // widgets: null = the built-in set (desk.js)
+    // the modern dashboard hub: an sboard colour preset (shared/ui.js) and mode, the wallpaper (a graphic drawn in the
+    // preset's colours, or an image), the opacity of its surfaces and the blur behind them
+    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true },
   };
 
   const WM = {
-    THEMES, HUBS, PREFS, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
+    /** the modern dashboard's settings (defaults + saved) */
+    modPref() { return Object.assign({}, JSON.parse(JSON.stringify(PREFS.modern)), this.prefs.modern); },
+    /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
+    dashLike() { return this.hub === 'dashboard' || this.hub === 'modern'; },
     /** merge customisation for a theme, persist (onPrefs), re-apply */
     setPrefs(theme, patch) {
       this.prefs[theme] = Object.assign({}, this.prefs[theme], patch);
@@ -36,7 +45,7 @@
       if (this.theme === 'plasma4') { b.setProperty('--p4-op', p.opacity); b.setProperty('--p4-acc', p.accent); }
       document.body.classList.toggle('p4-top', this.theme === 'plasma4' && p.pos === 'top');
       document.body.classList.toggle('p4-noglass', this.theme === 'plasma4' && !p.glass);
-      if (this.hooks.applied) this.hooks.applied(this.hub === 'dashboard' ? 'dashboard' : this.theme, p);
+      if (this.hooks.applied) this.hooks.applied(this.dashLike() ? this.hub : this.theme, p);
     },
 
     init(launchers) {
@@ -54,14 +63,14 @@
         if (this.theme !== 'gnome3' || this.hub !== 'desktop' || e.pointerType !== 'mouse') return;
         if (e.clientX <= 1 && e.clientY <= 1) { if (!this.hot) { this.hot = true; this.toggleOverview(); } } else if (e.clientX > 8 || e.clientY > 8) this.hot = false;
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } if (e.key === 'Escape' && this.moPanel) this.moClose(); });
       this.setTheme(this.theme);
     },
     setTheme(t) {
       t = THEME_ALIAS[t] || t;
       if (!THEMES[t] && !HOST_THEMES[t]) t = 'kde3';
       this.theme = t; this.overview = false;
-      if (this.hub === 'dashboard') { this.applyPrefs(); this.renderChrome(); return; } // keeps its flat look; the theme waits
+      if (this.dashLike()) { this.applyPrefs(); this.renderChrome(); return; } // a dashboard keeps its own look; the theme waits
       document.body.className = 'theme-' + t;
       this.applyPrefs();
       // keep windows out from under the new theme's panels
@@ -77,11 +86,11 @@
       this.renderChrome();
       this.fitMax(); // after the chrome, so the icon manager can be measured
     },
-    /** switch between the web desktop and the flat dashboard hub (same windows, apps and launchers) */
+    /** switch between the web desktop and the dashboard hubs (same windows, apps and launchers) */
     setHub(h, quiet) {
       if (!HUBS[h]) h = 'desktop';
-      this.hub = h; this.closeMenu();
-      if (h === 'dashboard') { document.body.className = 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
+      this.hub = h; this.closeMenu(); this.moPanel = null;
+      if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on'); }
       this.applyPrefs(); this.changed(); this.fitMax();
       for (const w of this.wins) if (w.onResize) w.onResize();
@@ -100,6 +109,7 @@
     area() {
       const W = innerWidth, H = innerHeight;
       if (this.hub === 'dashboard') { const side = W <= 800 ? 56 : 220; return { x: side, y: 52, w: W - side, h: H - 52 }; }
+      if (this.hub === 'modern') return { x: 0, y: 72, w: W, h: H - 72 }; // under the floating bar
       if (this.theme === 'kde3') { const ph = Math.round(38 * this.pref().scale); return { x: 0, y: 0, w: W, h: H - ph }; }
       if (this.theme === 'plasma4') return this.pref().pos === 'top' ? { x: 0, y: 40, w: W, h: H - 40 } : { x: 0, y: 0, w: W, h: H - 40 };
       if (this.theme === 'cde') return { x: 0, y: 0, w: W, h: H - 70 };
@@ -117,7 +127,7 @@
       return a;
     },
     fitMax() {
-      if (this.hub === 'dashboard') return; // the dashboard lays its one window out with CSS
+      if (this.dashLike()) return; // a dashboard lays its one window out with CSS
       const a = this.maxArea();
       for (const w of this.wins) if (w.max) { Object.assign(w.el.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px' }); if (w.onResize) w.onResize(); }
     },
@@ -155,24 +165,24 @@
       for (const w of this.wins) w.el.classList.toggle('focus', w === win);
       win.el.style.zIndex = ++this.z; this.focused = win;
       if (win.desk !== this.desk) this.switchDesk(win.desk);
-      if (this.hub === 'dashboard' && this.dashCur !== win) { this.dashShow(win); }
+      if (this.dashLike() && this.dashCur !== win) { this.dashShow(win); }
       this.changed();
     },
     close(win) {
       if (win.onClose && win.onClose() === false) return;
       win.el.remove(); this.wins = this.wins.filter(w => w !== win);
-      if (this.hub === 'dashboard' && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
+      if (this.dashLike() && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
       else if (this.focused === win) { this.focused = null; const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
     },
     minimize(win) {
       win.min = true; win.el.classList.add('hidden'); if (this.focused === win) this.focused = null;
-      if (this.hub === 'dashboard' && this.dashCur === win) this.dashShow(null);
+      if (this.dashLike() && this.dashCur === win) this.dashShow(null);
       this.changed();
     },
     restore(win) { win.min = false; win.el.classList.remove('hidden'); if (win.desk !== this.desk) this.switchDesk(win.desk); this.focus(win); this.changed(); },
     toggleMax(win) {
-      if (this.hub === 'dashboard') return; // every dashboard window already fills the content area
+      if (this.dashLike()) return; // every dashboard window already fills the content area
       win.max = !win.max; win.el.classList.toggle('max', win.max);
       const st = win.el.style;
       if (win.max) { win.prev = { left: st.left, top: st.top, width: st.width, height: st.height }; this.fitMax(); }
@@ -199,7 +209,7 @@
           if (t - (win.lastTap || 0) < 350) { win.lastTap = 0; win.tapMaxAt = t; this.toggleMax(win); e.preventDefault(); return; }
           win.lastTap = t;
         }
-        if (win.max || this.hub === 'dashboard') return;
+        if (win.max || this.dashLike()) return;
         const r = win.el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, id = e.pointerId, A = this.area();
         try { handle.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault();
         const mv = ev => {
@@ -214,7 +224,7 @@
     },
     resizeWith(grip, win) {
       grip.addEventListener('pointerdown', e => {
-        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || this.hub === 'dashboard') return;
+        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || this.dashLike()) return;
         const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
         try { grip.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault(); e.stopPropagation();
         const mv = ev => { if (ev.pointerId !== id) return; win.el.style.width = Math.max(220, Math.min(innerWidth - r.left, r.width + ev.clientX - sx)) + 'px'; win.el.style.height = Math.max(120, Math.min(innerHeight - r.top, r.height + ev.clientY - sy)) + 'px'; if (win.onResize) win.onResize(); };
@@ -265,7 +275,8 @@
     },
     themeMenu(x, y) {
       this.menu(x, y, Object.keys(THEMES).map(t => ({ label: (t === this.theme && this.hub === 'desktop' ? '● ' : '○ ') + THEMES[t], fn: () => { if (this.hub !== 'desktop') this.setHub('desktop'); this.setTheme(t); if (this.onTheme) this.onTheme(t); } }))
-        .concat(['-', { label: (this.hub === 'dashboard' ? '● ' : '○ ') + '플랫 대시보드 (허브)', fn: () => this.setHub('dashboard') }]), 'Theme');
+        .concat(['-', { label: (this.hub === 'dashboard' ? '● ' : '○ ') + '플랫 대시보드 (허브)', fn: () => this.setHub('dashboard') },
+          { label: (this.hub === 'modern' ? '● ' : '○ ') + '모던 대시보드 (허브)', fn: () => this.setHub('modern') }]), 'Theme');
     },
     desktopClick(e) {
       if (this.theme === 'twm' && e.button === 0) this.rootMenu(e.clientX, e.clientY); // vtwm / ctwm: the root menu lives on the root window
@@ -273,7 +284,7 @@
     tick() { const c = this.chrome.querySelector('.clock'); if (c) c.textContent = this.clockText(); },
     clockText() {
       const d = new Date(), hm = d.toTimeString().slice(0, 5), day = '일월화수목금토'[d.getDay()], p = this.pref();
-      if (this.hub === 'dashboard') return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
+      if (this.dashLike()) return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
       if (this.theme === 'gnome3') return `${day} ${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}`;
       if (this.theme === 'gnome2') return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
       if ((this.theme === 'kde3' && p.info === 'rich') || (this.theme === 'plasma4' && p.detail === 'detailed')) return `${hm}\n${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} (${day})`;
@@ -297,6 +308,7 @@
       const ctx = el => el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); this.menu(e.clientX, e.clientY, this.themeItems(e.clientX, e.clientY).filter(i => i !== '-').concat(['-', { label: '✦  테마…', fn: () => this.themeMenu(e.clientX, e.clientY) }]), THEMES[this.theme]); });
       const taskClick = w => () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w));
       if (this.hub === 'dashboard') { this.renderDash(c, clock, st); return; }
+      if (this.hub === 'modern') { this.renderModern(c, clock, st); return; }
       if (HOST_THEMES[this.theme]) return; // the host draws its own surroundings
       if (this.homeEl) this.homeEl.hidden = true;
       if (this.theme === 'kde3') {
@@ -439,8 +451,70 @@
       const cur = this.dashCur;
       top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : '홈')), $('div', 'dash-fill'), clock());
       const sw = $('button', 'dash-btn', '🖥 데스크톱'); sw.title = '웹 데스크톱 허브로 전환'; sw.onclick = () => this.setHub('desktop');
-      top.append(sw);
+      const mo = $('button', 'dash-btn', '◐ 모던'); mo.title = '모던 대시보드 허브로 전환'; mo.onclick = () => this.setHub('modern');
+      top.append(mo, sw);
       c.append(side, top);
+    },
+    /**
+     * Modern dashboard hub: a floating bar (the panels' buttons, home, the open windows as pills, the clock) over the
+     * wallpaper; the home page or one window below it. Most of the UI lives in two sliding panels: left — home, open
+     * windows, apps and the hubs; right — the look (desk.js hooks.modernSettings). They slide in and out (CSS
+     * transitions); a redraw while one is open keeps it open, and its scroll position.
+     */
+    renderModern(c, clock, st) {
+      if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
+      this.homeEl.hidden = !!this.dashCur;
+      const cur = this.dashCur, bar = $('div', 'mo-bar');
+      const btn = (txt, title, fn, on) => { const b = $('button', 'mo-btn' + (on ? ' on' : ''), txt); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
+      bar.append(btn('☰', '앱과 창 (왼쪽 패널)', () => this.moToggle('left'), this.moPanel === 'left'),
+        btn('⌂', '홈', () => { this.moClose(); this.dashShow(null); this.changed(); }, !cur),
+        $('div', 'mo-title', cur ? `<span class="i">${esc(cur.icon)}</span>${esc(cur.title)}` : `<span class="i">◆</span>${esc(st && st.ws ? st.ws : 'wspc')}`));
+      const pills = $('div', 'mo-pills');
+      for (const w of this.wins) { const p = $('span', 'mo-pill' + (w === cur ? ' on' : ''), esc(w.icon)); p.title = w.title; p.onclick = () => this.focus(w); pills.append(p); }
+      bar.append(pills, clock(), btn('◐', '모양 — 색 테마, 배경, 반투명 (오른쪽 패널)', () => this.moToggle('right'), this.moPanel === 'right'));
+      c.append(bar);
+      if (!this.moPanel) return;
+      const scrim = $('div', 'mo-scrim'), pnl = $('div', 'mo-panel ' + this.moPanel), body = $('div', 'mo-pbody');
+      scrim.onclick = () => this.moClose();
+      const head = $('div', 'mo-phead', `<b>${this.moPanel === 'left' ? '◆ wspc' : '◐ 모양'}</b>`);
+      head.append(btn('×', '닫기', () => this.moClose()));
+      pnl.append(head, body);
+      if (this.moPanel === 'left') this.moLeft(body, st);
+      else if (this.hooks.modernSettings) this.hooks.modernSettings(body);
+      c.append(scrim, pnl);
+      if (this.moScroll) body.scrollTop = this.moScroll;
+      body.addEventListener('scroll', () => { this.moScroll = body.scrollTop; });
+      const open = () => { pnl.classList.add('open'); scrim.classList.add('open'); };
+      if (this.moShut) return; // sliding out
+      if (this.moOpening) { this.moOpening = false; void pnl.offsetWidth; requestAnimationFrame(open); } else open();
+    },
+    /** the left panel: home, the open windows (×: close), the apps, the hubs */
+    moLeft(body, st) {
+      const item = (icon, label, on, fn, extra) => { const d = $('div', 'mo-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = () => { this.moClose(); fn(); }; if (extra) d.append(extra); return d; };
+      const sec = t => $('div', 'mo-sec', esc(t));
+      body.append(item('⌂', st && st.ws ? `홈 — ${st.ws}` : '홈', !this.dashCur, () => { this.dashShow(null); this.changed(); }));
+      if (this.wins.length) body.append(sec(`열린 창 ${this.wins.length}`));
+      for (const w of this.wins) { const x = $('b', 'mo-x', '×'); x.title = '닫기'; x.onclick = e => { e.stopPropagation(); this.close(w); }; body.append(item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x)); }
+      body.append(sec('앱'));
+      const grid = $('div', 'mo-apps');
+      for (const l of this.launchers) { const a = $('div', 'mo-app', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); a.title = l.label; a.onclick = () => { this.moClose(); l.fn(); }; grid.append(a); }
+      body.append(grid, sec('허브'));
+      const hubs = $('div', 'mo-seg');
+      for (const h of Object.keys(HUBS)) { const b = $('button', h === this.hub ? 'on' : '', esc(HUB_KO[h])); b.type = 'button'; b.onclick = () => this.setHub(h); hubs.append(b); }
+      body.append(hubs);
+    },
+    moToggle(side) {
+      if (this.moPanel === side && !this.moShut) return this.moClose();
+      clearTimeout(this.moTimer); this.moShut = false;
+      if (this.moPanel !== side) this.moScroll = 0;
+      this.moOpening = this.moPanel !== side; this.moPanel = side; this.renderChrome();
+    },
+    moClose() {
+      if (!this.moPanel || this.moShut) return;
+      this.moShut = true;
+      const p = this.chrome.querySelector('.mo-panel'), s = this.chrome.querySelector('.mo-scrim');
+      if (p) p.classList.remove('open'); if (s) s.classList.remove('open');
+      this.moTimer = setTimeout(() => { this.moShut = false; this.moPanel = null; this.renderChrome(); }, 260);
     },
     /** GNOME 3 Activities overview: dash (launchers), search, the windows of this desk (minimised ones too), app grid,
      *  workspace column. Picking anything closes it. */

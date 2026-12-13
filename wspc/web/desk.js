@@ -59,21 +59,128 @@ api.every(1000, () => {
     graphite: { label: '흑연', css: 'repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 2px, transparent 2px 7px), linear-gradient(#5a5f66, #2e3236)' },
     sand: { label: '모래', css: 'radial-gradient(circle at 30% 30%, #f5e6c8, #d2b48c 60%, #a8865a)' },
   };
-  let wallUrl = null, wallFor = null;
+  let wallUrl = null, wallFor = null, wallSeq = 0;
+  /** the wallpaper of GNOME 2 (desktop hub) or of the modern dashboard; other themes keep their stylesheet background */
   async function applyWallpaper() {
     const d = WM.desktop; if (!d) return;
+    if (WM.hub === 'modern') return setWall(d, mo().wallpaper || PREFS_MO.wallpaper, wp => graphicCss(wp.value, moPalette()), moPalette().bg);
     if (WM.hub !== 'desktop' || WM.theme !== 'gnome2') { d.style.background = ''; return; }
-    const wp = g2().wallpaper || { kind: 'preset', value: 'tango' }, fit = wp.fit || 'cover';
-    const sizing = fit === 'tile' ? 'auto' : fit === 'center' ? 'auto' : 'cover', repeat = fit === 'tile' ? 'repeat' : 'no-repeat';
-    const img = url => `#2b4f80 url("${url.replace(/["\\]/g, encodeURIComponent)}") center / ${sizing} ${repeat}`;
+    return setWall(d, g2().wallpaper || { kind: 'preset', value: 'tango' }, wp => (WALLPAPERS[wp.value] || WALLPAPERS.tango).css, '#2b4f80');
+  }
+  /** a wallpaper { kind: color | url | entry (an image entry of this workspace) | preset / graphic, value, fit } */
+  async function setWall(d, wp, presetCss, under) {
+    const seq = ++wallSeq, fit = wp.fit || 'cover';
+    const sizing = fit === 'tile' || fit === 'center' ? 'auto' : fit === 'contain' ? 'contain' : 'cover', repeat = fit === 'tile' ? 'repeat' : 'no-repeat';
+    const img = url => `${under} url("${url.replace(/["\\]/g, encodeURIComponent)}") center / ${sizing} ${repeat}`;
     if (wp.kind === 'color' && /^#[0-9a-f]{6}$/i.test(wp.value)) d.style.background = wp.value;
     else if (wp.kind === 'url' && /^(https?:|data:image\/)/i.test(wp.value)) d.style.background = img(wp.value);
     else if (wp.kind === 'entry' && wp.value) {
       try {
         if (wallFor !== wp.value) { const blob = await (await W.wsApi('GET', `/entries/${wp.value}/raw`, null, true)).blob(); if (wallUrl) URL.revokeObjectURL(wallUrl); wallUrl = URL.createObjectURL(blob); wallFor = wp.value; }
-        if (WM.theme === 'gnome2' && WM.hub === 'desktop') d.style.background = img(wallUrl);
-      } catch (e) { W.toast('배경 그림을 불러오지 못했습니다: ' + e.message); d.style.background = WALLPAPERS.tango.css; }
-    } else d.style.background = (WALLPAPERS[wp.value] || WALLPAPERS.tango).css;
+        if (seq === wallSeq) d.style.background = img(wallUrl);
+      } catch (e) { W.toast('배경 그림을 불러오지 못했습니다: ' + e.message); if (seq === wallSeq) d.style.background = presetCss({ value: '' }); }
+    } else d.style.background = presetCss(wp);
+  }
+
+  /* ---------- the modern dashboard hub: sboard colour themes, neumorphism, wallpaper, translucency ----------
+   * The surfaces take the preset's palette (SBUI.palette: built-in and the server's custom presets, light / dark /
+   * system); neumorphic shadows are a lighter and a darker tone of the surface. Surfaces are translucent (opacity) and
+   * blur what is behind them, over a wallpaper: a graphic drawn in the preset's colours, a colour, or an image. */
+  const PREFS_MO = WM.PREFS.modern;
+  const mo = () => WM.modPref();
+  const moPalette = () => SBUI.palette(mo().theme, mo().mode);
+  const rgbOf = h => { const m = /^#?([0-9a-f]{6})/i.exec(h || ''); const n = m ? parseInt(m[1], 16) : 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const mixHex = (a, b, t) => '#' + rgbOf(a).map((c, k) => Math.round(c + (rgbOf(b)[k] - c) * t).toString(16).padStart(2, '0')).join('');
+  const rgba = (h, a) => `rgba(${rgbOf(h).join(',')},${a})`;
+  const GRAPHICS = {
+    aurora: '오로라', mesh: '색 메시', waves: '물결', dots: '점 격자', plain: '단색 (클래식 뉴모피즘)',
+  };
+  /** a wallpaper graphic in a palette's colours */
+  function graphicCss(kind, p) {
+    const bg = p.bg, a = p.accent, pt = p.point, s = p.surface, k = p.dark ? 1 : 0.8;
+    switch (kind) {
+      case 'mesh': return `radial-gradient(at 12% 18%, ${rgba(a, 0.55 * k)} 0, transparent 46%), radial-gradient(at 88% 12%, ${rgba(pt, 0.45 * k)} 0, transparent 42%), radial-gradient(at 78% 88%, ${rgba(mixHex(a, pt, 0.5), 0.5 * k)} 0, transparent 48%), radial-gradient(at 20% 90%, ${rgba(mixHex(a, '#ffffff', 0.35), 0.35 * k)} 0, transparent 40%), ${bg}`;
+      case 'waves': return `repeating-radial-gradient(circle at 50% 115%, ${rgba(a, 0.10)} 0 2px, transparent 2px 38px), radial-gradient(ellipse at 50% 120%, ${rgba(a, 0.35 * k)} 0, transparent 60%), linear-gradient(180deg, ${mixHex(bg, pt, 0.08)}, ${bg})`;
+      case 'dots': return `radial-gradient(${rgba(p.dark ? '#ffffff' : '#000000', p.dark ? 0.07 : 0.08)} 1.2px, transparent 1.3px) 0 0 / 22px 22px, linear-gradient(135deg, ${mixHex(bg, a, 0.10)}, ${bg} 55%, ${mixHex(bg, pt, 0.08)})`;
+      case 'plain': return s === bg ? bg : mixHex(bg, s, 0.5);
+      default: return `radial-gradient(ellipse at 15% 0%, ${rgba(a, 0.6 * k)} 0, transparent 55%), radial-gradient(ellipse at 85% 10%, ${rgba(pt, 0.45 * k)} 0, transparent 50%), radial-gradient(ellipse at 50% 110%, ${rgba(mixHex(a, pt, 0.4), 0.45 * k)} 0, transparent 60%), ${bg}`; // aurora
+    }
+  }
+  /** the palette as CSS variables of the modern hub (body.hub-modern) */
+  function applyModern() {
+    const b = document.body.style, m = mo(), p = moPalette(), op = Math.max(0.15, Math.min(1, +m.opacity || PREFS_MO.opacity));
+    const base = p.dark ? mixHex(p.surface, p.bg, 0.5) : p.surface;
+    const vars = {
+      '--mo-base': base, '--mo-surf': rgba(base, op), '--mo-surf2': rgba(mixHex(base, p.dark ? '#ffffff' : '#000000', 0.05), Math.min(1, op + 0.12)),
+      '--mo-fg': p.fg, '--mo-mute': p.mute, '--mo-acc': p.accent, '--mo-acc2': p.accent2, '--mo-acc-fg': p.accentFg, '--mo-point': p.point, '--mo-line': rgba(p.fg, 0.10),
+      '--mo-sh-d': rgba(p.dark ? '#000000' : mixHex(base, '#000000', 0.45), p.dark ? 0.55 : 0.32), '--mo-sh-l': rgba(p.dark ? mixHex(base, '#ffffff', 0.3) : '#ffffff', p.dark ? 0.10 : 0.85),
+      '--mo-blur': m.blur === false ? '0px' : '18px', '--mo-scheme': p.dark ? 'dark' : 'light',
+    };
+    for (const k in vars) b.setProperty(k, vars[k]);
+    document.body.classList.toggle('mo-dark', p.dark);
+  }
+  function clearModern() { const b = document.body.style; for (const k of Array.from(b)) if (k.startsWith('--mo-')) b.removeProperty(k); document.body.classList.remove('mo-dark'); }
+  let customThemesAt = 0;
+  /** the server's custom sboard presets join the built-in ones (once a minute at most) */
+  async function loadCustomThemes() {
+    if (Date.now() - customThemesAt < 60000) return;
+    customThemesAt = Date.now();
+    try { const l = await W.api('GET', '/api/themes'); SBUI.setCustomThemes(l && l.presets || []); if (WM.hub === 'modern') { applyModern(); WM.renderChrome(); } } catch (e) { /* the built-in presets stay */ }
+  }
+  SBUI.onSystemTheme(() => { if (WM.hub === 'modern' && mo().mode === 'system') { applyModern(); applyWallpaper(); } });
+  /** the right panel of the modern hub: colour theme, mode, wallpaper, translucency */
+  function modernSettings(el) {
+    loadCustomThemes();
+    const m = mo(), p = moPalette(), set = patch => WM.setPrefs('modern', patch);
+    const sec = (title, hint) => { const s = $('div', 'mo-set'); s.append($('div', 'mo-sec', esc(title) + (hint ? ` <span class="hint">${esc(hint)}</span>` : ''))); el.append(s); return s; };
+    // the sboard colour theme, by mood
+    const th = sec('색 테마', 'sboard 색 테마 프리셋');
+    for (const g of SBUI.themeGroups()) {
+      if (!g.themes.length) continue;
+      th.append($('div', 'mo-mood', esc(g.ko)));
+      const row = $('div', 'mo-swatches');
+      for (const k of g.themes) {
+        const t = SBUI.THEMES[k], sw = $('button', 'mo-swatch' + (k === m.theme ? ' on' : ''), `<i style="background:${t.secondary}"></i><i style="background:${t.accent}"></i><i style="background:${t.point}"></i><span>${esc(t.label)}</span>`);
+        sw.type = 'button'; sw.title = `${t.label}${t.custom ? ' (사용자 프리셋)' : ''}`; sw.onclick = () => set({ theme: k });
+        row.append(sw);
+      }
+      th.append(row);
+    }
+    const md = $('div', 'mo-seg');
+    for (const [v, l] of [['light', '☀ 라이트'], ['dark', '☾ 다크'], ['system', '◑ 시스템']]) { const b = $('button', v === m.mode ? 'on' : '', l); b.type = 'button'; b.onclick = () => set({ mode: v }); md.append(b); }
+    sec('모드').append(md);
+    // the wallpaper: graphics in the theme's colours, or an image
+    const wp = Object.assign({ kind: 'graphic', value: 'aurora', fit: 'cover' }, m.wallpaper);
+    const ws = sec('배경 화면', '그래픽은 색 테마를 따라갑니다');
+    const gr = $('div', 'mo-walls');
+    for (const k of Object.keys(GRAPHICS)) {
+      const t = $('button', 'mo-wall' + (wp.kind === 'graphic' && wp.value === k ? ' on' : ''), `<i style="background:${graphicCss(k, p).replace(/"/g, "'")}"></i><span>${esc(GRAPHICS[k])}</span>`);
+      t.type = 'button'; t.onclick = () => set({ wallpaper: { kind: 'graphic', value: k, fit: wp.fit } }); gr.append(t);
+    }
+    ws.append(gr);
+    const imgs = W.listing ? W.listing.entries.filter(e => e.type === 'image') : [];
+    const imgRow = $('div', 'mo-form');
+    imgRow.innerHTML = `<label>이미지 엔트리 <select data-e><option value="">— 고르기 —</option>${imgs.map(e => `<option value="${e.id}"${wp.kind === 'entry' && wp.value === e.id ? ' selected' : ''}>${esc(e.name + '.' + e.ext)}</option>`).join('')}</select></label>
+      <label>이미지 주소 <span class="mo-inline"><input data-u placeholder="https://… 또는 data:image/…" value="${wp.kind === 'url' ? esc(wp.value) : ''}"><button type="button" data-ua>적용</button></span></label>
+      <label>맞춤 <select data-f>${[['cover', '채우기'], ['contain', '맞추기'], ['tile', '바둑판'], ['center', '가운데']].map(([v, l]) => `<option value="${v}"${wp.fit === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    if (!imgs.length) imgRow.querySelector('[data-e]').disabled = true;
+    ws.append(imgRow);
+    const q = s => imgRow.querySelector(s);
+    q('[data-e]').onchange = () => { if (q('[data-e]').value) set({ wallpaper: { kind: 'entry', value: q('[data-e]').value, fit: q('[data-f]').value } }); };
+    q('[data-ua]').onclick = () => { const u = q('[data-u]').value.trim(); if (!/^(https?:|data:image\/)/i.test(u)) return W.toast('http(s) 주소나 data:image 주소를 넣으세요'); set({ wallpaper: { kind: 'url', value: u, fit: q('[data-f]').value } }); };
+    q('[data-f]').onchange = () => set({ wallpaper: Object.assign({}, wp, { fit: q('[data-f]').value }) });
+    // translucency
+    const tr = sec('반투명', '표면의 불투명도와 뒤쪽 흐림');
+    const op = $('div', 'mo-form');
+    op.innerHTML = `<label>불투명도 <span class="mo-inline"><input type="range" min="0.2" max="1" step="0.05" value="${m.opacity}" data-o><b data-ov>${Math.round(m.opacity * 100)}%</b></span></label>
+      <label class="mo-check"><input type="checkbox" data-b${m.blur !== false ? ' checked' : ''}> 뒤쪽 흐림 (글래스)</label>`;
+    tr.append(op);
+    const o = op.querySelector('[data-o]');
+    o.oninput = () => { op.querySelector('[data-ov]').textContent = Math.round(o.value * 100) + '%'; document.body.style.setProperty('--mo-surf', rgba(getComputedStyle(document.body).getPropertyValue('--mo-base').trim(), +o.value)); };
+    o.onchange = () => set({ opacity: +o.value });
+    op.querySelector('[data-b]').onchange = e => set({ blur: e.target.checked });
+    const reset = $('button', 'mo-link', '기본값으로'); reset.type = 'button'; reset.onclick = () => { WM.prefs.modern = {}; set({}); };
+    el.append(reset);
   }
 
   /* ---------- dialogs ---------- */
@@ -224,15 +331,16 @@ api.every(1000, () => {
       load: (key, def) => W.load('widget-' + String(key).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), def),
       save: (key, value) => W.save('widget-' + String(key).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), value),
     }),
-    applied: () => { applyWallpaper(); },
+    applied: () => { if (WM.hub === 'modern') { applyModern(); loadCustomThemes(); } else clearModern(); applyWallpaper(); },
     dashHome,
+    modernSettings,
   });
   WM.onPrefs = prefs => saveDesk({ prefs });
   WM.onTheme = t => saveDesk({ theme: t });
   WM.onHub = h => saveDesk({ hub: h });
   W.listeners.push(() => {
-    if (WM.hub === 'dashboard' && WM.homeEl && !WM.homeEl.hidden) { const a = document.activeElement, typing = a && a.classList && a.classList.contains('dash-search'); if (!typing) dashHome(WM.homeEl); }
+    if (WM.dashLike() && WM.homeEl && !WM.homeEl.hidden) { const a = document.activeElement, typing = a && a.classList && a.classList.contains('dash-search'); if (!typing) dashHome(WM.homeEl); }
     WM.renderChrome(); // panels that show the workspace status
   });
-  Object.assign(W, { BUILTIN_WIDGETS, WALLPAPERS });
+  Object.assign(W, { BUILTIN_WIDGETS, WALLPAPERS, MODERN_GRAPHICS: GRAPHICS });
 })(window);
