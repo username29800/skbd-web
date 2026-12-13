@@ -613,7 +613,7 @@
       // tip (or the companion); right end: the clock, then minimise and close
       const now = $('div', 'mo-now'), left = $('div', 'mo-now-l'), msg = $('div', 'mo-now-msg'), right = $('div', 'mo-now-r');
       now.setAttribute('role', 'region'); now.setAttribute('aria-label', 'now 패널');
-      if (cur) { left.classList.add('win'); left.innerHTML = `<span class="i">${esc(cur.icon)}</span><span class="t">${esc(cur.title)}</span>`; left.title = cur.title; }
+      if (cur) { left.classList.add('cur'); left.innerHTML = `<span class="i">${esc(cur.icon)}</span><span class="t">${esc(cur.title)}</span>`; left.title = cur.title; }
       else left.innerHTML = `<span class="i">◆</span><span class="t">${esc(st && st.ws ? st.ws : 'wspc')}</span>`;
       const filled = this.hooks.nowCompanion ? this.hooks.nowCompanion(msg, { win: cur, ws: st && st.ws }) === true : false;
       if (!filled) { msg.classList.add('tip'); msg.textContent = this.moTip(); }

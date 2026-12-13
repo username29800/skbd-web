@@ -609,7 +609,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-now-l, .mo-now-r { flex: 1 1 0; min-width: 0; display: flex; align-items: center; } /* equal sides keep the middle centred */
 .mo-now-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; padding-left: 10px; color: var(--mo-mute); font-size: 13px; }
 .mo-now-l .i { color: var(--mo-acc); margin-right: 8px; }
-.mo-now-l.win { color: var(--mo-fg); font-weight: 700; font-size: 14px; }
+.mo-now-l.cur { color: var(--mo-fg); font-weight: 700; font-size: 14px; }
 .mo-now-r { justify-content: flex-end; gap: 6px; }
 .mo-now-msg { flex: 0 1 auto; max-width: 50%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .mo-now-msg.tip { color: var(--mo-mute); font-size: 13px; }
@@ -635,7 +635,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 /* the name of a panel button: hover or long press (wm.js moTipFor) */
 .mo-tip { position: fixed; z-index: 70000; max-width: 60vw; padding: 5px 11px; border-radius: 10px; background: var(--mo-fg); color: var(--mo-base);
   font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 4px 12px var(--mo-sh-d); }
-@media (max-width: 640px) { .mo-now .clock { display: none; } .mo-now-l.win ~ .mo-now-msg { display: none; } .mo-dock { gap: 6px; padding: 0 8px; } .mo-dwins { justify-content: flex-start; gap: 8px; }
+@media (max-width: 640px) { .mo-now .clock { display: none; } .mo-now-l.cur ~ .mo-now-msg { display: none; } .mo-dock { gap: 6px; padding: 0 8px; } .mo-dwins { justify-content: flex-start; gap: 8px; }
   .hub-modern .dash-home { left: 8px; right: 8px; } }
 /* the selected tile gives its title bar to the now panel */
 .hub-modern .win.tile .tb { display: none; } /* every tile: the now panel shows the selected one's name and buttons */
