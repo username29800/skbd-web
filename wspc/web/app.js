@@ -83,7 +83,7 @@
           return r;
         } catch (e) {
           if (e.code === 'approval' && attempt < 3) { await new Promise(r => setTimeout(r, 400 * (attempt + 1))); continue; }
-          if (e.code === 'behind') e.message = '이 엔트리가 그사이 바뀌었습니다. 다시 불러온 뒤 커밋하세요 (' + e.message + ')';
+          if (e.code === 'behind') e.message = (_t('이 엔트리가 그사이 바뀌었습니다. 다시 불러온 뒤 커밋하세요') + ' (') + e.message + ')';
           throw e;
         }
       }
@@ -135,7 +135,7 @@
           l.append(inp); f.append(l);
         }
         const row = $('div'); row.style.cssText = 'display:flex;gap:6px;justify-content:flex-end';
-        const ok = $('button', 'btn', esc(okLabel || 'OK')), cancel = $('button', 'btn', '취소'); cancel.type = 'button';
+        const ok = $('button', 'btn', esc(okLabel || 'OK')), cancel = $('button', 'btn', _t('취소')); cancel.type = 'button';
         cancel.onclick = () => WM.close(win);
         row.append(cancel, ok); f.append(row);
         f.onsubmit = e => {
@@ -152,7 +152,7 @@
     async ask(title, label, value) { const v = await W.form(title, [{ name: 'v', label, value }]); return v && v.v; },
 
     /* ---------- index-based multi clipboard ---------- */
-    clipPush(text) { if (!text) return; W.clip.unshift(text); W.clip = W.clip.slice(0, 10); W.save('clipboard', W.clip); W.toast(`clipboard 1 ← "${text.slice(0, 40)}"  (Ctrl+Shift+1…0 로 붙여넣기)`); for (const fn of W.listeners) fn('clip'); },
+    clipPush(text) { if (!text) return; W.clip.unshift(text); W.clip = W.clip.slice(0, 10); W.save('clipboard', W.clip); W.toast(_t('clipboard 1 ← "{0}"  (Ctrl+Shift+1…0 로 붙여넣기)', text.slice(0, 40))); for (const fn of W.listeners) fn('clip'); },
 
     /* ---------- boot ---------- */
     async boot() {
@@ -179,7 +179,7 @@
         const qs = new URLSearchParams(location.search); // ?ws=<id>&entry=<id>[,<id>…] (ccws-web opens attachments this way)
         const want = qs.get('ws') || localStorage.getItem('wspc.ws@' + (INST || 'root'));
         if (!list.length) {
-          if (!W.can('sys/canvas')) { boot.textContent = '이 인스턴스가 들어 있는 워크스페이스가 없습니다. 루트나 상위 인스턴스에게 인스턴스 인덱스에 추가해 달라고 하세요.'; return; }
+          if (!W.can('sys/canvas')) { boot.textContent = _t('이 인스턴스가 들어 있는 워크스페이스가 없습니다. 루트나 상위 인스턴스에게 인스턴스 인덱스에 추가해 달라고 하세요.'); return; }
           const w = await W.api('POST', '/wspc/api/ws', { name: INST ? `${INST} workspace` : 'workspace' });
           list = [w];
         }
@@ -187,7 +187,7 @@
         boot.remove();
         W.apps.explorer();
         for (const e of (qs.get('entry') || '').split(',').filter(x => /^e[0-9a-f]+$/.test(x)).slice(0, 20)) W.openEntry(e, {}).catch(err => W.toast(err.message, 5000));
-      } catch (e) { boot.textContent = 'wspc-web을 열 수 없습니다: ' + e.message; }
+      } catch (e) { boot.textContent = (_t('wspc-web을 열 수 없습니다') + ': ') + e.message; }
     },
     async useWorkspace(id) {
       W.ws = id; W.data = {};

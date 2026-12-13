@@ -141,7 +141,7 @@
 </head>
 <body>
 <aside id="side">
-  <div id="sidehead"><button id="b-menu"></button><div id="info"></div><button id="b-docs" title="docs: the pad guide (F1)">? docs</button></div>
+  <div id="sidehead"><button id="b-menu"></button><div id="info"></div><button id="b-docs" title="docs: the pad guide (F1)" data-i18n-title="docs: the pad guide (F1)">? <span data-i18n="docs">docs</span></button></div>
   <canvas id="mscr"></canvas>
 </aside>
 <main id="stage">
@@ -149,21 +149,24 @@
     <canvas id="pad"></canvas>
     <div id="toast"></div>
     <div id="drawer">
-      <button id="b-commit" class="round">commit<small>send</small></button>
-      <button id="b-clear" class="round">clear<small>hold: all</small></button>
+      <button id="b-commit" class="round"><span data-i18n="commit">commit</span><small data-i18n="send">send</small></button>
+      <button id="b-clear" class="round"><span data-i18n="clear">clear</span><small data-i18n="hold: all">hold: all</small></button>
       <div id="rev"></div>
-      <button id="b-flip">FLIP<small>hold: commit + end</small></button>
+      <button id="b-flip">FLIP<small data-i18n="hold: commit + end">hold: commit + end</small></button>
     </div>
   </div>
   <button id="b-drawer" title="commit · clear · FLIP"></button>
 </main>
-<section id="docs" hidden aria-label="sboard pad docs">
-  <header><b>sboard docs</b><input id="docfind" type="search" placeholder="find…" autocomplete="off" spellcheck="false">
-    <button id="doc-all" title="unfold all sections">unfold all</button><button id="doc-none" title="fold all sections">fold all</button><button id="doc-close" title="close (Esc)">✕</button></header>
+<section id="docs" hidden aria-label="sboard pad docs" data-i18n-aria="sboard pad docs">
+  <header><b>sboard docs</b><input id="docfind" type="search" placeholder="find…" data-i18n-ph="find…" autocomplete="off" spellcheck="false">
+    <button id="doc-all" title="unfold all sections" data-i18n-title="unfold all sections" data-i18n="unfold all">unfold all</button><button id="doc-none" title="fold all sections" data-i18n-title="fold all sections" data-i18n="fold all">fold all</button><button id="doc-close" title="close (Esc)" data-i18n-title="close (Esc)">✕</button></header>
   <div id="docbody"></div>
 </section>
 <script type="text/markdown" id="docs-md" src="docs.md"></script>
 <div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
+<script src="../shared/i18n.js"></script>
+<script src="../shared/i18n-pad.js"></script>
+<script>I18N.apply();</script>
 <script src="../shared/core.js"></script>
 <script src="../shared/ui.js"></script>
 <script src="../shared/shapes.js"></script>

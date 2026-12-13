@@ -42,7 +42,7 @@
     if (done[step]) return;
     done[step] = true; Bag.setKv('tutorial', done);
     const s = Use.TUTORIAL.find(x => x[0] === step);
-    if (s) G.toast('✓ 튜토리얼: ' + s[1], 2200);
+    if (s) G.toast(('✓ ' + _t('튜토리얼') + ': ') + s[1], 2200);
     if (Use.boardWin && Use.boardWin.el.isConnected) Use.boardWin.redraw();
   };
   G.handChanged = () => G.progress('hold');
@@ -52,9 +52,15 @@
   /* ---------------- floors and objects ---------------- */
   G.refresh = async () => {
     try { const r = await api('GET', `/ccws/api/floors/${G.n}`); if (r.n === G.n) { G.objects = r.objects; G.clockOff = Date.now() - r.now; for (const th of r.throws || []) G.thrown(th); } }
-    catch (e) { if (e.status === 403) { G.toast('이 층에 머물 권한이 사라졌습니다 — 로비로 돌아갑니다', 4000); goFloor(1, null); } }
+    catch (e) { if (e.status === 403) { G.toast(_t('이 층에 머물 권한이 사라졌습니다 — 로비로 돌아갑니다'), 4000); goFloor(1, null); } }
   };
-  async function reloadSpace() { try { G.space = await api('GET', '/ccws/api/space'); W.info = { me: G.space.me }; } catch (e) { /* keep the last */ } }
+  async function reloadSpace() {
+    try {
+      const sp = await api('GET', '/ccws/api/space');
+      for (const f of sp.floors || []) { f.name = C.shownName(f.name); for (const o of f.mapobjs || []) if (o.name) o.name = C.shownName(o.name); }
+      G.space = sp; W.info = { me: G.space.me };
+    } catch (e) { /* keep the last */ }
+  }
   function goFloor(n, x) {
     G.n = n; G.objects = [];
     const f = floor(), el = f.mapobjs.find(o => o.kind === 'elevator');
@@ -86,11 +92,11 @@
   function drawElev() {
     if (!elevEl) return;
     const fl = G.space.floors, e = G.elev, moving = !!e.move;
-    elevEl.innerHTML = `<div style="font-weight:700;margin-bottom:6px">🛗 엘리베이터 — ${moving ? '이동 중…' : `${e.at}층`}</div>` + fl.slice().reverse().map(f => {
+    elevEl.innerHTML = `<div style="font-weight:700;margin-bottom:6px">🛗 ${_t('엘리베이터 — {0}', moving ? (_t('이동 중') + '…') : _t('{0}층', e.at))}</div>` + fl.slice().reverse().map(f => {
       const i = fl.indexOf(f), sel = i === e.sel, here = f.n === e.at;
       return `<div data-i="${i}" style="padding:4px 8px;margin:2px 0;border-radius:5px;cursor:pointer;display:flex;gap:8px;align-items:center;${sel ? 'background:#c08a2e;color:#22180e;font-weight:700' : 'background:rgba(255,255,255,.05)'}">
         <span style="width:2.2em;text-align:right;font-family:ui-monospace,monospace">${f.n}</span><span style="flex:1">${esc(f.name)}</span>${f.enter ? '' : '🔒'}${here ? ' ◀' : ''}</div>`;
-    }).join('') + `<div style="font-size:11px;opacity:.8;margin-top:8px">↑↓ / k j 층 고르기 · f 이동 / 내리기 · ← → / Esc 내리기<br>🔒 인스턴스 인덱스에 없는 층: 문이 열려도 내릴 수 없습니다</div>`;
+    }).join('') + `<div style="font-size:11px;opacity:.8;margin-top:8px">↑↓ / ${_t('k j 층 고르기 · f 이동 / 내리기 · ← → / Esc 내리기')}<br>🔒 ${_t('인스턴스 인덱스에 없는 층: 문이 열려도 내릴 수 없습니다')}</div>`;
     for (const r of elevEl.querySelectorAll('[data-i]')) r.onclick = () => { if (G.elev.move) return; G.elev.sel = +r.dataset.i; drawElev(); elevGo(); };
   }
   function elevGo() {
@@ -102,7 +108,7 @@
   function elevExit() {
     const e = G.elev, f = G.space.floors.find(x => x.n === e.at);
     if (e.move) return;
-    if (!f.enter) { G.toast(`${f.n}층 (${f.name})에 들어갈 권한이 없습니다 — 다른 층을 고르세요`, 3500); return; }
+    if (!f.enter) { G.toast(_t('{0}층 ({1})에 들어갈 권한이 없습니다 — 다른 층을 고르세요', f.n, f.name), 3500); return; }
     G.elev = null; if (elevEl) { elevEl.remove(); elevEl = null; }
     if (f.n !== G.n) goFloor(f.n, null); else { const el = floor().mapobjs.find(o => o.kind === 'elevator'); if (el) G.A.x = el.x; drawHud(); }
   }
@@ -112,7 +118,7 @@
   addEventListener('keydown', e => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
-    if (k === 'Escape' && G.relocating) { G.relocating = null; G.toast('옮기기를 취소했습니다', 1500); e.preventDefault(); return; }
+    if (k === 'Escape' && G.relocating) { G.relocating = null; G.toast(_t('옮기기를 취소했습니다'), 1500); e.preventDefault(); return; }
     if (k === 'Escape') { const top = WM.focused; if (top && top.el.isConnected) { WM.close(top); e.preventDefault(); return; } if (G.elev) { elevExit(); e.preventDefault(); } return; }
     if (G.elev) { elevKey(k); e.preventDefault(); return; }
     if (/^[0-9]$/.test(k)) { Bag.hold(+k); e.preventDefault(); return; }
@@ -154,38 +160,38 @@
       if (mo.kind === 'ladder') { // climb to the other level
         if (!floor().deck) return;
         G.A.level = G.A.level ? 0 : 1; G.A.x = mo.x; G.A.y = 0; G.A.vy = 0; G.A.lying = false; saveAvatar(); G.progress('ladder');
-        return G.toast(G.A.level ? '위층 바닥으로 올라왔습니다' : '아래층 바닥으로 내려왔습니다', 1500);
+        return G.toast(G.A.level ? _t('위층 바닥으로 올라왔습니다') : _t('아래층 바닥으로 내려왔습니다'), 1500);
       }
       if (Boards.open(mo, floor()) !== null) return;
-      if (C.MAPOBJS[mo.kind].deco) return G.toast(`${C.MAPOBJS[mo.kind].label}: Shift+F로 옮길 수 있습니다`);
+      if (C.MAPOBJS[mo.kind].deco) return G.toast(_t('{0}: Shift+F로 옮길 수 있습니다', C.MAPOBJS[mo.kind].label));
       return Use.mapObj(mo, floor(), G.objects, G.space.me);
     }
     const rec = Bag.held();
-    if (!rec) return G.toast(Bag.kv('hand', 0) ? '이 주머니는 비어 있습니다' : '빈 손입니다 — 1-9로 주머니의 오브젝트를 드세요');
-    if (!C.KINDS[rec.kind].tool) return G.toast(`${rec.name}: 쓰는 오브젝트가 아닙니다 (d로 놓을 수 있습니다)`);
+    if (!rec) return G.toast(Bag.kv('hand', 0) ? _t('이 주머니는 비어 있습니다') : _t('빈 손입니다 — 1-9로 주머니의 오브젝트를 드세요'));
+    if (!C.KINDS[rec.kind].tool) return G.toast(_t('{0}: 쓰는 오브젝트가 아닙니다 (d로 놓을 수 있습니다)', rec.name));
     Use.useBag(rec.id);
   }
   async function putDown() {
     const rec = Bag.held(), f = floor();
-    if (!rec) return G.toast('손에 든 것이 없습니다 — 1-9로 주머니의 오브젝트를 드세요');
-    if (!f.write) return G.toast(`이 층에는 오브젝트를 놓을 수 없습니다 (sync/write 없음)`);
-    if (Use.isOpen(rec.id)) return G.toast('이 오브젝트의 창을 먼저 닫으세요');
+    if (!rec) return G.toast(_t('손에 든 것이 없습니다 — 1-9로 주머니의 오브젝트를 드세요'));
+    if (!f.write) return G.toast(_t('이 층에는 오브젝트를 놓을 수 없습니다 (sync/write 없음)'));
+    if (Use.isOpen(rec.id)) return G.toast(_t('이 오브젝트의 창을 먼저 닫으세요'));
     if (G.busy) return;
     G.busy = true;
     try {
       const lo = G.A.level ? deckX0(f) + 10 : 16, x = Math.max(lo, Math.min(f.width - 16, G.A.x + G.A.dir * 14));
       await Use.place(rec, G.n, x, G.A.level || 0);
-      G.toast(`${rec.name}을(를) 바닥에 놓았습니다`);
+      G.toast(_t('{0}을(를) 바닥에 놓았습니다', rec.name));
       await G.refresh();
-    } catch (e) { G.toast('놓지 못했습니다: ' + e.message, 5000); }
+    } catch (e) { G.toast((_t('놓지 못했습니다') + ': ') + e.message, 5000); }
     finally { G.busy = false; }
   }
   /** t: throw the throwable in the hand — it flies from the hand and lands where the server works out */
   async function throwHeld() {
     const rec = Bag.held(), f = floor();
-    if (!rec) return G.toast('손에 든 것이 없습니다');
-    if (!C.KINDS[rec.kind].throwable) return G.toast(`${rec.name}: 던질 수 없는 오브젝트입니다 (상점의 던지는 공을 써 보세요)`);
-    if (!f.write) return G.toast('이 층에서는 던질 수 없습니다 (sync/write 없음)');
+    if (!rec) return G.toast(_t('손에 든 것이 없습니다'));
+    if (!C.KINDS[rec.kind].throwable) return G.toast(_t('{0}: 던질 수 없는 오브젝트입니다 (상점의 던지는 공을 써 보세요)', rec.name));
+    if (!f.write) return G.toast(_t('이 층에서는 던질 수 없습니다 (sync/write 없음)'));
     if (G.busy || G.A.lying) return;
     G.busy = true;
     try {
@@ -195,7 +201,7 @@
       G.thrown(r.thrown);
       G.progress('throw');
       await G.refresh();
-    } catch (e) { G.toast('던지지 못했습니다: ' + e.message, 5000); }
+    } catch (e) { G.toast((_t('던지지 못했습니다') + ': ') + e.message, 5000); }
     finally { G.busy = false; }
   }
   /** where a decoration being moved would go: in front of the avatar, on the level it stands on */
@@ -213,25 +219,25 @@
       await api('POST', `/ccws/api/floors/${f.n}/mapobjs/${encodeURIComponent(mo.id)}/move`, t);
       G.relocating = null;
       await checkFloor();
-      G.toast(`${C.MAPOBJS[mo.kind].label}을(를) 옮겼습니다`, 1800); G.progress('relocate');
-    } catch (e) { G.toast('옮기지 못했습니다: ' + e.message, 5000); }
+      G.toast(_t('{0}을(를) 옮겼습니다', C.MAPOBJS[mo.kind].label), 1800); G.progress('relocate');
+    } catch (e) { G.toast((_t('옮기지 못했습니다') + ': ') + e.message, 5000); }
     finally { G.busy = false; }
   }
   async function pickUp() {
     const n = G.near;
     if (n && n.type === 'map' && C.MAPOBJS[n.item.kind] && C.MAPOBJS[n.item.kind].deco) { // a decoration: start moving it
-      if (!floor().write) return G.toast('이 층에서는 장식을 옮길 수 없습니다 (sync/write 없음)');
+      if (!floor().write) return G.toast(_t('이 층에서는 장식을 옮길 수 없습니다 (sync/write 없음)'));
       G.relocating = n.item;
-      return G.toast(`${C.MAPOBJS[n.item.kind].label} 옮기는 중 — 원하는 자리에서 d로 놓기 · Esc 취소`, 3500);
+      return G.toast(_t('{0} 옮기는 중 — 원하는 자리에서 d로 놓기 · Esc 취소', C.MAPOBJS[n.item.kind].label), 3500);
     }
     if (G.relocating) return;
-    if (!n || n.type !== 'obj') return G.toast('앞에 주울 오브젝트가 없습니다');
-    if (!floor().write) return G.toast('이 층에서는 오브젝트를 주울 수 없습니다 (sync/write 없음)');
-    if (Use.isOpen(n.item.id)) return G.toast('이 오브젝트의 창을 먼저 닫으세요');
+    if (!n || n.type !== 'obj') return G.toast(_t('앞에 주울 오브젝트가 없습니다'));
+    if (!floor().write) return G.toast(_t('이 층에서는 오브젝트를 주울 수 없습니다 (sync/write 없음)'));
+    if (Use.isOpen(n.item.id)) return G.toast(_t('이 오브젝트의 창을 먼저 닫으세요'));
     if (G.busy) return;
     G.busy = true;
-    try { const rec = await Use.pick(n.item); G.toast(`${rec.name}을(를) ${rec.slot ? `주머니 ${rec.slot}에` : '가방에'} 넣었습니다`); await G.refresh(); }
-    catch (e) { G.toast('줍지 못했습니다: ' + e.message, 5000); }
+    try { const rec = await Use.pick(n.item); G.toast(_t('{0}을(를) {1} 넣었습니다', rec.name, rec.slot ? _t('주머니 {0}에', rec.slot) : _t('가방에'))); await G.refresh(); }
+    catch (e) { G.toast((_t('줍지 못했습니다') + ': ') + e.message, 5000); }
     finally { G.busy = false; }
   }
 
@@ -239,23 +245,23 @@
   const hudFloor = document.getElementById('hud-floor'), bubble = document.getElementById('bubble');
   function drawHud() {
     const f = floor();
-    hudFloor.innerHTML = G.elev ? '🛗 엘리베이터' : `${f.n}층 · ${esc(f.name)}<small>${f.kind === 'lobby' ? '로비 — 안내인과 게시판' : `워크스페이스 ${esc(f.ws || '')}`}${f.write ? '' : ' · 보기만'} · 놓인 오브젝트 ${G.objects.length}</small>`;
+    hudFloor.innerHTML = G.elev ? ('🛗 ' + _t('엘리베이터')) : `${_t('{0}층 · {1}', f.n, esc(f.name))}<small>${_t('{0}{1} · 놓인 오브젝트 {2}', f.kind === 'lobby' ? _t('로비 — 안내인과 게시판') : _t('워크스페이스 {0}', esc(f.ws || '')), f.write ? '' : (' · ' + _t('보기만')), G.objects.length)}</small>`;
   }
   function placeBubble() {
     const n = G.near;
     if (G.relocating && !G.elev) { // the bubble follows the avatar while a decoration is being moved
-      bubble.innerHTML = `✥ <b>${esc(C.MAPOBJS[G.relocating.kind].label)}</b> 옮기는 중 · d 여기에 놓기 · Esc 취소`;
+      bubble.innerHTML = `✥ <b>${esc(C.MAPOBJS[G.relocating.kind].label)}</b> ${_t('옮기는 중 · d 여기에 놓기 · Esc 취소')}`;
       bubble.style.left = (relocateTarget().x - G.cam) * G.S + 'px'; bubble.style.top = (gyOf(G.A.level) - 48) * G.S + 'px'; bubble.hidden = false; return;
     }
     if (!n || G.elev) { bubble.hidden = true; return; }
     const it = n.item, sx = (it.x - G.cam) * G.S, sy = (gyOf(G.A.level) - 40) * G.S;
     if (n.type === 'obj') {
       const K = C.KINDS[it.kind];
-      bubble.innerHTML = it.broken ? `${esc(K.icon)} <b>깨진 거울 · ${esc(it.name)}</b> · f 파괴 · Shift+F 줍기`
-        : `${esc(K.icon)} <b>${esc(it.name)}</b>${it.note ? ' — ' + esc(it.note.slice(0, 40)) : ''} · f ${K.tool ? '사용' : '보기'} · Shift+F 줍기`;
+      bubble.innerHTML = it.broken ? `${esc(K.icon)} <b>${_t('깨진 거울 · {0}', esc(it.name))}</b> · ${_t('f 파괴 · Shift+F 줍기')}`
+        : `${esc(K.icon)} <b>${esc(it.name)}</b>${_t('{0} · f {1} · Shift+F 줍기', it.note ? ' — ' + esc(it.note.slice(0, 40)) : '', K.tool ? _t('사용') : _t('보기'))}`;
     } else {
-      const M = C.MAPOBJS[it.kind], lbl = it.kind === 'sign' ? `${floor().n}층 ${floor().name}` : it.name || M.label;
-      bubble.innerHTML = `<b>${esc(lbl)}</b>${M.interact ? ` · f ${M.verb || (it.kind === 'elevator' ? '타기' : it.kind === 'npc' ? '말 걸기' : it.kind === 'torch' ? '켜기/끄기' : it.kind === 'shelf' ? 'wspc-web에서 열기' : '보기')}` : ''}${M.deco ? ' · Shift+F 옮기기' : ''}`;
+      const M = C.MAPOBJS[it.kind], lbl = it.kind === 'sign' ? _t('{0}층 {1}', floor().n, floor().name) : it.name || M.label;
+      bubble.innerHTML = `<b>${esc(lbl)}</b>${M.interact ? ` · f ${M.verb || (it.kind === 'elevator' ? _t('타기') : it.kind === 'npc' ? _t('말 걸기') : it.kind === 'torch' ? _t('켜기/끄기') : it.kind === 'shelf' ? _t('wspc-web에서 열기') : _t('보기'))}` : ''}${M.deco ? (' · ' + _t('Shift+F 옮기기')) : ''}`;
     }
     bubble.style.left = sx + 'px'; bubble.style.top = sy + 'px'; bubble.hidden = false;
   }
@@ -468,7 +474,7 @@
     if (G.space) {
       if (G.elev) {
         const e = G.elev;
-        if (e.move && now - e.move.t0 >= e.move.dur) { e.at = e.move.to; e.move = null; drawElev(); G.toast(`${e.at}층입니다${G.space.floors.find(f => f.n === e.at).enter ? '' : ' — 🔒 들어갈 권한이 없습니다'}`, 2200); }
+        if (e.move && now - e.move.t0 >= e.move.dur) { e.at = e.move.to; e.move = null; drawElev(); G.toast(_t('{0}층입니다{1}', e.at, G.space.floors.find(f => f.n === e.at).enter ? '' : (' — 🔒 ' + _t('들어갈 권한이 없습니다'))), 2200); }
         drawElevatorCab();
       } else step(dt);
     }
@@ -516,7 +522,7 @@
     g.font = `${Math.max(11, Math.round(3.4 * G.S))}px "Noto Serif KR", Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const o of f.mapobjs) {
       if (!vis(o)) continue;
-      if (o.kind === 'sign') { g.fillStyle = '#f3e6c4'; g.fillText(`${f.n}층`, (o.x - G.cam) * G.S, (G.GY - 28) * G.S); }
+      if (o.kind === 'sign') { g.fillStyle = '#f3e6c4'; g.fillText(_t('{0}층', f.n), (o.x - G.cam) * G.S, (G.GY - 28) * G.S); }
       if (o.kind === 'elevator') { g.fillStyle = '#ffcf6a'; g.fillText(String(f.n), (o.x - G.cam) * G.S, (G.GY - 51) * G.S); }
     }
     placeBubble();
@@ -536,6 +542,9 @@
     if (!on && G.shift) { sendKey('keyup', 'Shift'); }
     G.keys.clear(); padEl.querySelectorAll('.on').forEach(b => b.classList.remove('on'));
   }
+  // the display language (shared with wspc-web and the pad): the page reloads in the new language
+  const langToggle = document.getElementById('lang-toggle');
+  langToggle.addEventListener('click', () => { const r = langToggle.getBoundingClientRect(); WM.langMenu(Math.max(4, r.right - 200), r.bottom + 4); });
   function initPad() {
     for (const b of padEl.querySelectorAll('button[data-key]')) {
       const key = b.dataset.key, hold = b.hasAttribute('data-hold'), latch = b.hasAttribute('data-latch');
@@ -568,8 +577,8 @@
       G.elev.sel = Math.max(0, Math.min(G.space.floors.length - 1, G.elev.sel)); drawElev();
     } else {
       const here = G.space.floors.find(f => f.n === G.n);
-      if (!here) { G.toast('이 층의 워크스페이스가 삭제되었습니다 — 로비로 돌아갑니다', 4500); goFloor(1, null); }
-      else if (!here.enter) { G.toast('이 층에 들어갈 권한이 사라졌습니다 — 로비로 돌아갑니다', 4000); goFloor(1, null); }
+      if (!here) { G.toast(_t('이 층의 워크스페이스가 삭제되었습니다 — 로비로 돌아갑니다'), 4500); goFloor(1, null); }
+      else if (!here.enter) { G.toast(_t('이 층에 들어갈 권한이 사라졌습니다 — 로비로 돌아갑니다'), 4000); goFloor(1, null); }
     }
     drawHud();
   }
@@ -586,7 +595,7 @@
       W.load = async (k, def) => (mem.has(k) ? mem.get(k) : def);
       W.save = (k, v) => { mem.set(k, v); };
       await reloadSpace();
-      if (!G.space) throw new Error('ccws 공간을 불러오지 못했습니다');
+      if (!G.space) throw new Error(_t('ccws 공간을 불러오지 못했습니다'));
       resize();
       const av = Bag.kv('avatar', null), want = av && G.space.floors.find(f => f.n === av.floor && f.enter);
       if (want) { G.n = want.n; G.A.x = av.x; G.A.level = av.level && want.deck ? 1 : 0; } else { G.n = 1; G.A.x = 120; }
@@ -604,7 +613,7 @@
       boot.remove();
       cv.focus();
       requestAnimationFrame(frame);
-      if (!Bag.kv('welcomed', false)) { Bag.setKv('welcomed', true); G.toast('성채에 오신 것을 환영합니다 — 로비의 안내인 앞에서 f를 눌러 말을 걸어 보세요', 6000); }
-    } catch (e) { boot.textContent = 'ccws-web을 열 수 없습니다: ' + e.message; }
+      if (!Bag.kv('welcomed', false)) { Bag.setKv('welcomed', true); G.toast(_t('성채에 오신 것을 환영합니다 — 로비의 안내인 앞에서 f를 눌러 말을 걸어 보세요'), 6000); }
+    } catch (e) { boot.textContent = (_t('ccws-web을 열 수 없습니다') + ': ') + e.message; }
   };
 })(window);
