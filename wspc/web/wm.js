@@ -89,6 +89,7 @@
     /** switch between the web desktop and the dashboard hubs (same windows, apps and launchers) */
     setHub(h, quiet) {
       if (!HUBS[h]) h = 'desktop';
+      if (this.hub === 'modern' && h !== 'modern') this.tileOff();
       this.hub = h; this.closeMenu(); this.moPanel = null;
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on'); }
@@ -96,8 +97,9 @@
       for (const w of this.wins) if (w.onResize) w.onResize();
       if (this.onHub && !quiet) this.onHub(h);
     },
-    /** dashboard: show one window in the content area, or the home page (null) */
+    /** dashboard: show one window in the content area, or the home page (null); the modern hub tiles instead */
     dashShow(win) {
+      if (this.hub === 'modern') return this.tileShow(win);
       this.dashCur = win || null;
       if (!win) this.focused = null; // so picking the same window again shows it
       if (win) { win.min = false; win.el.classList.remove('hidden'); }
@@ -161,25 +163,122 @@
     btn(cls, txt, fn) { const b = $('button', cls, txt); b.addEventListener('click', e => { e.stopPropagation(); fn(); }); b.addEventListener('pointerdown', e => e.stopPropagation()); return b; },
     setTitle(win, t) { win.title = t; win.titleEl.textContent = t; this.changed(); },
     focus(win) {
-      if (this.focused === win && win.el.style.zIndex == this.z) return;
+      const modernHome = this.hub === 'modern' && (this.moHome || !this.tileFind(win));
+      if (this.focused === win && win.el.style.zIndex == this.z && !modernHome) return;
       for (const w of this.wins) w.el.classList.toggle('focus', w === win);
-      win.el.style.zIndex = ++this.z; this.focused = win;
+      win.el.style.zIndex = ++this.z; this.focused = win; win.used = ++this.useSeq;
       if (win.desk !== this.desk) this.switchDesk(win.desk);
-      if (this.dashLike() && this.dashCur !== win) { this.dashShow(win); }
+      if (this.dashLike() && (this.dashCur !== win || modernHome)) { this.dashShow(win); }
       this.changed();
     },
     close(win) {
       if (win.onClose && win.onClose() === false) return;
       win.el.remove(); this.wins = this.wins.filter(w => w !== win);
+      if (this.tiles) { this.tileRemove(win); if (this.hub === 'modern') { this.focused = this.dashCur; this.changed(); return; } }
       if (this.dashLike() && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
       else if (this.focused === win) { this.focused = null; const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
     },
     minimize(win) {
       win.min = true; win.el.classList.add('hidden'); if (this.focused === win) this.focused = null;
+      if (this.tiles) { this.tileRemove(win); if (this.hub === 'modern') { this.focused = this.dashCur; this.changed(); return; } }
       if (this.dashLike() && this.dashCur === win) this.dashShow(null);
       this.changed();
     },
+
+    /* ---------- modern hub: a tiling window manager (binary tree, at most 3 windows on screen) ----------
+     * The content area under the bar is a binary tree: a leaf holds a window, an inner node splits its rectangle in two
+     * (dir 'row' = side by side, 'col' = one above the other, ratio = the first part's share). Showing a window splits
+     * the selected window's tile along its longer side (wider than tall: side by side, else stacked); the new window
+     * takes the second half and becomes the selected one. With 3 windows on screen, the least recently used one other
+     * than the selected leaves the screen first (it stays open: the bar's pills and the left panel bring it back).
+     * Closing or minimising a tiled window gives its space to its sibling. Tiles are placed through CSS variables
+     * (--tx --ty --tw --th), so the windows keep their own geometry for the web desktop. */
+    tiles: null, useSeq: 0, moHome: false,
+    TILE_MAX: 3, TILE_GAP: 12,
+    tileLeaves(n) { n = n === undefined ? this.tiles : n; return !n ? [] : n.win ? [n] : this.tileLeaves(n.a).concat(this.tileLeaves(n.b)); },
+    tileFind(win, n, parent) {
+      n = n === undefined ? this.tiles : n;
+      if (!n) return null;
+      if (n.win) return n.win === win ? { n, parent: parent || null } : null;
+      return this.tileFind(win, n.a, n) || this.tileFind(win, n.b, n);
+    },
+    tileArea() { const W = innerWidth, H = innerHeight, m = W <= 640 ? 8 : 16; return { x: m, y: 84, w: W - 2 * m, h: H - 84 - m }; },
+    /** the rectangle of every node (kept on it as .rect); returns the leaves */
+    tileRects(n, r, out) {
+      n = n === undefined ? this.tiles : n; r = r || this.tileArea(); out = out || [];
+      if (!n) return out;
+      n.rect = r;
+      if (n.win) { out.push(n); return out; }
+      const G = this.TILE_GAP;
+      if (n.dir === 'row') { const w1 = Math.round((r.w - G) * n.ratio); this.tileRects(n.a, { x: r.x, y: r.y, w: w1, h: r.h }, out); this.tileRects(n.b, { x: r.x + w1 + G, y: r.y, w: r.w - w1 - G, h: r.h }, out); }
+      else { const h1 = Math.round((r.h - G) * n.ratio); this.tileRects(n.a, { x: r.x, y: r.y, w: r.w, h: h1 }, out); this.tileRects(n.b, { x: r.x, y: r.y + h1 + G, w: r.w, h: r.h - h1 - G }, out); }
+      return out;
+    },
+    /** show a window in the tiling (null: the home page, the tiling kept for later) */
+    tileShow(win) {
+      if (!win) { this.moHome = true; this.dashCur = null; this.focused = null; this.tileLayout(); return; }
+      this.moHome = false; win.min = false; win.el.classList.remove('hidden');
+      this.tilePrune();
+      if (!this.tileFind(win)) {
+        if (this.tileLeaves().length >= this.TILE_MAX) {
+          const out = this.tileLeaves().filter(l => l.win !== this.dashCur).sort((a, b) => (a.win.used || 0) - (b.win.used || 0))[0];
+          if (out) this.tileDrop(out.win);
+        }
+        if (!this.tiles) this.tiles = { win };
+        else {
+          const sel = this.dashCur && this.tileFind(this.dashCur), leaves = this.tileLeaves();
+          const target = sel ? sel.n : leaves.sort((a, b) => (b.win.used || 0) - (a.win.used || 0))[0];
+          this.tileRects();
+          const r = target.rect, old = target.win;
+          delete target.win;
+          Object.assign(target, { dir: r.w >= r.h ? 'row' : 'col', ratio: 0.5, a: { win: old }, b: { win } });
+        }
+      }
+      this.dashCur = win;
+      this.tileLayout();
+    },
+    /** take a window's leaf out of the tree: its sibling takes the parent's place */
+    tileDrop(win) {
+      const f = this.tileFind(win);
+      if (!f) return false;
+      if (!f.parent) { this.tiles = null; return true; }
+      const p = f.parent, sib = p.a === f.n ? p.b : p.a;
+      for (const k of Object.keys(p)) delete p[k];
+      Object.assign(p, sib);
+      return true;
+    },
+    /** a tiled window was closed or minimised: the most recently used tile left becomes the selected one */
+    tileRemove(win) {
+      if (!this.tileDrop(win)) return;
+      if (this.dashCur === win || !this.dashCur) { const rest = this.tileLeaves().sort((a, b) => (b.win.used || 0) - (a.win.used || 0)); this.dashCur = rest.length ? rest[0].win : null; }
+      if (!this.tiles) this.moHome = true;
+      if (this.hub === 'modern') this.tileLayout();
+    },
+    /** leaves of windows that are gone (closed in another hub) leave the tree */
+    tilePrune() { for (const l of this.tileLeaves()) if (!this.wins.includes(l.win) || l.win.min) this.tileDrop(l.win); },
+    /** place the tiled windows (or the home page); a window whose tile changed is told (onResize) */
+    tileLayout() {
+      this.tilePrune();
+      if (!this.tiles) this.moHome = true;
+      const leaves = this.moHome ? [] : this.tileRects(), at = new Map(leaves.map(l => [l.win, l.rect]));
+      for (const w of this.wins) {
+        const r = at.get(w);
+        w.el.classList.remove('dash-on');
+        w.el.classList.toggle('tile', !!r); w.el.classList.toggle('sel', !!r && w === this.dashCur);
+        if (!r) { w.tileKey = null; continue; }
+        const s = w.el.style, key = `${r.x},${r.y},${r.w},${r.h}`;
+        s.setProperty('--tx', r.x + 'px'); s.setProperty('--ty', r.y + 'px'); s.setProperty('--tw', r.w + 'px'); s.setProperty('--th', r.h + 'px');
+        if (w.tileKey !== key) { w.tileKey = key; if (w.onResize) setTimeout(() => w.onResize(), 230); } // after the CSS transition
+      }
+      if (this.homeEl) {
+        const was = this.homeEl.hidden;
+        this.homeEl.hidden = !this.moHome;
+        if (was && this.moHome && this.hooks.dashHome) this.hooks.dashHome(this.homeEl);
+      }
+    },
+    /** leave the tiling (another hub): the tile classes go; the tree stays for the way back */
+    tileOff() { for (const w of this.wins) w.el.classList.remove('tile', 'sel'); },
     restore(win) { win.min = false; win.el.classList.remove('hidden'); if (win.desk !== this.desk) this.switchDesk(win.desk); this.focus(win); this.changed(); },
     toggleMax(win) {
       if (this.dashLike()) return; // every dashboard window already fills the content area
@@ -462,17 +561,21 @@
      * transitions); a redraw while one is open keeps it open, and its scroll position.
      */
     renderModern(c, clock, st) {
-      if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
-      this.homeEl.hidden = !!this.dashCur;
-      const cur = this.dashCur, bar = $('div', 'mo-bar');
+      if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.homeEl.hidden = true; this.desktop.append(this.homeEl); }
+      this.tileLayout();
+      const cur = this.moHome ? null : this.dashCur, bar = $('div', 'mo-bar');
       const btn = (txt, title, fn, on) => { const b = $('button', 'mo-btn' + (on ? ' on' : ''), txt); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
       bar.append(btn('☰', '앱과 창 (왼쪽 패널)', () => this.moToggle('left'), this.moPanel === 'left'),
         btn('⌂', '홈', () => { this.moClose(); this.dashShow(null); this.changed(); }, !cur),
         $('div', 'mo-title', cur ? `<span class="i">${esc(cur.icon)}</span>${esc(cur.title)}` : `<span class="i">◆</span>${esc(st && st.ws ? st.ws : 'wspc')}`));
       const pills = $('div', 'mo-pills');
-      for (const w of this.wins) { const p = $('span', 'mo-pill' + (w === cur ? ' on' : ''), esc(w.icon)); p.title = w.title; p.onclick = () => this.focus(w); pills.append(p); }
+      for (const w of this.wins) {
+        const tiled = !this.moHome && !!this.tileFind(w), p = $('span', 'mo-pill' + (w === cur ? ' on' : '') + (tiled ? ' tiled' : ''), esc(w.icon));
+        p.title = w.title + (tiled ? ' (화면에 있음)' : w.min ? ' (최소화됨)' : ''); p.onclick = () => this.focus(w); pills.append(p);
+      }
       bar.append(pills, clock(), btn('◐', '모양 — 색 테마, 배경, 반투명 (오른쪽 패널)', () => this.moToggle('right'), this.moPanel === 'right'));
       c.append(bar);
+      if (!this.moHome) this.tileSplitters(c);
       if (!this.moPanel) return;
       const scrim = $('div', 'mo-scrim'), pnl = $('div', 'mo-panel ' + this.moPanel), body = $('div', 'mo-pbody');
       scrim.onclick = () => this.moClose();
@@ -488,13 +591,43 @@
       if (this.moShut) return; // sliding out
       if (this.moOpening) { this.moOpening = false; void pnl.offsetWidth; requestAnimationFrame(open); } else open();
     },
+    /** handles on the gaps between tiles: dragging one moves that split (15-85 %) */
+    tileSplitters(c) {
+      const walk = n => {
+        if (!n || n.win) return;
+        walk(n.a); walk(n.b);
+        const r = n.rect, a = n.a.rect, G = this.TILE_GAP, row = n.dir === 'row';
+        const h = $('div', 'mo-split ' + (row ? 'row' : 'col'));
+        Object.assign(h.style, row ? { left: (a.x + a.w) + 'px', top: r.y + 'px', width: G + 'px', height: r.h + 'px' } : { left: r.x + 'px', top: (a.y + a.h) + 'px', width: r.w + 'px', height: G + 'px' });
+        h.title = '끌어서 나누는 비율 바꾸기';
+        h.addEventListener('pointerdown', e => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
+          document.body.classList.add('mo-dragging');
+          const mv = ev => {
+            n.ratio = Math.max(0.15, Math.min(0.85, row ? (ev.clientX - r.x - G / 2) / (r.w - G) : (ev.clientY - r.y - G / 2) / (r.h - G)));
+            this.tileLayout();
+            const na = n.a.rect; if (row) h.style.left = (na.x + na.w) + 'px'; else h.style.top = (na.y + na.h) + 'px';
+          };
+          const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); document.body.classList.remove('mo-dragging'); this.renderChrome(); };
+          h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+        });
+        c.append(h);
+      };
+      walk(this.tiles);
+    },
     /** the left panel: home, the open windows (×: close), the apps, the hubs */
     moLeft(body, st) {
       const item = (icon, label, on, fn, extra) => { const d = $('div', 'mo-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = () => { this.moClose(); fn(); }; if (extra) d.append(extra); return d; };
       const sec = t => $('div', 'mo-sec', esc(t));
-      body.append(item('⌂', st && st.ws ? `홈 — ${st.ws}` : '홈', !this.dashCur, () => { this.dashShow(null); this.changed(); }));
-      if (this.wins.length) body.append(sec(`열린 창 ${this.wins.length}`));
-      for (const w of this.wins) { const x = $('b', 'mo-x', '×'); x.title = '닫기'; x.onclick = e => { e.stopPropagation(); this.close(w); }; body.append(item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x)); }
+      body.append(item('⌂', st && st.ws ? `홈 — ${st.ws}` : '홈', this.moHome, () => { this.dashShow(null); this.changed(); }));
+      if (this.wins.length) body.append(sec(`열린 창 ${this.wins.length} · 화면에 ${this.moHome ? 0 : this.tileLeaves().length} / ${this.TILE_MAX}`));
+      for (const w of this.wins) {
+        const x = $('b', 'mo-x', '×'); x.title = '닫기'; x.onclick = e => { e.stopPropagation(); this.close(w); };
+        const it = item(w.icon, w.title, !this.moHome && w === this.dashCur, () => this.focus(w), x);
+        if (!this.moHome && this.tileFind(w)) it.classList.add('tiled');
+        body.append(it);
+      }
       body.append(sec('앱'));
       const grid = $('div', 'mo-apps');
       for (const l of this.launchers) { const a = $('div', 'mo-app', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); a.title = l.label; a.onclick = () => { this.moClose(); l.fn(); }; grid.append(a); }
