@@ -72,12 +72,26 @@
 
   /* ================= bounty board ================= */
   const BSTATE = { open: '열림', paused: '일시정지', stopped: '중단', done: '완료' };
+  /** two tabs: the list (filter by kind, newest first, a new issue) and the detail of the chosen issue (its content,
+   *  attachments and what its author / the author's direct parent / the owner may do). Choosing an issue opens the
+   *  detail tab; ← 목록 goes back. */
   B.bounty = f => {
-    let filter = '', sel = null;
-    return boardWin(`${f.n}:bounty`, `현상금 게시판 · ${f.n}층`, '📜', 900, 600, async win => {
+    let filter = '', sel = null, tab = 'list';
+    return boardWin(`${f.n}:bounty`, `현상금 게시판 · ${f.n}층`, '📜', 760, 600, async win => {
       const r = await api('GET', P(f, 'bounty'));
-      win.body.innerHTML = '<div class="bb"><div class="bb-side"><div class="bb-tools"></div><div class="bb-list"></div></div><div class="bb-detail"></div></div>';
-      const tools = win.body.querySelector('.bb-tools'), list = win.body.querySelector('.bb-list'), detail = win.body.querySelector('.bb-detail');
+      const it = r.items.find(x => x.id === sel);
+      if (!it) { sel = null; tab = 'list'; } // deleted meanwhile
+      win.body.innerHTML = '<div class="bb"><div class="bb-tabs" role="tablist"></div><div class="bb-page"></div></div>';
+      const tabs = win.body.querySelector('.bb-tabs'), page = win.body.querySelector('.bb-page');
+      const tabBtn = (id, label, title, disabled) => {
+        const b = $('button', 'bb-tab' + (tab === id ? ' on' : ''), label); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === id));
+        b.title = title; b.disabled = !!disabled; b.onclick = () => { tab = id; win.redraw(); }; tabs.append(b);
+      };
+      tabBtn('list', `📋 목록 <span class="n">${r.items.length}</span>`, '이슈 목록');
+      tabBtn('detail', it ? `📄 세부 · <span class="t">${esc(it.title)}</span>` : '📄 세부', it ? '고른 이슈의 내용' : '목록에서 이슈를 고르세요', !it);
+      if (tab === 'detail' && it) return issueDetail(page, it);
+      page.innerHTML = '<div class="bb-tools"></div><div class="bb-list"></div>';
+      const tools = page.querySelector('.bb-tools'), list = page.querySelector('.bb-list');
       const fsel = $('select'); fsel.title = '이슈 종류로 거르기';
       fsel.innerHTML = '<option value="">모든 종류</option>' + Object.entries(C.BOUNTY_TYPES).map(([k, v]) => `<option value="${k}"${k === filter ? ' selected' : ''}>${esc(v)}</option>`).join('');
       fsel.onchange = () => { filter = fsel.value; win.redraw(); };
@@ -89,14 +103,17 @@
         const row = $('div', 'bb-item st-' + it.state + (it.id === sel ? ' sel' : ''));
         row.innerHTML = `<span class="badge t-${it.type}">${esc(C.BOUNTY_TYPES[it.type] || it.type)}</span> <b>${esc(it.title)}</b>
           <div class="muted">${esc(it.by)} · ${when(it.t)} · ${BSTATE[it.state]}${it.reward ? ` · 🪙 ${it.reward}` : ''}${it.attach && it.attach.length ? ` · 📎 ${it.attach.length}` : ''}</div>`;
-        row.onclick = () => { sel = it.id; win.redraw(); };
+        row.onclick = () => { sel = it.id; tab = 'detail'; win.redraw(); };
         list.append(row);
       }
-      const it = r.items.find(x => x.id === sel);
-      if (!it) { detail.innerHTML = '<p class="muted">이슈를 고르면 내용과 첨부 파일이 여기에 나옵니다.</p>'; return; }
-      detail.innerHTML = `<h3><span class="badge t-${it.type}">${esc(C.BOUNTY_TYPES[it.type])}</span> ${esc(it.title)}</h3>
+    });
+    function issueDetail(detail, it) {
+      detail.classList.add('bb-detail');
+      const back = button('← 목록', () => { tab = 'list'; B.wins[`${f.n}:bounty`].redraw(); }, '이슈 목록으로', 'small bb-back');
+      detail.append(back);
+      detail.insertAdjacentHTML('beforeend', `<h3><span class="badge t-${it.type}">${esc(C.BOUNTY_TYPES[it.type])}</span> ${esc(it.title)}</h3>
         <div class="muted">작성 ${esc(it.by)} · ${when(it.t)} · 상태 ${BSTATE[it.state]}${it.closedBy ? ` (${esc(it.closedBy)}, ${when(it.closedAt)})` : ''} · 보상 🪙 ${it.reward} (이 층 금고로)${it.editedAt ? ` · 수정 ${esc(it.editedBy)} ${when(it.editedAt)}` : ''}</div>
-        <div class="md bb-body">${it.body ? W.markdown(it.body) : '<p class="muted">(내용 없음)</p>'}</div>`;
+        <div class="md bb-body">${it.body ? W.markdown(it.body) : '<p class="muted">(내용 없음)</p>'}</div>`);
       if (it.attach && it.attach.length) detail.append(attachments(f, it));
       if (it.mine) {
         const acts = $('div', 'bb-acts');
@@ -105,10 +122,10 @@
         if (it.state === 'open') acts.append(button('⏸ 일시정지', () => op(f, 'bounty', { op: 'pause', id: it.id })));
         if (it.state === 'paused') acts.append(button('▶ 재개', () => op(f, 'bounty', { op: 'resume', id: it.id })));
         if (it.state === 'open' || it.state === 'paused') acts.append(button('⏹ 중단', () => op(f, 'bounty', { op: 'stop', id: it.id })));
-        acts.append(button('🗑 삭제', async () => { if (confirm(`이슈 "${it.title}"을(를) 삭제할까요?`)) { await op(f, 'bounty', { op: 'delete', id: it.id }); sel = null; } }));
+        acts.append(button('🗑 삭제', async () => { if (confirm(`이슈 "${it.title}"을(를) 삭제할까요?`)) { sel = null; tab = 'list'; await op(f, 'bounty', { op: 'delete', id: it.id }); } }));
         detail.append(acts);
       }
-    });
+    }
   };
   /** an issue's attachments: tool objects (all copied into the bag at once) or wspc entries (all opened in one new
    *  wspc-web tab at once; the kinds the chat previews are previewed here) */
