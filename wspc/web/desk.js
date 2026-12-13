@@ -133,6 +133,31 @@ api.every(1000, () => {
     loadCustomThemes();
     const m = mo(), p = moPalette(), set = patch => WM.setPrefs('modern', patch);
     const sec = (title, hint) => { const s = $('div', 'mo-set'); s.append($('div', 'mo-sec', esc(title) + (hint ? ` <span class="hint">${esc(hint)}</span>` : ''))); el.append(s); return s; };
+    // the grid desktops (griddesk.js): switch, make, rename, delete
+    if (W.grid) {
+      const G = W.grid, ds = sec(_t('바탕 화면'), _t('desktop 폴더에 보관돼요')), f = $('div', 'mo-form');
+      const fill = () => {
+        f.innerHTML = '';
+        const list = G.list(), cur = G.current();
+        if (!list.length) f.append($('div', 'mo-empty', esc(G.state.loaded ? _t('아직 바탕 화면이 없어요') : (_t('불러오는 중') + '…'))));
+        else {
+          const lab = $('label', '', esc(_t('보이는 바탕 화면'))), sel = $('select');
+          list.forEach((d, i) => { const o = $('option'); o.value = String(i); o.textContent = d.name + (d.writable ? '' : ` (${_t('읽기 전용')})`); if (d === cur) o.selected = true; sel.append(o); });
+          sel.setAttribute('data-desk', '');
+          sel.onchange = () => { G.switchTo(+sel.value); G.goDesk(); };
+          lab.append(sel); f.append(lab);
+        }
+        const row = $('div', 'mo-desk-row'), b = (t, fn) => { const x = $('button', '', esc(t)); x.type = 'button'; x.onclick = fn; row.append(x); };
+        if (G.state.mayCreate) b('＋ ' + _t('새로 만들기'), () => G.createAsk());
+        if (cur && G.state.mayCreate) b('✎ ' + _t('이름 바꾸기'), () => G.rename(cur));
+        if (cur && W.can('sys/destructive')) b('🗑 ' + _t('삭제'), () => G.remove(cur));
+        if (WM.moArea !== 'desk') b('▦ ' + _t('바탕 화면으로 가기'), () => WM.setArea('desk'));
+        if (row.children.length) f.append(row);
+      };
+      fill();
+      if (!G.state.loaded || G.state.ws !== W.ws) G.load().then(() => { if (f.isConnected) fill(); }, () => {});
+      ds.append(f);
+    }
     // the sboard colour theme, by mood
     const th = sec(_t('색 테마'), _t('sboard 색 테마 프리셋'));
     for (const g of SBUI.themeGroups()) {

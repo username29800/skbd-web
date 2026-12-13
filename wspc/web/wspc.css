@@ -745,3 +745,103 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-modern .dash-app { border: 0; border-radius: 14px; background: var(--mo-base); box-shadow: var(--mo-out-s); }
 .hub-modern .dash-app:hover { background: var(--mo-base); color: var(--mo-acc); }
 .hub-modern .dash-app:active { box-shadow: var(--mo-in); }
+
+/* ---------- modern hub: the floating-mode desktop (body.mo-float; wm.js moFloat) ----------
+   Windows float as on a web desktop: their title bars come back, they move, resize, maximise and minimise; the now
+   panel's right end holds the snap buttons (halves and quarters of the area between the now panel and the dock). */
+.hub-modern.mo-float .win { display: flex; border-radius: var(--mo-r); background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass);
+  box-shadow: var(--mo-out); border: 1px solid var(--mo-line); overflow: hidden; color: var(--mo-fg); min-width: 220px; min-height: 120px; }
+.hub-modern.mo-float .win.hidden, .hub-modern.mo-float .win.off-desk { display: none; }
+.hub-modern.mo-float .win.focus { box-shadow: var(--mo-out), 0 0 0 2px var(--mo-acc); }
+.hub-modern.mo-float .win .tb { cursor: grab; height: 42px; }
+.hub-modern.mo-float .win .tb .btns button { width: 26px; height: 26px; line-height: 26px; font-size: 12px; }
+.hub-modern.mo-float .win .tb .btns button.max { display: inline-block; }
+.hub-modern.mo-float .win .grip { display: block; z-index: 6; width: 18px; height: 18px; border-bottom-right-radius: var(--mo-r);
+  background: linear-gradient(135deg, transparent 55%, var(--mo-mute) 55% 62%, transparent 62% 72%, var(--mo-mute) 72% 79%, transparent 79%); opacity: .6; }
+.hub-modern.mo-float .win.max .grip { display: none; }
+.hub-modern.mo-float .win.max { border-radius: 14px; }
+.hub-modern.mo-float .dash-home, .hub-modern.mo-float .grid-desk { display: none; }
+/* the snap buttons: a little screen with the part the window takes filled in */
+.mo-snaps { display: flex; align-items: center; gap: 4px; flex: none; }
+.mo-nbtn.snap { position: relative; width: 26px; height: 24px; border-radius: 8px; }
+.mo-nbtn.snap i { position: absolute; left: 6px; top: 6px; width: 14px; height: 12px; border: 1.5px solid currentColor; border-radius: 2px; box-sizing: border-box; }
+.mo-nbtn.snap i::after { content: ''; position: absolute; background: currentColor; }
+.mo-nbtn.snap-l i::after { left: 0; top: 0; bottom: 0; width: 50%; }
+.mo-nbtn.snap-r i::after { right: 0; top: 0; bottom: 0; width: 50%; }
+.mo-nbtn.snap-t i::after { left: 0; right: 0; top: 0; height: 50%; }
+.mo-nbtn.snap-b i::after { left: 0; right: 0; bottom: 0; height: 50%; }
+.mo-nbtn.snap-tl i::after { left: 0; top: 0; width: 50%; height: 50%; }
+.mo-nbtn.snap-tr i::after { right: 0; top: 0; width: 50%; height: 50%; }
+.mo-nbtn.snap-bl i::after { left: 0; bottom: 0; width: 50%; height: 50%; }
+.mo-nbtn.snap-br i::after { right: 0; bottom: 0; width: 50%; height: 50%; }
+.mo-nbtn.snap.on { box-shadow: var(--mo-in); color: var(--mo-acc); }
+@media (max-width: 900px) { .mo-float .mo-now-msg { display: none; } }
+
+/* ---------- modern hub: the grid desktop (griddesk.js; under the tiles like the dashboard home page) ---------- */
+.grid-desk { position: absolute; z-index: 1; display: none; }
+.hub-modern .grid-desk { display: block; left: 16px; right: 16px; top: calc(var(--mo-top) + 10px); bottom: calc(var(--mo-m) + var(--mo-dock-h) + 10px); color: var(--mo-fg); }
+.hub-modern .grid-desk[hidden] { display: none; }
+@media (max-width: 640px) { .hub-modern .grid-desk { left: 8px; right: 8px; } }
+.gd-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding-right: 30px; }
+.gd-head { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 4px; }
+.gd-name { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-ro { font-size: 11px; color: var(--mo-mute); border: 1px solid var(--mo-line); border-radius: 8px; padding: 1px 7px; }
+.gd-btn { flex: none; border: 0; border-radius: 14px; min-width: 30px; height: 30px; padding: 0 10px; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s);
+  font-family: inherit; font-size: 14px; cursor: pointer; }
+.gd-btn:hover { color: var(--mo-acc); }
+.gd-btn:active { box-shadow: var(--mo-in); }
+.gd-head .gd-btn { margin-left: auto; }
+.gd-msg { margin: auto; text-align: center; color: var(--mo-mute); font-size: 14px; line-height: 2.4; }
+.gd-grid { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--gc), minmax(0, 1fr)); grid-template-rows: repeat(var(--gr), minmax(0, 1fr));
+  gap: 10px; border-radius: var(--mo-r); padding: 6px; touch-action: pan-x; user-select: none; }
+.gd-grid.in-down { animation: gd-in-down .28s cubic-bezier(.2,.8,.2,1); }
+.gd-grid.in-up { animation: gd-in-up .28s cubic-bezier(.2,.8,.2,1); }
+@keyframes gd-in-down { from { transform: translateY(40px); opacity: 0; } }
+@keyframes gd-in-up { from { transform: translateY(-40px); opacity: 0; } }
+.mo-still .gd-grid { animation: none !important; }
+.gd-item { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--mo-surf);
+  -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); border: 1px solid var(--mo-line); box-shadow: var(--mo-out-s); cursor: pointer; touch-action: none; }
+.gd-item:hover, .gd-item:focus-visible { box-shadow: var(--mo-out-s), 0 0 0 2px var(--mo-acc); outline: none; }
+.gd-item.dragging { opacity: .45; }
+.gd-item.gone { opacity: .6; cursor: default; }
+.gd-item.entry, .gd-item.w-app { align-items: center; justify-content: center; text-align: center; padding: 6px; }
+.gd-ic { font-size: 26px; line-height: 1.2; }
+.gd-lb { max-width: 100%; font-size: 12px; margin-top: 4px; }
+.gd-lb span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-item.entry .gd-pv { flex: 1; align-self: stretch; min-height: 0; overflow: hidden; border-radius: 10px; background: #fbfcfd; color: #333; font-size: 11px; line-height: 1.45;
+  text-align: left; white-space: pre-wrap; word-break: break-word; padding: 6px 8px; box-shadow: var(--mo-in); }
+.gd-pv img { width: 100%; height: 100%; object-fit: cover; display: block; margin: -6px -8px; width: calc(100% + 16px); height: calc(100% + 12px); }
+.gd-big { display: grid; place-items: center; height: 100%; font-size: 34px; }
+.gd-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; opacity: 0; transition: opacity .15s;
+  background: linear-gradient(135deg, transparent 55%, var(--mo-mute) 55% 62%, transparent 62% 72%, var(--mo-mute) 72% 79%, transparent 79%); }
+.gd-item:hover .gd-grip, .gd-item:focus-within .gd-grip { opacity: .8; }
+@media (hover: none) { .gd-grip { opacity: .6; width: 26px; height: 26px; } }
+.gd-ghost { border-radius: 16px; border: 2px dashed var(--mo-acc); background: color-mix(in srgb, var(--mo-acc) 14%, transparent); pointer-events: none; z-index: 3; }
+.gd-ghost.bad { border-color: #d14343; background: rgba(209,67,67,.12); }
+body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
+.gd-item.widget { padding: 10px 12px; cursor: default; }
+.gd-item.w-app { cursor: pointer; }
+.gd-wt { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mo-mute); margin-bottom: 6px; }
+.gd-clock { display: flex; flex-direction: column; justify-content: center; height: 100%; }
+.gd-clock b { font-size: clamp(18px, 2.4vw, 34px); color: var(--mo-acc); line-height: 1.1; }
+.gd-clock span { font-size: 12px; color: var(--mo-mute); }
+.gd-memo { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; border-radius: 10px; padding: 8px 10px; box-sizing: border-box; background: var(--mo-base); color: var(--mo-fg);
+  box-shadow: var(--mo-in); font-family: inherit; font-size: 13px; line-height: 1.5; outline: none; user-select: text; }
+.gd-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 10px; font-size: 12px; color: var(--mo-mute); }
+.gd-stats b { color: var(--mo-acc); font-size: 18px; margin-right: 4px; }
+.gd-list { flex: 1; min-height: 0; overflow: auto; }
+.gd-row { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: 12.5px; }
+.gd-row:hover { box-shadow: var(--mo-in); }
+.gd-row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-empty { color: var(--mo-mute); font-size: 12px; }
+/* the pager: one dot per desktop, then + */
+.gd-pager { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 4px;
+  border-radius: 14px; background: var(--mo-surf); box-shadow: var(--mo-out-s); }
+.gd-dot { width: 12px; height: 12px; border: 0; padding: 0; border-radius: 50%; background: var(--mo-mute); opacity: .45; cursor: pointer; }
+.gd-dot.on { background: var(--mo-acc); opacity: 1; height: 22px; border-radius: 6px; }
+.gd-dot.add { width: 18px; height: 18px; display: grid; place-items: center; background: transparent; color: var(--mo-fg); opacity: .8; font-size: 15px; line-height: 1; }
+@media (max-width: 640px) { .gd-grid { gap: 6px; } .gd-ic { font-size: 20px; } .gd-lb { font-size: 11px; } }
+/* the settings panel's desktop list (desk.js) */
+.mo-desk-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.mo-desk-row button { flex: 1 1 auto; border: 0; border-radius: 12px; padding: 8px 10px; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s); font-family: inherit; font-size: 12px; cursor: pointer; }
+.mo-desk-row button:hover { color: var(--mo-acc); }

@@ -49,6 +49,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const CC = require('../shared/ccws.js');
+const DK = require('../shared/desktop.js');
 
 module.exports = function mountWspc(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
@@ -140,7 +141,7 @@ module.exports = function mountWspc(ctx) {
         if (!d || d.kind !== 'comment' || typeof d.text !== 'string') throw bad('a comment is { kind: "comment", text }');
         if (/[\r\n]/.test(d.text) || d.text.length > 500) throw bad('a comment is one line of at most 500 characters');
       } else if (type === 'canvas') { if (X.decode(body).kind !== 'canvas') throw bad('not a canvas document'); }
-      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else if (CC.isBoardDoc(body)) CC.decodeBoard(body); else if (CC.isVaultDoc(body)) CC.decodeVault(body); else X.decode(body); }
+      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else if (CC.isBoardDoc(body)) CC.decodeBoard(body); else if (CC.isVaultDoc(body)) CC.decodeVault(body); else if (DK.isDesktopDoc(body)) DK.decode(body); else X.decode(body); }
       else if (type === 'entryref') { const r = sbml('entry-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.entry) throw bad('an entry reference names an entry'); }
       else if (type === 'folderref') { const r = sbml('folder-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.folder) throw bad('a folder reference names a folder'); }
       else if (type === 'link') { const l = sbml('link').children.find(c => c.name === 'link'); if (!l || !/^https?:\/\//i.test(l.attrs.url || '')) throw bad('a link needs an http(s) url'); }
@@ -542,6 +543,8 @@ module.exports = function mountWspc(ctx) {
     if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
     if (e.meta.ccws && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
       throw bad(`${e.meta.name} is a ccws ${e.meta.ccws === 'object' ? 'object' : e.meta.ccws === 'vault' ? 'vault' : 'board'}: ccws-web saves it (atomic saves, no history) and it stays in the ccws folder`, 'forbidden');
+    if (e.meta.desktop === 'layout' && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
+      throw bad(`${e.meta.name} is a desktop layout of the modern dashboard: the hub saves it (POST …/desktops/${e.meta.id}; atomic saves, no history) and it stays in the desktop folder`, 'forbidden');
     if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && !a.wsOwner && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
     const mayCommit = () => { if (!canUse(a, w, folders(w.id), e.fid, e.meta, true)) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} for commits`, 'forbidden'); };
     return fn(req, res, { a, w, e, b, m, list, mayCommit });
@@ -656,6 +659,7 @@ module.exports = function mountWspc(ctx) {
     const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), f = folderOf(w.id, m[2]);
     const list = folders(w.id);
     mayFolder(a, w, list, f.id, 'sys/canvas', 'rename or move it');
+    if (f.desktop && ((b.name != null && String(b.name).trim() !== f.name) || (b.parent != null && b.parent !== f.parent))) throw bad('the desktop folder keeps its name and place: the modern dashboard keeps its desktops there', 'forbidden');
     if (b.parent != null) mayFolder(a, w, list, b.parent, 'sys/canvas', 'move a folder into it');
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad folder name'); f.name = n; }
     if (b.parent != null && f.id !== 'root') {
@@ -718,7 +722,7 @@ module.exports = function mountWspc(ctx) {
     return out;
   };
   /** why an entry is not forked (or null): chat channels and ccws entries belong to their apps */
-  const unforkable = m => m.chat === 'channel' ? 'a chat channel is not forked' : m.ccws ? 'a ccws entry stays in the ccws folder' : null;
+  const unforkable = m => m.chat === 'channel' ? 'a chat channel is not forked' : m.ccws ? 'a ccws entry stays in the ccws folder' : m.desktop === 'layout' ? 'a desktop layout stays in the desktop folder' : null;
   /** copy entry src (entryOf) into folder fid of workspace w: version 0 = the source's head body */
   function forkEntry(w, a, src, fid, name) {
     const fresh = settleEntry(src.meta.id); if (fresh) src = fresh; // content.<ext> now holds the head
@@ -1399,6 +1403,86 @@ module.exports = function mountWspc(ctx) {
     }, b.password ? 'password set' : 'password removed');
     const cur = entryOf(cid); cur.meta.pw = b.password ? '1' : ''; writeMeta(cur.dir, cur.meta);
     send(res, 200, { password: !!b.password });
+  });
+
+  /* ---------------- the modern dashboard hub's grid desktops (shared/desktop.js) ----------------
+   * The desktop folder: a folder named "desktop" under the root folder, marked desktop: true (made when the first
+   * desktop is; a root-level folder of that name already there is taken as it). Each desktop is one entry of it —
+   * type data, .skbd, meta.desktop = 'layout' — holding the layout document. Layouts are written atomically and keep
+   * no history (like the ccws vault); approval, commit, pad and moving them out are refused (eRoute). The entries
+   * placed on a desktop are ordinary entries of the same folder, moved or forked there by the hub.
+   *   GET  ws/<ws>/desktops            { folder: { id, mayCreate } | null, desktops: [{ id, name, writable, doc }] }
+   *   POST ws/<ws>/desktops { name, cols?, rows? }   a new desktop (and the folder, the first time)
+   *   POST ws/<ws>/desktops/<eid> { doc, base?, name? }   save a layout; base = the savedAt it was read at (409 when it
+   *                                    changed since); name renames the desktop (entry and document)
+   * Deleting a desktop is deleting its entry (DELETE ws/<ws>/entries/<eid>, sys/destructive). */
+  const desktopFolder = w => folders(w.id).find(f => f.desktop === true) || null;
+  function ensureDesktopFolder(w, a) {
+    const have = desktopFolder(w);
+    if (have) return have;
+    const list = folders(w.id);
+    mayFolder(a, w, list, 'root', 'sys/canvas', 'create the desktop folder in it');
+    const named = list.find(f => f.parent === 'root' && f.name === 'desktop' && !f.chat && !f.ccws);
+    if (named) { named.desktop = true; writeAtomic(path.join(folderDir(w.id, named.id), 'folder.json'), JSON.stringify(named)); return named; }
+    return makeFolder(w.id, 'desktop', 'root', null, { by: who(a), desktop: true });
+  }
+  /** the layouts of the desktop folder that the actor may read, in their order */
+  function desktopsOf(a, w, f) {
+    const list = folders(w.id), dir = path.join(folderDir(w.id, f.id), 'entries'), out = [];
+    if (!fs.existsSync(dir)) return out;
+    for (const eid of fs.readdirSync(dir)) {
+      let meta; try { meta = readMeta(path.join(dir, eid)); } catch (e) { continue; }
+      if (meta.desktop !== 'layout' || !canUse(a, w, list, f.id, meta, false)) continue;
+      let doc; try { doc = DK.decode(fs.readFileSync(path.join(dir, eid, 'content.' + meta.ext), 'utf8')); } catch (e) { continue; } // a broken file is left to the explorer
+      out.push({ id: eid, name: meta.name, created: meta.created, writable: canUse(a, w, list, f.id, meta, true), doc });
+    }
+    return out.sort((x, y) => (x.doc.desktop.order - y.doc.desktop.order) || (x.created - y.created));
+  }
+  const MAX_LAYOUT = 2 * 1024 * 1024;
+  function writeLayout(e, doc) {
+    const body = DK.encode(doc);
+    if (Buffer.byteLength(body) > MAX_LAYOUT) throw bad('a desktop layout holds at most 2 MiB', 'too-large');
+    writeAtomic(contentFile(e), body); writeAtomic(verFile(e, 0, 'snap'), body);
+    Object.assign(e.meta, { size: Buffer.byteLength(body), updated: now() }); writeMeta(e.dir, e.meta);
+  }
+  wsRoute('GET', '\\/desktops', (req, res, m) => {
+    const a = actorOf(req, null), w = access(a, m[1]), f = desktopFolder(w), list = folders(w.id);
+    if (!f) return send(res, 200, { folder: null, mayCreate: mayDo(a, w, list, 'root', null, 'sys/canvas'), desktops: [] });
+    send(res, 200, { folder: { id: f.id, name: f.name }, mayCreate: mayDo(a, w, list, f.id, null, 'sys/canvas'), desktops: desktopsOf(a, w, f) });
+  });
+  wsRoute('POST', '\\/desktops', async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]);
+    const f = ensureDesktopFolder(w, a);
+    mayFolder(a, w, folders(w.id), f.id, 'sys/canvas', 'add a desktop to it');
+    const have = desktopsOf(a, w, f), taken = entryNames(w.id, f.id);
+    const name = String(b.name || '').trim() || `desktop ${have.length + 1}`;
+    if (!NAME_RE.test(name) || name.length > 120) throw bad('bad desktop name');
+    const grid = DK.gridFor();
+    if (b.cols != null) grid.cols = b.cols;
+    if (b.rows != null) grid.rows = b.rows;
+    const doc = DK.blank(name, have.reduce((o, d) => Math.max(o, d.doc.desktop.order + 1), 0), grid);
+    const e = createEntry(w, a, { folder: f.id, type: 'data', ext: 'skbd', name: freeName(name, taken, n => `${n}.skbd`), body: DK.encode(doc) });
+    e.meta.desktop = 'layout'; writeMeta(e.dir, e.meta);
+    send(res, 201, { folder: { id: f.id, name: f.name }, desktop: { id: e.meta.id, name: e.meta.name, created: e.meta.created, writable: true, doc } });
+  });
+  wsRoute('POST', '\\/desktops\\/(e[0-9a-f]{10})', async (req, res, m) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]), list = folders(w.id);
+    if (e.ws !== w.id || e.meta.desktop !== 'layout') throw bad('no such desktop in this workspace', 'not-found');
+    if (!canUse(a, w, list, e.fid, e.meta, true)) throw bad(`desktop ${e.meta.name} is not open to instance ${a.inst} for changes`, 'forbidden');
+    const cur = DK.decode(fs.readFileSync(contentFile(e), 'utf8'));
+    if (b.base != null && b.base !== cur.savedAt) throw bad(`behind: desktop ${e.meta.name} was saved since (${cur.savedAt})`, 'behind');
+    const doc = b.doc != null ? b.doc : cur;
+    if (b.name != null) {
+      const n = String(b.name).trim();
+      if (!NAME_RE.test(n) || n.length > 120) throw bad('bad desktop name');
+      mayEntry(a, w, list, e, 'sys/canvas', 'rename it');
+      e.meta.name = n;
+      if (doc && doc.desktop) doc.desktop.name = n;
+    }
+    try { DK.check(doc); } catch (err) { throw bad('invalid desktop: ' + err.message); }
+    doc.savedAt = Math.max(now(), (cur.savedAt || 0) + 1); // always moves on, so a base read before this save is behind
+    writeLayout(e, doc);
+    send(res, 200, { id: e.meta.id, name: e.meta.name, savedAt: doc.savedAt });
   });
 
   /* ---------------- pages and static files ---------------- */
