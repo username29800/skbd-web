@@ -406,6 +406,7 @@
     /* ---------- theme chrome ---------- */
     renderChrome() {
       if (!this.chrome) return;
+      if (this.hub === 'modern') this.moCarryTake(); // before the panels are drawn anew: where a sliding one is now
       const c = this.chrome; c.innerHTML = ''; this.icons.innerHTML = ''; this.moTipHide();
       const clock = () => { const d = $('div', 'clock'); d.textContent = this.clockText(); return d; };
       const desks = (cls, label) => { const d = $('div', cls); for (let n = 1; n <= 4; n++) { const s = $('span', n === this.desk ? 'on' : '', label(n)); s.onclick = () => this.switchDesk(n); d.append(s); } return d; };
@@ -637,6 +638,7 @@
         btn('mo-dbtn', '◐', '설정 — 색 테마, 모드, 배경 화면, 시각 효과', () => this.moToggle('right'), this.moPanel === 'right'));
       this.moBar(dock, 'dock');
       c.append(dock);
+      this.moCarryPut(c);
       if (!this.moHome) this.tileSplitters(c);
 
       // left / right: the side panels
@@ -672,12 +674,43 @@
         : (part === 'half' ? [H - h / 2, H] : part === 'full' ? [H - m - h, H - m] : [H - m - h, H]);
       return { l: x.l, r: x.r, t: y[0], b: y[1] };
     },
+    MO_SLIDE_MS: 260, // the panels' CSS transition (wspc.css .mo-now, .mo-dock)
+    /** compute the panels' style now, so that a class change after this slides them from where they are */
+    moBarFlush() {
+      if (!this.chrome || typeof getComputedStyle !== 'function') return;
+      for (const el of this.chrome.querySelectorAll('.mo-now, .mo-dock')) void getComputedStyle(el).transform;
+    },
+    /** a redraw while a panel slides: note where it is (moCarryPut sets the new panel off from there) */
+    moCarryTake() {
+      this.moCarry = null;
+      if (!this.chrome || typeof getComputedStyle !== 'function' || !(Date.now() - (this.moBarAt || 0) < this.MO_SLIDE_MS + 40)) return;
+      const at = {}, now = this.chrome.querySelector('.mo-now'), dock = this.chrome.querySelector('.mo-dock');
+      if (now) at.now = getComputedStyle(now).transform;
+      if (dock) at.dock = getComputedStyle(dock).transform;
+      this.moCarry = at;
+    },
+    moCarryPut(c) {
+      const at = this.moCarry; this.moCarry = null;
+      if (!at || typeof getComputedStyle !== 'function') return;
+      for (const [which, t] of Object.entries(at)) {
+        const el = c.querySelector(which === 'now' ? '.mo-now' : '.mo-dock');
+        if (!el || !t) continue;
+        el.style.transition = 'none'; el.style.transform = t;
+        void getComputedStyle(el).transform; // start from there…
+        el.style.transition = ''; el.style.transform = ''; // …and slide on to where the class puts it
+      }
+    },
     moIn(r, x, y) { return x >= r.l && x <= r.r && y >= r.t && y <= r.b; },
     /** hide (slide half off the screen) or bring back the now panel or the dock: a class on the body, so the panel
      *  moves by its CSS transition and a redraw keeps the state. e: the click that hid it (where the pointer is). */
     moBarHide(which, hide, e) {
       hide = !!hide;
       if (this.moHid[which] === hide) return;
+      // a button on the panel may just have drawn the panels anew (minimise, close: changed → renderChrome) and the
+      // new panel has no style yet: give it its present place first, or it would start where the class puts it and
+      // not slide
+      this.moBarFlush();
+      this.moBarAt = Date.now();
       this.moHid = Object.assign({}, this.moHid, { [which]: hide });
       document.body.classList.toggle(which === 'now' ? 'mo-now-hidden' : 'mo-dock-hidden', hide);
       if (hide) this.moTipHide();
