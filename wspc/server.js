@@ -50,6 +50,7 @@ const path = require('path');
 const crypto = require('crypto');
 const CC = require('../shared/ccws.js');
 const DK = require('../shared/desktop.js');
+const OD = require('../shared/odcs.js');
 
 module.exports = function mountWspc(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
@@ -141,7 +142,7 @@ module.exports = function mountWspc(ctx) {
         if (!d || d.kind !== 'comment' || typeof d.text !== 'string') throw bad('a comment is { kind: "comment", text }');
         if (/[\r\n]/.test(d.text) || d.text.length > 500) throw bad('a comment is one line of at most 500 characters');
       } else if (type === 'canvas') { if (X.decode(body).kind !== 'canvas') throw bad('not a canvas document'); }
-      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else if (CC.isBoardDoc(body)) CC.decodeBoard(body); else if (CC.isVaultDoc(body)) CC.decodeVault(body); else if (DK.isDesktopDoc(body)) DK.decode(body); else X.decode(body); }
+      else if (type === 'data') { if (isChatDoc(body)) chatParse(body); else if (CC.isObjectDoc(body)) CC.decode(body); else if (CC.isBoardDoc(body)) CC.decodeBoard(body); else if (CC.isVaultDoc(body)) CC.decodeVault(body); else if (DK.isDesktopDoc(body)) DK.decode(body); else if (OD.isCompanionDoc(body)) OD.decode(body); else if (OD.isChatDoc(body)) OD.decodeChat(body); else X.decode(body); }
       else if (type === 'entryref') { const r = sbml('entry-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.entry) throw bad('an entry reference names an entry'); }
       else if (type === 'folderref') { const r = sbml('folder-ref').children.find(c => c.name === 'ref'); if (!r || !r.attrs.folder) throw bad('a folder reference names a folder'); }
       else if (type === 'link') { const l = sbml('link').children.find(c => c.name === 'link'); if (!l || !/^https?:\/\//i.test(l.attrs.url || '')) throw bad('a link needs an http(s) url'); }
@@ -543,6 +544,9 @@ module.exports = function mountWspc(ctx) {
     if ((mode === 'read' || mode === 'write') && !canUse(a, w, list, e.fid, e.meta, mode === 'write')) throw bad(`entry ${e.meta.id} is not open to instance ${a.inst} (${effPerm(list, e.fid, e.meta).mode})`, 'forbidden');
     if (e.meta.ccws && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
       throw bad(`${e.meta.name} is a ccws ${e.meta.ccws === 'object' ? 'object' : e.meta.ccws === 'vault' ? 'vault' : 'board'}: ccws-web saves it (atomic saves, no history) and it stays in the ccws folder`, 'forbidden');
+    if (e.meta.odcs && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
+      throw bad(`${e.meta.name} belongs to odcs-web (the desktop companion): it saves it (atomic saves, no history) and it stays in the odcs folder`, 'forbidden');
+    if (e.meta.odcs && a.inst && !a.wsOwner && a.inst !== e.meta.odcsBy) throw bad(`${e.meta.name} is the companion of instance ${e.meta.odcsBy}: only it (and the workspace owner) can open it`, 'forbidden');
     if (e.meta.desktop === 'layout' && (/approval|commit|pad/.test(sub) || (sub === '' && method === 'POST' && b.folder != null && b.folder !== e.fid)))
       throw bad(`${e.meta.name} is a desktop layout of the modern dashboard: the hub saves it (POST …/desktops/${e.meta.id}; atomic saves, no history) and it stays in the desktop folder`, 'forbidden');
     if (e.meta.chat === 'channel' && e.meta.pw === '1' && a.inst && !a.wsOwner && a.inst !== e.meta.by && mode !== 'struct' && mode !== 'govern') throw bad('a password-protected channel is read and written through the chat (join with the password)', 'forbidden');
@@ -601,6 +605,7 @@ module.exports = function mountWspc(ctx) {
       if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) {
         let meta; try { meta = readMeta(path.join(d, eid)); } catch (e) { continue; } // half-written entry
         if (!canUse(a, w, list, f.id, meta, false) || (meta.chat === 'channel' && meta.hidden === '1' && !isAdmin(a))) continue;
+        if (meta.odcs && a.inst && !a.wsOwner && meta.odcsBy !== a.inst) continue; // another instance's companion
         const p = effPerm(list, f.id, meta);
         entries.push(Object.assign({ folder: f.id, notation: entryNotation(w.name, list, f.id, meta), effective: p.mode, writable: canUse(a, w, list, f.id, meta, true), can: canList(a, w, list, f.id, meta) }, meta));
         chainOf(list, f.id).forEach(x => shown.add(x));
@@ -722,7 +727,7 @@ module.exports = function mountWspc(ctx) {
     return out;
   };
   /** why an entry is not forked (or null): chat channels and ccws entries belong to their apps */
-  const unforkable = m => m.chat === 'channel' ? 'a chat channel is not forked' : m.ccws ? 'a ccws entry stays in the ccws folder' : m.desktop === 'layout' ? 'a desktop layout stays in the desktop folder' : null;
+  const unforkable = m => m.chat === 'channel' ? 'a chat channel is not forked' : m.ccws ? 'a ccws entry stays in the ccws folder' : m.desktop === 'layout' ? 'a desktop layout stays in the desktop folder' : m.odcs ? 'a companion entry stays in the odcs folder' : null;
   /** copy entry src (entryOf) into folder fid of workspace w: version 0 = the source's head body */
   function forkEntry(w, a, src, fid, name) {
     const fresh = settleEntry(src.meta.id); if (fresh) src = fresh; // content.<ext> now holds the head
@@ -746,7 +751,7 @@ module.exports = function mountWspc(ctx) {
   }
   /** what of folder f (in list) the actor may copy: { f, entries: [entryOf], subs: [plan] }, or null for nothing */
   function forkPlan(a, w, list, f, depth, skipped) {
-    if (depth > 200 || f.chat || f.ccws) return null;
+    if (depth > 200 || f.chat || f.ccws || f.odcs) return null;
     const entries = [], d = path.join(folderDir(w.id, f.id), 'entries');
     if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) {
       let e; try { e = entryOf(eid); } catch (err) { continue; }
@@ -776,7 +781,7 @@ module.exports = function mountWspc(ctx) {
     if (/^(fd|ws):/.test(dest)) { const u = resolveName(dest); if (u.ws !== w.id) throw bad('the destination folder is in another workspace: fork through that workspace', 'forbidden'); dest = u.kind === 'workspace' ? 'root' : u.id; }
     const df = folderOf(w.id, dest), dlist = folders(w.id);
     mayFolder(a, w, dlist, df.id, 'sys/canvas', 'fork into it');
-    if (df.chat || df.ccws) throw bad(`the ${df.chat ? 'chat' : 'ccws'} folder belongs to its app: fork somewhere else`, 'forbidden');
+    if (df.chat || df.ccws || df.odcs) throw bad(`the ${df.chat ? 'chat' : df.ccws ? 'ccws' : 'odcs'} folder belongs to its app: fork somewhere else`, 'forbidden');
     const custom = b.name != null ? String(b.name).trim() : null;
     if (custom != null && !NAME_RE.test(custom)) throw bad('bad name');
     if (b.kind === 'entry') {
@@ -795,7 +800,7 @@ module.exports = function mountWspc(ctx) {
     const from = b.from || w.id, sa = from === w.id ? a : copy(), sw = from === w.id ? w : access(sa, from);
     const slist = folders(sw.id), sf = folderOf(sw.id, String(b.id || ''));
     if (!canUse(sa, sw, slist, sf.id, null, false)) throw bad(`folder ${sf.id} is not open to instance ${a0.inst} for reading: cannot fork it`, 'forbidden');
-    if (sf.chat || sf.ccws) throw bad(`the ${sf.chat ? 'chat' : 'ccws'} folder belongs to its app and is not forked`, 'forbidden');
+    if (sf.chat || sf.ccws || sf.odcs) throw bad(`the ${sf.chat ? 'chat' : sf.ccws ? 'ccws' : 'odcs'} folder belongs to its app and is not forked`, 'forbidden');
     if (sw.id === w.id) for (let p = df.id, k = 0; p; p = (dlist.find(x => x.id === p) || {}).parent, k++) if (p === sf.id || k > 1000) throw bad('a folder cannot be forked into itself or a folder below it');
     const skipped = { n: 0 }, plan = forkPlan(sa, sw, slist, sf, 0, skipped) || { f: sf, entries: [], subs: [] };
     const sibs = new Set(dlist.filter(x => x.parent === df.id).map(x => x.name));
@@ -1422,7 +1427,7 @@ module.exports = function mountWspc(ctx) {
     if (have) return have;
     const list = folders(w.id);
     mayFolder(a, w, list, 'root', 'sys/canvas', 'create the desktop folder in it');
-    const named = list.find(f => f.parent === 'root' && f.name === 'desktop' && !f.chat && !f.ccws);
+    const named = list.find(f => f.parent === 'root' && f.name === 'desktop' && !f.chat && !f.ccws && !f.odcs);
     if (named) { named.desktop = true; writeAtomic(path.join(folderDir(w.id, named.id), 'folder.json'), JSON.stringify(named)); return named; }
     return makeFolder(w.id, 'desktop', 'root', null, { by: who(a), desktop: true });
   }
@@ -1508,6 +1513,9 @@ module.exports = function mountWspc(ctx) {
     contentFile, verFile, blankCanvasBody, chat: { chatParse, withMsg, newChannelBody, issueCtx, NICK_RE },
     cloudSettings: () => wsSettings(), // { cloudMin, cloudMax } as the root has set them now
   });
+
+  /* ---------------- odcs-web: the desktop companion (odcs/server.js) ---------------- */
+  require('../odcs/server.js')(ctx, { access, folders, makeFolder, folderDir, readMeta, writeMeta, createEntry, entryOf, contentFile, verFile });
 
   return {
     /** write every staged body now (server shutdown) */

@@ -31,6 +31,7 @@
     status: { min: [2, 2], size: [3, 2] },  // the workspace: entries, folders, members, open windows
     recent: { min: [3, 3], size: [3, 4] },  // the entries changed last
     app: { min: [1, 1], size: [1, 1] },     // an app's launcher
+    companion: { min: [2, 3], size: [3, 4] }, // the odcs-web companion (odcs/web/ui.js, widget mode)
   };
   const ENTRY = { min: [1, 1], size: [1, 1] };
 

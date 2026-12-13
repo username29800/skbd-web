@@ -23,7 +23,7 @@ ok('seven languages: four full, three partial with an English fallback');
 
 // the rows
 const names = I18N.catalogs.map(c => c.name);
-for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-wspc-en', 'i18n-ccws']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
+for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-wspc-en', 'i18n-ccws', 'i18n-odcs', 'i18n-odcs-en']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
 const all = new Set();
 for (const c of I18N.catalogs) {
   for (const k of c.keys) {
@@ -62,9 +62,10 @@ function used(file) {
   for (const m of src.matchAll(/data-i18n(?:-title|-ph|-aria)?="([^"]*)"/g)) out.push(m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
   return out;
 }
-const files = ['client/app.js', 'client/index.src.html', 'wspc/web/index.html', 'ccws/web/index.html']
+const files = ['client/app.js', 'client/index.src.html', 'wspc/web/index.html', 'ccws/web/index.html', 'odcs/web/index.html']
   .concat(fs.readdirSync(path.join(ROOT, 'wspc/web')).filter(f => f.endsWith('.js')).map(f => 'wspc/web/' + f))
-  .concat(fs.readdirSync(path.join(ROOT, 'ccws/web')).filter(f => f.endsWith('.js')).map(f => 'ccws/web/' + f));
+  .concat(fs.readdirSync(path.join(ROOT, 'ccws/web')).filter(f => f.endsWith('.js')).map(f => 'ccws/web/' + f))
+  .concat(fs.readdirSync(path.join(ROOT, 'odcs/web')).filter(f => f.endsWith('.js')).map(f => 'odcs/web/' + f));
 let count = 0;
 for (const f of files) for (const k of used(f)) { count++; assert.ok(all.has(k), `${f}: "${k}" is in a catalog`); }
 ok(`${count} texts looked up in ${files.length} files are all in a catalog`);
@@ -85,6 +86,11 @@ for (const k in UI.ALTERS) feature(UI.ALTERS[k]);
   for (const m of body.matchAll(/:\s*'((?:[^'\\]|\\.)*)'/g)) feature(m[1].replace(/\\'/g, "'"));
 }
 ok('ccws objects, shop, bounties and the pad\'s shapes, moods, accent effects and tools are feature text');
+
+// odcs-web: every row of its catalogs is feature text, and the pages that show the companion load the catalog
+for (const name of ['i18n-odcs', 'i18n-odcs-en']) { const c = I18N.catalogs.find(x => x.name === name); assert.ok(c.keys.every(k => I18N.row(k).feature), `every ${name} row has all six languages`); }
+for (const f of ['wspc/web/index.html', 'odcs/web/index.html']) assert.ok(read(f).includes('/shared/i18n-odcs.js'), `${f} loads i18n-odcs`);
+ok('odcs-web: its rows are feature text and both pages load its catalog');
 
 // the pad (sboard core) is fully translated, the secondary languages included
 const pad = I18N.catalogs.find(c => c.name === 'i18n-pad');
