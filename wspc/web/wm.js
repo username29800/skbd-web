@@ -20,8 +20,9 @@
     plasma4: { detail: 'compact', pos: 'bottom', opacity: 0.72, accent: '#3daee9', glass: true }, // detail: compact | detailed
     gnome2: { wallpaper: { kind: 'preset', value: 'tango' }, widgets: null }, // widgets: null = the built-in set (desk.js)
     // the modern dashboard hub: an sboard colour preset (shared/ui.js) and mode, the wallpaper (a graphic drawn in the
-    // preset's colours, or an image), the opacity of its surfaces and the blur behind them
-    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true },
+    // preset's colours, or an image), the opacity of its surfaces, the blur behind them, motion (panel and tile
+    // transitions) and whether the now panel is hidden (slid up)
+    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, nowHidden: false },
   };
 
   const WM = {
@@ -111,7 +112,7 @@
     area() {
       const W = innerWidth, H = innerHeight;
       if (this.hub === 'dashboard') { const side = W <= 800 ? 56 : 220; return { x: side, y: 52, w: W - side, h: H - 52 }; }
-      if (this.hub === 'modern') return { x: 0, y: 72, w: W, h: H - 72 }; // under the floating bar
+      if (this.hub === 'modern') { const b = this.moBands(); return { x: 0, y: b.top, w: W, h: H - b.top - b.bottom }; } // between the now panel and the dock
       if (this.theme === 'kde3') { const ph = Math.round(38 * this.pref().scale); return { x: 0, y: 0, w: W, h: H - ph }; }
       if (this.theme === 'plasma4') return this.pref().pos === 'top' ? { x: 0, y: 40, w: W, h: H - 40 } : { x: 0, y: 0, w: W, h: H - 40 };
       if (this.theme === 'cde') return { x: 0, y: 0, w: W, h: H - 70 };
@@ -203,7 +204,8 @@
       if (n.win) return n.win === win ? { n, parent: parent || null } : null;
       return this.tileFind(win, n.a, n) || this.tileFind(win, n.b, n);
     },
-    tileArea() { const W = innerWidth, H = innerHeight, m = W <= 640 ? 8 : 16; return { x: m, y: 84, w: W - 2 * m, h: H - 84 - m }; },
+    /** the content area between the now panel and the dock (the now panel's band shrinks while it is hidden) */
+    tileArea() { const W = innerWidth, H = innerHeight, b = this.moBands(), m = W <= 640 ? 8 : 16, G = this.TILE_GAP; return { x: m, y: b.top + G, w: W - 2 * m, h: H - b.top - b.bottom - 2 * G }; },
     /** the rectangle of every node (kept on it as .rect); returns the leaves */
     tileRects(n, r, out) {
       n = n === undefined ? this.tiles : n; r = r || this.tileArea(); out = out || [];
@@ -380,7 +382,10 @@
     desktopClick(e) {
       if (this.theme === 'twm' && e.button === 0) this.rootMenu(e.clientX, e.clientY); // vtwm / ctwm: the root menu lives on the root window
     },
-    tick() { const c = this.chrome.querySelector('.clock'); if (c) c.textContent = this.clockText(); },
+    tick() {
+      const c = this.chrome.querySelector('.clock'); if (c) c.textContent = this.clockText();
+      const tip = this.hub === 'modern' && this.chrome.querySelector('.mo-now-msg.tip'); if (tip) tip.textContent = this.moTip(); // a new line each minute
+    },
     clockText() {
       const d = new Date(), hm = d.toTimeString().slice(0, 5), day = '일월화수목금토'[d.getDay()], p = this.pref();
       if (this.dashLike()) return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
@@ -400,7 +405,7 @@
     /* ---------- theme chrome ---------- */
     renderChrome() {
       if (!this.chrome) return;
-      const c = this.chrome; c.innerHTML = ''; this.icons.innerHTML = '';
+      const c = this.chrome; c.innerHTML = ''; this.icons.innerHTML = ''; this.moTipHide();
       const clock = () => { const d = $('div', 'clock'); d.textContent = this.clockText(); return d; };
       const desks = (cls, label) => { const d = $('div', cls); for (let n = 1; n <= 4; n++) { const s = $('span', n === this.desk ? 'on' : '', label(n)); s.onclick = () => this.switchDesk(n); d.append(s); } return d; };
       const winsHere = this.wins.filter(w => w.desk === this.desk), P = this.pref(), st = this.hooks.status ? this.hooks.status() : null;
@@ -555,42 +560,130 @@
       c.append(side, top);
     },
     /**
-     * Modern dashboard hub: a floating bar (the panels' buttons, home, the open windows as pills, the clock) over the
-     * wallpaper; the home page or one window below it. Most of the UI lives in two sliding panels: left — home, open
-     * windows, apps and the hubs; right — the look (desk.js hooks.modernSettings). They slide in and out (CSS
-     * transitions); a redraw while one is open keeps it open, and its scroll position.
+     * Modern dashboard hub: four sliding popup panels over the wallpaper, around the home page or the tiled windows.
+     *  - top — the "now" panel (.mo-now): a thin strip meant to stay out. It takes over the selected window's title bar
+     *    (icon, title, minimise, close; the tile itself then shows no title bar); with no window up it shows a short
+     *    encouraging line or a feature tip (MO_TIPS, a new one each minute). Its hide button (left end) slides it up so
+     *    that only its lower half stays on screen; a click anywhere on the hidden strip brings it back (prefs.modern.nowHidden).
+     *  - bottom — the dock (.mo-dock), 1.5 × the now panel's height: the open windows as icons (a hover or a long press
+     *    shows the name) between the buttons of the left and the right panel.
+     *  - left — dash (moDash): home, apps, the workspaces, the other hubs.
+     *  - right — settings (desk.js hooks.modernSettings): sboard colour theme, light / dark, wallpaper, visual effects.
+     * The side panels slide in and out (CSS transitions); a redraw while one is open keeps it open, and its scroll position.
+     * Room for an AI companion later: hooks.nowCompanion(el, ctx) may fill the now panel's message area (return true to
+     * replace the tip), and hooks.dashCompanion(el) the top of the dash panel; neither is set today.
      */
+    MO_NOW_H: 40, MO_DOCK_H: 60, // the dock is 1.5 × the now panel
+    MO_TIPS: [
+      '오늘도 한 걸음씩, 잘하고 있어요.',
+      '작은 진전도 진전이에요. 하나씩 해 봐요.',
+      '잠깐 숨 고르고 다시 시작해도 괜찮아요.',
+      '좋은 아이디어는 메모해 두면 더 커져요.',
+      '팁: 왼쪽 아래 ☰ 버튼은 앱과 워크스페이스가 있는 dash 메뉴를 열어요.',
+      '팁: 오른쪽 아래 ◐ 버튼에서 색 테마와 배경 화면을 바꿀 수 있어요.',
+      '팁: 독의 아이콘 위에 마우스를 올리거나 길게 누르면 창 이름이 보여요.',
+      '팁: 창은 화면에 최대 세 개까지 나란히 놓여요. 창 사이 틈을 끌면 비율이 바뀌어요.',
+      '팁: 이 패널 왼쪽 끝의 ▴ 버튼으로 패널을 위로 숨기고, 숨긴 패널을 누르면 다시 펼쳐져요.',
+      '팁: Esc 키로 열려 있는 옆 패널을 닫을 수 있어요.',
+    ],
+    moTip() { return this.MO_TIPS[Math.floor(Date.now() / 60000) % this.MO_TIPS.length]; },
+    moNowHidden() { return !!this.modPref().nowHidden; },
+    /** the band each panel takes: { top, bottom } in px from the screen edges (the now panel's visible part and the dock, with their margins) */
+    moBands() {
+      const m = innerWidth <= 640 ? 8 : 12, top = this.moNowHidden() ? this.MO_NOW_H / 2 : m + this.MO_NOW_H;
+      return { m, top, bottom: m + this.MO_DOCK_H };
+    },
     renderModern(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.homeEl.hidden = true; this.desktop.append(this.homeEl); }
+      const body = document.body, hidden = this.moNowHidden();
+      body.classList.toggle('mo-now-hidden', hidden);
+      body.classList.toggle('mo-still', this.modPref().motion === false);
       this.tileLayout();
-      const cur = this.moHome ? null : this.dashCur, bar = $('div', 'mo-bar');
-      const btn = (txt, title, fn, on) => { const b = $('button', 'mo-btn' + (on ? ' on' : ''), txt); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
-      bar.append(btn('☰', '앱과 창 (왼쪽 패널)', () => this.moToggle('left'), this.moPanel === 'left'),
-        btn('⌂', '홈', () => { this.moClose(); this.dashShow(null); this.changed(); }, !cur),
-        $('div', 'mo-title', cur ? `<span class="i">${esc(cur.icon)}</span>${esc(cur.title)}` : `<span class="i">◆</span>${esc(st && st.ws ? st.ws : 'wspc')}`));
-      const pills = $('div', 'mo-pills');
-      for (const w of this.wins) {
-        const tiled = !this.moHome && !!this.tileFind(w), p = $('span', 'mo-pill' + (w === cur ? ' on' : '') + (tiled ? ' tiled' : ''), esc(w.icon));
-        p.title = w.title + (tiled ? ' (화면에 있음)' : w.min ? ' (최소화됨)' : ''); p.onclick = () => this.focus(w); pills.append(p);
+      const cur = this.moHome ? null : this.dashCur;
+      const btn = (cls, txt, title, fn, on) => { const b = $('button', cls + (on ? ' on' : ''), txt); b.type = 'button'; b.setAttribute('aria-label', title); this.moTipFor(b, () => b.getAttribute('aria-label')); b.onclick = fn; return b; };
+
+      // top: the now panel
+      const now = $('div', 'mo-now'), msg = $('div', 'mo-now-msg');
+      now.setAttribute('role', 'region'); now.setAttribute('aria-label', 'now 패널');
+      now.append(btn('mo-nbtn mo-hide', '▴', hidden ? 'now 패널 펼치기' : 'now 패널 숨기기', () => this.moNowToggle()));
+      if (cur) {
+        msg.classList.add('win');
+        msg.innerHTML = `<span class="i">${esc(cur.icon)}</span><span class="t">${esc(cur.title)}</span>`;
+        msg.title = cur.title;
+      } else {
+        const filled = this.hooks.nowCompanion ? this.hooks.nowCompanion(msg, { win: null, ws: st && st.ws }) === true : false;
+        if (!filled) { msg.classList.add('tip'); msg.textContent = this.moTip(); }
       }
-      bar.append(pills, clock(), btn('◐', '모양 — 색 테마, 배경, 반투명 (오른쪽 패널)', () => this.moToggle('right'), this.moPanel === 'right'));
-      c.append(bar);
+      now.append(msg, clock());
+      if (cur) now.append(btn('mo-nbtn', '_', '최소화', () => this.minimize(cur)), btn('mo-nbtn', '×', '창 닫기', () => this.close(cur)));
+      // hidden: a click anywhere on the strip only brings it back
+      now.addEventListener('click', e => { if (this.moNowHidden()) { e.preventDefault(); e.stopPropagation(); this.moNowToggle(false); } }, true);
+      c.append(now);
+
+      // bottom: the dock
+      const dock = $('div', 'mo-dock'), wins = $('div', 'mo-dwins');
+      dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', '독');
+      for (const w of this.wins) {
+        const tiled = !this.moHome && !!this.tileFind(w);
+        const d = btn('mo-dwin' + (tiled ? ' tiled' : '') + (w.min ? ' min' : ''), esc(w.icon), w.title + (w.min ? ' (최소화됨)' : ''), () => this.focus(w), w === cur);
+        wins.append(d);
+      }
+      if (!this.wins.length) wins.append($('span', 'mo-dempty', '열린 창이 없습니다'));
+      dock.append(btn('mo-dbtn', '☰', 'dash — 앱, 워크스페이스, 허브', () => this.moToggle('left'), this.moPanel === 'left'), wins,
+        btn('mo-dbtn', '◐', '설정 — 색 테마, 모드, 배경 화면, 시각 효과', () => this.moToggle('right'), this.moPanel === 'right'));
+      c.append(dock);
       if (!this.moHome) this.tileSplitters(c);
+
+      // left / right: the side panels
       if (!this.moPanel) return;
-      const scrim = $('div', 'mo-scrim'), pnl = $('div', 'mo-panel ' + this.moPanel), body = $('div', 'mo-pbody');
+      const scrim = $('div', 'mo-scrim'), pnl = $('div', 'mo-panel ' + this.moPanel), pbody = $('div', 'mo-pbody');
       scrim.onclick = () => this.moClose();
-      const head = $('div', 'mo-phead', `<b>${this.moPanel === 'left' ? '◆ wspc' : '◐ 모양'}</b>`);
-      head.append(btn('×', '닫기', () => this.moClose()));
-      pnl.append(head, body);
-      if (this.moPanel === 'left') this.moLeft(body, st);
-      else if (this.hooks.modernSettings) this.hooks.modernSettings(body);
+      const head = $('div', 'mo-phead', `<b>${this.moPanel === 'left' ? '◆ dash' : '◐ 설정'}</b>`);
+      head.append(btn('mo-btn', '×', '닫기', () => this.moClose()));
+      pnl.append(head, pbody);
+      if (this.moPanel === 'left') this.moDash(pbody, st);
+      else if (this.hooks.modernSettings) this.hooks.modernSettings(pbody);
       c.append(scrim, pnl);
-      if (this.moScroll) body.scrollTop = this.moScroll;
-      body.addEventListener('scroll', () => { this.moScroll = body.scrollTop; });
+      if (this.moScroll) pbody.scrollTop = this.moScroll;
+      pbody.addEventListener('scroll', () => { this.moScroll = pbody.scrollTop; });
       const open = () => { pnl.classList.add('open'); scrim.classList.add('open'); };
       if (this.moShut) return; // sliding out
       if (this.moOpening) { this.moOpening = false; void pnl.offsetWidth; requestAnimationFrame(open); } else open();
     },
+    /** hide (slide up, the lower half stays) or bring back the now panel; kept in prefs.modern.nowHidden. The class on
+     *  the body moves the strip, the tiles and the home page together (CSS transitions), with no redraw in between. */
+    moNowToggle(hide) {
+      hide = hide == null ? !this.moNowHidden() : !!hide;
+      this.prefs.modern = Object.assign({}, this.prefs.modern, { nowHidden: hide });
+      if (this.onPrefs) this.onPrefs(this.prefs);
+      document.body.classList.toggle('mo-now-hidden', hide);
+      this.tileLayout();
+      const b = this.chrome && this.chrome.querySelector('.mo-hide');
+      if (b) b.setAttribute('aria-label', hide ? 'now 패널 펼치기' : 'now 패널 숨기기');
+      if (this.chrome) { for (const h of this.chrome.querySelectorAll('.mo-split')) h.remove(); if (!this.moHome) this.tileSplitters(this.chrome); } // the gaps moved
+    },
+    /** the name of a panel button in a bubble: on mouse hover, or on a long press (touch, pen) — the press then does not
+     *  click. text: a string or a function giving it. Register before the button's own click handler. */
+    moTipFor(el, text) {
+      let timer = 0, long = false;
+      const show = () => {
+        this.moTipHide();
+        const t = this.moTipEl = $('div', 'mo-tip'); t.textContent = typeof text === 'function' ? text() : text; t.setAttribute('role', 'tooltip');
+        document.body.append(t);
+        const r = el.getBoundingClientRect(), tr = t.getBoundingClientRect(), below = r.top < innerHeight / 2;
+        t.style.left = Math.max(6, Math.min(innerWidth - tr.width - 6, r.left + r.width / 2 - tr.width / 2)) + 'px';
+        t.style.top = (below ? r.bottom + 8 : r.top - tr.height - 8) + 'px';
+        t.classList.add(below ? 'below' : 'above');
+      };
+      el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(); });
+      el.addEventListener('pointerleave', e => { clearTimeout(timer); if (e.pointerType === 'mouse') this.moTipHide(); }); // a finger leaves on lifting: its bubble stays a moment
+      el.addEventListener('pointerdown', e => { long = false; if (e.pointerType === 'mouse') return; clearTimeout(timer); timer = setTimeout(() => { long = true; show(); }, 450); });
+      const end = () => { clearTimeout(timer); if (long) setTimeout(() => this.moTipHide(), 1200); };
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+      el.addEventListener('contextmenu', e => { if (long) e.preventDefault(); }); // a long press opens no menu
+      el.addEventListener('click', e => { if (long) { long = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    },
+    moTipHide() { if (this.moTipEl) { this.moTipEl.remove(); this.moTipEl = null; } },
     /** handles on the gaps between tiles: dragging one moves that split (15-85 %) */
     tileSplitters(c) {
       const walk = n => {
@@ -616,22 +709,34 @@
       };
       walk(this.tiles);
     },
-    /** the left panel: home, the open windows (×: close), the apps, the hubs */
-    moLeft(body, st) {
-      const item = (icon, label, on, fn, extra) => { const d = $('div', 'mo-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = () => { this.moClose(); fn(); }; if (extra) d.append(extra); return d; };
+    /** the left (dash) panel: home, the apps, the workspaces (hooks.workspaces() -> [{ id, name, meta }],
+     *  hooks.currentWorkspace(), hooks.useWorkspace(id); desk.js), the hubs */
+    moDash(body, st) {
+      const item = (icon, label, on, fn, meta) => { const d = $('div', 'mo-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>${meta ? `<span class="m">${esc(meta)}</span>` : ''}`); d.title = label; d.onclick = () => { this.moClose(); fn(); }; return d; };
       const sec = t => $('div', 'mo-sec', esc(t));
+      if (this.hooks.dashCompanion) { const comp = $('div', 'mo-companion'); this.hooks.dashCompanion(comp); body.append(comp); } // the AI companion's place, later
       body.append(item('⌂', st && st.ws ? `홈 — ${st.ws}` : '홈', this.moHome, () => { this.dashShow(null); this.changed(); }));
-      if (this.wins.length) body.append(sec(`열린 창 ${this.wins.length} · 화면에 ${this.moHome ? 0 : this.tileLeaves().length} / ${this.TILE_MAX}`));
-      for (const w of this.wins) {
-        const x = $('b', 'mo-x', '×'); x.title = '닫기'; x.onclick = e => { e.stopPropagation(); this.close(w); };
-        const it = item(w.icon, w.title, !this.moHome && w === this.dashCur, () => this.focus(w), x);
-        if (!this.moHome && this.tileFind(w)) it.classList.add('tiled');
-        body.append(it);
-      }
       body.append(sec('앱'));
       const grid = $('div', 'mo-apps');
       for (const l of this.launchers) { const a = $('div', 'mo-app', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); a.title = l.label; a.onclick = () => { this.moClose(); l.fn(); }; grid.append(a); }
-      body.append(grid, sec('허브'));
+      body.append(grid);
+      if (this.hooks.workspaces) {
+        body.append(sec('워크스페이스'));
+        const list = $('div', 'mo-wslist');
+        const draw = () => {
+          list.innerHTML = '';
+          const ws = this.moWs;
+          if (!ws) { list.append($('div', 'mo-empty', '불러오는 중…')); return; }
+          if (ws.error) { list.append($('div', 'mo-empty', '목록을 불러오지 못했습니다')); return; }
+          const here = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
+          for (const w of ws) { const on = w.id === here; list.append(item(on ? '●' : '○', w.name, on, () => { if (!on) this.hooks.useWorkspace(w.id); }, w.meta)); }
+        };
+        draw();
+        body.append(list);
+        if (this.moOpening || !this.moWs) // read again each time the panel opens
+          Promise.resolve(this.hooks.workspaces()).then(l => { this.moWs = l; }, () => { this.moWs = { error: true }; }).then(() => { if (body.isConnected) draw(); });
+      }
+      body.append(sec('허브'));
       const hubs = $('div', 'mo-seg');
       for (const h of Object.keys(HUBS)) { const b = $('button', h === this.hub ? 'on' : '', esc(HUB_KO[h])); b.type = 'button'; b.onclick = () => this.setHub(h); hubs.append(b); }
       body.append(hubs);
@@ -640,11 +745,11 @@
       if (this.moPanel === side && !this.moShut) return this.moClose();
       clearTimeout(this.moTimer); this.moShut = false;
       if (this.moPanel !== side) this.moScroll = 0;
-      this.moOpening = this.moPanel !== side; this.moPanel = side; this.renderChrome();
+      this.moOpening = this.moPanel !== side; this.moPanel = side; this.moTipHide(); this.renderChrome();
     },
     moClose() {
       if (!this.moPanel || this.moShut) return;
-      this.moShut = true;
+      this.moShut = true; this.moTipHide();
       const p = this.chrome.querySelector('.mo-panel'), s = this.chrome.querySelector('.mo-scrim');
       if (p) p.classList.remove('open'); if (s) s.classList.remove('open');
       this.moTimer = setTimeout(() => { this.moShut = false; this.moPanel = null; this.renderChrome(); }, 260);
