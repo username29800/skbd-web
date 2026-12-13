@@ -8,6 +8,7 @@
   const W = root.WSPC = {
     INST, info: null, ws: null, listing: null, editors: new Set(), activeEditor: null, clip: [], data: {},
     apps: {}, // filled by explorer.js / editor.js / tools.js: name -> (opts) => window
+    DEFAULT_HUB: 'modern', // the hub of an instance that has not chosen one (WM.HUBS: desktop, dashboard, modern)
 
     /* ---------- HTTP ---------- */
     async api(method, p, body, raw, gzip) {
@@ -196,7 +197,10 @@
       WM.prefs = desk.prefs || {};
       WM.setTheme(desk.theme || 'kde3');
       const urlHub = new URLSearchParams(location.search).get('hub'); // ?hub=dashboard | desktop (not saved)
-      WM.setHub(urlHub || desk.hub || 'desktop', !!urlHub);
+      // the hub: ?hub= (not saved), else the one this instance chose, else the default — the modern dashboard (not saved
+      // either: only a choice made in the hub menus is kept, so a later default reaches instances that never chose)
+      const chosen = WM.HUBS[desk.hub] ? desk.hub : null;
+      WM.setHub(WM.HUBS[urlHub] ? urlHub : chosen || W.DEFAULT_HUB, !!WM.HUBS[urlHub] || !chosen);
       W.clip = await W.load('clipboard', []);
       document.title = `wspc · ${W.listing.name}${INST ? ' · ' + INST : ''}`;
     },
