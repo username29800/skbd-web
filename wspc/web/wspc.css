@@ -38,6 +38,8 @@ button, input, select, textarea { font: inherit; }
 .toolbar button.on { background: #cfe0ff; border-color: #6b8fd6; }
 .toolbar .sep { width: 1px; height: 18px; background: #bbc; margin: 0 3px; }
 .toolbar .grow { flex: 1; }
+/* a window whose ribbon (its app's menu / tool bar, class ribbon) is hidden: the modern dock's window icons (wm.js setRibbon) */
+.win.no-ribbon .ribbon { display: none !important; }
 .muted { color: #6b7280; }
 .err { color: #c0392b; }
 .pad { padding: 8px 10px; }
@@ -635,6 +637,9 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-dwin.on { box-shadow: var(--mo-in); outline: 2px solid var(--mo-acc); outline-offset: -2px; }
 .mo-dwin.tiled:not(.on) { box-shadow: var(--mo-out-s), inset 0 -3px 0 var(--mo-acc); }
 .mo-dwin.min { opacity: .55; }
+/* the app's ribbon is hidden: a short bar over the icon (a click on the selected window's icon brings it back) */
+.mo-dwin { position: relative; }
+.mo-dwin.noribbon::after { content: ''; position: absolute; left: 12px; right: 12px; top: 5px; height: 3px; border-radius: 2px; background: var(--mo-mute); }
 .mo-dempty { color: var(--mo-mute); font-size: 12.5px; white-space: nowrap; }
 /* the name of a panel button: hover or long press (wm.js moTipFor) */
 .mo-tip { position: fixed; z-index: 70000; max-width: 60vw; padding: 5px 11px; border-radius: 10px; background: var(--mo-fg); color: var(--mo-base);

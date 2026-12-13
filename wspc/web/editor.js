@@ -420,7 +420,7 @@
     const savePrefs = () => S.save('editor', prefs);
     const win = WM.open({ title: 'text editor', icon: bound ? bound.icon || '📜' : '✎', width: 980, height: 600 });
     const root = $('div', 'vfill edwin'); win.body.append(root);
-    const tb = $('div', 'toolbar'), area = $('div', 'grow edarea'), status = $('div', 'statusbar');
+    const tb = $('div', 'toolbar ribbon'), area = $('div', 'grow edarea'), status = $('div', 'statusbar');
     root.append(tb, area, status);
     let layout = null, active = null, lastDoc = null;
     const docs = () => leaves(layout).filter(l => l.content && l.content.kind === 'doc').map(l => l.content);
@@ -867,7 +867,7 @@
     const meta = W.entry(eid);
     const win = WM.open({ title: `history · ${meta ? meta.name : eid}`, icon: '🕘', width: 720, height: 460 });
     const box = $('div', 'vfill'); win.body.append(box);
-    const tb = $('div', 'toolbar'), split = $('div', 'grow hsplit'); box.append(tb, split);
+    const tb = $('div', 'toolbar ribbon'), split = $('div', 'grow hsplit'); box.append(tb, split);
     const list = $('div'); list.style.cssText = 'width:52%;overflow:auto;border-right:1px solid #ddd';
     const view = $('pre', 'mono pad'); view.style.cssText = 'flex:1;margin:0;overflow:auto;font-size:12px';
     split.append(list, view);
