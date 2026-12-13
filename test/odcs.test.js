@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const assert = require('assert');
+const vm = require('vm');
 const O = require('../shared/odcs.js');
 
 const PORT = 22000 + Math.floor(Math.random() * 1000), MOCK = PORT + 1000;
@@ -78,17 +79,41 @@ function model() {
   assert.strictEqual(O.human({ hairColor: '#ABCDEF' }, 'female').hairColor, '#abcdef');
   // parts saved by the older vector avatar (hair/outfit styles) start over from the drawn look
   assert.deepStrictEqual(O.human({ hair: 'twin', hairColor: '#ff0000', outfit: 'dress' }, 'female'), Object.assign({ v: O.HUMAN_V }, O.HUMAN_DEFAULT.female));
-  // the browser avatar draws well-formed SVG from the picture layers (no DOM needed for the strings)
+  // the browser avatar draws well-formed SVG (no DOM needed for the strings)
   const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
   for (const g of ['female', 'male']) {
     const hm = O.human({ v: 2, hairColor: '#6aa8ff', eyeColor: '#2fb38a', outfitColor: '#e0577a', accessory: 'glasses' }, g);
-    for (const svg of [AV.humanSVG('t', hm, g, 'joy', null, 'full'), AV.humanSVG('t', O.human(null, g), g, 'sad', null, 'bust'), AV.sdSVG('t', hm, g, 'shy')]) {
+    for (const svg of [AV.humanSVG('t', hm, g, 'joy'), AV.humanSVG('t', O.human(null, g), g, 'sad'), AV.sdSVG('t', hm, g, 'shy'), AV.mascotSVG('t', 'pout', 0)]) {
       assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), g);
       assert.strictEqual((svg.match(/<svg\b/g) || []).length, (svg.match(/<\/svg>/g) || []).length, g + ' nesting');
       for (const u of svg.match(/\/odcs\/web\/img\/[a-z0-9-]+\.webp/g) || []) assert.ok(fs.existsSync(path.join(__dirname, '..', u.slice(1))), u);
       assert.ok(!/undefined|NaN/.test(svg), g + ' no holes');
     }
+    // the faces are the sheet's own drawings: every expression shows one of the five cells, as drawn, with nothing on it
+    for (const ex of O.EXPRESSIONS) {
+      const i = AV.faceOf(g, ex), svg = AV.humanSVG('t', O.human(null, g), g, ex);
+      assert.ok(Number.isInteger(i) && i >= 0 && i < 5, `${g} ${ex} -> a cell`);
+      const pf = svg.match(/<g class="pf">(.*?)<\/g><g class="ac">/);
+      assert.ok(pf, `${g} ${ex} has the face group`);
+      assert.strictEqual((pf[1].match(/<svg class="cell"/g) || []).length, 1, `${g} ${ex}: one drawing`);
+      assert.ok(pf[1].includes(`viewBox="0 ${i * 120} 120 120"`), `${g} ${ex}: cell ${i}`);
+      assert.ok(!/<(path|ellipse|rect|circle|text)\b/.test(pf[1]), `${g} ${ex}: nothing drawn over the face`);
+      assert.strictEqual(svg, AV.sdSVG('t', O.human(null, g), g, ex).replace(' sd">', ' portrait">'), `${g} ${ex}: the small one shows the same`);
+    }
+    // the five drawings are all used, and the main moods land on the matching drawing
+    assert.strictEqual(new Set(O.EXPRESSIONS.map(ex => AV.faceOf(g, ex))).size, 5, g + ' uses all five drawings');
+    assert.strictEqual(AV.faceOf(g, 'surprise'), 3, g + ' surprise');
+    assert.strictEqual(AV.faceOf(g, 'neutral'), 0, g + ' neutral');
+    assert.strictEqual(AV.faceOf(g, 'nope'), 0, g + ' unknown -> the first drawing');
+    // only the parts the drawings can change are offered; recolouring goes through the masks
+    const parts = AV.partsOf(g);
+    assert.ok(parts.indexOf('hairColor') >= 0 && parts.indexOf('accessory') >= 0 && parts.indexOf('eyeColor') < 0, g + ' parts');
+    assert.ok(AV.humanSVG('t', hm, g, 'smile').includes(`/odcs/web/img/${g}-sd-m-hair.webp`), g + ' hair tint');
+    assert.ok(!AV.humanSVG('t', O.human(null, g), g, 'smile').includes('-sd-m-'), g + ' as drawn: no masks');
   }
+  assert.deepStrictEqual(AV.partsOf('male'), ['hairColor', 'outfitColor', 'accessory']);
+  assert.deepStrictEqual(AV.partsOf('female'), ['hairColor', 'accessory']);
+  avatarLive();
   // the prompt: fixed text first, then the state block; the log is sender + message
   const sys = O.system(d);
   assert.ok(sys.startsWith(O.SYSTEM_PROMPT) && sys.includes(O.RULES) && /State block \(JSON\):\n\{"companion":\{"name":"모모"/.test(sys));
@@ -138,7 +163,7 @@ async function main() {
     let r;
     for (const p of ['/odcs', '/odcs/', '/odcs/web/avatar.js', '/odcs/web/ui.js', '/odcs/web/page.js', '/odcs/web/odcs.css', '/shared/odcs.js', '/shared/i18n-odcs.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
     assert.strictEqual((await root('GET', '/zzzz9999/odcs')).status, 404);
-    for (const p of ['female-body', 'female-head', 'female-sd', 'male-head', 'male-sd-m-wear']) assert.strictEqual((await root('GET', `/odcs/web/img/${p}.webp`)).status, 200, p);
+    for (const p of ['female-sd', 'female-sd-m-hair', 'male-sd', 'male-sd-m-hair', 'male-sd-m-wear']) assert.strictEqual((await root('GET', `/odcs/web/img/${p}.webp`)).status, 200, p);
     assert.strictEqual((await root('GET', '/odcs/web/img/nobody.webp')).status, 404);
     assert.strictEqual((await root('GET', '/odcs/web/img/..%2fui.js')).status, 404);
 
@@ -312,3 +337,61 @@ async function main() {
   console.log('odcs tests passed');
 }
 main().catch(e => { console.error(e); process.exit(1); });
+
+/** the live humanoid in a small stand-in DOM: a change of face adds the new drawing over the old one, fades it in and
+ *  then drops the old one; the marks follow the expression; still avatars swap at once */
+function avatarLive() {
+  const anims = [];
+  const cellOf = html => { const m = html.match(/data-i="(\d)"/); return m ? +m[1] : -1; };
+  class N {
+    constructor(cls, i) { this.cls = cls; this.kids = []; this.parentNode = null; this.dataset = {}; this.style = {}; this.html = ''; if (i >= 0) this.dataset.i = String(i); }
+    get lastElementChild() { return this.kids[this.kids.length - 1] || null; }
+    get isConnected() { return true; }
+    append(c) { c.parentNode = this; this.kids.push(c); }
+    remove() { if (this.parentNode) { this.parentNode.kids = this.parentNode.kids.filter(k => k !== this); this.parentNode = null; } }
+    insertAdjacentHTML(where, html) { this.append(new N('cell', cellOf(html))); }
+    animate(frames) { const a = { frames, onfinish: null, finished: false, finish() { if (!this.finished) { this.finished = true; if (this.onfinish) this.onfinish(); } } }; anims.push(a); this.anim = a; return a; }
+    getAnimations() { return this.anim && !this.anim.finished ? [this.anim] : []; }
+    setAttribute() {}
+    set innerHTML(v) { // the wrap gets a whole avatar: keep the parts the avatar looks up
+      this.html = v; this.kids = [];
+      if (this.cls !== 'wrap') return;
+      const svg = new N('svg'), pf = new N('pf'), fc = new N('fc'), rb = new N('rb');
+      for (const m of v.match(/<svg class="cell"[^>]*>/g) || []) pf.append(new N('cell', cellOf(m)));
+      fc.html = (v.match(/<g class="fc">(.*?)<\/g><\/g><\/svg>$/) || [])[1] || '';
+      svg.append(rb); rb.append(pf); rb.append(fc); this.append(svg);
+    }
+    get innerHTML() { return this.html; }
+    all(fn, out = []) { for (const k of this.kids) { if (fn(k)) out.push(k); k.all(fn, out); } return out; }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel) { const c = sel.replace(/^svg\./, '').replace(/^\./, ''); return this.all(k => k.cls === c); }
+  }
+  const host = new N('host');
+  const g0 = { document: { createElement: () => new N('wrap'), addEventListener() {}, removeEventListener() {}, hidden: false },
+    performance: { now: () => 0 }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout };
+  const ctx = vm.createContext(Object.assign({}, g0));
+  ctx.self = ctx;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'odcs/web/avatar.js'), 'utf8'), ctx);
+  const AVc = ctx.SBOdcsAvatar;
+  // fc: the mark group's text is set through innerHTML; stand-in keeps it as html
+  const av = AVc.create(host, { kind: 'human', gender: 'female', human: { v: 2, hairColor: 'original', accessory: 'none' }, expression: 'smile' });
+  const wrap = av.el, cells = () => wrap.querySelectorAll('svg.cell').map(c => +c.dataset.i);
+  assert.deepStrictEqual(cells(), [0], 'starts on the drawing for smile');
+  av.express('surprise');
+  assert.deepStrictEqual(cells(), [0, 3], 'the new drawing goes on top of the old one');
+  assert.deepStrictEqual(Array.from(anims[anims.length - 1].frames, f => f.opacity), [0, 1], 'and fades in');
+  anims[anims.length - 1].finish();
+  assert.deepStrictEqual(cells(), [3], 'then the old one goes');
+  assert.ok(/<path/.test(wrap.querySelector('.fc').innerHTML), 'surprise has its mark beside the head');
+  av.express('sleepy'); av.express('joy');
+  assert.deepStrictEqual(cells(), [0, 1], 'a second change mid-fade ends the first fade at once');
+  anims[anims.length - 1].finish();
+  av.express('neutral'); anims[anims.length - 1].finish(); const n = anims.length;
+  av.express('sleepy');
+  assert.deepStrictEqual([cells(), anims.length], [[0], n], 'same drawing: no fade');
+  assert.ok(/>z</.test(wrap.querySelector('.fc').innerHTML), 'but the mark changes (zz for sleepy)');
+  av.destroy();
+  const still = AVc.create(host, { kind: 'human', gender: 'male', expression: 'smile', still: true });
+  const m = anims.length; still.express('surprise');
+  assert.deepStrictEqual([still.el.querySelectorAll('svg.cell').map(c => +c.dataset.i), anims.length], [[3], m], 'a still avatar swaps at once');
+}
