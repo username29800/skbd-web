@@ -23,7 +23,7 @@
     // the modern dashboard hub: an sboard colour preset (shared/ui.js) and mode, the wallpaper (a graphic drawn in the
     // preset's colours, or an image), the opacity of its surfaces, the blur behind them and motion (panel and tile
     // transitions)
-    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true },
+    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
   const WM = {
@@ -827,8 +827,10 @@
      *  - left — dash (moDash): home, apps, the workspaces, the other hubs.
      *  - right — settings (desk.js hooks.modernSettings): sboard colour theme, light / dark, wallpaper, visual effects.
      * The side panels slide in and out (CSS transitions); a redraw while one is open keeps it open, and its scroll position.
-     * Room for an AI companion later: hooks.nowCompanion(el, ctx) may fill the now panel's middle (return true to
-     * replace the tip; ctx: { win, ws }), and hooks.dashCompanion(el) the top of the dash panel; neither is set today.
+     * The AI companion (odcs-web, wspc/web/companion.js): hooks.nowCompanionEnd(el) fills the now panel's right end
+     * (prefs.modern.companionNow), hooks.dashCompanion(el) the top or the bottom of the dash panel
+     * (prefs.modern.companionDash: top / bottom / off). hooks.nowCompanion(el, ctx) may still fill the now panel's
+     * middle (return true to replace the tip; ctx: { win, ws }); odcs-web leaves the middle to the tips.
      */
     MO_NOW_H: 40, MO_DOCK_H: 60, // the dock is 1.5 × the now panel
     MO_TIPS: [
@@ -882,6 +884,7 @@
           for (const [k, l] of this.MO_SNAPS) { const b = btn('mo-nbtn snap snap-' + k + (cur.snapped === k ? ' on' : ''), '<i></i>', l, () => this.snap(cur, k)); b.dataset.snap = k; g.append(b); }
           right.append(g); }
       } else if (cur) right.append(btn('mo-nbtn', '_', _t('최소화'), () => this.minimize(cur)), btn('mo-nbtn', '×', _t('창 닫기'), () => this.close(cur)));
+      if (this.hooks.nowCompanionEnd && this.modPref().companionNow !== false) { const comp = $('span', 'mo-now-comp'); this.hooks.nowCompanionEnd(comp); right.append(comp); } // odcs-web: the right end
       now.append(left, msg, right);
       this.moBar(now, 'now');
       c.append(now);
@@ -1071,7 +1074,9 @@
     moDash(body, st) {
       const item = (icon, label, on, fn, meta) => { const d = $('div', 'mo-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>${meta ? `<span class="m">${esc(meta)}</span>` : ''}`); d.title = label; d.onclick = () => { this.moClose(); fn(); }; return d; };
       const sec = t => $('div', 'mo-sec', esc(t));
-      if (this.hooks.dashCompanion) { const comp = $('div', 'mo-companion'); this.hooks.dashCompanion(comp); body.append(comp); } // the AI companion's place, later
+      // the companion (odcs-web, hooks.dashCompanion): the top or the bottom of the panel, or none (prefs.modern.companionDash)
+      const compAt = this.modPref().companionDash, comp = this.hooks.dashCompanion && compAt !== 'off' ? $('div', 'mo-companion') : null;
+      if (comp) { this.hooks.dashCompanion(comp); if (compAt !== 'bottom') body.append(comp); }
       // the areas: the dashboard (the workspace's home page), the grid desktop, the floating-mode desktop
       body.append(sec(_t('영역')));
       const deskName = this.hooks.deskName ? this.hooks.deskName() : '';
@@ -1105,6 +1110,7 @@
       const hubs = $('div', 'mo-seg');
       for (const h of Object.keys(HUBS)) { const b = $('button', h === this.hub ? 'on' : '', esc(HUB_KO[h])); b.type = 'button'; b.onclick = () => this.setHub(h); hubs.append(b); }
       body.append(hubs);
+      if (comp && compAt === 'bottom') body.append(comp);
     },
     moToggle(side) {
       if (this.moPanel === side && !this.moShut) return this.moClose();

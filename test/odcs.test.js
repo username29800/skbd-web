@@ -1,0 +1,297 @@
+// odcs-web (the desktop companion of wspc-web): node test/odcs.test.js
+// The LLM is a mock server in this process: no request leaves the machine.
+'use strict';
+const { spawn } = require('child_process');
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const assert = require('assert');
+const O = require('../shared/odcs.js');
+
+const PORT = 22000 + Math.floor(Math.random() * 1000), MOCK = PORT + 1000;
+const BASE = `http://127.0.0.1:${PORT}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function start(env, data) {
+  const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: Object.assign({}, process.env, { PORT, SB_DATA: data, SB_APPLY_MS: '0', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', SB_ODCS_ANTHROPIC_KEY: '', SB_ODCS_OPENAI_KEY: '', SB_ODCS_SHARE_KEY: '' }, env),
+    stdio: ['ignore', 'pipe', 'inherit'] });
+  await sleep(700);
+  return p;
+}
+function client(inst) {
+  return async (method, url, body) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (inst) headers['X-SB-Instance'] = inst;
+    const r = await fetch(BASE + url, { method, headers, body: body ? JSON.stringify(body) : undefined, redirect: 'manual' });
+    const ct = r.headers.get('content-type') || '';
+    return { status: r.status, data: ct.includes('json') ? await r.json() : await r.text() };
+  };
+}
+
+/** the model: state, events, documents, the prompt */
+function model() {
+  const d = O.blank('  모모  ');
+  assert.strictEqual(d.companion.name, '모모');
+  assert.strictEqual(d.companion.setup, null, 'not set up until the first use');
+  assert.deepStrictEqual(Object.keys(d.companion.state.companion.mood), ['happy', 'calm', 'tension', 'hope', 'esteem', 'self']);
+  // ranges are clamped
+  const big = O.normalize(JSON.parse(JSON.stringify(Object.assign({}, d, { companion: Object.assign({}, d.companion, {
+    state: { companion: { mood: { happy: 500, calm: -4 }, intimacy: 99999, affinity: -1 }, user: { intimacy: 4999.94, affinity: 2500 } } }) }))));
+  assert.deepStrictEqual([big.companion.state.companion.mood.happy, big.companion.state.companion.mood.calm, big.companion.state.companion.intimacy, big.companion.state.companion.affinity],
+    [100, 0, 5000, 0]);
+  assert.deepStrictEqual([big.companion.state.user.intimacy, big.companion.state.user.affinity], [4999.9, 2000]);
+  assert.throws(() => O.normalize({ kind: 'x' }), /not an odcs/);
+  // round trip, and the documents are recognised
+  const enc = O.encode(d);
+  assert.ok(O.isCompanionDoc(enc) && !O.isCompanionDoc('{"kind":"wspc-desktop"}'));
+  assert.deepStrictEqual(O.decode(enc), O.normalize(d));
+  // emotes move the moods of both sides; unknown ones fail
+  const e = O.blank(); const before = e.companion.state.companion.mood.esteem;
+  assert.strictEqual(O.emote(e, 'good'), 'joy');
+  assert.ok(e.companion.state.companion.mood.esteem > before && e.companion.state.user.mood.esteem > O.REST.user.esteem);
+  assert.throws(() => O.emote(e, 'dragon'), /unknown emote/);
+  // the poke depends on intimacy and affinity
+  const p = O.blank(); p.companion.state.companion.affinity = 300;
+  assert.strictEqual(O.poke(p, 1000).how, 'wary');
+  p.companion.state.companion.affinity = 800;
+  assert.strictEqual(O.poke(p, 100000).how, 'shy', 'not close yet');
+  p.companion.state.companion.intimacy = 4000; p.companion.state.companion.affinity = 1500;
+  assert.deepStrictEqual(O.poke(p, 200000), { expr: 'joy', how: 'fond' });
+  O.poke(p, 201000); O.poke(p, 202000);
+  assert.strictEqual(O.poke(p, 203000).how, 'too many', 'pokes in a row annoy');
+  // the day's first visit, then nothing more that day
+  const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
+  assert.strictEqual(O.visit(v, t0), 'joy');
+  assert.strictEqual(O.visit(v, t0 + 60000), null);
+  v.companion.state.companion.intimacy = 300;
+  assert.strictEqual(O.visit(v, t0 + 20 * 86400000), 'sad', 'a long absence');
+  assert.ok(v.companion.state.companion.intimacy < 300 && v.companion.state.companion.intimacy >= 150, 'closeness fades, at most by half');
+  // moods drift back to rest
+  const r = O.blank(); r.companion.state.companion.mood.tension = 100; r.companion.marks.lastDecay = 0;
+  O.decay(r, 48 * 3600000);
+  assert.ok(r.companion.state.companion.mood.tension < 50 && r.companion.state.companion.mood.tension > O.REST.companion.tension);
+  // the humanoid parts: unknown values fall back to the gender's look
+  assert.strictEqual(O.human({ hair: 'mohawk', hairColor: 'red' }, 'male').hair, O.HUMAN_DEFAULT.male.hair);
+  assert.strictEqual(O.human({ hairColor: '#ABCDEF' }, 'female').hairColor, '#abcdef');
+  // the prompt: fixed text first, then the state block; the log is sender + message
+  const sys = O.system(d);
+  assert.ok(sys.startsWith(O.SYSTEM_PROMPT) && sys.includes(O.RULES) && /State block \(JSON\):\n\{"companion":\{"name":"모모"/.test(sys));
+  assert.ok(Object.isFrozen(O) === false && typeof O.SYSTEM_PROMPT === 'string');
+  assert.deepStrictEqual(O.history([{ sender: 'user', text: 'hi' }, { sender: 'companion', text: 'yo' }], '모모'), [{ sender: 'user', message: 'hi' }, { sender: '모모', message: 'yo' }]);
+  assert.strictEqual(O.history(Array.from({ length: 90 }, (x, i) => ({ sender: 'user', text: 'm' + i })), 'a').length, O.HISTORY_MAX);
+  assert.deepStrictEqual(O.parseReply('[shy] 고마워!'), { expr: 'shy', text: '고마워!' });
+  assert.deepStrictEqual(O.parseReply('[dance] hey'), { expr: 'smile', text: 'hey' }, 'an unknown tag is dropped');
+  assert.deepStrictEqual(O.parseReply('그냥 대답'), { expr: 'smile', text: '그냥 대답' });
+  // the chat log (.sbml)
+  const msgs = [{ sender: 'user', t: 5, text: '<b>안녕</b> & "따옴표"\n둘째 줄' }, { sender: 'companion', t: 6, x: 'joy', text: '반가워' }];
+  const chat = O.encodeChat(msgs);
+  assert.ok(O.isChatDoc(chat) && /^<sbml format="sbml" version="1" kind="odcs-chat">/.test(chat));
+  assert.deepStrictEqual(O.decodeChat(chat), [{ sender: 'user', t: 5, x: undefined, text: msgs[0].text }, msgs[1]]);
+  assert.throws(() => O.decodeChat(chat.slice(0, -10)), /cut off/);
+}
+
+/** the mock LLM: answers both APIs and records what it was sent */
+function mockLLM() {
+  const seen = [];
+  let mode = 'ok';
+  const srv = http.createServer((req, res) => {
+    let body = ''; req.on('data', c => { body += c; });
+    req.on('end', () => {
+      const b = JSON.parse(body || '{}');
+      seen.push({ url: req.url, headers: req.headers, body: b });
+      const out = (code, d) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
+      if (mode === 'fail') return out(500, { error: { type: 'api_error', message: 'overloaded' } });
+      if (req.url === '/v1/messages') {
+        if (mode === 'refuse') return out(200, { stop_reason: 'refusal', content: [] });
+        return out(200, { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '[joy] 반가워요!' }] });
+      }
+      if (req.url === '/v1/chat/completions') return out(200, { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '[thinking] 음… 좋아요.' } }] });
+      out(404, { error: { message: 'nope' } });
+    });
+  });
+  return new Promise(r => srv.listen(MOCK, '127.0.0.1', () => r({ srv, seen, set: m => { mode = m; } })));
+}
+
+async function main() {
+  model();
+  const llm = await mockLLM();
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-odcs-'));
+  const srv = await start({ SB_WSPC: '1', SB_ODCS_ANTHROPIC_URL: `http://127.0.0.1:${MOCK}`, SB_ODCS_OPENAI_URL: `http://127.0.0.1:${MOCK}/v1`, ANTHROPIC_API_KEY: 'sk-env-root-key' }, data);
+  const root = client(null);
+  try {
+    let r;
+    for (const p of ['/odcs', '/odcs/', '/odcs/web/avatar.js', '/odcs/web/ui.js', '/odcs/web/page.js', '/odcs/web/odcs.css', '/shared/odcs.js', '/shared/i18n-odcs.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
+    assert.strictEqual((await root('GET', '/zzzz9999/odcs')).status, 404);
+
+    const ws = (await root('POST', '/wspc/api/ws', { name: '작업실' })).data.id;
+    const inst = async () => (await root('POST', '/api/instances', {})).data.code;
+    const member = await inst(), other = await inst(), outsider = await inst();
+    for (const c of [member, other]) assert.strictEqual((await root('POST', `/wspc/api/ws/${ws}/members`, { code: c })).status, 200);
+    const M = client(member), P = client(other), X = client(outsider), base = `/wspc/api/ws/${ws}/odcs`;
+
+    // before the setup
+    r = await M('GET', base);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.companion.setup, null);
+    assert.strictEqual(r.data.emotes.length, Object.keys(O.EMOTES).length);
+    assert.strictEqual(r.data.llm.ready, false, 'an instance does not get the root\'s environment key');
+    assert.strictEqual((await X('GET', base)).status, 403, 'members only');
+    assert.strictEqual((await M('POST', base + '/act', { poke: true })).status, 409, 'set up first');
+    assert.strictEqual((await M('POST', base + '/chat', { text: 'hi' })).status, 409);
+    assert.strictEqual((await M('POST', base + '/setup', { gender: 'robot' })).status, 400);
+
+    // the setup: gender, name, avatar
+    r = await M('POST', base + '/setup', { gender: 'male', name: '레오', avatar: 'human' });
+    assert.strictEqual(r.status, 201);
+    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar.kind, r.data.companion.avatar.human.hair], ['male', '레오', 'human', O.HUMAN_DEFAULT.male.hair]);
+    assert.strictEqual((await M('POST', base + '/setup', { gender: 'female' })).status, 409, 'once');
+    // stored as entries of the odcs folder
+    r = await root('GET', `/wspc/api/ws/${ws}`);
+    const folder = (r.data.folders || []).find(f => f.odcs === true);
+    assert.ok(folder && folder.name === 'odcs', 'the odcs folder');
+    const fdir = path.join(data, 'wspc', ws, 'folders', folder.id, 'entries');
+    const metas = async c => (await c('GET', `/wspc/api/ws/${ws}`)).data.entries.filter(e => e.folder === folder.id);
+    const comp = (await metas(root)).find(m => m.odcs === 'companion');
+    assert.deepStrictEqual([comp.ext, comp.type, comp.odcsBy, comp.name], ['skbd', 'data', member, 'companion-' + member]);
+    assert.ok(O.isCompanionDoc(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')));
+
+    // the avatar: parts change, the gender does not
+    r = await M('POST', base + '/avatar', { human: { hair: 'spiky', hairColor: '#e0533f', accessory: 'glasses' } });
+    assert.deepStrictEqual([r.data.companion.avatar.human.hair, r.data.companion.avatar.human.accessory, r.data.companion.expression], ['spiky', 'glasses', 'surprise']);
+    assert.strictEqual((await M('POST', base + '/avatar', { gender: 'female' })).status, 409, 'reset to change the gender');
+    r = await M('POST', base + '/avatar', { kind: 'mascot' });
+    assert.strictEqual(r.data.companion.avatar.kind, 'mascot');
+
+    // the panel
+    const happy0 = r.data.companion.state.user.mood.happy;
+    r = await M('POST', base + '/act', { emote: 'laugh' });
+    assert.strictEqual(r.data.expression, 'joy');
+    assert.ok(r.data.companion.state.user.mood.happy > happy0);
+    r = await M('POST', base + '/act', { poke: true });
+    assert.ok(['wary', 'shy', 'fond', 'friendly'].indexOf(r.data.how) >= 0);
+    assert.strictEqual((await M('POST', base + '/act', { emote: 'nope' })).status, 400);
+
+    // chat without an LLM: the message is kept, the error says why
+    r = await M('POST', base + '/chat', { text: '안녕?' });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.data.reply, null);
+    assert.strictEqual(r.data.error.code, 'no-llm');
+    assert.strictEqual(llm.seen.length, 0);
+
+    // LLM settings: the key stays on the server
+    r = await M('POST', '/odcs/api/llm', { provider: 'anthropic', key: 'sk-member-secret-123' });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual([r.data.ready, r.data.keySet.anthropic, r.data.model], [true, true, 'claude-opus-5-5']);
+    assert.ok(!JSON.stringify(r.data).includes('sk-member-secret'), 'never sent back');
+    assert.ok(!JSON.stringify((await M('GET', '/odcs/api/llm')).data).includes('sk-member'));
+    assert.strictEqual((await M('POST', '/odcs/api/llm', { key: 'short' })).status, 400);
+    assert.strictEqual((await M('POST', '/odcs/api/llm', { provider: 'evil' })).status, 400);
+    assert.strictEqual((fs.statSync(path.join(data, 'odcs', 'llm.json')).mode & 0o777).toString(8), '600');
+
+    // chat with the Claude API (mock)
+    r = await M('POST', base + '/chat', { text: '오늘 기분 어때?' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    assert.deepStrictEqual([r.data.reply.text, r.data.reply.x, r.data.companion.expression], ['반가워요!', 'joy', 'joy']);
+    let call = llm.seen[llm.seen.length - 1];
+    assert.strictEqual(call.url, '/v1/messages');
+    assert.strictEqual(call.headers['x-api-key'], 'sk-member-secret-123');
+    assert.strictEqual(call.headers['anthropic-version'], '2026-10-21');
+    assert.strictEqual(call.headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+    assert.deepStrictEqual([call.body.model, call.body.fallbacks, call.body.output_config.effort], ['claude-opus-5-5', 'default', 'low']);
+    assert.ok(call.body.system.startsWith(O.SYSTEM_PROMPT) && call.body.system.includes('"name":"레오"'), 'the fixed prompt, then the state');
+    const log = JSON.parse(call.body.messages[0].content).log;
+    assert.deepStrictEqual(log.slice(-2), [{ sender: 'user', message: '안녕?' }, { sender: 'user', message: '오늘 기분 어때?' }], 'sender + message log');
+    r = await M('GET', base + '/chat');
+    assert.deepStrictEqual(r.data.chat.map(m => [m.sender, m.text]), [['user', '안녕?'], ['user', '오늘 기분 어때?'], ['companion', '반가워요!']]);
+    const chatMeta = (await metas(M)).find(m => m.odcs === 'chat');
+    assert.ok(chatMeta && chatMeta.ext === 'sbml', 'the chat log is an .sbml entry');
+    assert.ok(O.isChatDoc(fs.readFileSync(path.join(fdir, chatMeta.id, 'content.sbml'), 'utf8')));
+    // the next request carries the companion's reply as the companion's name
+    await M('POST', base + '/chat', { text: '좋아' });
+    assert.deepStrictEqual(JSON.parse(llm.seen[llm.seen.length - 1].body.messages[0].content).log.slice(-2), [{ sender: '레오', message: '반가워요!' }, { sender: 'user', message: '좋아' }]);
+
+    // refusals and failures keep the user's message
+    llm.set('refuse');
+    r = await M('POST', base + '/chat', { text: '거절해 봐' });
+    assert.deepStrictEqual([r.status, r.data.reply, r.data.error.code], [200, null, 'refused']);
+    llm.set('fail');
+    r = await M('POST', base + '/chat', { text: '실패해 봐' });
+    assert.strictEqual(r.data.error.code, 'upstream');
+    assert.ok(/HTTP 500: overloaded/.test(r.data.error.message) && !r.data.error.message.includes('sk-'));
+    llm.set('ok');
+    assert.ok((await M('GET', base + '/chat')).data.chat.some(m => m.text === '실패해 봐'));
+
+    // an OpenAI-compatible server
+    r = await M('POST', '/odcs/api/llm', { provider: 'openai', key: 'sk-openai-member-1' });
+    assert.deepStrictEqual([r.data.ready, r.data.model], [false, ''], 'a model is needed');
+    r = await M('POST', '/odcs/api/llm', { model: 'local-model' });
+    assert.strictEqual(r.data.ready, true);
+    r = await M('POST', base + '/chat', { text: '로컬?' });
+    assert.deepStrictEqual([r.data.reply.text, r.data.reply.x], ['음… 좋아요.', 'thinking']);
+    call = llm.seen[llm.seen.length - 1];
+    assert.deepStrictEqual([call.url, call.headers.authorization, call.body.messages[0].role], ['/v1/chat/completions', 'Bearer sk-openai-member-1', 'system']);
+
+    // the root uses the environment key
+    r = await root('GET', base);
+    assert.strictEqual(r.data.llm.ready, true);
+    await root('POST', base + '/setup', { gender: 'female' });
+    r = await root('POST', base + '/chat', { text: 'root here' });
+    assert.strictEqual(llm.seen[llm.seen.length - 1].headers['x-api-key'], 'sk-env-root-key');
+
+    // privacy: another member reaches neither the companion nor the chat log
+    r = await P('GET', base);
+    assert.strictEqual(r.data.companion.setup, null, 'each instance has its own companion');
+    assert.deepStrictEqual(r.data.chat, []);
+    assert.deepStrictEqual(await metas(P), [], 'another member does not even list them');
+    for (const id of [comp.id, chatMeta.id]) {
+      assert.strictEqual((await P('GET', `/wspc/api/ws/${ws}/entries/${id}`)).status, 403, 'not another instance\'s companion');
+      assert.strictEqual((await P('GET', `/wspc/api/ws/${ws}/entries/${id}/raw`)).status, 403);
+    }
+    assert.strictEqual((await M('GET', `/wspc/api/ws/${ws}/entries/${chatMeta.id}`)).status, 200, 'its own');
+    assert.strictEqual((await M('POST', `/wspc/api/ws/${ws}/entries/${comp.id}/commit`, { body: '{}' })).status, 403, 'odcs saves it');
+    assert.strictEqual((await root('GET', `/wspc/api/ws/${ws}/entries/${comp.id}`)).status, 200, 'the root sees everything');
+
+    // clearing the log keeps the setup; a reset clears both
+    r = await M('DELETE', base + '/chat');
+    assert.deepStrictEqual(r.data.chat, []);
+    assert.strictEqual(r.data.companion.setup.gender, 'male');
+    assert.strictEqual((await M('POST', base + '/reset', {})).status, 400, 'a reset is confirmed');
+    await M('POST', base + '/chat', { text: '지워질 말' });
+    r = await M('POST', base + '/reset', { confirm: 'reset' });
+    assert.deepStrictEqual([r.status, r.data.companion.setup, r.data.chat.length], [200, null, 0]);
+    r = await M('GET', base);
+    assert.deepStrictEqual([r.data.companion.setup, r.data.chat.length, r.data.companion.state.companion.intimacy], [null, 0, 0]);
+    r = await M('POST', base + '/setup', { gender: 'female', avatar: 'human' });
+    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar.human.hair], [201, 'female', O.HUMAN_DEFAULT.female.hair], 'a new gender after the reset');
+
+    // the browser views' data layer (odcs/web/ui.js store) against this server: one store, every view
+    global.self = global; global.SBOdcs = O; global._t = s => s;
+    require('../odcs/web/ui.js');
+    const callV = async (method, url, body) => { const x = await M(method, url, body); if (x.status >= 400) { const e = new Error(x.data.error); e.status = x.status; e.code = x.data.code; throw e; } return x.data; };
+    const S = global.SBOdcsUI.store({ ws: () => ws, call: callV }), seen = [];
+    S.on(ev => seen.push(ev));
+    await S.ensure();
+    assert.ok(S.ready() && S.comp().setup.gender === 'female');
+    await S.act({ poke: true });
+    assert.ok(seen.includes('react') && seen.includes('state'));
+    await S.send('스토어에서 안녕');
+    assert.deepStrictEqual(S.data.chat.slice(-2).map(m => [m.sender, m.pending]), [['user', false], ['companion', undefined]]);
+    assert.strictEqual(S.unread, 1, 'a reply counts as unread until the messenger opens');
+    S.read(); assert.strictEqual(S.unread, 0);
+    llm.set('fail');
+    await S.send('실패할 말');
+    assert.ok(S.data.chat[S.data.chat.length - 1].failed, 'a failed reply marks the message');
+    llm.set('ok');
+    await S.clearChat(); assert.deepStrictEqual(S.data.chat, []);
+    await S.reset(); assert.ok(!S.ready(), 'a reset from the view asks for the setup again');
+    await S.setup({ gender: 'male', name: '루', avatar: 'mascot' });
+    assert.deepStrictEqual([S.comp().setup.gender, S.comp().name, S.comp().avatar.kind], ['male', '루', 'mascot']);
+  } finally {
+    srv.kill(); llm.srv.close();
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+  console.log('odcs tests passed');
+}
+main().catch(e => { console.error(e); process.exit(1); });

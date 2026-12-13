@@ -1,0 +1,290 @@
+/*
+ * odcs-web (on-desktop companion system) — the server side of the desktop companion that comes with wspc-web.
+ *
+ * Mounted by wspc/server.js (so it needs --wspc). Every instance has its own companion in each workspace it belongs to;
+ * the companion lives in the workspace's odcs folder (a folder named "odcs" under the root folder, marked odcs: true,
+ * made on first use) as two entries of that instance (meta.odcs + meta.odcsBy):
+ *   companion-<instance>.skbd   type data, the companion document (shared/odcs.js): setup, avatar, state, marks
+ *   chat-<instance>.sbml        type data, the chat log (<m sender t x>text</m>)
+ * Both are written atomically and keep no history (like the ccws vault and the desktop layouts); approval, commit, pad,
+ * moving out and forking are refused, and only their creator (and the root and the workspace owner, who hold every
+ * permission in a workspace) reach them through the entry routes.
+ *
+ * The LLM: the browser never talks to an LLM and never sees an API key. Each instance sets its own provider, model
+ * and key (POST /odcs/api/llm); the keys stay on the server in <data>/odcs/llm.json (mode 0600) and are never sent
+ * back — GET answers only whether one is set. Keys in the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY, or
+ * SB_ODCS_ANTHROPIC_KEY, SB_ODCS_OPENAI_KEY) serve the root only, unless SB_ODCS_SHARE_KEY=1 lets every instance use
+ * them. Where requests go is fixed by the server (SB_ODCS_ANTHROPIC_URL, SB_ODCS_OPENAI_URL — e.g. a local
+ * OpenAI-compatible server), never by a client.
+ *   providers  anthropic — the Claude API (POST <url>/v1/messages), default model claude-opus-5-5 at low effort,
+ *                          with server-side refusal fallbacks on the models that take them
+ *              openai    — any OpenAI-compatible chat-completions server (POST <url>/chat/completions); give a model
+ * The built-in system prompt and its interpretation rules (shared/odcs.js SYSTEM_PROMPT, RULES) go first, then the
+ * state block; the chat history goes as one JSON message log ({ log: [{ sender, message }] }).
+ * MCP tool calls are a later step: toolsFor() is where they will be offered (empty today); a reply that asks for a
+ * tool is answered with an error until then.
+ *
+ * API (all under /wspc/api/ws/<ws>/odcs; the caller must be a member of the workspace):
+ *   GET    …/odcs                   { companion, chat: [last 100], llm } (the day's first visit moves the state)
+ *   POST   …/odcs/setup { name?, gender, avatar? }   the first-use setup (409 once done)
+ *   POST   …/odcs/reset { confirm: 'reset' }         companion data and chat log start over (setup again after)
+ *   POST   …/odcs/avatar { kind?, human?, name? }    change the avatar (the gender stays: reset to change it)
+ *   POST   …/odcs/act { emote } | { poke: true }     the panel: no LLM call, moves the state
+ *   GET    …/odcs/chat?before=<t>   older messages (100 before t)
+ *   POST   …/odcs/chat { text }     send a message; { sent, reply | null, error? } (the message stays when the LLM fails)
+ *   DELETE …/odcs/chat              clear the chat log
+ *   GET    /odcs/api/llm            this instance's settings { provider, model, keySet: { anthropic, openai }, env }
+ *   POST   /odcs/api/llm { provider?, model?, key?, clearKey? }
+ * Pages: /odcs, /<instance>/odcs (the companion's own page).
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const O = require('../shared/odcs.js');
+
+const ANTHROPIC_VERSION = '2026-10-21';
+const DEFAULT_MODEL = { anthropic: 'claude-opus-5-5', openai: '' };
+const FALLBACK_MODELS = ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'];
+const PROVIDERS = ['anthropic', 'openai'];
+
+module.exports = function mountOdcs(ctx, wx) {
+  const { route, send, readJSONBody, readJSON, writeAtomic, SBError, actorOf, DATA, ROOT, query, mayEnter, loginPage, instancePage, instances } = ctx;
+  const bad = (m, code) => new SBError(m, code);
+  const now = () => Date.now();
+  const who = a => a.inst || 'root';
+  const env = process.env;
+  const DIR = path.join(DATA, 'odcs');
+  fs.mkdirSync(DIR, { recursive: true });
+  const LLM_FILE = path.join(DIR, 'llm.json');
+
+  /* ---------------- the odcs folder and an instance's two entries ---------------- */
+  const odcsFolder = wsId => wx.folders(wsId).find(f => f.odcs === true) || null;
+  function ensureFolder(wsId) {
+    return odcsFolder(wsId) || wx.makeFolder(wsId, 'odcs', 'root', null, { by: 'root', odcs: true, perm: 'wspc-public', plist: '', pcaps: 'sync/read' });
+  }
+  /** the instance's entry of this kind ('companion' | 'chat') in the workspace, or null */
+  function entryFor(wsId, a, kind) {
+    const f = odcsFolder(wsId); if (!f) return null;
+    const dir = path.join(wx.folderDir(wsId, f.id), 'entries');
+    if (!fs.existsSync(dir)) return null;
+    for (const eid of fs.readdirSync(dir)) {
+      let m; try { m = wx.readMeta(path.join(dir, eid)); } catch (e) { continue; }
+      if (m.odcs === kind && m.odcsBy === who(a)) { try { return wx.entryOf(eid); } catch (e) { return null; } }
+    }
+    return null;
+  }
+  function write(e, body) {
+    writeAtomic(wx.contentFile(e), body); writeAtomic(wx.verFile(e, 0, 'snap'), body);
+    Object.assign(e.meta, { size: Buffer.byteLength(body), updated: now() }); wx.writeMeta(e.dir, e.meta);
+  }
+  function create(w, a, kind, body) {
+    const f = ensureFolder(w.id), ext = kind === 'chat' ? 'sbml' : 'skbd';
+    const e = wx.createEntry(w, a, { folder: f.id, type: 'data', ext, name: `${kind}-${who(a)}`, body, perm: 'wspc-alwlist', list: '', caps: 'sync/read,sync/write' });
+    Object.assign(e.meta, { odcs: kind, odcsBy: who(a) }); wx.writeMeta(e.dir, e.meta);
+    return e;
+  }
+  function loadCompanion(w, a) {
+    const e = entryFor(w.id, a, 'companion');
+    if (!e) return { e: null, doc: O.blank() };
+    try { return { e, doc: O.decode(fs.readFileSync(wx.contentFile(e), 'utf8')) }; } catch (err) { return { e, doc: O.blank() }; } // a broken file starts over
+  }
+  function saveCompanion(w, a, r) {
+    r.doc.savedAt = Math.max(now(), (r.doc.savedAt || 0) + 1);
+    const body = O.encode(r.doc);
+    if (r.e) write(r.e, body); else r.e = create(w, a, 'companion', body);
+    return r.doc;
+  }
+  function loadChat(w, a) {
+    const e = entryFor(w.id, a, 'chat');
+    if (!e) return { e: null, msgs: [] };
+    try { return { e, msgs: O.decodeChat(fs.readFileSync(wx.contentFile(e), 'utf8')) }; } catch (err) { return { e, msgs: [] }; }
+  }
+  function saveChat(w, a, r) {
+    r.msgs = r.msgs.slice(-O.LOG_KEEP);
+    const body = O.encodeChat(r.msgs);
+    if (r.e) write(r.e, body); else r.e = create(w, a, 'chat', body);
+  }
+  const companionOut = doc => doc.companion;
+
+  /* ---------------- LLM settings (server-side keys) ---------------- */
+  function llmAll() {
+    const all = readJSON(LLM_FILE, {}) || {};
+    let gone = false;
+    for (const k of Object.keys(all)) if (k !== 'root' && !instances[k]) { delete all[k]; gone = true; } // ended instances take their keys with them
+    if (gone) llmSave(all);
+    return all;
+  }
+  function llmSave(all) { writeAtomic(LLM_FILE, JSON.stringify(all, null, 1)); try { fs.chmodSync(LLM_FILE, 0o600); } catch (e) { /* not on this filesystem */ } }
+  const envKey = (a, p) => (!a.inst || env.SB_ODCS_SHARE_KEY === '1')
+    ? (p === 'anthropic' ? env.SB_ODCS_ANTHROPIC_KEY || env.ANTHROPIC_API_KEY : env.SB_ODCS_OPENAI_KEY || env.OPENAI_API_KEY) || '' : '';
+  function llmOf(a) {
+    const s = llmAll()[who(a)] || {}, provider = PROVIDERS.indexOf(s.provider) >= 0 ? s.provider : 'anthropic';
+    const keys = s.keys || {};
+    return { provider, model: s.model || DEFAULT_MODEL[provider], key: keys[provider] || envKey(a, provider),
+      out: { provider, model: s.model || DEFAULT_MODEL[provider], keySet: { anthropic: !!keys.anthropic, openai: !!keys.openai },
+        env: { anthropic: !!envKey(a, 'anthropic'), openai: !!envKey(a, 'openai') }, providers: PROVIDERS, defaults: DEFAULT_MODEL } };
+  }
+  const llmPublic = a => { const l = llmOf(a); return Object.assign({ ready: !!l.key && !!l.model }, l.out); };
+  route('GET', /^\/odcs\/api\/llm$/, (req, res) => send(res, 200, llmPublic(actorOf(req, null))));
+  route('POST', /^\/odcs\/api\/llm$/, async (req, res) => {
+    const b = await readJSONBody(req), a = actorOf(req, b), all = llmAll(), s = Object.assign({ keys: {} }, all[who(a)] || {});
+    s.keys = Object.assign({}, s.keys);
+    if (b.provider != null) { if (PROVIDERS.indexOf(b.provider) < 0) throw bad('provider must be ' + PROVIDERS.join(' / ')); if (b.provider !== s.provider && b.model == null) s.model = ''; s.provider = b.provider; }
+    if (b.model != null) { const m = String(b.model).trim(); if (m && !/^[A-Za-z0-9._:/@-]{1,120}$/.test(m)) throw bad('bad model name'); s.model = m; }
+    const p = PROVIDERS.indexOf(s.provider) >= 0 ? s.provider : 'anthropic';
+    if (b.clearKey) delete s.keys[p];
+    if (b.key != null && b.key !== '') { const k = String(b.key).trim(); if (!/^[\x21-\x7e]{8,400}$/.test(k)) throw bad('an API key is 8-400 visible ASCII characters'); s.keys[p] = k; }
+    all[who(a)] = s; llmSave(all);
+    send(res, 200, llmPublic(a));
+  });
+
+  /* ---------------- the LLM call ---------------- */
+  /** the MCP tools offered to the LLM (later: registered MCP servers' tools). Empty today. */
+  const toolsFor = () => [];
+  async function post(url, headers, body, ms) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 90000);
+    try {
+      const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctl.signal });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw bad(`the LLM answered HTTP ${r.status}${d && d.error ? ': ' + String(d.error.message || d.error.type || d.error).slice(0, 200) : ''}`, 'upstream');
+      return d;
+    } catch (e) {
+      if (e instanceof SBError) throw e;
+      throw bad(e.name === 'AbortError' ? 'the LLM did not answer in time' : 'could not reach the LLM: ' + e.message, 'upstream');
+    } finally { clearTimeout(timer); }
+  }
+  async function askLLM(a, doc, msgs) {
+    const l = llmOf(a);
+    if (!l.key) throw bad(`no API key is set for ${l.provider}: set one in the companion's LLM settings`, 'no-llm');
+    if (!l.model) throw bad('no model is set: choose one in the companion\'s LLM settings', 'no-llm');
+    const sys = O.system(doc), log = JSON.stringify({ log: O.history(msgs, doc.companion.name) });
+    if (toolsFor(a).length) { /* later: offer the tools here and run the tool_use loop */ }
+    if (l.provider === 'anthropic') {
+      const base = (env.SB_ODCS_ANTHROPIC_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+      const fb = FALLBACK_MODELS.indexOf(l.model) >= 0;
+      const headers = { 'content-type': 'application/json', 'x-api-key': l.key, 'anthropic-version': ANTHROPIC_VERSION };
+      if (fb) headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+      const body = { model: l.model, max_tokens: 4000, system: sys, messages: [{ role: 'user', content: log }] };
+      if (!/^claude-(3|haiku-4|sonnet-4-5|sonnet-4-2|opus-4-1)/.test(l.model)) body.output_config = { effort: 'low' };
+      if (fb) body.fallbacks = 'default';
+      const d = await post(base + '/v1/messages', headers, body);
+      if (d.stop_reason === 'refusal') throw bad('the LLM declined to answer this message', 'refused');
+      if (d.stop_reason === 'tool_use') throw bad('the LLM asked for a tool; tool calls are not supported yet', 'upstream');
+      const text = (Array.isArray(d.content) ? d.content : []).filter(c => c && c.type === 'text').map(c => c.text).join('');
+      if (!text.trim()) throw bad('the LLM sent an empty reply', 'upstream');
+      return text;
+    }
+    const base = (env.SB_ODCS_OPENAI_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const d = await post(base + '/chat/completions', { 'content-type': 'application/json', authorization: 'Bearer ' + l.key },
+      { model: l.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: log }] });
+    const c = d.choices && d.choices[0], text = c && c.message && typeof c.message.content === 'string' ? c.message.content : '';
+    if (c && c.finish_reason === 'tool_calls') throw bad('the LLM asked for a tool; tool calls are not supported yet', 'upstream');
+    if (!text.trim()) throw bad('the LLM sent an empty reply', 'upstream');
+    return text;
+  }
+
+  /* ---------------- routes ---------------- */
+  const odRoute = (method, sub, fn) => route(method, new RegExp('^\\/wspc\\/api\\/ws\\/([A-Za-z0-9_-]{1,40})\\/odcs' + sub + '$'), async (req, res, m) => {
+    const b = method === 'GET' || method === 'DELETE' ? {} : await readJSONBody(req);
+    const a = actorOf(req, b), w = wx.access(Object.assign({}, a, { caps: a.caps.slice(), scope: a.scope.slice() }), m[1]);
+    try { return await fn(req, res, { a, w, b, m }); } catch (e) { throw e instanceof SBError || e.code !== 'invalid' ? e : bad(e.message); } // shared/odcs.js checks
+  });
+  const needSetup = doc => { if (!doc.companion.setup) throw bad('set the companion up first (POST …/odcs/setup)', 'conflict'); };
+  const busy = new Set(); // one message at a time per instance and workspace
+
+  odRoute('GET', '', (req, res, { a, w }) => {
+    const r = loadCompanion(w, a), chat = loadChat(w, a);
+    if (r.doc.companion.setup) { O.visit(r.doc); saveCompanion(w, a, r); }
+    send(res, 200, { companion: companionOut(r.doc), chat: chat.msgs.slice(-100), more: chat.msgs.length > 100, llm: llmPublic(a),
+      emotes: Object.keys(O.EMOTES).map(k => ({ id: k, icon: O.EMOTES[k].icon })) });
+  });
+  odRoute('POST', '\\/setup', (req, res, { a, w, b }) => {
+    const r = loadCompanion(w, a);
+    if (r.doc.companion.setup) throw bad('the companion is already set up: reset it to set it up again', 'conflict');
+    if (O.GENDERS.indexOf(b.gender) < 0) throw bad('gender must be ' + O.GENDERS.join(' / '));
+    const c = r.doc.companion;
+    c.setup = { gender: b.gender, at: now() };
+    if (b.name != null && O.cleanName(b.name)) c.name = O.cleanName(b.name);
+    c.avatar = { kind: b.avatar === 'human' ? 'human' : 'mascot', human: O.human(b.human, b.gender) };
+    O.apply(r.doc, {}, 'setup', b.gender);
+    O.visit(r.doc);
+    send(res, 201, { companion: companionOut(saveCompanion(w, a, r)) });
+  });
+  odRoute('POST', '\\/reset', (req, res, { a, w, b }) => {
+    if (b.confirm !== 'reset') throw bad('a reset clears the companion and its chat log: send { confirm: "reset" }');
+    const r = loadCompanion(w, a), chat = loadChat(w, a);
+    r.doc = O.blank(); saveCompanion(w, a, r);
+    chat.msgs = []; if (chat.e) saveChat(w, a, chat);
+    send(res, 200, { companion: companionOut(r.doc), chat: [] });
+  });
+  odRoute('POST', '\\/avatar', (req, res, { a, w, b }) => {
+    const r = loadCompanion(w, a); needSetup(r.doc);
+    if (b.gender != null && b.gender !== r.doc.companion.setup.gender) throw bad('the gender is chosen at setup: reset the companion (its data and chat log) to change it', 'conflict');
+    const c = r.doc.companion, before = JSON.stringify(c.avatar);
+    if (b.kind != null) { if (b.kind !== 'mascot' && b.kind !== 'human') throw bad('kind must be mascot / human'); c.avatar.kind = b.kind; }
+    if (b.human != null) c.avatar.human = O.human(Object.assign({}, c.avatar.human, b.human), c.setup.gender);
+    if (b.name != null) { const n = O.cleanName(b.name); if (!n) throw bad('the name is 1-40 characters'); c.name = n; }
+    if (JSON.stringify(c.avatar) !== before) O.avatarChanged(r.doc);
+    send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
+  });
+  odRoute('POST', '\\/act', (req, res, { a, w, b }) => {
+    const r = loadCompanion(w, a); needSetup(r.doc);
+    let out;
+    if (b.emote != null) out = { expression: O.emote(r.doc, String(b.emote)) };
+    else if (b.poke) { const p = O.poke(r.doc); out = { expression: p.expr, how: p.how }; }
+    else throw bad('act is { emote } or { poke: true }');
+    send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
+  });
+  odRoute('GET', '\\/chat', (req, res, { a, w }) => {
+    const before = Number(query(req).get('before')) || Infinity, msgs = loadChat(w, a).msgs.filter(x => x.t < before);
+    send(res, 200, { chat: msgs.slice(-100), more: msgs.length > 100 });
+  });
+  odRoute('DELETE', '\\/chat', (req, res, { a, w }) => {
+    const chat = loadChat(w, a); chat.msgs = []; if (chat.e) saveChat(w, a, chat);
+    const r = loadCompanion(w, a); if (r.doc.companion.setup) { O.chatCleared(r.doc); saveCompanion(w, a, r); }
+    send(res, 200, { chat: [], companion: companionOut(r.doc) });
+  });
+  odRoute('POST', '\\/chat', async (req, res, { a, w, b }) => {
+    const text = String(b.text == null ? '' : b.text).replace(/\r\n?/g, '\n').trim();
+    if (!text) throw bad('the message is empty');
+    if (text.length > O.MSG_MAX) throw bad(`a message is at most ${O.MSG_MAX} characters`, 'too-large');
+    const key = w.id + ' ' + who(a);
+    if (busy.has(key)) throw bad('the companion is still answering the last message', 'conflict');
+    const r0 = loadCompanion(w, a); needSetup(r0.doc);
+    busy.add(key);
+    try {
+      const chat = loadChat(w, a), sent = { sender: 'user', t: Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0), text };
+      chat.msgs.push(sent); saveChat(w, a, chat);
+      O.message(r0.doc); saveCompanion(w, a, r0);
+      let reply = null, error = null;
+      try {
+        const p = O.parseReply(await askLLM(a, r0.doc, chat.msgs));
+        if (!p.text) throw bad('the LLM sent an empty reply', 'upstream');
+        // re-read: the panel may have moved the state while the LLM thought
+        const r = loadCompanion(w, a), c2 = loadChat(w, a);
+        reply = { sender: 'companion', t: Math.max(now(), sent.t + 1), x: p.expr, text: p.text };
+        c2.msgs.push(reply); saveChat(w, a, c2);
+        O.replied(r.doc, p.expr); saveCompanion(w, a, r);
+      } catch (e) { error = { message: e.message, code: e.code || 'upstream' }; }
+      send(res, 200, { sent, reply, error, companion: companionOut(loadCompanion(w, a).doc) });
+    } finally { busy.delete(key); }
+  });
+
+  /* ---------------- pages and static files ---------------- */
+  const WEB = path.join(ROOT, 'odcs', 'web');
+  const page = (req, res, code) => {
+    if (code && !instances[code]) return ctx.html(res, 404, instancePage(`instance ${code} does not exist or has ended.`));
+    if (!mayEnter(req, code)) return ctx.html(res, 401, loginPage(code));
+    send(res, 200, fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+  };
+  route('GET', /^\/odcs\/?$/, (req, res) => page(req, res, null));
+  route('GET', /^\/([a-z]+\d{4})\/odcs\/?$/, (req, res, m) => page(req, res, m[1]));
+  const STATIC = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+  route('GET', /^\/odcs\/web\/([a-z-]+)\.(js|css)$/, (req, res, m) => {
+    const f = path.join(WEB, `${m[1]}.${m[2]}`);
+    if (!fs.existsSync(f)) return send(res, 404, 'not found');
+    send(res, 200, fs.readFileSync(f, 'utf8'), STATIC[m[2]]);
+  });
+
+  return { toolsFor, odcsFolder };
+};

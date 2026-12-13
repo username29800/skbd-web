@@ -210,6 +210,17 @@ api.every(1000, () => {
     o.onchange = () => set({ opacity: +o.value });
     op.querySelector('[data-b]').onchange = e => set({ blur: e.target.checked });
     op.querySelector('[data-m]').onchange = e => set({ motion: e.target.checked });
+    // the companion (odcs-web): where it shows in the hub
+    if (W.apps.companion) {
+      const cs = sec(_t('컴패니언'), _t('odcs-web 데스크톱 컴패니언')), cf = $('div', 'mo-form');
+      const at = m.companionDash || 'top', seg = $('div', 'mo-seg');
+      for (const [v, l] of [['top', _t('dash 위')], ['bottom', _t('dash 아래')], ['off', _t('dash에 안 보임')]]) { const b = $('button', v === at ? 'on' : '', esc(l)); b.type = 'button'; b.onclick = () => set({ companionDash: v }); seg.append(b); }
+      cf.innerHTML = `<label class="mo-check"><input type="checkbox" data-cn${m.companionNow !== false ? ' checked' : ''}> ${esc(_t('now 패널 오른쪽 끝에 보이기'))}</label>`;
+      cf.querySelector('[data-cn]').onchange = e => set({ companionNow: e.target.checked });
+      const open = $('button', 'mo-link', esc(_t('컴패니언 열기 (설정, 아바타, LLM 연결)'))); open.type = 'button'; open.onclick = () => { WM.moClose(); W.apps.companion(); };
+      cs.append(seg, cf, open);
+      cs.append($('div', 'mo-mood', esc(_t('바탕 화면에서는 오른쪽 클릭(길게 누르기) ▸ 위젯: 컴패니언으로 놓을 수 있어요.'))));
+    }
     const reset = $('button', 'mo-link', _t('기본값으로')); reset.type = 'button'; reset.onclick = () => { WM.prefs.modern = {}; set({}); };
     el.append(reset);
   }

@@ -12,8 +12,8 @@
 (function (root) {
   'use strict';
   const W = root.WSPC, DK = root.SBDesk, { $, esc } = WM;
-  const WNAMES = { clock: _t('시계'), memo: _t('메모'), status: _t('워크스페이스 상태'), recent: _t('최근 엔트리'), app: _t('앱 실행') };
-  const WICONS = { clock: '🕒', memo: '📝', status: '📊', recent: '🕘', app: '▶' };
+  const WNAMES = { clock: _t('시계'), memo: _t('메모'), status: _t('워크스페이스 상태'), recent: _t('최근 엔트리'), app: _t('앱 실행'), companion: _t('컴패니언') };
+  const WICONS = { clock: '🕒', memo: '📝', status: '📊', recent: '🕘', app: '▶', companion: '✦' };
 
   const G = {
     ws: null, folder: null, mayCreate: false, list: [], cur: 0, loaded: false, loading: null, triedCreate: false, el: null,
@@ -209,6 +209,9 @@
       el.title = l ? l.label : _t('앱 고르기');
       el.tabIndex = 0; el.setAttribute('role', 'button');
       el.addEventListener('keydown', ev => { if (ev.key === 'Enter') openItem(it); });
+    } else if (it.widget === 'companion') { // odcs-web (wspc/web/companion.js)
+      const box = $('div', 'gd-comp'); el.append(box);
+      if (WM.hooks.companionWidget) WM.hooks.companionWidget(box); else box.textContent = WNAMES.companion;
     }
   }
   function tickClock(el) {
@@ -237,7 +240,7 @@
       if (it) itemMenu(d, it, ev.clientX, ev.clientY); else if (d.writable) addMenu(ev.clientX, ev.clientY, cellAt(grid, D, ev.clientX, ev.clientY));
     });
     grid.addEventListener('pointerdown', ev => {
-      if ((ev.pointerType === 'mouse' && ev.button !== 0) || ev.target.closest('textarea, .gd-list .gd-row, button')) return;
+      if ((ev.pointerType === 'mouse' && ev.button !== 0) || ev.target.closest('textarea, input, select, .gd-list .gd-row, button')) return;
       const iel = ev.target.closest('.gd-item'), it = iel && D.items.find(x => x.id === iel.dataset.id);
       const resize = !!ev.target.closest('.gd-grip');
       const sx = ev.clientX, sy = ev.clientY, id = ev.pointerId, start = it && cellAt(grid, D, sx, sy);

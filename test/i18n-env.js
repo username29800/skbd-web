@@ -5,6 +5,7 @@ require('../shared/i18n-pad.js');
 require('../shared/i18n-wspc.js');
 require('../shared/i18n-ccws.js');
 require('../shared/i18n-wspc-en.js');
+require('../shared/i18n-odcs.js');
 I18N.set('ko');
 module.exports = I18N;
 module.exports.ctx = () => ({ I18N, _t: I18N.t });

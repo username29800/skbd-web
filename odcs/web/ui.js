@@ -1,0 +1,470 @@
+/* odcs-web (on-desktop companion system): the companion's interface, shared by every place it shows.
+ *
+ *   SBOdcsUI.store({ ws, call }) -> the companion of one workspace for this instance: its state, its chat log, the
+ *     calls to the server (…/wspc/api/ws/<ws>/odcs). Every view of it subscribes, so the now panel, the dash menu,
+ *     a desktop widget and a window all show the same companion at once.
+ *       ws()                        the workspace id
+ *       call(method, path, body)    a JSON request with this instance's header; throws { message, status, code }
+ *   SBOdcsUI.mount(el, store, { mode, openFull, toast }) -> { destroy() }
+ *       mode  full    the dedicated page and the workspace window: the window (창문), the panel, the prompt field,
+ *                     the messenger and the settings
+ *             widget  a grid-desktop widget: the same parts, small (the SD avatar where there is little room)
+ *             dash    the dash menu's top or bottom: the SD avatar beside the prompt field, the panel in one row
+ *             now     the now panel's right end: the SD avatar's face; a press opens the companion in a pop-up
+ *       openFull()    opens the full view (the setup and the settings live there)
+ *
+ * The parts (the spec's words):
+ *   창문 (window)        the avatar. Dragging it sideways turns the companion (the mascot rotates and swings round,
+ *                        the humanoid turns its head); a tap pokes it.
+ *   패널 (panel)         emotes and 건드리기 (poke). They never call the LLM; they move the state the system prompt
+ *                        reads (shared/odcs.js emote / poke).
+ *   프롬프트 필드         a text field that sends to the LLM. On its own it shows no answers (a dot counts the unread
+ *                        ones); swiping or dragging the field up (or its ︿ handle, or the mouse wheel up over it)
+ *                        turns it into a messenger with the whole log, which is the odcs folder's .sbml entry.
+ */
+(function (root) {
+  'use strict';
+  const O = root.SBOdcs, AV = root.SBOdcsAvatar;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const btn = (cls, html, label, fn) => { const b = h('button', cls, html); b.type = 'button'; if (label) { b.title = label; b.setAttribute('aria-label', label); } if (fn) b.onclick = fn; return b; };
+
+  /* ---------------- names (feature text) ---------------- */
+  const EMOTE_NAMES = () => ({ smile: _t('미소'), laugh: _t('웃음'), love: _t('하트'), good: _t('최고'), thanks: _t('고마워요'), sad: _t('슬퍼요'), angry: _t('화나요'), surprised: _t('놀람'), tired: _t('피곤해요'), thinking: _t('고민 중') });
+  const MOOD_NAMES = () => ({ happy: _t('행복'), calm: _t('안정'), tension: _t('긴장'), hope: _t('기대'), esteem: _t('자존감'), self: _t('자아(개성)') });
+  const PART_NAMES = () => ({
+    hair: { long: _t('긴 머리'), twin: _t('트윈테일'), bob: _t('단발'), pony: _t('포니테일'), short: _t('짧은 머리'), spiky: _t('삐죽 머리'), messy: _t('부스스한 머리') },
+    eyes: { round: _t('동그란 눈'), sharp: _t('날카로운 눈'), gentle: _t('순한 눈') },
+    outfit: { hoodie: _t('후드티'), uniform: _t('세일러 교복'), blazer: _t('블레이저'), dress: _t('원피스'), jacket: _t('재킷') },
+    accessory: { none: _t('없음'), ribbon: _t('리본'), hairpin: _t('머리핀'), glasses: _t('안경'), headphones: _t('헤드폰'), cap: _t('모자') },
+  });
+  const PART_LABELS = () => ({ hair: _t('머리 모양'), hairColor: _t('머리 색'), eyes: _t('눈 모양'), eyeColor: _t('눈동자 색'), skin: _t('피부 색'), outfit: _t('옷'), outfitColor: _t('옷 색'), accessory: _t('액세서리') });
+  const GENDER_NAMES = () => ({ female: _t('여성'), male: _t('남성') });
+  /** what the companion "says" after a poke: canned lines, no LLM */
+  const POKE_LINES = () => ({ 'too many': _t('이제 그만 건드려요!'), wary: _t('…왜요?'), shy: _t('앗, 깜짝이야!'), fond: _t('헤헤, 같이 있어서 좋아요.'), friendly: _t('불렀어요?') });
+
+  /* ---------------- the store ---------------- */
+  function store(cfg) {
+    const S = { data: null, error: null, busy: false, unread: 0, subs: new Set() };
+    const path = sub => `/wspc/api/ws/${cfg.ws()}/odcs${sub}`;
+    const call = (m, sub, b) => cfg.call(m, path(sub), b);
+    S.on = fn => { S.subs.add(fn); return () => S.subs.delete(fn); };
+    S.emit = (ev, x) => { for (const fn of Array.from(S.subs)) { try { fn(ev, x); } catch (e) { console.error(e); } } };
+    const take = r => { if (r && r.companion && S.data) S.data.companion = r.companion; return r; };
+    S.load = async () => {
+      try { S.data = await call('GET', ''); S.error = null; S.ws = cfg.ws(); } catch (e) { S.error = e; }
+      S.emit('all'); return S.data;
+    };
+    S.ensure = () => (S.data && S.ws === cfg.ws()) ? Promise.resolve(S.data) : (S.loading || (S.loading = S.load().finally(() => { S.loading = null; })));
+    S.comp = () => S.data && S.data.companion;
+    S.ready = () => !!(S.comp() && S.comp().setup);
+    S.setup = async body => { const r = await call('POST', '/setup', body); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('all'); };
+    S.reset = async () => { const r = await call('POST', '/reset', { confirm: 'reset' }); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('all'); };
+    S.avatar = async patch => { take(await call('POST', '/avatar', patch)); S.emit('state'); };
+    S.act = async body => {
+      const r = take(await call('POST', '/act', body));
+      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, emote: body.emote });
+    };
+    S.send = async text => {
+      if (S.busy) throw new Error(_t('컴패니언이 아직 답하는 중이에요'));
+      const mine = { sender: 'user', t: Date.now(), text, pending: true };
+      S.busy = true; S.data.chat.push(mine); S.emit('chat'); S.emit('busy');
+      try {
+        const r = take(await call('POST', '/chat', { text }));
+        Object.assign(mine, r.sent, { pending: false });
+        if (r.reply) { S.data.chat.push(r.reply); S.unread++; }
+        if (r.error) { mine.failed = r.error.message; S.emit('error', r.error); }
+        S.emit('state');
+        if (r.reply) S.emit('react', { expr: r.reply.x, reply: r.reply });
+      } catch (e) {
+        mine.pending = false; mine.failed = e.message;
+        if (e.status !== 409) S.data.chat.splice(S.data.chat.indexOf(mine), 1); // not stored: the server refused it
+        S.emit('error', { message: e.message, code: e.code });
+      } finally { S.busy = false; S.emit('chat'); S.emit('busy'); }
+    };
+    S.older = async () => {
+      const first = S.data.chat[0];
+      const r = await call('GET', '/chat' + (first ? '?before=' + first.t : ''));
+      S.data.chat = r.chat.concat(S.data.chat); S.data.more = r.more; S.emit('chat');
+    };
+    S.clearChat = async () => { const r = take(await call('DELETE', '/chat')); S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('chat'); S.emit('state'); };
+    S.llm = async body => { S.data.llm = await cfg.call(body ? 'POST' : 'GET', '/odcs/api/llm', body); S.emit('llm'); return S.data.llm; };
+    S.read = () => { if (S.unread) { S.unread = 0; S.emit('unread'); } };
+    return S;
+  }
+
+  /* ---------------- small pieces ---------------- */
+  /** a live avatar for the companion (follows the store's state) */
+  function avatarFor(el, S, sd) {
+    const c = S.comp(), a = c.avatar, g = c.setup ? c.setup.gender : 'female';
+    return AV.create(el, { kind: a.kind, human: a.human, gender: g, expression: c.expression || 'smile', sd: !!sd, still: document.body.classList.contains('mo-still') });
+  }
+  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, human: c.avatar.human, gender: c.setup ? c.setup.gender : 'female', expression: c.expression || 'smile', sd: !!sd }); };
+  function moodBars(side, title) {
+    const M = MOOD_NAMES(), box = h('div', 'odcs-bars');
+    box.append(h('div', 'odcs-bars-t', esc(title)));
+    for (const k of O.MOODS) box.append(h('div', 'odcs-bar', `<span>${esc(M[k])}</span><i><b style="width:${side.mood[k]}%"></b></i><em>${Math.round(side.mood[k])}</em>`));
+    box.append(h('div', 'odcs-bar int', `<span>${esc(_t('친밀도'))}</span><i><b style="width:${side.intimacy / O.INTIMACY_MAX * 100}%"></b></i><em>${Math.round(side.intimacy)}</em>`));
+    box.append(h('div', 'odcs-bar aff', `<span>${esc(_t('호감도'))}</span><i><b style="width:${side.affinity / O.AFFINITY_MAX * 100}%"></b></i><em>${Math.round(side.affinity)}</em>`));
+    return box;
+  }
+  const fmtTime = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+
+  /** a sheet over the view (setup, settings, confirmations); returns { el, body, close } */
+  function sheet(host, title, onClose) {
+    const back = h('div', 'odcs-sheet-back'), s = h('div', 'odcs-sheet'), head = h('div', 'odcs-sheet-h', `<b>${esc(title)}</b>`), body = h('div', 'odcs-sheet-b');
+    s.setAttribute('role', 'dialog'); s.setAttribute('aria-label', title);
+    const close = () => { back.remove(); if (onClose) onClose(); };
+    if (onClose !== false) head.append(btn('odcs-x', '×', _t('닫기'), close));
+    s.append(head, body); back.append(s); host.append(back);
+    back.addEventListener('keydown', e => { if (e.key === 'Escape' && onClose !== false) { e.stopPropagation(); close(); } });
+    return { el: back, body, close };
+  }
+  /** a confirmation sheet; check: a box that must be ticked first (for the reset) */
+  function confirmSheet(host, title, text, ok, check) {
+    return new Promise(resolve => {
+      let done = false;
+      const sh = sheet(host, title, () => { if (!done) resolve(false); });
+      sh.body.append(h('p', 'odcs-p', esc(text)));
+      let box = null;
+      if (check) { const l = h('label', 'odcs-check'); box = h('input'); box.type = 'checkbox'; l.append(box, document.createTextNode(' ' + check)); sh.body.append(l); }
+      const row = h('div', 'odcs-row end'), go = btn('odcs-btn danger', esc(ok), ok, () => { done = true; sh.close(); resolve(true); });
+      if (box) { go.disabled = true; box.onchange = () => { go.disabled = !box.checked; }; }
+      row.append(btn('odcs-btn', esc(_t('취소')), _t('취소'), () => sh.close()), go);
+      sh.body.append(row);
+      (box || go).focus();
+    });
+  }
+
+  /* ---------------- the setup (the first use) ---------------- */
+  function setupView(host, S, onDone) {
+    const box = h('div', 'odcs-setup');
+    const st = { gender: null, avatar: 'mascot', name: '' };
+    box.innerHTML = `<h3>${esc(_t('처음 만나는 컴패니언'))}</h3>
+      <p class="odcs-p">${esc(_t('컴패니언은 이 워크스페이스의 odcs 폴더에 살면서 이야기를 나누고, 패널로 감정을 주고받을 수 있어요.'))}</p>
+      <label class="odcs-field">${esc(_t('이름'))} <input data-name maxlength="${O.NAME_MAX}" placeholder="sbo"></label>
+      <fieldset class="odcs-field"><legend>${esc(_t('아바타의 성별'))}</legend><div class="odcs-seg" data-g></div>
+        <p class="odcs-note">${esc(_t('성별은 처음 한 번만 정해요. 나중에 바꾸려면 컴패니언 데이터와 메시지 기록을 초기화해야 해요.'))}</p></fieldset>
+      <fieldset class="odcs-field"><legend>${esc(_t('아바타'))}</legend><div class="odcs-pick" data-a></div></fieldset>
+      <p class="odcs-err" data-err hidden></p>`;
+    const q = s => box.querySelector(s);
+    const G = GENDER_NAMES();
+    for (const g of O.GENDERS) { const b = btn('', esc(G[g]), G[g], () => { st.gender = g; draw(); }); b.dataset.v = g; q('[data-g]').append(b); }
+    const kinds = [['mascot', _t('sboard 마스코트')], ['human', _t('인간형 아바타')]];
+    const go = btn('odcs-btn main', esc(_t('시작하기')), _t('시작하기'), async () => {
+      if (!st.gender) { err(_t('아바타의 성별을 골라 주세요')); return; }
+      go.disabled = true;
+      try { await S.setup({ name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: st.avatar }); if (onDone) onDone(); }
+      catch (e) { err(e.message); go.disabled = false; }
+    });
+    const err = m => { const p = q('[data-err]'); p.hidden = false; p.textContent = m; };
+    function draw() {
+      for (const b of q('[data-g]').children) { b.classList.toggle('on', b.dataset.v === st.gender); b.setAttribute('aria-pressed', b.dataset.v === st.gender ? 'true' : 'false'); }
+      const pick = q('[data-a]'); pick.innerHTML = '';
+      const g = st.gender || 'female', hm = O.human(null, g);
+      for (const [k, label] of kinds) {
+        const card = btn('odcs-card' + (st.avatar === k ? ' on' : ''), '', label, () => { st.avatar = k; draw(); });
+        card.setAttribute('aria-pressed', st.avatar === k ? 'true' : 'false');
+        const pv = h('div', 'odcs-pv'); card.append(pv, h('span', '', esc(label)));
+        pv.innerHTML = k === 'mascot' ? AV.mascotSVG('setm' + g, 'smile', 0) : AV.humanSVG('seth' + g, hm, g, 'smile', 0);
+        pick.append(card);
+      }
+    }
+    draw();
+    const row = h('div', 'odcs-row end'); row.append(go); box.append(row);
+    host.append(box);
+    return box;
+  }
+
+  /* ---------------- the settings ---------------- */
+  function settingsView(host, S, opts) {
+    const sh = sheet(host, _t('컴패니언 설정'), () => { if (opts.onClose) opts.onClose(); });
+    const B = sh.body, c = S.comp();
+    const sec = t => { const s = h('section', 'odcs-sec'); s.append(h('h4', '', esc(t))); B.append(s); return s; };
+    // the state
+    const st = sec(_t('상태'));
+    const bars = h('div', 'odcs-state'); bars.append(moodBars(c.state.companion, c.name), moodBars(c.state.user, _t('나')));
+    st.append(bars, h('p', 'odcs-note', esc(_t('기분은 0–100, 친밀도는 0–5000, 호감도는 0–2000이에요. 대화할 때 이 값이 시스템 프롬프트와 함께 LLM에 전달돼요.'))));
+    // the avatar and the name
+    const av = sec(_t('아바타'));
+    const draft = { kind: c.avatar.kind, human: Object.assign({}, c.avatar.human), name: c.name };
+    const g = c.setup.gender, G = GENDER_NAMES();
+    av.innerHTML += `<label class="odcs-field">${esc(_t('이름'))} <input data-name maxlength="${O.NAME_MAX}"></label>
+      <div class="odcs-seg" data-kind></div><div class="odcs-cust"><div class="odcs-pvs" data-pv></div><div class="odcs-parts" data-parts></div></div>
+      <p class="odcs-note">${esc(_t('성별: {0} — 처음 설정할 때 정했어요. 바꾸려면 아래에서 컴패니언을 초기화하세요.', G[g]))}</p>`;
+    const q = s => av.querySelector(s);
+    q('[data-name]').value = draft.name;
+    for (const [k, l] of [['mascot', _t('sboard 마스코트')], ['human', _t('인간형 아바타')]]) { const b = btn('', esc(l), l, () => { draft.kind = k; draw(); }); b.dataset.v = k; q('[data-kind]').append(b); }
+    const P = PART_NAMES(), PL = PART_LABELS();
+    function draw() {
+      for (const b of q('[data-kind]').children) b.classList.toggle('on', b.dataset.v === draft.kind);
+      q('[data-pv]').innerHTML = draft.kind === 'mascot' ? AV.mascotSVG('cfgm', 'smile', 0)
+        : AV.humanSVG('cfgh', O.human(draft.human, g), g, 'smile', 0) + `<div class="sd">${AV.sdSVG('cfgs', O.human(draft.human, g), g, 'smile', 0)}</div>`;
+      const parts = q('[data-parts]'); parts.innerHTML = ''; parts.hidden = draft.kind !== 'human';
+      for (const k of Object.keys(O.HUMAN_PARTS)) {
+        const row = h('div', 'odcs-part'), vals = O.HUMAN_PARTS[k];
+        row.append(h('span', 'odcs-part-l', esc(PL[k])));
+        const box = h('div', /Color$|^skin$/.test(k) ? 'odcs-swatches' : 'odcs-chips');
+        for (const v of vals) {
+          const colour = /Color$|^skin$/.test(k);
+          const b = btn(colour ? 'sw' : 'chip', colour ? `<i style="background:${esc(v)}"></i>` : esc(P[k][v]), colour ? v : P[k][v], () => { draft.human[k] = v; draw(); });
+          if (draft.human[k] === v) b.classList.add('on');
+          box.append(b);
+        }
+        row.append(box); parts.append(row);
+      }
+    }
+    draw();
+    const save = btn('odcs-btn main', esc(_t('아바타 저장')), _t('아바타 저장'), async () => {
+      save.disabled = true;
+      try { await S.avatar({ kind: draft.kind, human: draft.human, name: q('[data-name]').value.trim() || c.name }); opts.toast(_t('저장했어요')); }
+      catch (e) { opts.toast(e.message); }
+      save.disabled = false;
+    });
+    const r1 = h('div', 'odcs-row end'); r1.append(save); av.append(r1);
+    // the LLM
+    const lm = sec(_t('LLM 연결'));
+    const drawLLM = () => {
+      const L = S.data.llm || {}, p = L.provider || 'anthropic';
+      const keyState = L.keySet && L.keySet[p] ? _t('API 키가 서버에 저장되어 있어요 (이 인스턴스만 써요)') : L.env && L.env[p] ? _t('서버 환경 변수의 API 키를 써요') : _t('API 키가 없어요');
+      lm.innerHTML = `<h4>${esc(_t('LLM 연결'))}</h4>
+        <label class="odcs-field">${esc(_t('제공자'))} <select data-p><option value="anthropic">Anthropic (Claude)</option><option value="openai">${esc(_t('OpenAI 호환 API'))}</option></select></label>
+        <label class="odcs-field">${esc(_t('모델'))} <input data-m placeholder="${esc((L.defaults || {})[p] || '')}" value="${esc(L.model || '')}"></label>
+        <label class="odcs-field">${esc(_t('API 키'))} <input data-k type="password" autocomplete="off" spellcheck="false" placeholder="${esc(_t('새 키를 넣을 때만 입력하세요'))}"></label>
+        <p class="odcs-note"><b class="${L.ready ? 'ok' : 'warn'}">${esc(L.ready ? _t('대화할 준비가 됐어요') : _t('아직 대화할 수 없어요'))}</b> · ${esc(keyState)}</p>
+        <p class="odcs-note">${esc(_t('키는 서버에만 보관되고 화면이나 워크스페이스 엔트리에는 나오지 않아요. 다른 멤버는 이 키를 볼 수도 쓸 수도 없어요.'))}</p>
+        <div class="odcs-row end"><button type="button" class="odcs-btn" data-clear>${esc(_t('키 지우기'))}</button><button type="button" class="odcs-btn main" data-save>${esc(_t('LLM 설정 저장'))}</button></div>`;
+      const qq = s => lm.querySelector(s);
+      qq('[data-p]').value = p;
+      qq('[data-p]').onchange = async () => { try { await S.llm({ provider: qq('[data-p]').value }); } catch (e) { opts.toast(e.message); } drawLLM(); };
+      qq('[data-clear]').disabled = !(L.keySet && L.keySet[p]);
+      qq('[data-clear]').onclick = async () => { try { await S.llm({ clearKey: true }); opts.toast(_t('키를 지웠어요')); } catch (e) { opts.toast(e.message); } drawLLM(); };
+      qq('[data-save]').onclick = async () => {
+        const body = { model: qq('[data-m]').value.trim() }, k = qq('[data-k]').value.trim();
+        if (k) body.key = k;
+        try { await S.llm(body); opts.toast(_t('저장했어요')); } catch (e) { opts.toast(e.message); }
+        drawLLM();
+      };
+    };
+    drawLLM();
+    S.llm().then(drawLLM, () => {});
+    // the chat log and the reset
+    const dz = sec(_t('기록과 초기화'));
+    dz.append(h('p', 'odcs-note', esc(_t('메시지 기록은 odcs 폴더의 sbml 엔트리에, 컴패니언 데이터는 skbd 엔트리에 저장돼요.'))));
+    const r2 = h('div', 'odcs-row');
+    r2.append(btn('odcs-btn', esc(_t('메시지 기록 지우기')), _t('메시지 기록 지우기'), async () => {
+      if (!await confirmSheet(host, _t('메시지 기록 지우기'), _t('이 컴패니언과 나눈 메시지가 모두 지워져요. 컴패니언의 상태는 남아요.'), _t('지우기'))) return;
+      try { await S.clearChat(); opts.toast(_t('메시지 기록을 지웠어요')); } catch (e) { opts.toast(e.message); }
+    }), btn('odcs-btn danger', esc(_t('컴패니언 초기화') + '…'), _t('컴패니언 초기화'), async () => {
+      const ok = await confirmSheet(host, _t('컴패니언 초기화'),
+        _t('컴패니언의 이름, 아바타, 성별, 기분·친밀도·호감도와 메시지 기록이 모두 지워지고 처음 설정부터 다시 시작해요. 되돌릴 수 없어요.'),
+        _t('초기화'), _t('컴패니언 데이터와 메시지 기록이 모두 지워진다는 걸 이해했어요'));
+      if (!ok) return;
+      try { await S.reset(); sh.close(); opts.toast(_t('컴패니언을 초기화했어요')); } catch (e) { opts.toast(e.message); }
+    }));
+    dz.append(r2);
+    return sh;
+  }
+
+  /* ---------------- the view ---------------- */
+  function mount(el, S, opts) {
+    opts = Object.assign({ mode: 'full', toast: m => console.log(m), openFull: null }, opts || {});
+    const mode = opts.mode, root = h('div', 'odcs odcs-' + mode);
+    el.append(root);
+    let av = null, offs = [], bubbleT = null, chatOpen = mode === 'full' && innerWidth > 720, pop = null, dead = false;
+    const small = () => mode === 'dash' || mode === 'now' || (mode === 'widget' && (el.clientHeight || 200) < 240);
+    function draw() {
+      if (dead) return;
+      if (av) { av.destroy(); av = null; }
+      root.innerHTML = '';
+      if (S.error && !S.data) { root.append(h('div', 'odcs-msg err', esc(_t('컴패니언을 불러오지 못했어요: {0}', S.error.message)))); return; }
+      if (!S.data) { root.append(h('div', 'odcs-msg', esc(_t('불러오는 중') + '…'))); return; }
+      if (mode === 'now') return drawNow();
+      if (!S.ready()) {
+        if (mode === 'full') { setupView(root, S); return; }
+        const m = h('div', 'odcs-msg');
+        m.append(h('span', '', esc(_t('아직 컴패니언이 없어요.'))));
+        if (opts.openFull) m.append(btn('odcs-btn main', esc(_t('컴패니언 만나기')), _t('컴패니언 만나기'), () => opts.openFull()));
+        root.append(m);
+        return;
+      }
+      drawMain(root);
+    }
+
+    /** the now panel: the SD face as a button; a press opens the companion in a pop-up below */
+    function drawNow() {
+      const b = btn('odcs-nowbtn', '', _t('컴패니언'), e => { e.stopPropagation(); togglePop(); });
+      b.addEventListener('pointerdown', e => e.stopPropagation());
+      root.append(b);
+      if (!S.ready()) { b.innerHTML = '<span class="odcs-nowq">✦</span>'; return; }
+      av = avatarFor(b, S, true);
+      if (S.unread) b.append(h('i', 'odcs-dot', String(Math.min(S.unread, 9))));
+    }
+    function togglePop() {
+      if (pop) { pop.close(); return; }
+      const box = h('div', 'odcs-pop'), r = root.getBoundingClientRect();
+      box.style.top = Math.round(r.bottom + 8) + 'px';
+      box.style.right = Math.max(8, Math.round(innerWidth - r.right - 8)) + 'px';
+      document.body.append(box);
+      const inner = mount(box, S, { mode: 'widget', toast: opts.toast, openFull: opts.openFull && (() => { close(); opts.openFull(); }) });
+      const away = e => { if (!box.contains(e.target) && !root.contains(e.target) && !e.target.closest('.odcs-sheet-back')) close(); };
+      const key = e => { if (e.key === 'Escape') close(); };
+      function close() { inner.destroy(); box.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); pop = null; }
+      setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+      document.addEventListener('keydown', key);
+      pop = { close };
+      S.read();
+    }
+
+    function drawMain(host) {
+      const sd = small(), c = S.comp();
+      host.classList.toggle('chat-open', chatOpen);
+      // the head (full mode): the name and the settings
+      if (mode === 'full' || mode === 'widget') {
+        const head = h('div', 'odcs-head');
+        head.append(h('b', 'odcs-name', esc(c.name)), h('span', 'odcs-hearts', `♥ ${Math.round(c.state.companion.affinity)} · ✦ ${Math.round(c.state.companion.intimacy)}`));
+        if (mode === 'full') head.append(btn('odcs-ic', '⚙', _t('컴패니언 설정'), () => settingsView(host, S, Object.assign({}, opts, { onClose: draw }))));
+        else if (opts.openFull) head.append(btn('odcs-ic', '⤢', _t('컴패니언 크게 열기'), () => opts.openFull()));
+        host.append(head);
+      }
+      // 창문: the avatar
+      const win = h('div', 'odcs-win'), stage = h('div', 'odcs-stage'), bub = h('div', 'odcs-bubble');
+      bub.hidden = true; win.append(stage, bub);
+      win.setAttribute('role', 'img'); win.setAttribute('aria-label', _t('{0}의 창문 — 옆으로 끌면 돌아보고, 누르면 건드려요', c.name));
+      av = avatarFor(stage, S, sd);
+      windowGestures(win);
+      host.append(win);
+      // 패널: emotes and poke
+      host.append(panel());
+      // the messenger and the prompt field
+      host.append(chatView(), prompt());
+      if (mode === 'full') { const n = h('div', 'odcs-hint', esc(_t('입력 필드를 위로 밀거나 끌면 대화가 보여요'))); host.append(n); }
+      if (chatOpen) S.read();
+    }
+
+    function windowGestures(win) {
+      let sx = 0, id = null, moved = false;
+      win.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; e.stopPropagation(); id = e.pointerId; sx = e.clientX; moved = false; try { win.setPointerCapture(id); } catch (err) { /* gone */ } });
+      win.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const dx = e.clientX - sx; if (Math.abs(dx) > 6) moved = true; if (moved && av) av.turn(dx / Math.max(80, win.clientWidth / 2)); });
+      const up = e => {
+        if (e.pointerId !== id) return; id = null;
+        if (!moved) poke(); else if (av) setTimeout(() => av && av.turn(0), 1600); // looks back after a moment
+      };
+      win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+      win.addEventListener('click', e => e.stopPropagation());
+    }
+    function bubble(text, ms) {
+      const b = root.querySelector('.odcs-bubble'); if (!b) return;
+      b.textContent = text; b.hidden = false;
+      clearTimeout(bubbleT); bubbleT = setTimeout(() => { b.hidden = true; }, ms || 2600);
+    }
+    async function poke() { if (av) av.poke(); try { await S.act({ poke: true }); } catch (e) { opts.toast(e.message); } }
+
+    function panel() {
+      const p = h('div', 'odcs-panel'), N = EMOTE_NAMES();
+      p.setAttribute('role', 'toolbar'); p.setAttribute('aria-label', _t('패널'));
+      const em = h('div', 'odcs-emotes');
+      for (const e of S.data.emotes || []) em.append(btn('odcs-emote', esc(e.icon), N[e.id] || e.id, async () => { try { await S.act({ emote: e.id }); } catch (err) { opts.toast(err.message); } }));
+      p.append(em, btn('odcs-poke', `☝ <span>${esc(_t('건드리기'))}</span>`, _t('건드리기'), poke));
+      p.addEventListener('click', e => e.stopPropagation());
+      return p;
+    }
+
+    function chatView() {
+      const box = h('div', 'odcs-chat'), top = h('div', 'odcs-chat-h'), list = h('div', 'odcs-msgs');
+      box.setAttribute('aria-label', _t('대화')); box.hidden = !chatOpen;
+      top.append(h('b', '', esc(_t('대화'))), btn('odcs-ic', '︾', _t('대화 접기'), () => setChat(false)));
+      swipe(top, dy => { if (dy > 40) setChat(false); });
+      box.append(top, list);
+      const c = S.comp(), msgs = S.data.chat;
+      if (S.data.more) list.append(btn('odcs-older', esc(_t('이전 메시지 더 보기')), _t('이전 메시지 더 보기'), async () => { try { await S.older(); } catch (e) { opts.toast(e.message); } }));
+      if (!msgs.length) list.append(h('div', 'odcs-empty', esc(_t('{0}에게 말을 걸어 보세요.', c.name))));
+      let day = '';
+      for (const m of msgs) {
+        const d = new Date(m.t).toDateString();
+        if (d !== day) { day = d; list.append(h('div', 'odcs-day', esc(new Date(m.t).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })))); }
+        const me = m.sender === 'user', row = h('div', 'odcs-m ' + (me ? 'me' : 'it') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : ''));
+        row.innerHTML = `${me ? '' : `<span class="who">${esc(c.name)}</span>`}<div class="txt"></div><span class="tm">${esc(m.pending ? _t('보내는 중') + '…' : fmtTime(m.t))}</span>${m.failed ? `<span class="fail">${esc(_t('답장을 받지 못했어요: {0}', m.failed))}</span>` : ''}`;
+        row.querySelector('.txt').textContent = m.text;
+        list.append(row);
+      }
+      if (S.busy) list.append(h('div', 'odcs-m it typing', `<span class="who">${esc(c.name)}</span><div class="txt"><i></i><i></i><i></i></div>`));
+      requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
+      box.addEventListener('click', e => e.stopPropagation());
+      return box;
+    }
+    function setChat(on) { chatOpen = on; if (on) S.read(); draw(); const i = root.querySelector('.odcs-in'); if (i && on) i.focus(); }
+
+    /** 프롬프트 필드: send-only; swipe or drag it up (or press ︿, or wheel up over it) for the messenger */
+    function prompt() {
+      const p = h('form', 'odcs-prompt'), handle = btn('odcs-handle', chatOpen ? '︾' : '︿', chatOpen ? _t('대화 접기') : _t('대화 펼치기'), () => setChat(!chatOpen));
+      if (S.unread && !chatOpen) handle.append(h('i', 'odcs-dot', String(Math.min(S.unread, 9))));
+      const input = h('textarea', 'odcs-in'), send = btn('odcs-send', '➤', _t('보내기'));
+      send.type = 'submit'; input.rows = 1; input.maxLength = O.MSG_MAX;
+      input.placeholder = S.busy ? _t('답장을 기다리는 중') + '…' : _t('{0}에게 메시지 보내기', S.comp().name);
+      input.setAttribute('aria-label', _t('컴패니언에게 보낼 메시지'));
+      if (pendingText) input.value = pendingText;
+      input.oninput = () => { pendingText = input.value; input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); p.requestSubmit ? p.requestSubmit() : p.dispatchEvent(new Event('submit')); }
+        if (e.key === 'ArrowUp' && e.altKey) { e.preventDefault(); setChat(true); }
+        if (e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); setChat(false); }
+      });
+      p.onsubmit = async e => {
+        e.preventDefault();
+        const text = input.value.trim(); if (!text || S.busy) return;
+        pendingText = ''; input.value = '';
+        if (!chatOpen) bubble(_t('보냈어요 ✓'), 1400);
+        await S.send(text);
+      };
+      swipe(p, dy => { if (dy < -28 && !chatOpen) setChat(true); else if (dy > 40 && chatOpen) setChat(false); });
+      p.addEventListener('wheel', e => { if (!chatOpen && e.deltaY < -20) setChat(true); }, { passive: true });
+      p.addEventListener('click', e => e.stopPropagation());
+      p.append(handle, input, send);
+      return p;
+    }
+    let pendingText = '';
+    /** a vertical swipe or drag on el: fn(dy) once the pointer is let go (negative: up) */
+    function swipe(el, fn) {
+      let sy = 0, sx = 0, id = null;
+      el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; e.stopPropagation(); id = e.pointerId; sy = e.clientY; sx = e.clientX; });
+      const end = e => { if (e.pointerId !== id) return; id = null; const dy = e.clientY - sy; if (Math.abs(dy) > Math.abs(e.clientX - sx) * 1.3) fn(dy); };
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', () => { id = null; });
+    }
+
+    // react to the store
+    offs.push(S.on((ev, x) => {
+      if (dead) return;
+      if (ev === 'react' && av) {
+        if (x.emote) bubble((S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', 1600);
+        else if (x.how) bubble(POKE_LINES()[x.how] || '', 2400);
+        av.express(x.expr, x.reply ? 0 : 2600);
+        return;
+      }
+      if (ev === 'state' && av) { const st = S.comp(); if (st) { syncAvatar(av, S, small()); const hh = root.querySelector('.odcs-hearts'); if (hh) hh.textContent = `♥ ${Math.round(st.state.companion.affinity)} · ✦ ${Math.round(st.state.companion.intimacy)}`; } return; }
+      if (ev === 'error' && x && x.code === 'no-llm') { opts.toast(_t('LLM 연결이 아직 없어요. 컴패니언 설정에서 API 키를 넣어 주세요.')); }
+      if (ev === 'error' && x && x.code === 'refused') { opts.toast(_t('LLM이 이 메시지에는 답하지 않았어요.')); }
+      if (ev === 'state' || ev === 'llm') return;
+      if (root.querySelector('.odcs-sheet-back') && ev !== 'all') return; // keep an open sheet
+      const focused = document.activeElement && root.contains(document.activeElement) && document.activeElement.classList.contains('odcs-in');
+      draw();
+      if (focused) { const i = root.querySelector('.odcs-in'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+    }));
+    // inside a desktop widget or a panel, a press on the companion's own parts is not a drag of the widget
+    if (mode !== 'full') root.addEventListener('pointerdown', e => { if (e.target.closest('.odcs-win, .odcs-panel, .odcs-prompt, .odcs-chat, .odcs-sheet-back, .odcs-msg')) e.stopPropagation(); });
+    // a view whose element left the page (the hub redrew its panels) lets go of the store at the next change
+    let attached = false;
+    setTimeout(() => { attached = root.isConnected; }, 0);
+    offs.unshift(S.on(() => { if (attached && !root.isConnected) api.destroy(); }));
+    S.ensure().catch(() => {});
+    draw();
+    const api = {
+      el: root,
+      redraw: draw,
+      destroy() { if (dead) return; dead = true; for (const f of offs) f(); offs = []; if (av) av.destroy(); if (pop) pop.close(); clearTimeout(bubbleT); root.remove(); },
+    };
+    return api;
+  }
+
+  root.SBOdcsUI = { store, mount, confirmSheet, EMOTE_NAMES, MOOD_NAMES };
+})(typeof self !== 'undefined' ? self : this);
