@@ -128,7 +128,7 @@ api.every(1000, () => {
     try { const l = await W.api('GET', '/api/themes'); SBUI.setCustomThemes(l && l.presets || []); if (WM.hub === 'modern') { applyModern(); WM.renderChrome(); } } catch (e) { /* the built-in presets stay */ }
   }
   SBUI.onSystemTheme(() => { if (WM.hub === 'modern' && mo().mode === 'system') { applyModern(); applyWallpaper(); } });
-  /** the right panel of the modern hub: colour theme, mode, wallpaper, translucency */
+  /** the right (settings) panel of the modern hub: colour theme, light / dark mode, wallpaper, visual effects */
   function modernSettings(el) {
     loadCustomThemes();
     const m = mo(), p = moPalette(), set = patch => WM.setPrefs('modern', patch);
@@ -169,16 +169,18 @@ api.every(1000, () => {
     q('[data-e]').onchange = () => { if (q('[data-e]').value) set({ wallpaper: { kind: 'entry', value: q('[data-e]').value, fit: q('[data-f]').value } }); };
     q('[data-ua]').onclick = () => { const u = q('[data-u]').value.trim(); if (!/^(https?:|data:image\/)/i.test(u)) return W.toast('http(s) 주소나 data:image 주소를 넣으세요'); set({ wallpaper: { kind: 'url', value: u, fit: q('[data-f]').value } }); };
     q('[data-f]').onchange = () => set({ wallpaper: Object.assign({}, wp, { fit: q('[data-f]').value }) });
-    // translucency
-    const tr = sec('반투명', '표면의 불투명도와 뒤쪽 흐림');
+    // visual effects: translucency, blur, motion
+    const tr = sec('시각 효과', '반투명, 흐림, 움직임');
     const op = $('div', 'mo-form');
     op.innerHTML = `<label>불투명도 <span class="mo-inline"><input type="range" min="0.2" max="1" step="0.05" value="${m.opacity}" data-o><b data-ov>${Math.round(m.opacity * 100)}%</b></span></label>
-      <label class="mo-check"><input type="checkbox" data-b${m.blur !== false ? ' checked' : ''}> 뒤쪽 흐림 (글래스)</label>`;
+      <label class="mo-check"><input type="checkbox" data-b${m.blur !== false ? ' checked' : ''}> 뒤쪽 흐림 (글래스)</label>
+      <label class="mo-check"><input type="checkbox" data-m${m.motion !== false ? ' checked' : ''}> 움직임 효과 (패널이 미끄러지고 창이 부드럽게 옮겨감)</label>`;
     tr.append(op);
     const o = op.querySelector('[data-o]');
     o.oninput = () => { op.querySelector('[data-ov]').textContent = Math.round(o.value * 100) + '%'; document.body.style.setProperty('--mo-surf', rgba(getComputedStyle(document.body).getPropertyValue('--mo-base').trim(), +o.value)); };
     o.onchange = () => set({ opacity: +o.value });
     op.querySelector('[data-b]').onchange = e => set({ blur: e.target.checked });
+    op.querySelector('[data-m]').onchange = e => set({ motion: e.target.checked });
     const reset = $('button', 'mo-link', '기본값으로'); reset.type = 'button'; reset.onclick = () => { WM.prefs.modern = {}; set({}); };
     el.append(reset);
   }
@@ -334,6 +336,10 @@ api.every(1000, () => {
     applied: () => { if (WM.hub === 'modern') { applyModern(); loadCustomThemes(); } else clearModern(); applyWallpaper(); },
     dashHome,
     modernSettings,
+    // the modern hub's dash panel: the workspaces to move to
+    workspaces: () => W.api('GET', '/wspc/api/ws').then(l => l.map(w => ({ id: w.id, name: w.name, meta: `멤버 ${w.members}` }))),
+    currentWorkspace: () => W.ws,
+    useWorkspace: id => W.useWorkspace(id).catch(e => W.toast('워크스페이스를 바꾸지 못했습니다: ' + e.message, 5000)),
   });
   WM.onPrefs = prefs => saveDesk({ prefs });
   WM.onTheme = t => saveDesk({ theme: t });

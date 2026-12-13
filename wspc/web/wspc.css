@@ -546,7 +546,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 
 /* ---------- modern dashboard hub (body.hub-modern; colours from desk.js applyModern) ----------
    Neumorphic surfaces (a lighter and a darker shadow of the surface tone), translucent with a blur over the wallpaper,
-   a floating bar, sliding panels; up to three windows tiled (wm.js tileLayout: --tx --ty --tw --th) as raised cards
+   four sliding panels (now on top, the dock below, dash on the left, settings on the right); up to three windows tiled (wm.js tileLayout: --tx --ty --tw --th) as raised cards
    whose bodies stay light content sheets. */
 .hub-modern { color: var(--mo-fg); color-scheme: var(--mo-scheme); --mo-r: 20px;
   --mo-out: 7px 7px 18px var(--mo-sh-d), -6px -6px 16px var(--mo-sh-l); --mo-out-s: 3px 3px 8px var(--mo-sh-d), -3px -3px 8px var(--mo-sh-l);
@@ -568,8 +568,6 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-split.row::after { width: 4px; height: 44px; }
 .mo-split.col::after { width: 44px; height: 4px; }
 .mo-split:hover::after, .mo-dragging .mo-split::after { opacity: 1; background: var(--mo-acc); }
-.mo-pill.tiled:not(.on) { box-shadow: var(--mo-out-s), inset 0 -3px 0 var(--mo-acc); }
-.mo-item.tiled .i { color: var(--mo-acc); }
 .hub-modern .win .tb { height: 46px; padding: 0 10px 0 18px; background: transparent; color: var(--mo-fg); font-weight: 700; font-size: 14px; }
 .hub-modern .win .tb .ico { color: var(--mo-acc); }
 .hub-modern .win .tb .btns { gap: 10px; }
@@ -584,22 +582,61 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-modern .menu div:hover { background: var(--mo-acc); color: var(--mo-acc-fg); }
 .hub-modern .menu div.head { background: transparent; color: var(--mo-mute); font-size: 11px; }
 .hub-modern .menu div.sep { background: var(--mo-line); }
-/* the floating bar */
-.mo-bar { position: absolute; left: 16px; right: 16px; top: 14px; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 28px;
-  background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line);
-  pointer-events: auto; color: var(--mo-fg); }
+/* the panel buttons (side panels' close button) */
 .mo-btn { flex: none; width: 38px; height: 38px; border: 0; border-radius: 50%; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s);
   font-family: inherit; font-size: 17px; line-height: 1; cursor: pointer; transition: box-shadow .15s, color .15s; }
 .mo-btn:hover { color: var(--mo-acc); }
 .mo-btn.on, .mo-btn:active { box-shadow: var(--mo-in); color: var(--mo-acc); }
-.mo-title { flex: 0 1 auto; min-width: 0; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
-.mo-title .i { color: var(--mo-acc); margin-right: 8px; }
-.mo-pills { flex: 1; min-width: 0; display: flex; justify-content: flex-end; gap: 10px; overflow-x: auto; padding: 8px 4px; scrollbar-width: none; }
-.mo-pill { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 12px; background: var(--mo-base); box-shadow: var(--mo-out-s); cursor: pointer; }
-.mo-pill.on { box-shadow: var(--mo-in); outline: 2px solid var(--mo-acc); outline-offset: -2px; }
-.mo-bar .clock { white-space: nowrap; color: var(--mo-mute); font-size: 13px; padding: 0 4px; }
-@media (max-width: 640px) { .mo-bar { left: 8px; right: 8px; gap: 8px; } .mo-bar .clock, .mo-pills { display: none; } .mo-title { flex: 1; }
+/* the bands of the now panel (top) and the dock (bottom, 1.5 × the now panel's height); wm.js MO_NOW_H / MO_DOCK_H / moBands */
+.hub-modern { --mo-now-h: 40px; --mo-dock-h: 60px; --mo-m: 12px; --mo-top: calc(var(--mo-m) + var(--mo-now-h)); }
+.hub-modern.mo-now-hidden { --mo-top: calc(var(--mo-now-h) / 2); }
+@media (max-width: 640px) { .hub-modern { --mo-m: 8px; } }
+/* top: the now panel — the selected window's title bar (icon, title, minimise, close), or a short line / tip */
+.mo-now { position: absolute; left: calc(var(--mo-m) + 4px); right: calc(var(--mo-m) + 4px); top: var(--mo-m); height: var(--mo-now-h); box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: 0 6px; border-radius: calc(var(--mo-now-h) / 2);
+  background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line);
+  color: var(--mo-fg); transition: transform .26s cubic-bezier(.2,.8,.2,1), opacity .2s; }
+.mo-now-hidden .mo-now { transform: translateY(calc(-1 * (var(--mo-m) + var(--mo-now-h) / 2))); cursor: pointer; } /* only the lower half stays */
+.mo-now-hidden .mo-now > * { opacity: .55; }
+.mo-now-hidden .mo-now:hover { box-shadow: var(--mo-out), 0 0 0 2px var(--mo-acc); }
+.mo-nbtn { flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s);
+  font-family: inherit; font-size: 13px; line-height: 1; cursor: pointer; transition: box-shadow .15s, color .15s, transform .26s; }
+.mo-nbtn:hover { color: var(--mo-acc); }
+.mo-nbtn:active { box-shadow: var(--mo-in); }
+.mo-now-hidden .mo-hide { transform: rotate(180deg); }
+.mo-now-msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
+.mo-now-msg.win { font-weight: 700; font-size: 14px; }
+.mo-now-msg.win .i { color: var(--mo-acc); margin-right: 8px; }
+.mo-now-msg.tip { color: var(--mo-mute); font-size: 13px; }
+.mo-now .clock { flex: none; white-space: nowrap; color: var(--mo-mute); font-size: 12.5px; padding: 0 6px; }
+/* bottom: the dock — the open windows between the dash (left) and settings (right) buttons */
+.mo-dock { position: absolute; left: 50%; bottom: var(--mo-m); transform: translateX(-50%); height: var(--mo-dock-h); box-sizing: border-box;
+  width: fit-content; min-width: min(560px, calc(100vw - 2 * var(--mo-m))); max-width: calc(100vw - 2 * var(--mo-m));
+  display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: calc(var(--mo-dock-h) / 2);
+  background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line); color: var(--mo-fg); }
+.mo-dbtn { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s);
+  font-family: inherit; font-size: 17px; line-height: 1; cursor: pointer; transition: box-shadow .15s, color .15s; }
+.mo-dbtn:hover { color: var(--mo-acc); }
+.mo-dbtn.on, .mo-dbtn:active { box-shadow: var(--mo-in); color: var(--mo-acc); }
+.mo-dwins { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; gap: 10px; overflow-x: auto; padding: 8px 4px; scrollbar-width: none; }
+.mo-dwins::-webkit-scrollbar { display: none; }
+.mo-dwin { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 14px; background: var(--mo-base); color: var(--mo-fg);
+  box-shadow: var(--mo-out-s); font-family: inherit; font-size: 19px; line-height: 1; cursor: pointer; touch-action: manipulation; -webkit-touch-callout: none; user-select: none;
+  transition: box-shadow .15s, opacity .15s; }
+.mo-dwin.on { box-shadow: var(--mo-in); outline: 2px solid var(--mo-acc); outline-offset: -2px; }
+.mo-dwin.tiled:not(.on) { box-shadow: var(--mo-out-s), inset 0 -3px 0 var(--mo-acc); }
+.mo-dwin.min { opacity: .55; }
+.mo-dempty { color: var(--mo-mute); font-size: 12.5px; white-space: nowrap; }
+/* the name of a panel button: hover or long press (wm.js moTipFor) */
+.mo-tip { position: fixed; z-index: 70000; max-width: 60vw; padding: 5px 11px; border-radius: 10px; background: var(--mo-fg); color: var(--mo-base);
+  font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 4px 12px var(--mo-sh-d); }
+@media (max-width: 640px) { .mo-now .clock { display: none; } .mo-dock { gap: 6px; padding: 0 8px; } .mo-dwins { justify-content: flex-start; gap: 8px; }
   .hub-modern .dash-home { left: 8px; right: 8px; } }
+/* the selected tile gives its title bar to the now panel */
+.hub-modern .win.tile.sel .tb { display: none; }
+.hub-modern .win.tile.sel .body { margin-top: 10px; }
+/* motion off (settings ▸ visual effects) */
+.hub-modern.mo-still *, .hub-modern.mo-still *::after, .mo-still .mo-tip { transition: none !important; }
 /* sliding panels */
 .mo-scrim { position: absolute; inset: 0; background: rgba(0,0,0,.2); opacity: 0; transition: opacity .26s; pointer-events: auto; }
 .mo-scrim.open { opacity: 1; }
@@ -618,9 +655,9 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-item.on { box-shadow: var(--mo-in); color: var(--mo-acc); }
 .mo-item .i { width: 22px; text-align: center; flex: none; }
 .mo-item .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mo-x { visibility: hidden; padding: 0 7px; border-radius: 8px; }
-.mo-item:hover .mo-x { visibility: visible; }
-.mo-x:hover { background: var(--mo-acc); color: var(--mo-acc-fg); }
+.mo-item .m { flex: none; color: var(--mo-mute); font-size: 11.5px; }
+.mo-empty { color: var(--mo-mute); font-size: 12.5px; padding: 6px 12px; }
+.mo-companion:empty { display: none; } /* the AI companion's place in the dash panel (wm.js hooks.dashCompanion), unused for now */
 .mo-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .mo-app { display: grid; justify-items: center; gap: 6px; padding: 14px 6px; border-radius: 16px; background: var(--mo-base); box-shadow: var(--mo-out-s); font-size: 11.5px; text-align: center; cursor: pointer; }
 .mo-app .g { font-size: 22px; }
@@ -652,7 +689,8 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-check input { accent-color: var(--mo-acc); width: 16px; height: 16px; }
 .mo-link { margin-top: 18px; padding: 4px; border: 0; background: transparent; color: var(--mo-acc); font-family: inherit; font-size: 12px; cursor: pointer; }
 /* the home page (desk.js dashHome) as raised neumorphic cards */
-.hub-modern .dash-home { left: 16px; right: 16px; top: 84px; bottom: 0; padding: 8px 8px 28px; color: var(--mo-fg); }
+.hub-modern .dash-home { left: 16px; right: 16px; top: calc(var(--mo-top) + 12px); bottom: calc(var(--mo-m) + var(--mo-dock-h) + 12px); padding: 8px 8px 28px; color: var(--mo-fg);
+  transition: top .26s cubic-bezier(.2,.8,.2,1); }
 .hub-modern .dash-search { max-width: 600px; padding: 13px 18px; border: 0; border-radius: 18px; background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass);
   box-shadow: var(--mo-in); color: var(--mo-fg); margin: 6px 0 24px; }
 .hub-modern .dash-search:focus { box-shadow: var(--mo-in), 0 0 0 2px var(--mo-acc); }
