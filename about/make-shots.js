@@ -190,7 +190,12 @@ const DESK_THEMES = ['kde3', 'plasma4', 'twm', 'cde', 'afterstep', 'gnome2', 'gn
 const want = prefix => !FILTERS.length || FILTERS.some(f => prefix.includes(f) || f.includes(prefix));
 
 async function shots(P, s) {
-  const dash = '/wspc?hub=dashboard';
+  // wspc-web features are shot in the modern dashboard hub (the default), one app alone in a full-width tile, in a fixed
+  // look (sboard preset, light, aurora wallpaper); theme-hub-* show the hubs themselves
+  const dash = '/wspc?hub=modern';
+  const MODERN = { theme: 'sboard', mode: 'light', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true };
+  const look = (m) => `WM.setPrefs('modern', ${JSON.stringify(Object.assign({}, MODERN, m || {}))}); await new Promise(r => setTimeout(r, 300));`;
+  const alone = 'for (const w of WM.wins.slice()) WM.close(w); await new Promise(r => setTimeout(r, 300));'; // no explorer beside the app
   const openApp = (app, args) => `await new Promise(r => setTimeout(r, 300)); await WSPC.apps.${app}(${args ? JSON.stringify(args) : ''}); await new Promise(r => setTimeout(r, 700));`;
   const lastWin = 'const win = [...document.querySelectorAll(".win")].pop(), q = s => win.querySelector(s);';
   await P.size(1280, 800);
@@ -209,7 +214,8 @@ async function shots(P, s) {
   }
   if (want('feat-display')) { await P.go('/display', 1800); await P.shot('feat-display', null, 0.75); }
 
-  // wspc-web features, dashboard hub
+  // wspc-web features, modern dashboard hub
+  if (want('feat-') || want('theme-editor') || want('theme-hub')) { await P.go(dash); await P.js(look()); }
   if (want('feat-explorer')) {
     await P.go(dash);
     await P.js(`${lastWin} const row = [...win.querySelectorAll('tr')].find(r => /week3-plan/.test(r.textContent)); if (row) row.click(); await new Promise(r => setTimeout(r, 500));`);
@@ -217,7 +223,7 @@ async function shots(P, s) {
   }
   if (want('feat-editor') || want('theme-editor')) {
     await P.go(dash);
-    await P.js(`await WSPC.save('editor', { theme: 'one', dark: true, side: false }); ${openApp('editor', { eid: s.codeEntry })}`);
+    await P.js(`${alone} await WSPC.save('editor', { theme: 'one', dark: true, side: false }); ${openApp('editor', { eid: s.codeEntry })}`);
     await P.js('await new Promise(r => setTimeout(r, 800));');
     await P.shot('feat-editor');
     for (const t of ED_THEMES) for (const dark of [true, false]) {
@@ -233,7 +239,7 @@ async function shots(P, s) {
   }
   if (want('feat-calc')) {
     await P.go(dash);
-    await P.js(`${openApp('calc')} ${lastWin} [...win.querySelectorAll('[data-tab]')][1].click();
+    await P.js(`${alone} ${openApp('calc')} ${lastWin} [...win.querySelectorAll('[data-tab]')][1].click();
       const set = (k, v) => { const e = q(k); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
       set('[data-f]', 'sin(x)*exp(-x/6)*4'); set('[data-xr]', '-2,14'); set('[data-ab]', '0,6'); q('[data-plot]').click(); q('[data-integ]').click();
       await new Promise(r => setTimeout(r, 4500));`);
@@ -241,31 +247,43 @@ async function shots(P, s) {
   }
   if (want('feat-diagram')) {
     await P.go(dash);
-    await P.js(`${openApp('diagram')} ${lastWin} q('[data-run]').click(); await new Promise(r => setTimeout(r, 1200));`);
+    await P.js(`${alone} ${openApp('diagram')} ${lastWin} q('[data-run]').click(); await new Promise(r => setTimeout(r, 1200));`);
     await P.shot('feat-diagram');
   }
   if (want('feat-wordcloud')) {
     await P.go(dash);
-    await P.js(`${openApp('cloud')} ${lastWin} q('[data-t]').value = ${JSON.stringify(CLOUD_TEXT)}; q('[data-t]').dispatchEvent(new Event('input', { bubbles: true })); q('[data-run]').click(); await new Promise(r => setTimeout(r, 1200));`);
+    await P.js(`${alone} ${openApp('cloud')} ${lastWin} q('[data-t]').value = ${JSON.stringify(CLOUD_TEXT)}; q('[data-t]').dispatchEvent(new Event('input', { bubbles: true })); q('[data-run]').click(); await new Promise(r => setTimeout(r, 1200));`);
     await P.shot('feat-wordcloud');
   }
   if (want('feat-chat')) {
     await P.go(dash);
-    await P.js(`${openApp('chat')} ${lastWin} const el = [...win.querySelectorAll('button, li, tr, .chan, a, div')].find(x => x.children.length < 4 && /lecture-qna/.test(x.textContent)); if (el) el.click(); await new Promise(r => setTimeout(r, 1000));
+    await P.js(`${alone} ${openApp('chat')} ${lastWin} const el = [...win.querySelectorAll('button, li, tr, .chan, a, div')].find(x => x.children.length < 4 && /lecture-qna/.test(x.textContent)); if (el) el.click(); await new Promise(r => setTimeout(r, 1000));
       const nick = win.querySelector('input'); const btn = [...win.querySelectorAll('button')].find(b => /입장|join|들어가기/i.test(b.textContent));
       if (nick && btn) { nick.value = 'viewer'; btn.click(); } await new Promise(r => setTimeout(r, 2000));`);
     await P.shot('feat-chat');
   }
   if (want('feat-console')) {
     await P.go(dash);
-    await P.js(`${openApp('console')} await new Promise(r => setTimeout(r, 1000));`);
+    await P.js(`${alone} ${openApp('console')} await new Promise(r => setTimeout(r, 1000));`);
     await P.shot('feat-console');
   }
-  if (want('feat-dashboard')) {
+  if (want('feat-dashboard')) { // the modern dashboard's home page (open windows wait as pills in the bar)
     await P.go(dash);
     await P.js(`${openApp('editor', { eid: s.codeEntry })} await WSPC.apps.calc(); await new Promise(r => setTimeout(r, 500));
-      const home = [...document.querySelectorAll('.dash-side *')].find(x => !x.children.length && x.textContent.trim() === '홈'); (home.closest('a, button, li, div') || home).click(); await new Promise(r => setTimeout(r, 800));`);
+      WM.dashShow(null); WM.changed(); await new Promise(r => setTimeout(r, 900));`);
     await P.shot('feat-dashboard');
+  }
+  // the hubs: the modern dashboard tiling three windows (light), the same in dark with the look panel open, the flat dashboard
+  if (want('theme-hub')) {
+    await P.go(dash);
+    await P.js(`${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} await new Promise(r => setTimeout(r, 800));`);
+    await P.shot('theme-hub-modern', null, 0.5);
+    await P.js(`${look({ theme: 'dusk', mode: 'dark', wallpaper: { kind: 'graphic', value: 'mesh', fit: 'cover' } })} WM.moToggle('right'); await new Promise(r => setTimeout(r, 900));`);
+    await P.shot('theme-hub-modern-dark', null, 0.5);
+    await P.js(`WM.moClose(); ${look()}`);
+    await P.go('/wspc?hub=dashboard');
+    await P.js(`${openApp('editor', { eid: s.codeEntry })} await new Promise(r => setTimeout(r, 600));`);
+    await P.shot('theme-hub-dashboard', null, 0.5);
   }
   if (want('feat-ccws')) await ccwsShots(P);
   // web desktop themes (the desktop hub)
