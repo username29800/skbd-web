@@ -98,11 +98,48 @@
   #kblabel { font-size: 12px; color: var(--mute); }
   #kbin { font: 18px system-ui, -apple-system, "Segoe UI", sans-serif; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--btn-line);
     background: var(--surface); color: var(--fg); outline: none; width: 100%; -webkit-user-select: text; user-select: text; }
+  /* docs: the pad's guide (docs.md, bundled by build.js), one foldable <details> per ## section */
+  #b-docs { flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--btn-line); border-radius: 8px; background: var(--btn);
+    color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+  #b-docs.on { background: var(--on); border-color: var(--on-line); }
+  #docs { position: fixed; z-index: 6; inset: 4vh max(12px, calc(50vw - 380px)); display: flex; flex-direction: column; min-height: 0;
+    border-radius: 16px; background: var(--panel); border: 1px solid var(--btn-line); box-shadow: 0 14px 40px var(--shadow);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-user-select: text; user-select: text; }
+  #docs[hidden] { display: none; }
+  #docs header { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  #docs header b { flex: 1; font-size: 15px; white-space: nowrap; }
+  #docs header input { flex: 0 1 180px; min-width: 70px; height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--btn-line);
+    background: var(--surface); color: var(--fg); font: 13px system-ui, sans-serif; outline: none; }
+  #docs header input:focus { border-color: var(--ring, var(--btn-hi)); }
+  #docs header button { height: 30px; padding: 0 10px; border: 1px solid var(--btn-line); border-radius: 8px; background: var(--btn);
+    color: var(--fg); font: 600 12px system-ui, sans-serif; cursor: pointer; white-space: nowrap; flex: none; }
+  #docbody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 14px 16px; font-size: 14px; line-height: 1.6; -webkit-overflow-scrolling: touch; }
+  #docbody > p:first-child { color: var(--mute); margin: 6px 2px 12px; }
+  #docbody details { margin: 6px 0; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  #docbody details[open] { border-color: var(--btn-line2); }
+  #docbody summary { padding: 9px 12px; cursor: pointer; font-weight: 650; list-style: none; display: flex; align-items: center; gap: 8px; }
+  #docbody summary::-webkit-details-marker { display: none; }
+  #docbody summary::before { content: '▸'; color: var(--mute); transition: transform .15s; }
+  #docbody details[open] > summary::before { transform: rotate(90deg); color: var(--btn-hi); }
+  #docbody details.hit > summary { color: var(--point, var(--warn)); }
+  #docbody .sec { padding: 0 14px 10px; overflow-x: auto; }
+  #docbody h3, #docbody h4 { margin: 12px 0 4px; font-size: 14px; }
+  #docbody p { margin: 6px 0; } #docbody ul, #docbody ol { margin: 6px 0; padding-left: 22px; }
+  #docbody code { padding: 1px 5px; border-radius: 5px; background: var(--btn); font: 12.5px ui-monospace, Consolas, monospace; }
+  #docbody pre { padding: 8px 10px; border-radius: 8px; background: var(--surface); overflow: auto; }
+  #docbody pre code { padding: 0; background: none; }
+  #docbody blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--btn-hi); color: var(--mute); }
+  #docbody table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+  #docbody th, #docbody td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  #docbody th { background: var(--btn); }
+  #docbody a { color: var(--sess); }
+  #docbody .none { color: var(--mute); padding: 12px 4px; }
+  @media (orientation: portrait) { #docs { inset: 8px; } #docs header b { display: none; } #docs header input { flex: 1 1 auto; } }
 </style>
 </head>
 <body>
 <aside id="side">
-  <div id="sidehead"><button id="b-menu"></button><div id="info"></div></div>
+  <div id="sidehead"><button id="b-menu"></button><div id="info"></div><button id="b-docs" title="docs: the pad guide (F1)">? docs</button></div>
   <canvas id="mscr"></canvas>
 </aside>
 <main id="stage">
@@ -118,11 +155,18 @@
   </div>
   <button id="b-drawer" title="commit · clear · FLIP"></button>
 </main>
+<section id="docs" hidden aria-label="sboard pad docs">
+  <header><b>sboard docs</b><input id="docfind" type="search" placeholder="find…" autocomplete="off" spellcheck="false">
+    <button id="doc-all" title="unfold all sections">unfold all</button><button id="doc-none" title="fold all sections">fold all</button><button id="doc-close" title="close (Esc)">✕</button></header>
+  <div id="docbody"></div>
+</section>
+<script type="text/markdown" id="docs-md" src="docs.md"></script>
 <div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
 <script src="../shared/core.js"></script>
 <script src="../shared/ui.js"></script>
 <script src="../shared/shapes.js"></script>
 <script src="../shared/exchange.js"></script>
+<script src="../shared/markdown.js"></script>
 <script src="calc.js"></script>
 <script src="app.js"></script>
 </body>

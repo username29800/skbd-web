@@ -9,6 +9,9 @@ const outFile = path.join(__dirname, 'public', 'index.html');
 const html = fs.readFileSync(srcFile, 'utf8').replace(/<script src="([^"]+)"><\/script>/g, (m, rel) => {
   const code = fs.readFileSync(path.join(path.dirname(srcFile), rel), 'utf8').replace(/<\/script/gi, '<\\/script');
   return `<script>/* ${rel} */\n${code}\n</script>`;
+}).replace(/<script type="text\/markdown" id="([^"]+)" src="([^"]+)"><\/script>/g, (m, id, rel) => { // docs: the markdown itself
+  const text = fs.readFileSync(path.join(path.dirname(srcFile), rel), 'utf8').replace(/\r\n?/g, '\n').replace(/<\/script/gi, '<\\/script');
+  return `<script type="text/markdown" id="${id}">\n${text}</script>`;
 });
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, html);

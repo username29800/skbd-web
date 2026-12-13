@@ -1891,6 +1891,63 @@
     toast(ok ? 'committed and ended' : 'ended — uncommitted changes kept locally');
   }));
 
+  /* ---------------- docs: the pad guide ----------------
+     client/docs.md, put in the page by build.js as <script type="text/markdown" id="docs-md">; every "## id — title"
+     section is a foldable <details>. `? docs` / F1 opens it with the section of the menu (or tool) in use unfolded. */
+  const docsEl = document.getElementById('docs'), docBody = document.getElementById('docbody'), docFind = document.getElementById('docfind');
+  const docsBtn = document.getElementById('b-docs');
+  const docSecs = () => [...docBody.querySelectorAll('details')];
+  function buildDocs() {
+    if (docBody.childElementCount) return;
+    const md = self.SBMarkdown, el = document.getElementById('docs-md');
+    const d = md && el ? md.sections(el.textContent.replace(/<\\\/script/gi, '</script')) : { sections: [] };
+    if (!d.sections.length) { docBody.innerHTML = '<p class="none">No guide in this page: it is bundled from client/docs.md by node build.js.</p>'; return; }
+    docBody.innerHTML = (d.intro ? md.render(d.intro) : '') + d.sections.map(x =>
+      `<details data-id="${md.esc(x.id)}"><summary>${md.inline(x.title)}</summary><div class="sec">${md.render(x.body)}</div></details>`).join('');
+  }
+  // menu title -> docs section; the menu stack is read from the top, so a submenu's own section wins
+  const DOC_AREAS = [[/dynamics|^small segment/, 'dynamics'], [/^(export|import)/, 'exchange'], [/^(segment|snippets?|load snippet)\b/, 'segment'],
+    [/^(calculator|graph)/, 'calc'], [/canvas/, 'canvas'], [/^viewport/, 'viewport'],
+    [/^(instances?|roles?|role for|build a role|password|end|override|pick one source|new effective)\b/, 'instance'],
+    [/^(settings|theme|mood|accent|new theme|delete (a custom|the) preset|text size)\b/, 'settings'],
+    [/^draw$/, 'draw'], [/^line( ·|$)/, 'line'], [/^shape( ·|$)/, 'shape']];
+  const TOOL_AREAS = { draw: 'draw', erase: 'draw', modify: 'draw', src: 'line', dst: 'line', cont: 'line', shape: 'shape', text: 'text',
+    select: 'segment', selectAdd: 'segment', create: 'segment', resize: 'segment', position: 'segment', duplicate: 'segment' };
+  function docsArea() {
+    if (S.kb) return 'keyboard';
+    if (S.explorer) return 'history';
+    for (let k = S.menu.length - 1; k >= 0; k--) {
+      let t = ''; try { t = S.menu[k].build().title || ''; } catch (e) { /* a menu that needs state it lost */ }
+      const hit = DOC_AREAS.find(a => a[0].test(t));
+      if (hit) return hit[1];
+    }
+    return TOOL_AREAS[S.tool] || 'start';
+  }
+  function openDocs(id) {
+    buildDocs();
+    docsEl.hidden = false; docsBtn.classList.add('on');
+    const sec = docSecs().find(x => x.dataset.id === id);
+    if (sec) { sec.open = true; sec.scrollIntoView({ block: 'start' }); }
+  }
+  function closeDocs() { docsEl.hidden = true; docsBtn.classList.remove('on'); }
+  function findDocs() {
+    const q = docFind.value.trim().toLowerCase();
+    for (const x of docSecs()) {
+      const hit = !!q && x.textContent.toLowerCase().includes(q);
+      x.style.display = !q || hit ? '' : 'none'; x.classList.toggle('hit', hit);
+      if (hit) x.open = true;
+    }
+  }
+  docsBtn.addEventListener('click', () => (docsEl.hidden ? openDocs(docsArea()) : closeDocs()));
+  document.getElementById('doc-close').addEventListener('click', closeDocs);
+  document.getElementById('doc-all').addEventListener('click', () => docSecs().forEach(x => { x.open = true; }));
+  document.getElementById('doc-none').addEventListener('click', () => docSecs().forEach(x => { x.open = false; }));
+  docFind.addEventListener('input', findDocs);
+  addEventListener('keydown', e => {
+    if (e.key === 'F1') { e.preventDefault(); docsEl.hidden ? openDocs(docsArea()) : closeDocs(); }
+    else if (e.key === 'Escape' && !docsEl.hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeDocs(); }
+  }, true);
+
   addEventListener('resize', schedule);
   addEventListener('beforeunload', () => { if (hasPending()) stash(); });
   if (INST) document.title = `sboard pad · ${INST}`;
@@ -1903,7 +1960,7 @@
   }, 1000);
 
   // test hook
-  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, get cache() { return cache; } };
+  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
   applyModeLayout();
   localModel();
   enqueue(connect);
