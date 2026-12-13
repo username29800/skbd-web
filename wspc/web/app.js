@@ -186,7 +186,7 @@
         }
         await W.useWorkspace((list.find(w => w.id === want) || list[0]).id);
         boot.remove();
-        W.apps.explorer();
+        if (WM.hub !== 'modern') W.apps.explorer(); // the modern hub opens on its dashboard area
         for (const e of (qs.get('entry') || '').split(',').filter(x => /^e[0-9a-f]+$/.test(x)).slice(0, 20)) W.openEntry(e, {}).catch(err => W.toast(err.message, 5000));
       } catch (e) { boot.textContent = (_t('wspc-web을 열 수 없습니다') + ': ') + e.message; }
     },
