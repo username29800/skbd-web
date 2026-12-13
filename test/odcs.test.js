@@ -73,8 +73,22 @@ function model() {
   O.decay(r, 48 * 3600000);
   assert.ok(r.companion.state.companion.mood.tension < 50 && r.companion.state.companion.mood.tension > O.REST.companion.tension);
   // the humanoid parts: unknown values fall back to the gender's look
-  assert.strictEqual(O.human({ hair: 'mohawk', hairColor: 'red' }, 'male').hair, O.HUMAN_DEFAULT.male.hair);
+  assert.strictEqual(O.human({ v: 2, hairColor: 'red', accessory: 'cap' }, 'male').hairColor, 'original');
+  assert.strictEqual(O.human({ v: 2, accessory: 'cap' }, 'male').accessory, O.HUMAN_DEFAULT.male.accessory);
   assert.strictEqual(O.human({ hairColor: '#ABCDEF' }, 'female').hairColor, '#abcdef');
+  // parts saved by the older vector avatar (hair/outfit styles) start over from the drawn look
+  assert.deepStrictEqual(O.human({ hair: 'twin', hairColor: '#ff0000', outfit: 'dress' }, 'female'), Object.assign({ v: O.HUMAN_V }, O.HUMAN_DEFAULT.female));
+  // the browser avatar draws well-formed SVG from the picture layers (no DOM needed for the strings)
+  const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
+  for (const g of ['female', 'male']) {
+    const hm = O.human({ v: 2, hairColor: '#6aa8ff', eyeColor: '#2fb38a', outfitColor: '#e0577a', accessory: 'glasses' }, g);
+    for (const svg of [AV.humanSVG('t', hm, g, 'joy', null, 'full'), AV.humanSVG('t', O.human(null, g), g, 'sad', null, 'bust'), AV.sdSVG('t', hm, g, 'shy')]) {
+      assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), g);
+      assert.strictEqual((svg.match(/<svg\b/g) || []).length, (svg.match(/<\/svg>/g) || []).length, g + ' nesting');
+      for (const u of svg.match(/\/odcs\/web\/img\/[a-z0-9-]+\.webp/g) || []) assert.ok(fs.existsSync(path.join(__dirname, '..', u.slice(1))), u);
+      assert.ok(!/undefined|NaN/.test(svg), g + ' no holes');
+    }
+  }
   // the prompt: fixed text first, then the state block; the log is sender + message
   const sys = O.system(d);
   assert.ok(sys.startsWith(O.SYSTEM_PROMPT) && sys.includes(O.RULES) && /State block \(JSON\):\n\{"companion":\{"name":"모모"/.test(sys));
@@ -124,6 +138,9 @@ async function main() {
     let r;
     for (const p of ['/odcs', '/odcs/', '/odcs/web/avatar.js', '/odcs/web/ui.js', '/odcs/web/page.js', '/odcs/web/odcs.css', '/shared/odcs.js', '/shared/i18n-odcs.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
     assert.strictEqual((await root('GET', '/zzzz9999/odcs')).status, 404);
+    for (const p of ['female-body', 'female-head', 'female-sd', 'male-head', 'male-sd-m-wear']) assert.strictEqual((await root('GET', `/odcs/web/img/${p}.webp`)).status, 200, p);
+    assert.strictEqual((await root('GET', '/odcs/web/img/nobody.webp')).status, 404);
+    assert.strictEqual((await root('GET', '/odcs/web/img/..%2fui.js')).status, 404);
 
     const ws = (await root('POST', '/wspc/api/ws', { name: '작업실' })).data.id;
     const inst = async () => (await root('POST', '/api/instances', {})).data.code;
@@ -145,7 +162,7 @@ async function main() {
     // the setup: gender, name, avatar
     r = await M('POST', base + '/setup', { gender: 'male', name: '레오', avatar: 'human' });
     assert.strictEqual(r.status, 201);
-    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar.kind, r.data.companion.avatar.human.hair], ['male', '레오', 'human', O.HUMAN_DEFAULT.male.hair]);
+    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar.kind, r.data.companion.avatar.human.hairColor], ['male', '레오', 'human', O.HUMAN_DEFAULT.male.hairColor]);
     assert.strictEqual((await M('POST', base + '/setup', { gender: 'female' })).status, 409, 'once');
     // stored as entries of the odcs folder
     r = await root('GET', `/wspc/api/ws/${ws}`);
@@ -158,8 +175,8 @@ async function main() {
     assert.ok(O.isCompanionDoc(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')));
 
     // the avatar: parts change, the gender does not
-    r = await M('POST', base + '/avatar', { human: { hair: 'spiky', hairColor: '#e0533f', accessory: 'glasses' } });
-    assert.deepStrictEqual([r.data.companion.avatar.human.hair, r.data.companion.avatar.human.accessory, r.data.companion.expression], ['spiky', 'glasses', 'surprise']);
+    r = await M('POST', base + '/avatar', { human: { v: 2, hairColor: '#e0533f', accessory: 'glasses' } });
+    assert.deepStrictEqual([r.data.companion.avatar.human.hairColor, r.data.companion.avatar.human.accessory, r.data.companion.expression], ['#e0533f', 'glasses', 'surprise']);
     assert.strictEqual((await M('POST', base + '/avatar', { gender: 'female' })).status, 409, 'reset to change the gender');
     r = await M('POST', base + '/avatar', { kind: 'mascot' });
     assert.strictEqual(r.data.companion.avatar.kind, 'mascot');
@@ -264,7 +281,7 @@ async function main() {
     r = await M('GET', base);
     assert.deepStrictEqual([r.data.companion.setup, r.data.chat.length, r.data.companion.state.companion.intimacy], [null, 0, 0]);
     r = await M('POST', base + '/setup', { gender: 'female', avatar: 'human' });
-    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar.human.hair], [201, 'female', O.HUMAN_DEFAULT.female.hair], 'a new gender after the reset');
+    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar.human.hairColor], [201, 'female', O.HUMAN_DEFAULT.female.hairColor], 'a new gender after the reset');
 
     // the browser views' data layer (odcs/web/ui.js store) against this server: one store, every view
     global.self = global; global.SBOdcs = O; global._t = s => s;

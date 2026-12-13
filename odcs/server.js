@@ -285,6 +285,14 @@ module.exports = function mountOdcs(ctx, wx) {
     if (!fs.existsSync(f)) return send(res, 404, 'not found');
     send(res, 200, fs.readFileSync(f, 'utf8'), STATIC[m[2]]);
   });
+  // the humanoid avatar's art: layers cut from the reference illustrations, tint masks, the small (SD) busts
+  route('GET', /^\/odcs\/web\/img\/([a-z0-9-]+)\.webp$/, (req, res, m) => {
+    fs.readFile(path.join(WEB, 'img', `${m[1]}.webp`), (err, data) => {
+      if (err) return send(res, 404, 'not found');
+      res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=3600' });
+      res.end(data);
+    });
+  });
 
   return { toolsFor, odcsFolder };
 };

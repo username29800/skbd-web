@@ -33,12 +33,9 @@
   const EMOTE_NAMES = () => ({ smile: _t('미소'), laugh: _t('웃음'), love: _t('하트'), good: _t('최고'), thanks: _t('고마워요'), sad: _t('슬퍼요'), angry: _t('화나요'), surprised: _t('놀람'), tired: _t('피곤해요'), thinking: _t('고민 중') });
   const MOOD_NAMES = () => ({ happy: _t('행복'), calm: _t('안정'), tension: _t('긴장'), hope: _t('기대'), esteem: _t('자존감'), self: _t('자아(개성)') });
   const PART_NAMES = () => ({
-    hair: { long: _t('긴 머리'), twin: _t('트윈테일'), bob: _t('단발'), pony: _t('포니테일'), short: _t('짧은 머리'), spiky: _t('삐죽 머리'), messy: _t('부스스한 머리') },
-    eyes: { round: _t('동그란 눈'), sharp: _t('날카로운 눈'), gentle: _t('순한 눈') },
-    outfit: { hoodie: _t('후드티'), uniform: _t('세일러 교복'), blazer: _t('블레이저'), dress: _t('원피스'), jacket: _t('재킷') },
-    accessory: { none: _t('없음'), ribbon: _t('리본'), hairpin: _t('머리핀'), glasses: _t('안경'), headphones: _t('헤드폰'), cap: _t('모자') },
+    accessory: { none: _t('없음'), glasses: _t('안경'), ribbon: _t('리본'), hairpin: _t('머리핀') },
   });
-  const PART_LABELS = () => ({ hair: _t('머리 모양'), hairColor: _t('머리 색'), eyes: _t('눈 모양'), eyeColor: _t('눈동자 색'), skin: _t('피부 색'), outfit: _t('옷'), outfitColor: _t('옷 색'), accessory: _t('액세서리') });
+  const PART_LABELS = () => ({ hairColor: _t('머리 색'), eyeColor: _t('눈동자 색'), outfitColor: _t('옷 색'), accessory: _t('액세서리') });
   const GENDER_NAMES = () => ({ female: _t('여성'), male: _t('남성') });
   /** what the companion "says" after a poke: canned lines, no LLM */
   const POKE_LINES = () => ({ 'too many': _t('이제 그만 건드려요!'), wary: _t('…왜요?'), shy: _t('앗, 깜짝이야!'), fond: _t('헤헤, 같이 있어서 좋아요.'), friendly: _t('불렀어요?') });
@@ -204,10 +201,10 @@
       for (const k of Object.keys(O.HUMAN_PARTS)) {
         const row = h('div', 'odcs-part'), vals = O.HUMAN_PARTS[k];
         row.append(h('span', 'odcs-part-l', esc(PL[k])));
-        const box = h('div', /Color$|^skin$/.test(k) ? 'odcs-swatches' : 'odcs-chips');
+        const colour = /Color$/.test(k), box = h('div', colour ? 'odcs-swatches' : 'odcs-chips');
         for (const v of vals) {
-          const colour = /Color$|^skin$/.test(k);
-          const b = btn(colour ? 'sw' : 'chip', colour ? `<i style="background:${esc(v)}"></i>` : esc(P[k][v]), colour ? v : P[k][v], () => { draft.human[k] = v; draw(); });
+          const orig = v === 'original', name = orig ? _t('그림 그대로') : colour ? v : P[k][v];
+          const b = btn(colour ? 'sw' + (orig ? ' orig' : '') : 'chip', colour ? (orig ? '<i></i>' : `<i style="background:${esc(v)}"></i>`) : esc(P[k][v]), name, () => { draft.human[k] = v; draw(); });
           if (draft.human[k] === v) b.classList.add('on');
           box.append(b);
         }

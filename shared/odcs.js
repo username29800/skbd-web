@@ -76,27 +76,33 @@
       affinity: clamp(o.affinity != null ? o.affinity : START[who].affinity, 0, AFFINITY_MAX) };
   }
 
-  /* ---------------- the humanoid avatar's parts (odcs/web/avatar.js draws them) ---------------- */
+  /* ---------------- the humanoid avatar's parts (odcs/web/avatar.js draws them) ----------------
+   * The humanoid is the reference illustration of its gender (odcs/web/img), cut into layers. What can be changed is
+   * what can be recoloured or added on top of that art: hair, eye and outfit colour ('original' = as drawn) and an
+   * accessory. v marks this form of the parts; parts saved in an older form (other part names) start again from the
+   * defaults. */
+  const HUMAN_V = 2;
   const HUMAN_PARTS = {
-    hair: ['long', 'twin', 'bob', 'pony', 'short', 'spiky', 'messy'],
-    hairColor: ['#2b2a33', '#6b3e26', '#d9b26a', '#e8e4f0', '#f29ac0', '#6aa8ff', '#9b6bff', '#e0533f'],
-    eyes: ['round', 'sharp', 'gentle'],
-    eyeColor: ['#4a7dff', '#2fb38a', '#c2533a', '#8a52ff', '#e0a030', '#3c3c46'],
-    skin: ['#ffe8da', '#f6d3bd', '#e5b596', '#c98e6b', '#8d5a3e'],
-    outfit: ['hoodie', 'uniform', 'blazer', 'dress', 'jacket'],
-    outfitColor: ['#3b6fe0', '#2a2f45', '#e0577a', '#f2f2f5', '#3aa37a', '#8f62d9'],
-    accessory: ['none', 'ribbon', 'hairpin', 'glasses', 'headphones', 'cap'],
+    hairColor: ['original', '#2b2a33', '#6b3e26', '#d9b26a', '#e8e4f0', '#f29ac0', '#6aa8ff', '#9b6bff', '#e0533f'],
+    eyeColor: ['original', '#4a7dff', '#2fb38a', '#c2533a', '#8a52ff', '#e0a030', '#3c3c46'],
+    outfitColor: ['original', '#3b6fe0', '#2a2f45', '#e0577a', '#f2f2f5', '#3aa37a', '#8f62d9'],
+    accessory: ['none', 'glasses', 'ribbon', 'hairpin'],
   };
-  /** the humanoid look a gender starts with (both use the same parts; any part can be changed afterwards) */
+  /** the humanoid look a gender starts with: the reference art as drawn */
   const HUMAN_DEFAULT = {
-    female: { hair: 'long', hairColor: '#6aa8ff', eyes: 'round', eyeColor: '#4a7dff', skin: '#ffe8da', outfit: 'hoodie', outfitColor: '#3b6fe0', accessory: 'hairpin' },
-    male: { hair: 'messy', hairColor: '#2b2a33', eyes: 'sharp', eyeColor: '#4a7dff', skin: '#f6d3bd', outfit: 'jacket', outfitColor: '#2a2f45', accessory: 'headphones' },
+    female: { hairColor: 'original', eyeColor: 'original', outfitColor: 'original', accessory: 'none' },
+    male: { hairColor: 'original', eyeColor: 'original', outfitColor: 'original', accessory: 'none' },
+  };
+  /** what the reference art shows (for the LLM's picture of the companion) */
+  const HUMAN_LOOK = {
+    female: 'a female anime-style character (lavender hair in a long braided ponytail, violet eyes, a cream track jacket over a black crop top, a pleated navy skirt, headphones round the neck)',
+    male: 'a male anime-style character (messy black hair, blue eyes, a navy hooded jacket over a teal T-shirt, black cargo trousers, a sling bag)',
   };
   function human(h, gender) {
-    const base = HUMAN_DEFAULT[GENDERS.indexOf(gender) >= 0 ? gender : 'female'], o = isObj(h) ? h : {}, out = {};
+    const base = HUMAN_DEFAULT[GENDERS.indexOf(gender) >= 0 ? gender : 'female'], o = isObj(h) && (h.v === HUMAN_V || (h.v == null && !('hair' in h) && !('outfit' in h))) ? h : {}, out = { v: HUMAN_V };
     for (const k of Object.keys(HUMAN_PARTS)) {
       const v = o[k], list = HUMAN_PARTS[k];
-      out[k] = /Color$|^skin$/.test(k) ? (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : base[k]) : (list.indexOf(v) >= 0 ? v : base[k]);
+      out[k] = /Color$/.test(k) ? (v === 'original' ? v : typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : base[k]) : (list.indexOf(v) >= 0 ? v : base[k]);
     }
     return out;
   }
@@ -246,7 +252,7 @@
   /** the state block: the values the LLM reads, with the companion's name and look */
   function stateBlock(doc) {
     const c = doc.companion, s = c.state, sideOut = x => ({ mood: Object.fromEntries(MOODS.map(k => [k, r0(x.mood[k])])), intimacy: r0(x.intimacy), affinity: r0(x.affinity) });
-    const look = c.avatar.kind === 'human' ? `a ${c.setup ? c.setup.gender : 'female'} anime-style character` : 'the sboard mascot, a small blue parallelogram with two eyes';
+    const look = c.avatar.kind === 'human' ? HUMAN_LOOK[c.setup ? c.setup.gender : 'female'] || HUMAN_LOOK.female : 'the sboard mascot, a small blue parallelogram with two eyes';
     return 'State block (JSON):\n' + JSON.stringify({ companion: Object.assign({ name: c.name, looks: look }, sideOut(s.companion)), user: sideOut(s.user), now: new Date().toISOString() });
   }
   const system = doc => [SYSTEM_PROMPT, RULES, stateBlock(doc)].join('\n\n');
@@ -288,7 +294,7 @@
   }
 
   return { KIND, CHAT_KIND, VERSION, MOODS, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS,
-    REST, START, EMOTES, EXPR_MOOD, HUMAN_PARTS, HUMAN_DEFAULT, SYSTEM_PROMPT, RULES,
+    REST, START, EMOTES, EXPR_MOOD, HUMAN_PARTS, HUMAN_DEFAULT, HUMAN_LOOK, HUMAN_V, SYSTEM_PROMPT, RULES,
     blank, normalize, decode, encode, isCompanionDoc, human, cleanName, apply, decay, visit, emote, poke, message, replied, avatarChanged, chatCleared,
     stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf };
 });
