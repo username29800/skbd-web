@@ -105,28 +105,29 @@
     const tb = $('div', 'toolbar ribbon'), panesEl = $('div', 'grow panes'); box.append(tb, panesEl);
     const panes = [{ folder: opts.folder || 'root', sel: null, util: null }];
     let act = 0;
-    const B = (label, fn, title) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = fn; tb.append(b); return b; };
+    // rg / rl: the button's group and label in the modern dashboard's ribbon menus (wm.js rbBuild)
+    const B = (label, fn, title, rg, rl) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = fn; if (rg) b.dataset.rg = rg; if (rl) b.dataset.rl = rl; tb.append(b); return b; };
     const cur = () => panes[act];
 
-    B('⬆', () => { const f = W.folder(cur().folder); if (f && f.parent) { cur().folder = f.parent; cur().sel = null; render(); } }, 'parent folder');
-    B('📁+ folder', async () => { const n = await W.ask('새 폴더', '이름', ''); if (!n) return; try { await W.wsApi('POST', '/folders', { name: n, parent: cur().folder }); await W.refresh(); } catch (e) { W.toast(e.message, 5000); } });
-    B('📄+ entry', e => WM.menu(e.clientX, e.clientY + 10, W.info.types.map(t => ({ label: `${W.iconOf(t.type)}  ${t.label}`, fn: () => newEntry(t.type) })), '새 엔트리'));
-    B('⤒ upload', upload, 'a file becomes an entry of the matching type');
-    B('↗ 열기', () => openSelected(), 'Enter / double click: opens with the app for the entry type');
-    B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()), openDoc: opts.onOpen }); }, 'open with…');
-    B('✎ rename', rename); B('🗑 delete', remove);
-    B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); });
-    B('⇩ raw', () => { const e = selEntry(); if (!e) return; if (e.type === 'cloudobj') W.download(e.id); else window.open(W.rawUrl(e.id), '_blank'); });
+    B('⬆', () => { const f = W.folder(cur().folder); if (f && f.parent) { cur().folder = f.parent; cur().sel = null; render(); } }, 'parent folder', '이동', '⬆ 상위 폴더');
+    B('📁+ folder', async () => { const n = await W.ask('새 폴더', '이름', ''); if (!n) return; try { await W.wsApi('POST', '/folders', { name: n, parent: cur().folder }); await W.refresh(); } catch (e) { W.toast(e.message, 5000); } }, null, '새로 만들기', '📁 새 폴더…');
+    B('📄+ entry', e => WM.menu(e.clientX, e.clientY + 10, W.info.types.map(t => ({ label: `${W.iconOf(t.type)}  ${t.label}`, fn: () => newEntry(t.type) })), '새 엔트리'), null, '새로 만들기', '📄 새 엔트리…');
+    B('⤒ upload', upload, 'a file becomes an entry of the matching type', '새로 만들기', '⤒ 파일 올리기…');
+    B('↗ 열기', () => openSelected(), 'Enter / double click: opens with the app for the entry type', '이동', '↗ 열기');
+    B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()), openDoc: opts.onOpen }); }, 'open with…', '이동', '▾ 다른 앱으로 열기…');
+    B('✎ rename', rename, null, '항목', '✎ 이름 바꾸기…'); B('🗑 delete', remove, null, '항목', '🗑 지우기…');
+    B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); }, null, '항목', '🕘 변경 이력');
+    B('⇩ raw', () => { const e = selEntry(); if (!e) return; if (e.type === 'cloudobj') W.download(e.id); else window.open(W.rawUrl(e.id), '_blank'); }, null, '항목', '⇩ 원본 받기');
     const selUnit = () => { const s = cur().sel; return s ? s : { kind: 'f', id: cur().folder }; }; // nothing selected: the folder shown
-    B('🔐 권한', () => { const u = selUnit(); W.permDialog(u.kind, u.id); }, 'permission mode of the selected entry or folder (session / public / allowlist / blocklist)');
-    B('⧉ 표기', () => { const u = selUnit(), x = u.kind === 'e' ? W.entry(u.id) : W.folder(u.id); if (!x) return; const n = u.id === 'root' ? W.listing.notation : x.notation; (navigator.clipboard ? navigator.clipboard.writeText(n) : Promise.reject()).then(() => W.toast('복사했습니다: ' + n), () => W.ask('이름 표기', '복사하세요', n)); }, 'copy the name notation (ws: / fd: / en:)');
+    B('🔐 권한', () => { const u = selUnit(); W.permDialog(u.kind, u.id); }, 'permission mode of the selected entry or folder (session / public / allowlist / blocklist)', '항목', '🔐 권한…');
+    B('⧉ 표기', () => { const u = selUnit(), x = u.kind === 'e' ? W.entry(u.id) : W.folder(u.id); if (!x) return; const n = u.id === 'root' ? W.listing.notation : x.notation; (navigator.clipboard ? navigator.clipboard.writeText(n) : Promise.reject()).then(() => W.toast('복사했습니다: ' + n), () => W.ask('이름 표기', '복사하세요', n)); }, 'copy the name notation (ws: / fd: / en:)', '항목', '⧉ 이름 표기 복사');
     tb.append($('span', 'sep'));
-    B('◫ split', () => { if (panes.length >= 4) return W.toast('창 분할은 4개까지'); panes.push({ folder: cur().folder, sel: null, util: null }); act = panes.length - 1; render(); }, 'open another pane');
-    B('✕ pane', () => { if (panes.length < 2) return; panes.splice(act, 1); act = Math.max(0, act - 1); render(); });
-    B('⚒ embed', e => WM.menu(e.clientX, e.clientY + 10, Object.keys(UTILS).map(k => ({ label: UTILS[k], fn: () => { cur().util = k; cur().host = null; render(); } })).concat(['-', { label: '폴더 보기로', fn: () => { cur().util = null; cur().host = null; render(); } }]), '이 창에 유틸리티 넣기'));
+    B('◫ split', () => { if (panes.length >= 4) return W.toast('창 분할은 4개까지'); panes.push({ folder: cur().folder, sel: null, util: null }); act = panes.length - 1; render(); }, 'open another pane', '창', '◫ 칸 나누기');
+    B('✕ pane', () => { if (panes.length < 2) return; panes.splice(act, 1); act = Math.max(0, act - 1); render(); }, null, '창', '✕ 칸 닫기');
+    B('⚒ embed', e => WM.menu(e.clientX, e.clientY + 10, Object.keys(UTILS).map(k => ({ label: UTILS[k], fn: () => { cur().util = k; cur().host = null; render(); } })).concat(['-', { label: '폴더 보기로', fn: () => { cur().util = null; cur().host = null; render(); } }]), '이 창에 유틸리티 넣기'), null, '창', '⚒ 유틸리티 넣기…');
     tb.append($('span', 'grow'));
-    B('👥 members', () => W.apps.settings());
-    B('⟳', () => W.refresh());
+    B('👥 members', () => W.apps.settings(), null, '워크스페이스', '👥 멤버·설정');
+    B('⟳', () => W.refresh(), null, '워크스페이스', '⟳ 새로 고침');
 
     const showIn = p => fid => { p.folder = fid; p.sel = null; render(); };
     /** open the selected item: a folder is entered, an entry opens with the app for its type */

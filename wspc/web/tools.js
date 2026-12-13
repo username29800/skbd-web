@@ -99,8 +99,8 @@ print "1..", R1, " 합 = ", R4`;
       ['0', '0'], ['.', '.'], ['mod', '%'], ['+', '+'], ['=', ':eq'], ['±', ':neg'],
     ];
     win.body.innerHTML = `<div class="calc">
-      <div class="toolbar ribbon"><button data-tab="keys" class="on">∑ 계산</button><button data-tab="graph">📈 그래프</button><button data-tab="script">⌨ 스크립트</button>
-        <span class="grow"></span><button data-ang></button><button data-exp>⇪ 엔트리로 ▾</button><button data-ins title="결과를 열린 편집기에 넣기">→ editor</button></div>
+      <div class="toolbar ribbon"><button data-tab="keys" class="on" data-rg="보기">∑ 계산</button><button data-tab="graph" data-rg="보기">📈 그래프</button><button data-tab="script" data-rg="보기">⌨ 스크립트</button>
+        <span class="grow"></span><button data-ang data-rg="설정"></button><button data-exp data-rg="내보내기" data-rl="⇪ 엔트리로…">⇪ 엔트리로 ▾</button><button data-ins title="결과를 열린 편집기에 넣기" data-rg="내보내기" data-rl="→ 편집기에 넣기">→ editor</button></div>
       <div class="calc-main">
         <div class="calc-left">
           <div data-p="keys"><div class="calc-disp"><input class="mono" data-x placeholder="식을 누르거나 입력하세요"><div class="mono calc-res" data-out></div></div>
@@ -119,7 +119,7 @@ print "1..", R1, " 합 = ", R4`;
       </div></div>`;
     const q = s => win.body.querySelector(s), x = q('[data-x]');
     let arm = null; // 'sto' | 'rcl' | 'm+' | 'm-' while waiting for a register
-    const showAng = () => { q('[data-ang]').textContent = st.angle === 'deg' ? 'DEG' : 'RAD'; };
+    const showAng = () => { const b = q('[data-ang]'); b.textContent = st.angle === 'deg' ? 'DEG' : 'RAD'; b.dataset.rl = `각도 단위: ${b.textContent} (누르면 ${st.angle === 'deg' ? 'RAD' : 'DEG'})`; };
     const drawRegs = () => {
       q('[data-regs]').innerHTML = st.regs.map((v, i) => `<div class="calc-reg${arm ? ' armed' : ''}" data-r="${i}"><span>${regName(i)}</span><span class="mono">${esc(C.fmt(v))}</span></div>`).join('') + `<div class="calc-reg ro"><span>ans</span><span class="mono">${esc(C.fmt(st.ans))}</span></div>`;
       q('[data-arm]').textContent = arm ? `${arm.toUpperCase()}: 레지스터를 고르세요 (Esc 취소)` : '누르면 식에 이름을 넣습니다';
@@ -392,9 +392,9 @@ print "1..", R1, " 합 = ", R4`;
     opts = opts || {};
     const win = mount(opts, 'word cloud', '☁', 760, 560);
     win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon">
-      <button data-src>편집기 텍스트 가져오기</button> 크기 지수 k <input data-k type="range" min="0.2" max="3" step="0.1" value="1"><span data-kv>1.0</span>
+      <button data-src data-rg="텍스트">편집기 텍스트 가져오기</button> 크기 지수 k <input data-k type="range" min="0.2" max="3" step="0.1" value="1"><span data-kv>1.0</span>
       최소 <input data-min type="number" value="12" style="width:50px"> 최대 <input data-max type="number" value="64" style="width:50px"> 단어 <input data-n type="number" value="80" style="width:56px">
-      <label><input data-rot type="checkbox"> 세로 단어</label><button data-run>그리기</button><button data-png>PNG</button></div>
+      <label><input data-rot type="checkbox"> 세로 단어</label><button data-run data-rg="그리기">그리기</button><button data-png data-rg="그리기" data-rl="PNG로 저장">PNG</button></div>
       <div class="grow hsplit"><textarea data-t class="mono" style="width:34%;border:0;border-right:1px solid #ddd;padding:6px"></textarea><div style="flex:1;overflow:auto"><canvas data-c width="900" height="600" style="width:100%"></canvas><div data-info class="muted pad"></div></div></div></div>`;
     const q = s => win.body.querySelector(s);
     q('[data-t]').value = opts.text || '';
@@ -468,9 +468,9 @@ print "1..", R1, " 합 = ", R4`;
   W.apps.diagram = function (opts) {
     opts = opts || {};
     const win = mount(opts, 'diagram & knowledge graph', '⬡', 900, 600);
-    win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon"><button data-src>편집기 텍스트</button><button data-run>그리기</button>
-      time <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play>▶ 진행</button>
-      <span>scenarios:</span><span data-sc></span><label><input data-all type="checkbox" checked> 전체 시간</label><button data-png>PNG</button></div>
+    win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon"><button data-src data-rg="그래프" data-rl="편집기 텍스트 가져오기">편집기 텍스트</button><button data-run data-rg="그래프">그리기</button>
+      time <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play data-rg="시간">▶ 진행</button>
+      <span>scenarios:</span><span data-sc></span><label><input data-all type="checkbox" checked> 전체 시간</label><button data-png data-rg="그래프" data-rl="PNG로 저장">PNG</button></div>
       <div class="grow hsplit"><textarea data-in class="mono" style="width:34%;border:0;border-right:1px solid #ddd;padding:6px;font-size:12px"></textarea>
       <div style="flex:1;overflow:auto;position:relative"><canvas data-c width="1000" height="700" style="width:100%"></canvas><div data-info class="muted pad"></div></div></div></div>`;
     const q = s => win.body.querySelector(s);
