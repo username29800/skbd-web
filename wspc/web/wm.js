@@ -91,7 +91,7 @@
     setHub(h, quiet) {
       if (!HUBS[h]) h = 'desktop';
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
-      this.hub = h; this.closeMenu(); this.moPanel = null; this.moNowHid = false;
+      this.hub = h; this.closeMenu(); this.moPanel = null; this.moNowHid = this.moNowGrown = false;
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on'); }
       this.applyPrefs(); this.changed(); this.fitMax();
@@ -565,8 +565,9 @@
      *    the icon and title at its left end, minimise and close at its right end (the tile itself then shows no title
      *    bar); the space in the middle holds a short encouraging line or a feature tip (MO_TIPS, a new one each minute).
      *    A click (or tap) outside it, or input in a window, slides it up so that only its lower half stays on screen; a
-     *    click (or keyboard focus) anywhere on the hidden strip brings it back (moNowHide, moNowWatch). The tiles and the
-     *    home page keep their place either way, so the windows are not resized each time it hides or comes back.
+     *    click (or keyboard focus) anywhere on the hidden strip brings it back (moNowHide, moNowWatch). While it is
+     *    hidden, the tiles and the home page grow upward into the room it gave up, and shrink back when it returns
+     *    (moNowGrow; after a press is let go, so the press still lands where it began).
      *  - bottom — the dock (.mo-dock), 1.5 × the now panel's height: the open windows as icons (a hover or a long press
      *    shows the name) between the buttons of the left and the right panel.
      *  - left — dash (moDash): home, apps, the workspaces, the other hubs.
@@ -590,15 +591,17 @@
     ],
     moTip() { return this.MO_TIPS[Math.floor(Date.now() / 60000) % this.MO_TIPS.length]; },
     moNowHid: false, // the now panel is slid up (not kept: it opens expanded)
-    /** the band each panel takes: { top, bottom } in px from the screen edges (the expanded now panel and the dock, with their margins) */
+    moNowGrown: false, // the tiles and the home page have taken the room the hidden now panel gave up
+    /** the band each panel takes: { top, bottom } in px from the screen edges (the now panel's visible part and the dock, with their margins) */
     moBands() {
       const m = innerWidth <= 640 ? 8 : 12;
-      return { m, top: m + this.MO_NOW_H, bottom: m + this.MO_DOCK_H };
+      return { m, top: this.moNowGrown ? this.MO_NOW_H / 2 : m + this.MO_NOW_H, bottom: m + this.MO_DOCK_H };
     },
     renderModern(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.homeEl.hidden = true; this.desktop.append(this.homeEl); }
       const body = document.body;
       body.classList.toggle('mo-now-hidden', this.moNowHid);
+      body.classList.toggle('mo-now-grown', this.moNowGrown);
       body.classList.toggle('mo-still', this.modPref().motion === false);
       this.moNowWatch();
       this.tileLayout();
@@ -653,12 +656,24 @@
       if (this.moOpening) { this.moOpening = false; void pnl.offsetWidth; requestAnimationFrame(open); } else open();
     },
     /** slide the now panel up (only its lower half stays) or bring it back: a class on the body, so the strip moves by
-     *  its CSS transition and a redraw keeps the state */
-    moNowHide(hide) {
+     *  its CSS transition and a redraw keeps the state. Then the tiles follow (moNowGrow): at once, or — when a press
+     *  hid it (afterPress) — once that press is let go, so a window does not move under a click or a drag. */
+    moNowHide(hide, afterPress) {
       if (!!hide === this.moNowHid) return;
       this.moNowHid = !!hide;
       document.body.classList.toggle('mo-now-hidden', this.moNowHid);
       if (hide) this.moTipHide();
+      if (!afterPress) return this.moNowGrow();
+      const up = () => { removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); this.moNowGrow(); };
+      addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+    },
+    /** let the tiles and the home page take the room of the hidden now panel (moBands, --mo-top), or give it back */
+    moNowGrow() {
+      if (this.hub !== 'modern' || this.moNowGrown === this.moNowHid) return;
+      this.moNowGrown = this.moNowHid;
+      document.body.classList.toggle('mo-now-grown', this.moNowGrown);
+      this.tileLayout();
+      if (this.chrome) { for (const h of this.chrome.querySelectorAll('.mo-split')) h.remove(); if (!this.moHome) this.tileSplitters(this.chrome); } // the gaps moved
     },
     /** what slides the now panel up, listened for once on the document: a press (mouse, touch or pen) anywhere outside
      *  the panel, and input (a key or a changed field) in one of the windows. A press inside a window's frame (an app
@@ -669,7 +684,7 @@
       const on = () => this.hub === 'modern' && !this.moNowHid;
       const inWin = t => t && t.nodeType === 1 && this.wins.some(w => w.el.contains(t));
       document.addEventListener('pointerdown', e => {
-        if (on() && !(e.target && e.target.closest && e.target.closest('.mo-now'))) this.moNowHide(true);
+        if (on() && !(e.target && e.target.closest && e.target.closest('.mo-now'))) this.moNowHide(true, true);
       }, true);
       const typed = e => { if (on() && inWin(e.target)) this.moNowHide(true); };
       document.addEventListener('keydown', typed, true);

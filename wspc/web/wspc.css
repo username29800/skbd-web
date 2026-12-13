@@ -589,9 +589,10 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-btn.on, .mo-btn:active { box-shadow: var(--mo-in); color: var(--mo-acc); }
 /* the bands of the now panel (top) and the dock (bottom, 1.5 × the now panel's height); wm.js MO_NOW_H / MO_DOCK_H / moBands */
 .hub-modern { --mo-now-h: 40px; --mo-dock-h: 60px; --mo-m: 12px; --mo-top: calc(var(--mo-m) + var(--mo-now-h)); }
+.hub-modern.mo-now-grown { --mo-top: calc(var(--mo-now-h) / 2); } /* the now panel is hidden: the home page takes its room */
 @media (max-width: 640px) { .hub-modern { --mo-m: 8px; } }
 /* top: the now panel — the selected window's title (left end), a short line or tip (middle), minimise and close (right
-   end). It slides up when the mouse has left it (wm.js moNowHide); the tiles keep their place. */
+   end). A press outside it or input in a window slides it up (wm.js moNowHide); the tiles then grow into its room. */
 .mo-now { position: absolute; left: calc(var(--mo-m) + 4px); right: calc(var(--mo-m) + 4px); top: var(--mo-m); height: var(--mo-now-h); box-sizing: border-box;
   display: flex; align-items: center; gap: 10px; padding: 0 6px; border-radius: calc(var(--mo-now-h) / 2);
   background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line);
