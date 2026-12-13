@@ -69,6 +69,53 @@
     } catch (err) { W.toast(err.message, 5000); }
   };
   W.openWith = (eid, x, y, opts) => { const e = W.entry(eid); if (e) WM.menu(x, y, appsFor(e.type, e.chat === 'channel').map((a, k) => ({ label: APP_LABEL[a] + (k === 0 ? '   (기본)' : ''), fn: () => W.openEntry(eid, opts, a) })), '열기 방식'); };
+  /* ---------- fork (copy + paste) and move (cut + paste) ----------
+   * One item at a time, shared by every explorer window and pane: W.exClip = { op: 'copy' | 'cut', ws, kind: 'e' | 'f', id, name }.
+   * Paste into a folder forks a copied item (POST …/fork; across workspaces too) or moves a cut one (the rename / move
+   * routes; same workspace only). Dragging a row moves it; holding Ctrl (⌥ on a Mac) while dropping forks it. */
+  const SELF_ERR = '폴더를 자기 자신이나 그 아래로 옮기거나 복사할 수 없습니다';
+  /** what pasting clip into folder `to` of workspace ws does: { op: 'fork' | 'move', kind, id, from?, folder } or { error } */
+  W.exPastePlan = function (clip, to, ws, folders, entries) {
+    if (!clip) return { error: '복사하거나 잘라 낸 항목이 없습니다' };
+    const kind = clip.kind === 'f' ? 'folder' : 'entry', same = clip.ws === ws;
+    const under = () => { for (let p = to, n = 0; p && n < 1000; n++) { if (p === clip.id) return true; const f = folders.find(x => x.id === p); p = f ? f.parent : null; } return false; };
+    if (clip.op === 'copy') {
+      if (kind === 'folder' && same && under()) return { error: SELF_ERR };
+      return { op: 'fork', kind, id: clip.id, from: clip.ws, folder: to };
+    }
+    if (!same) return { error: '다른 워크스페이스로는 옮길 수 없습니다. 복사(포크)해 붙여 넣으세요' };
+    if (kind === 'folder') {
+      if (clip.id === 'root') return { error: '루트 폴더는 옮길 수 없습니다' };
+      if (under()) return { error: SELF_ERR };
+      const f = folders.find(x => x.id === clip.id);
+      if (f && f.parent === to) return { error: '이미 이 폴더에 있습니다', same: true };
+    } else {
+      const e = entries.find(x => x.id === clip.id);
+      if (e && e.folder === to) return { error: '이미 이 폴더에 있습니다', same: true };
+    }
+    return { op: 'move', kind, id: clip.id, folder: to };
+  };
+  W.exClip = null;
+  const clipWatch = new Set(); // explorer renders that show the cut item dimmed
+  W.exSetClip = clip => { W.exClip = clip; for (const fn of [...clipWatch]) fn(); };
+  /** paste: fork or move; resolves to the new / moved item ({ kind: 'e' | 'f', id }) or null */
+  W.exPaste = async function (clip, to) {
+    const plan = W.exPastePlan(clip, to, W.ws, W.listing.folders, W.listing.entries);
+    if (plan.error) { W.toast(plan.error, 4000); return null; }
+    try {
+      if (plan.op === 'fork') {
+        const r = await W.wsApi('POST', '/fork', { kind: plan.kind, id: plan.id, from: plan.from, folder: plan.folder });
+        await W.refresh();
+        W.toast(plan.kind === 'entry' ? `포크했습니다: ${r.name}.${r.ext}` : `폴더를 포크했습니다: ${r.name} (폴더 ${r.folders}개, 엔트리 ${r.entries}개${r.skipped ? `; 읽을 수 없거나 앱 전용인 엔트리 ${r.skipped}개는 뺐습니다` : ''})`, 5000);
+        return { kind: plan.kind === 'entry' ? 'e' : 'f', id: r.id };
+      }
+      await W.wsApi('POST', plan.kind === 'entry' ? `/entries/${plan.id}` : `/folders/${plan.id}`, plan.kind === 'entry' ? { folder: plan.folder } : { parent: plan.folder });
+      if (W.exClip && W.exClip.op === 'cut' && W.exClip.id === plan.id) W.exSetClip(null); // a cut item pastes once
+      await W.refresh();
+      W.toast(`옮겼습니다: ${clip.name || ''}`);
+      return { kind: clip.kind, id: plan.id };
+    } catch (e) { W.toast(e.message, 5000); return null; }
+  };
   const UTILS = { calc: '∑ calculator', convert: '⇄ data conversion', clipboard: '📋 clipboards', templates: '⟨⟩ markup templates', snippets: '✂ snippets', cloud: '☁ word cloud', pad: '🖊 sboard pad', browser: '🌐 web browser', chat: '💬 workspace chat' };
 
   const PERM_ICON = { 'wspc-public': '🌐', 'wspc-alwlist': '✅', 'wspc-blklist': '⛔' };
@@ -115,6 +162,9 @@
     B('⤒ upload', upload, 'a file becomes an entry of the matching type', '새로 만들기', '⤒ 파일 올리기…');
     B('↗ 열기', () => openSelected(), 'Enter / double click: opens with the app for the entry type', '이동', '↗ 열기');
     B('▾', e => { const s = cur().sel; if (!s || s.kind !== 'e') return W.toast('엔트리를 고르세요'); W.openWith(s.id, e.clientX, e.clientY + 10, { showFolder: showIn(cur()), openDoc: opts.onOpen }); }, 'open with…', '이동', '▾ 다른 앱으로 열기…');
+    B('⎘ copy', () => clipSel('copy'), 'copy (fork) the selected entry or folder: paste makes a new copy (Ctrl+C)', '항목', '⎘ 복사 (포크)');
+    B('✂ cut', () => clipSel('cut'), 'cut the selected entry or folder: paste moves it (Ctrl+X)', '항목', '✂ 잘라내기');
+    B('📋 paste', () => pasteInto(cur(), cur().folder), 'paste into the folder shown: a copy is forked, a cut item moves (Ctrl+V)', '항목', '📋 붙여넣기');
     B('✎ rename', rename, null, '항목', '✎ 이름 바꾸기…'); B('🗑 delete', remove, null, '항목', '🗑 지우기…');
     B('🕘 history', () => { const e = selEntry(); if (e) W.apps.history(e.id, () => {}); }, null, '항목', '🕘 변경 이력');
     B('⇩ raw', () => { const e = selEntry(); if (!e) return; if (e.type === 'cloudobj') W.download(e.id); else window.open(W.rawUrl(e.id), '_blank'); }, null, '항목', '⇩ 원본 받기');
@@ -204,9 +254,41 @@
       if (!confirm(`"${item.name}" 을(를) 삭제할까요? 버전 기록까지 지워지며 되돌릴 수 없습니다.`)) return;
       try { await W.wsApi('DELETE', s.kind === 'e' ? `/entries/${s.id}` : `/folders/${s.id}`); cur().sel = null; await W.refresh(); } catch (e) { W.toast(e.message, 5000); }
     }
-    async function moveTo(item, folder) {
-      try { await W.wsApi('POST', item.kind === 'e' ? `/entries/${item.id}` : `/folders/${item.id}`, item.kind === 'e' ? { folder } : { parent: folder }); await W.refresh(); W.toast('moved'); }
-      catch (e) { W.toast(e.message, 5000); }
+    const itemOf = s => s.kind === 'e' ? W.entry(s.id) : W.folder(s.id);
+    const itemName = s => { const x = itemOf(s); return !x ? '' : s.kind === 'e' ? `${x.name}.${x.ext}` : s.id === 'root' ? W.listing.name : x.name; };
+    /** copy or cut the selection (s, or the pane's selection) to the explorer clipboard */
+    function clipSel(op, s) {
+      s = s || cur().sel; if (!s) return W.toast('복사하거나 잘라 낼 항목을 고르세요');
+      if (op === 'cut' && s.kind === 'f' && s.id === 'root') return W.toast('루트 폴더는 옮길 수 없습니다');
+      W.exSetClip({ op, ws: W.ws, kind: s.kind, id: s.id, name: itemName(s) });
+      W.toast(`${op === 'copy' ? '복사' : '잘라 냄'}: ${itemName(s)}. 붙여넣을 폴더에서 📋 paste (Ctrl+V)`);
+    }
+    async function pasteInto(p, folder) {
+      const got = await W.exPaste(W.exClip, folder);
+      if (got && p.folder === folder) { p.sel = got; keepFocus = true; render(); }
+    }
+    /** a dragged row dropped on a folder: moved, or forked with Ctrl / ⌥ */
+    async function dropItem(p, item, folder, copy) {
+      const clip = { op: copy ? 'copy' : 'cut', ws: W.ws, kind: item.kind, id: item.id, name: itemName(item) };
+      const plan = W.exPastePlan(clip, folder, W.ws, W.listing.folders, W.listing.entries);
+      if (plan.same) return; // dropped where it already is
+      const got = await W.exPaste(clip, folder);
+      if (got && p.folder === folder) { p.sel = got; render(); }
+    }
+    /** right click: the actions for a row (entry or folder), or for the folder shown */
+    function rowMenu(p, s, x, y) {
+      const items = [];
+      if (s) {
+        items.push({ label: s.kind === 'f' ? '📁 열기' : '↗ 열기', fn: () => openSelected(p) });
+        if (s.kind === 'e') items.push({ label: '▾ 다른 앱으로 열기…', fn: () => W.openWith(s.id, x, y, { showFolder: showIn(p), openDoc: opts.onOpen }) });
+        items.push('-', { label: '⎘ 복사 (포크)', fn: () => clipSel('copy', s) }, { label: '✂ 잘라내기', fn: () => clipSel('cut', s) },
+          { label: '⧉ 여기에 복제 (같은 폴더에 포크)', fn: async () => { const got = await W.exPaste({ op: 'copy', ws: W.ws, kind: s.kind, id: s.id, name: itemName(s) }, p.folder); if (got) { p.sel = got; render(); } } });
+      }
+      const into = s && s.kind === 'f' ? s.id : p.folder;
+      if (W.exClip) items.push({ label: `📋 ${s && s.kind === 'f' ? '이 폴더에 ' : ''}붙여넣기 (${W.exClip.op === 'copy' ? '포크' : '이동'}: ${W.exClip.name})`, fn: () => pasteInto(p, into) });
+      if (s) items.push('-', { label: '✎ 이름 바꾸기…', fn: rename }, { label: '🗑 지우기…', fn: remove }, { label: '🔐 권한…', fn: () => W.permDialog(s.kind, s.id) });
+      if (!items.length) return W.toast('복사하거나 잘라 낸 항목이 없습니다');
+      WM.menu(x, y, items, s ? itemName(s) : W.folder(p.folder) && W.folder(p.folder).name);
     }
     function render() {
       panesEl.innerHTML = '';
@@ -231,26 +313,41 @@
           const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.open ? PERM_ICON[x.effective] || '📁' : x.inScope === false ? '🔒' : '📁', name: x.name, info: (x.inScope === false && !x.open ? '범위 밖 (경로만)' : '') + (x.effective && x.effective !== 'session' ? PERM_TEXT[x.effective] : ''), size: '', title: x.notation }))
             .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? 'chat channel' : e.type === 'cloudobj' ? 'cloudObj · 내려받기 전용' : e.type}${e.type === 'cloudobj' ? '' : ` · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}`}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.effective && e.effective !== 'session' && e.can ? ' (' + W.canText(e.can) + ')' : e.writable === false ? ' · 읽기 전용' : ''}`, size: e.size, when: e.updated, title: e.notation })));
           list.innerHTML = `<table class="grid"><tr><th></th><th>name</th><th>type · version</th><th>size</th><th>updated</th></tr>${rows.map(r =>
-            `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}" title="${esc(r.title || '')}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
+            `<tr draggable="true" data-k="${r.kind}" data-id="${r.id}" class="${p.sel && p.sel.id === r.id ? 'sel' : ''}${W.exClip && W.exClip.op === 'cut' && W.exClip.ws === W.ws && W.exClip.id === r.id ? ' cut' : ''}" title="${esc(r.title || '')}"><td>${r.icon}</td><td>${esc(r.name)}</td><td class="muted">${esc(r.info)}</td><td class="muted">${r.size !== '' ? fmtSize(r.size) : ''}</td><td class="muted">${r.when ? new Date(r.when).toLocaleString() : ''}</td></tr>`).join('')}</table>` +
             (rows.length ? '' : '<div class="pad muted">빈 폴더입니다. 다른 창에서 끌어다 놓거나 📄+ 로 만드세요.</div>');
           list.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; act = i; keepFocus = true; render(); };
           list.ondblclick = e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; p.sel = { kind: tr.dataset.k, id: tr.dataset.id }; openSelected(p); };
-          list.oncontextmenu = e => { const tr = e.target.closest('tr[data-k="e"]'); if (!tr) return; e.preventDefault(); p.sel = { kind: 'e', id: tr.dataset.id }; render(); W.openWith(tr.dataset.id, e.clientX, e.clientY, { showFolder: showIn(p), openDoc: opts.onOpen }); };
+          list.oncontextmenu = e => {
+            e.preventDefault(); act = i;
+            const tr = e.target.closest('tr[data-id]'), s = tr ? { kind: tr.dataset.k, id: tr.dataset.id } : null;
+            if (s) p.sel = s;
+            render(); rowMenu(p, s, e.clientX, e.clientY);
+          };
           // keyboard: ↑ ↓ select, Enter open, Backspace / Alt+↑ parent folder
           list.onkeydown = e => {
             const k = e.key, idx = rows.findIndex(r => p.sel && r.id === p.sel.id);
             if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); if (!rows.length) return; const n = idx < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, idx + (k === 'ArrowDown' ? 1 : -1))); p.sel = { kind: rows[n].kind, id: rows[n].id }; keepFocus = true; render(); }
             else if (k === 'Enter') { e.preventDefault(); openSelected(p); }
+            else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[cxv]$/i.test(k)) {
+              e.preventDefault();
+              if (/v/i.test(k)) pasteInto(p, p.folder); else if (p.sel) clipSel(/c/i.test(k) ? 'copy' : 'cut', p.sel); else W.toast('복사하거나 잘라 낼 항목을 고르세요');
+            }
             else if (k === 'Backspace' || (e.altKey && k === 'ArrowUp')) { e.preventDefault(); if (f.parent) { p.folder = f.parent; p.sel = { kind: 'f', id: f.id }; keepFocus = true; render(); } }
           };
           list.onfocus = () => { if (act !== i) { act = i; keepFocus = true; render(); } };
-          list.addEventListener('dragstart', e => { const tr = e.target.closest('tr[data-id]'); if (tr) e.dataTransfer.setData('text/x-wspc', JSON.stringify({ kind: tr.dataset.k, id: tr.dataset.id })); });
-          list.addEventListener('dragover', e => { e.preventDefault(); const tr = e.target.closest('tr[data-k="f"]'); list.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); if (tr) tr.classList.add('drop'); });
+          // drag a row to a folder row or another pane: it moves; with Ctrl (⌥ on a Mac) held at the drop it is forked
+          const copyKey = e => e.ctrlKey || e.altKey;
+          list.addEventListener('dragstart', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; e.dataTransfer.setData('text/x-wspc', JSON.stringify({ kind: tr.dataset.k, id: tr.dataset.id })); e.dataTransfer.effectAllowed = 'copyMove'; });
+          list.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = copyKey(e) ? 'copy' : 'move'; const tr = e.target.closest('tr[data-k="f"]'); list.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); if (tr) tr.classList.add('drop'); });
+          list.addEventListener('dragleave', e => { if (!list.contains(e.relatedTarget)) list.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); });
           list.addEventListener('drop', e => {
-            e.preventDefault(); const raw = e.dataTransfer.getData('text/x-wspc'); if (!raw) return;
-            const item = JSON.parse(raw), tr = e.target.closest('tr[data-k="f"]');
-            const target = tr ? tr.dataset.id : p.folder;
-            if (item.id !== target) moveTo(item, target);
+            e.preventDefault(); list.querySelectorAll('.drop').forEach(x => x.classList.remove('drop'));
+            const raw = e.dataTransfer.getData('text/x-wspc'); if (!raw) return;
+            let item; try { item = JSON.parse(raw); } catch (err) { return; }
+            if (!item || !/^[ef]$/.test(item.kind) || typeof item.id !== 'string') return;
+            const tr = e.target.closest('tr[data-k="f"]'), target = tr ? tr.dataset.id : p.folder;
+            if (item.id === target) return;
+            dropItem(p, item, target, copyKey(e));
           });
           el.append(list);
           if (i === act && keepFocus) setTimeout(() => { list.focus({ preventScroll: true }); const r = list.querySelector('tr.sel'); if (r) r.scrollIntoView({ block: 'nearest' }); }, 0);
@@ -268,7 +365,9 @@
       render();
     };
     W.listeners.push(listener);
-    if (!win.embedded) win.onClose = () => { W.listeners = W.listeners.filter(x => x !== listener); };
+    const clipRender = () => { if (!document.body.contains(win.el)) { clipWatch.delete(clipRender); return; } render(); };
+    clipWatch.add(clipRender);
+    if (!win.embedded) win.onClose = () => { W.listeners = W.listeners.filter(x => x !== listener); clipWatch.delete(clipRender); };
     render();
     return win;
   };

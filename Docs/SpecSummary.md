@@ -458,6 +458,8 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 워크스페이스: `GET info`, `GET|POST ws`, `GET ws/<ws>`(폴더·범위 안 엔트리·멤버), `POST ws/<ws>/members {code}`, `DELETE ws/<ws>/members/<code>`
   - 폴더: `POST ws/<ws>/folders {name, parent}`, `POST ws/<ws>/folders/<fid> {name?, parent?}`(순환 금지), `DELETE ws/<ws>/folders/<fid>`(빈 폴더만)
   - 엔트리: `POST ws/<ws>/entries {folder, type, name, ext?, body | b64 | 필드}`(캔버스는 `width, height` 또는 `fromCanvas`; 엔트리 참조는 `workspace, entry, title`, 폴더 참조는 `workspace, target, title`(대상 폴더 — `folder`는 엔트리를 둘 폴더), 링크는 `url, title`, 코멘트는 `text`), `POST ws/<ws>/entries/<eid> {name?, folder?}`, `DELETE ws/<ws>/entries/<eid>`
+  - 포크(복사+붙여넣기): `POST ws/<대상 ws>/fork {kind: entry|folder, id, from?, folder?, name?}` → 201. `from`은 원본 워크스페이스(기본 대상 ws; 다른 ws의 폴더는 꼭 줌), `folder`는 대상 폴더(id 또는 `fd:`/`ws:` 표기, 기본 루트). 엔트리 사본은 원본의 head 본문이 버전 0이 되고 기록은 복사하지 않으며 `forkOf`, `forkVer`를 남깁니다(cloudObj는 파일 그대로, `sha256` 유지). 폴더 포크는 그 아래에서 읽을 수 있는 폴더·엔트리를 새 id로 복사하고(`forkOf` 기록), 채팅 채널·ccws 엔트리·읽을 수 없는 엔트리는 빼며 그 수를 `skipped`로 돌려줍니다. `chat/`, `ccws` 폴더는 복사하지 않고, 그 폴더 안으로도 포크하지 않습니다. 사본의 권한 모드는 `inherit`. 대상 폴더에 같은 이름이 있으면 ` (2)`, ` (3)`…을 붙입니다. 권한: 원본마다 `sync/read`, 대상 폴더에 `sys/canvas`(만들기와 같음). 두 워크스페이스의 멤버면 워크스페이스를 넘나들 수 있고, 워크스페이스 소유자 권한은 그 워크스페이스에서만 적용됩니다(워크스페이스마다 actor를 따로 씀). 폴더를 자기 자신이나 그 아래로는 포크하지 않습니다(400). 세션 모드에서 사본이 범위 밖이면 만든 인스턴스의 범위에 사본(엔트리 또는 최상위 폴더)을 넣습니다.
+  - 이동(잘라내기+붙여넣기)은 위의 `POST …/entries/<eid> {folder}`, `POST ws/<ws>/folders/<fid> {parent}`를 씁니다(같은 워크스페이스 안).
   - 스니펫: `GET ws/<ws>/snippets?store=public|<코드>`, `GET ws/<ws>/snippets/<이름>?store=`, `POST ws/<ws>/snippets {name, store?, text | fromCanvas+seg | sbml}`, `DELETE ws/<ws>/snippets/<이름>?store=`
     - 텍스트 스니펫: `<sbml kind="snippet"><snippet name type="text"/><text>…</text></sbml>`
     - 세그먼트 스니펫: exchange 형식의 snippet 문서
@@ -524,6 +526,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - pane 내용:
     - 문서(엔트리 또는 스크래치): 텍스트류는 `TextEditor`, 그 밖은 보기 화면
     - 탐색기: `W.apps.explorer({embed, onOpen})`. 열기는 `W.openEntry(…, {openDoc})`를 통해 편집기 pane으로 갑니다.
+    - 탐색기의 복사·잘라내기·붙여넣기: 모든 탐색기 창과 pane이 `W.exClip {op: copy|cut, ws, kind, id, name}` 하나를 같이 씁니다. `W.exPastePlan(clip, 폴더, ws, folders, entries)`가 포크/이동/거절을 정하고 `W.exPaste`가 실행합니다. 잘라 낸 행은 흐리게 보이고, 한 번 붙여넣으면 비워집니다. 행 끌어다 놓기는 이동, Ctrl·⌥를 누르고 놓으면 포크입니다.
     - 도구: `W.apps.<도구>({embed})`
     - 문서 미리 보기: 마크다운 렌더, HTML·SVG는 sandbox iframe, 1초마다 갱신
     - 마크다운 렌더러(`W.markdown`, 편집기 미리 보기·채팅·ccws 게시판 공용): 블록 — ``` 코드 블록(언어 표시), `#` 제목, `---`/`***`/`___` 구분선, `>` 인용(이어진 줄을 하나로, 안쪽도 마크다운), 표(머리 행 + `|---|:-:|--:|` 정렬 행, `\|`는 칸 안의 `|`), `-`/`*`/`+` 목록과 `1.`/`1)` 번호 목록(`- [ ]`/`- [x]` 할 일), 이어진 줄은 한 문단(`<br>`). 인라인 — `` `코드` ``(안쪽은 서식 없음), `**굵게**`/`__굵게__`, `*기울임*`, `~~취소선~~`, `[글](http…)` 링크(http/https만). 모양은 `wspc.css`의 `.md`(코드·코드 블록·인용·표 머리는 회색 반투명 배경, 테마 밝기와 상관없이 구분됨).

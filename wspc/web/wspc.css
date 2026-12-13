@@ -286,6 +286,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .pane .path a { cursor: pointer; color: #2f5aa5; }
 .pane .list { flex: 1; overflow: auto; }
 .pane .list tr.drop td { background: #fff3c4; }
+.pane .list tr.cut td { opacity: .5; } /* cut: moves on the next paste */
 .pane .embed { flex: 1; overflow: auto; }
 
 /* ---------- syntax tokens (colour only: the font stays monospace-wide) ---------- */

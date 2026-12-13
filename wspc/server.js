@@ -690,6 +690,116 @@ module.exports = function mountWspc(ctx) {
     delete b.chat;
     send(res, 201, publicMeta(createEntry(w, a, b)));
   });
+  /* ---------------- fork (copy + paste) ----------------
+   * POST ws/<dest ws>/fork { kind: 'entry' | 'folder', id, from?, folder, name? }
+   *   id      the entry or folder to copy; from = its workspace (default: the destination workspace; needed for a folder
+   *           of another workspace, entry ids are unique anyway)
+   *   folder  the destination folder (id, fd: / ws: notation; default the root folder); name = the copy's name
+   * An entry fork is a new entry whose version 0 is the source's current (head) body; the history stays with the source,
+   * and the copy records forkOf (source entry id) and forkVer (its head). A folder fork copies the folder and everything
+   * below it that the actor may read, each entry forked the same way; entries it may not read, chat channels and ccws
+   * entries are left out (counted in "skipped"), and the chat/ and ccws folders are never copied. Copies start in the
+   * "inherit" permission mode, so the destination's mode applies. A name already used in the destination folder gets
+   * " (2)", " (3)", ... Permissions: sync/read on every source unit (read on the source folder, as for its entries) and
+   * sys/canvas on the destination folder, as for creating there. Works across workspaces for a member of both. A folder
+   * is not forked into itself or below itself.
+   */
+  /** "name", "name (2)", "name (3)", ... : the first one that is not in taken (keys built by key(name)) */
+  function freeName(name, taken, key) {
+    if (!taken.has(key(name))) return name;
+    for (let n = 2; ; n++) {
+      const tail = ` (${n})`, cand = name.slice(0, 120 - tail.length) + tail;
+      if (!taken.has(key(cand))) return cand;
+    }
+  }
+  const entryNames = (ws, fid) => {
+    const d = path.join(folderDir(ws, fid), 'entries'), out = new Set();
+    if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) { try { const m = readMeta(path.join(d, eid)); out.add(`${m.name}.${m.ext}`); } catch (e) { /* half-written */ } }
+    return out;
+  };
+  /** why an entry is not forked (or null): chat channels and ccws entries belong to their apps */
+  const unforkable = m => m.chat === 'channel' ? 'a chat channel is not forked' : m.ccws ? 'a ccws entry stays in the ccws folder' : null;
+  /** copy entry src (entryOf) into folder fid of workspace w: version 0 = the source's head body */
+  function forkEntry(w, a, src, fid, name) {
+    const fresh = settleEntry(src.meta.id); if (fresh) src = fresh; // content.<ext> now holds the head
+    if (src.meta.applied != null && src.meta.applied !== src.meta.head) headBody(src); // repairs content.<ext> after a stop
+    const m = src.meta, T = TYPES[m.type], eid = rid('e'), dir = entryDir(w.id, fid, eid);
+    const meta = { id: eid, name, type: m.type, ext: m.ext, created: now(), updated: now(), by: who(a), stamp: 0, latest: 0, head: 0, size: 0, perm: 'inherit', forkOf: m.id, forkVer: m.head };
+    if (m.sha256) meta.sha256 = m.sha256;
+    const e = { ws: w.id, fid, dir, meta };
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      fs.copyFileSync(contentFile(src), contentFile(e));
+      if (!T.cloud) {
+        fs.mkdirSync(path.join(dir, 'versions'), { recursive: true });
+        if (T.binary) b64File(contentFile(e), verFile(e, 0, 'snap')); else fs.copyFileSync(contentFile(e), verFile(e, 0, 'snap'));
+      }
+      meta.size = fs.statSync(contentFile(e)).size;
+      writeMeta(dir, meta);
+    } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); throw err; }
+    if (!where) scanEntries(); where.set(eid, { ws: w.id, fid });
+    return e;
+  }
+  /** what of folder f (in list) the actor may copy: { f, entries: [entryOf], subs: [plan] }, or null for nothing */
+  function forkPlan(a, w, list, f, depth, skipped) {
+    if (depth > 200 || f.chat || f.ccws) return null;
+    const entries = [], d = path.join(folderDir(w.id, f.id), 'entries');
+    if (fs.existsSync(d)) for (const eid of fs.readdirSync(d)) {
+      let e; try { e = entryOf(eid); } catch (err) { continue; }
+      if (unforkable(e.meta) || !canUse(a, w, list, f.id, e.meta, false)) { skipped.n++; continue; }
+      entries.push(e);
+    }
+    const subs = list.filter(x => x.parent === f.id && x.id !== f.id).sort((x, y) => x.name.localeCompare(y.name)).map(x => forkPlan(a, w, list, x, depth + 1, skipped)).filter(Boolean);
+    return entries.length || subs.length || canUse(a, w, list, f.id, null, false) ? { f, entries, subs } : null;
+  }
+  function forkTree(w, a, plan, parent, name, count) {
+    const nf = makeFolder(w.id, name, parent, null, { by: who(a), forkOf: plan.f.id });
+    count.folders++;
+    const taken = new Set(), names = new Set();
+    for (const e of plan.entries) {
+      const n = freeName(e.meta.name, taken, x => `${x}.${e.meta.ext}`); taken.add(`${n}.${e.meta.ext}`);
+      forkEntry(w, a, e, nf.id, n); count.entries++;
+    }
+    for (const s of plan.subs) { const n = freeName(s.f.name, names, x => x); names.add(n); forkTree(w, a, s, nf.id, n, count); }
+    return nf;
+  }
+  wsRoute('POST', '\\/fork', async (req, res, m) => {
+    const b = await readJSONBody(req), a0 = actorOf(req, b);
+    // access() gives a workspace owner every permission in its workspace on the actor object: one copy per workspace
+    const copy = () => Object.assign({}, a0, { caps: a0.caps.slice(), scope: a0.scope.slice() });
+    const a = copy(), w = access(a, m[1]);
+    let dest = b.folder || 'root';
+    if (/^(fd|ws):/.test(dest)) { const u = resolveName(dest); if (u.ws !== w.id) throw bad('the destination folder is in another workspace: fork through that workspace', 'forbidden'); dest = u.kind === 'workspace' ? 'root' : u.id; }
+    const df = folderOf(w.id, dest), dlist = folders(w.id);
+    mayFolder(a, w, dlist, df.id, 'sys/canvas', 'fork into it');
+    if (df.chat || df.ccws) throw bad(`the ${df.chat ? 'chat' : 'ccws'} folder belongs to its app: fork somewhere else`, 'forbidden');
+    const custom = b.name != null ? String(b.name).trim() : null;
+    if (custom != null && !NAME_RE.test(custom)) throw bad('bad name');
+    if (b.kind === 'entry') {
+      const src = entryOf(String(b.id || ''));
+      const sa = src.ws === w.id ? a : copy(), sw = src.ws === w.id ? w : access(sa, src.ws);
+      if (b.from && b.from !== src.ws) throw bad('no such entry in workspace ' + b.from, 'not-found');
+      if (!canUse(sa, sw, folders(sw.id), src.fid, src.meta, false))
+        throw bad(`entry ${src.meta.id} is not open to instance ${a0.inst} for reading: cannot fork it`, 'forbidden');
+      const why = unforkable(src.meta); if (why) throw bad(why, 'forbidden');
+      const name = freeName(custom || src.meta.name, entryNames(w.id, df.id), x => `${x}.${src.meta.ext}`);
+      const e = forkEntry(w, a, src, df.id, name);
+      if (sessionOn() && a.inst && !a.wsOwner && !unitIn(a.scope, w.id, folders(w.id), df.id)) grantScope(a.inst, e.meta.id); // as createEntry
+      return send(res, 201, Object.assign({ kind: 'entry', skipped: 0 }, publicMeta(e)));
+    }
+    if (b.kind !== 'folder') throw bad('kind must be entry or folder');
+    const from = b.from || w.id, sa = from === w.id ? a : copy(), sw = from === w.id ? w : access(sa, from);
+    const slist = folders(sw.id), sf = folderOf(sw.id, String(b.id || ''));
+    if (!canUse(sa, sw, slist, sf.id, null, false)) throw bad(`folder ${sf.id} is not open to instance ${a0.inst} for reading: cannot fork it`, 'forbidden');
+    if (sf.chat || sf.ccws) throw bad(`the ${sf.chat ? 'chat' : 'ccws'} folder belongs to its app and is not forked`, 'forbidden');
+    if (sw.id === w.id) for (let p = df.id, k = 0; p; p = (dlist.find(x => x.id === p) || {}).parent, k++) if (p === sf.id || k > 1000) throw bad('a folder cannot be forked into itself or a folder below it');
+    const skipped = { n: 0 }, plan = forkPlan(sa, sw, slist, sf, 0, skipped) || { f: sf, entries: [], subs: [] };
+    const sibs = new Set(dlist.filter(x => x.parent === df.id).map(x => x.name));
+    const name = freeName(custom || (sf.id === 'root' ? sw.name : sf.name), sibs, x => x), count = { folders: 0, entries: 0 };
+    const nf = forkTree(w, a, plan, df.id, name, count);
+    if (sessionOn() && a.inst && !a.wsOwner && !unitIn(a.scope, w.id, folders(w.id), nf.id)) grantScope(a.inst, nf.id); // the copy covers what is below it
+    send(res, 201, Object.assign({ kind: 'folder', workspace: w.id, folders: count.folders, entries: count.entries, skipped: skipped.n }, nf));
+  });
   /* ---------------- file uploads: the entry type of a file, and where it may go ----------------
    * A file of a supported format (every type but cloudobj) becomes a regular entry of any size; anything else is a
    * cloud object. The cloud sizes (cloudMin / cloudMax, set by the root instance) decide the rest:
