@@ -591,10 +591,9 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-btn.on, .mo-btn:active { box-shadow: var(--mo-in); color: var(--mo-acc); }
 /* the bands of the now panel (top) and the dock (bottom, 1.5 × the now panel's height); wm.js MO_NOW_H / MO_DOCK_H / moBands */
 .hub-modern { --mo-now-h: 40px; --mo-dock-h: 60px; --mo-m: 12px; --mo-top: calc(var(--mo-m) + var(--mo-now-h)); }
-.hub-modern.mo-now-grown { --mo-top: calc(var(--mo-now-h) / 2); } /* the now panel is hidden: the home page takes its room */
 @media (max-width: 640px) { .hub-modern { --mo-m: 8px; } }
 /* top: the now panel — the selected window's title (left end), a short line or tip (middle), minimise and close (right
-   end). A press outside it or input in a window slides it up (wm.js moNowHide); the tiles then grow into its room. */
+   end). A click on it slides it up until half its height stays (wm.js moBarHide); the windows keep their size. */
 .mo-now { position: absolute; left: calc(var(--mo-m) + 4px); right: calc(var(--mo-m) + 4px); top: var(--mo-m); height: var(--mo-now-h); box-sizing: border-box;
   display: flex; align-items: center; gap: 10px; padding: 0 6px; border-radius: calc(var(--mo-now-h) / 2);
   background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line);
@@ -614,11 +613,16 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-now-msg { flex: 0 1 auto; max-width: 50%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .mo-now-msg.tip { color: var(--mo-mute); font-size: 13px; }
 .mo-now .clock { flex: none; white-space: nowrap; color: var(--mo-mute); font-size: 12.5px; padding: 0 6px; }
-/* bottom: the dock — the open windows between the dash (left) and settings (right) buttons */
+/* bottom: the dock — the open windows between the dash (left) and settings (right) buttons. A click on it slides it
+   down until half its height stays, like the now panel. */
 .mo-dock { position: absolute; left: 50%; bottom: var(--mo-m); transform: translateX(-50%); height: var(--mo-dock-h); box-sizing: border-box;
   width: fit-content; min-width: min(560px, calc(100vw - 2 * var(--mo-m))); max-width: calc(100vw - 2 * var(--mo-m));
   display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: calc(var(--mo-dock-h) / 2);
-  background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line); color: var(--mo-fg); }
+  background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out); border: 1px solid var(--mo-line); color: var(--mo-fg);
+  transition: transform .26s cubic-bezier(.2,.8,.2,1); }
+.mo-dock-hidden .mo-dock { transform: translateX(-50%) translateY(calc(var(--mo-m) + var(--mo-dock-h) / 2)); cursor: pointer; } /* only the upper half stays */
+.mo-dock-hidden .mo-dock > * { opacity: .55; }
+.mo-dock-hidden .mo-dock:hover { box-shadow: var(--mo-out), 0 0 0 2px var(--mo-acc); }
 .mo-dbtn { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s);
   font-family: inherit; font-size: 17px; line-height: 1; cursor: pointer; transition: box-shadow .15s, color .15s; }
 .mo-dbtn:hover { color: var(--mo-acc); }

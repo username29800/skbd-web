@@ -91,7 +91,7 @@
     setHub(h, quiet) {
       if (!HUBS[h]) h = 'desktop';
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
-      this.hub = h; this.closeMenu(); this.moPanel = null; this.moNowHid = this.moNowGrown = false;
+      this.hub = h; this.closeMenu(); this.moPanel = null; this.moHid = { now: false, dock: false };
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on'); }
       this.applyPrefs(); this.changed(); this.fitMax();
@@ -564,13 +564,14 @@
      * Modern dashboard hub: four sliding popup panels over the wallpaper, around the home page or the tiled windows.
      *  - top — the "now" panel (.mo-now): a thin strip meant to stay out. It takes over the selected window's title bar:
      *    the icon and name at its left end, minimise and close at its right end. No tile shows a title bar, selected or
-     *    not: a press anywhere in a tile selects it (a cover takes the first press on a tile whose page is a frame); the space in the middle holds a short encouraging line or a feature tip (MO_TIPS, a new one each minute).
-     *    A click (or tap) outside it, or input in a window, slides it up so that only its lower half stays on screen; a
-     *    click (or keyboard focus) anywhere on the hidden strip brings it back (moNowHide, moNowWatch). While it is
-     *    hidden, the tiles and the home page grow upward into the room it gave up, and shrink back when it returns
-     *    (moNowGrow; after a press is let go, so the press still lands where it began).
+     *    not: a press anywhere in a tile selects it (a cover takes the first press on a tile whose page is a frame); the
+     *    space in the middle holds a short encouraging line or a feature tip (MO_TIPS, a new one each minute).
      *  - bottom — the dock (.mo-dock), 1.5 × the now panel's height: the open windows as icons (a hover or a long press
      *    shows the name) between the buttons of the left and the right panel.
+     *  Both are shown to begin with. A click anywhere on one (its buttons too, which still do their job) slides it off
+     *  the screen edge until only half its height stays; a click in its original area, or the mouse leaving that area
+     *  and then coming back onto the half that stays, brings it back (moBarHide, moBarWatch). The windows keep their
+     *  size either way.
      *  - left — dash (moDash): home, apps, the workspaces, the other hubs.
      *  - right — settings (desk.js hooks.modernSettings): sboard colour theme, light / dark, wallpaper, visual effects.
      * The side panels slide in and out (CSS transitions); a redraw while one is open keeps it open, and its scroll position.
@@ -587,24 +588,24 @@
       '팁: 오른쪽 아래 ◐ 버튼에서 색 테마와 배경 화면을 바꿀 수 있어요.',
       '팁: 독의 아이콘 위에 마우스를 올리거나 길게 누르면 창 이름이 보여요.',
       '팁: 창은 화면에 최대 세 개까지 나란히 놓여요. 창 사이 틈을 끌면 비율이 바뀌어요.',
-      '팁: 패널 밖을 누르거나 창에 입력하면 이 패널이 위로 숨고, 숨은 패널을 누르면 다시 펼쳐져요.',
+      '팁: 이 패널이나 독을 누르면 반쯤 숨고, 다시 누르거나 마우스를 뺐다가 다시 올리면 펼쳐져요.',
       '팁: Esc 키로 열려 있는 옆 패널을 닫을 수 있어요.',
     ],
     moTip() { return this.MO_TIPS[Math.floor(Date.now() / 60000) % this.MO_TIPS.length]; },
-    moNowHid: false, // the now panel is slid up (not kept: it opens expanded)
-    moNowGrown: false, // the tiles and the home page have taken the room the hidden now panel gave up
-    /** the band each panel takes: { top, bottom } in px from the screen edges (the now panel's visible part and the dock, with their margins) */
+    moHid: { now: false, dock: false }, // the now panel / the dock is slid half off the screen (not kept: they open shown)
+    /** the band each panel takes: { top, bottom } in px from the screen edges (the now panel and the dock, shown, with
+     *  their margins; the same while they are hidden, so the windows keep their size) */
     moBands() {
       const m = innerWidth <= 640 ? 8 : 12;
-      return { m, top: this.moNowGrown ? this.MO_NOW_H / 2 : m + this.MO_NOW_H, bottom: m + this.MO_DOCK_H };
+      return { m, top: m + this.MO_NOW_H, bottom: m + this.MO_DOCK_H };
     },
     renderModern(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.homeEl.hidden = true; this.desktop.append(this.homeEl); }
       const body = document.body;
-      body.classList.toggle('mo-now-hidden', this.moNowHid);
-      body.classList.toggle('mo-now-grown', this.moNowGrown);
+      body.classList.toggle('mo-now-hidden', this.moHid.now);
+      body.classList.toggle('mo-dock-hidden', this.moHid.dock);
       body.classList.toggle('mo-still', this.modPref().motion === false);
-      this.moNowWatch();
+      this.moBarWatch();
       this.tileLayout();
       const cur = this.moHome ? null : this.dashCur;
       const btn = (cls, txt, title, fn, on) => { const b = $('button', cls + (on ? ' on' : ''), txt); b.type = 'button'; b.setAttribute('aria-label', title); this.moTipFor(b, () => b.getAttribute('aria-label')); b.onclick = fn; return b; };
@@ -620,10 +621,7 @@
       right.append(clock());
       if (cur) right.append(btn('mo-nbtn', '_', '최소화', () => this.minimize(cur)), btn('mo-nbtn', '×', '창 닫기', () => this.close(cur)));
       now.append(left, msg, right);
-      // hidden, a click anywhere on the strip only brings it back (what hides it: moNowWatch)
-      now.addEventListener('click', e => { if (this.moNowHid) { e.preventDefault(); e.stopPropagation(); this.moNowHide(false); } }, true);
-      // keyboard focus brings it back too (a mouse press on a button inside also focuses it: the click above handles that)
-      now.addEventListener('focusin', e => { let kb = true; try { kb = e.target.matches(':focus-visible'); } catch (_) {} if (kb) this.moNowHide(false); });
+      this.moBar(now, 'now');
       c.append(now);
 
       // bottom: the dock
@@ -637,6 +635,7 @@
       if (!this.wins.length) wins.append($('span', 'mo-dempty', '열린 창이 없습니다'));
       dock.append(btn('mo-dbtn', '☰', 'dash — 앱, 워크스페이스, 허브', () => this.moToggle('left'), this.moPanel === 'left'), wins,
         btn('mo-dbtn', '◐', '설정 — 색 테마, 모드, 배경 화면, 시각 효과', () => this.moToggle('right'), this.moPanel === 'right'));
+      this.moBar(dock, 'dock');
       c.append(dock);
       if (!this.moHome) this.tileSplitters(c);
 
@@ -656,45 +655,65 @@
       if (this.moShut) return; // sliding out
       if (this.moOpening) { this.moOpening = false; void pnl.offsetWidth; requestAnimationFrame(open); } else open();
     },
-    /** slide the now panel up (only its lower half stays) or bring it back: a class on the body, so the strip moves by
-     *  its CSS transition and a redraw keeps the state. Then the tiles follow (moNowGrow): at once, or — when a press
-     *  hid it (afterPress) — once that press is let go, so a window does not move under a click or a drag. */
-    moNowHide(hide, afterPress) {
-      if (!!hide === this.moNowHid) return;
-      this.moNowHid = !!hide;
-      document.body.classList.toggle('mo-now-hidden', this.moNowHid);
+    /** the now panel or the dock: a click anywhere on it (after a button's own click, which bubbles up to here) slides
+     *  it half off the screen; keyboard focus coming in brings it back. A click from the keyboard (Enter, Space:
+     *  detail 0) leaves it where it is. */
+    moBar(el, which) {
+      el.addEventListener('click', e => { if (!this.moHid[which] && e.detail !== 0) this.moBarHide(which, true, e); });
+      el.addEventListener('focusin', e => { let kb = true; try { kb = e.target.matches(':focus-visible'); } catch (_) {} if (kb) this.moBarHide(which, false); });
+    },
+    /** where the now panel ('now') or the dock ('dock') is, in px: full — its place when shown; half — the part that
+     *  stays on screen while it is hidden. Across: from the element (a vertical slide does not move it sideways). */
+    moBarRect(which, part) {
+      const m = this.moBands().m, H = innerHeight, el = this.chrome && this.chrome.querySelector(which === 'now' ? '.mo-now' : '.mo-dock');
+      const r = el && el.getBoundingClientRect(), x = r && r.width ? { l: r.left, r: r.right } : { l: 0, r: innerWidth };
+      const h = which === 'now' ? this.MO_NOW_H : this.MO_DOCK_H;
+      const y = which === 'now' ? (part === 'half' ? [0, h / 2] : part === 'full' ? [m, m + h] : [0, m + h])
+        : (part === 'half' ? [H - h / 2, H] : part === 'full' ? [H - m - h, H - m] : [H - m - h, H]);
+      return { l: x.l, r: x.r, t: y[0], b: y[1] };
+    },
+    moIn(r, x, y) { return x >= r.l && x <= r.r && y >= r.t && y <= r.b; },
+    /** hide (slide half off the screen) or bring back the now panel or the dock: a class on the body, so the panel
+     *  moves by its CSS transition and a redraw keeps the state. e: the click that hid it (where the pointer is). */
+    moBarHide(which, hide, e) {
+      hide = !!hide;
+      if (this.moHid[which] === hide) return;
+      this.moHid = Object.assign({}, this.moHid, { [which]: hide });
+      document.body.classList.toggle(which === 'now' ? 'mo-now-hidden' : 'mo-dock-hidden', hide);
       if (hide) this.moTipHide();
-      if (!afterPress) return this.moNowGrow();
-      const up = () => { removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); this.moNowGrow(); };
-      addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+      // to come back by the mouse, it must first leave the panel's whole area (so the click that hid it does not undo it)
+      this.moAway = Object.assign({}, this.moAway, { [which]: !(e && e.clientX != null && this.moIn(this.moBarRect(which, 'both'), e.clientX, e.clientY)) });
     },
-    /** let the tiles and the home page take the room of the hidden now panel (moBands, --mo-top), or give it back */
-    moNowGrow() {
-      if (this.hub !== 'modern' || this.moNowGrown === this.moNowHid) return;
-      this.moNowGrown = this.moNowHid;
-      document.body.classList.toggle('mo-now-grown', this.moNowGrown);
-      this.tileLayout();
-      if (this.chrome) { for (const h of this.chrome.querySelectorAll('.mo-split')) h.remove(); if (!this.moHome) this.tileSplitters(this.chrome); } // the gaps moved
-    },
-    /** what slides the now panel up, listened for once on the document: a press (mouse, touch or pen) anywhere outside
-     *  the panel, and input (a key or a changed field) in one of the windows. A press inside a window's frame (an app
-     *  page) does not reach this document, so focus moving into a window's frame counts as one too. */
-    moNowWatch() {
-      if (this.moNowWatching) return;
-      this.moNowWatching = true;
-      const on = () => this.hub === 'modern' && !this.moNowHid;
-      const inWin = t => t && t.nodeType === 1 && this.wins.some(w => w.el.contains(t));
+    /** listened for once on the document, for both panels while hidden: a press in a panel's original area (or on the
+     *  half that stays) brings it back, and that press then does nothing else; the mouse leaving the area and coming
+     *  back onto the half that stays brings it back too. And, since the tiles have no title bar: focus going into a
+     *  window's frame (an app page, whose presses do not reach this document) selects that window. */
+    moBarWatch() {
+      if (this.moBarWatching) return;
+      this.moBarWatching = true;
+      this.moAway = { now: false, dock: false };
+      let swallow = false;
       document.addEventListener('pointerdown', e => {
-        if (on() && !(e.target && e.target.closest && e.target.closest('.mo-now'))) this.moNowHide(true, true);
+        swallow = false;
+        if (this.hub !== 'modern') return;
+        for (const which of ['now', 'dock']) {
+          if (!this.moHid[which] || !this.moIn(this.moBarRect(which, 'both'), e.clientX, e.clientY)) continue;
+          if (e.target && e.target.closest && e.target.closest('.mo-panel, .mo-scrim')) continue; // an open side panel is on top
+          this.moBarHide(which, false); swallow = true; e.preventDefault(); e.stopPropagation();
+        }
       }, true);
-      const typed = e => { if (on() && inWin(e.target)) this.moNowHide(true); };
-      document.addEventListener('keydown', typed, true);
-      document.addEventListener('input', typed, true);
+      document.addEventListener('click', e => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
+      document.addEventListener('pointermove', e => {
+        if (this.hub !== 'modern' || e.pointerType !== 'mouse') return;
+        for (const which of ['now', 'dock']) {
+          if (!this.moHid[which]) continue;
+          if (!this.moIn(this.moBarRect(which, 'both'), e.clientX, e.clientY)) this.moAway[which] = true;
+          else if (this.moAway[which] && this.moIn(this.moBarRect(which, 'half'), e.clientX, e.clientY)) this.moBarHide(which, false);
+        }
+      }, true);
       addEventListener('blur', () => setTimeout(() => {
         const a = document.activeElement, w = a && a.tagName === 'IFRAME' && this.wins.find(x => x.el.contains(a));
-        if (!w || this.hub !== 'modern') return;
-        if (w !== this.dashCur) this.focus(w); // the tiles have no title bar: focus going into a window's frame selects it
-        if (!this.moNowHid) this.moNowHide(true);
+        if (w && this.hub === 'modern' && w !== this.dashCur) this.focus(w);
       }, 0));
     },
     /** the name of a panel button in a bubble: on mouse hover, or on a long press (touch, pen) — the press then does not

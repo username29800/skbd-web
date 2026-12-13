@@ -43,7 +43,7 @@ class El {
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+  addEventListener(t, f, cap) { (this.listeners[t] = this.listeners[t] || []).push({ f, cap: !!(cap && (cap === true || cap.capture)) }); }
   removeEventListener() {}
   contains(o) { for (let x = o; x; x = x.parentNode) if (x === this) return true; return false; }
   all() { return this.children.flatMap(c => [c, ...c.all()]); }
@@ -56,12 +56,27 @@ class El {
 }
 function makeWindow() {
   const html = new El('html'), body = new El('body'); html.append(body);
-  const document = { body, documentElement: html, createElement: t => new El(t), getElementById: () => null, addEventListener() {}, removeEventListener() {}, activeElement: body };
+  const document = { body, documentElement: html, createElement: t => new El(t), getElementById: () => null, listeners: {}, removeEventListener() {}, activeElement: body };
+  document.addEventListener = El.prototype.addEventListener.bind(document);
   const win = { document, innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
     setInterval: () => 0, clearInterval() {}, requestAnimationFrame: f => 0, matchMedia: () => ({ matches: false, addEventListener() {} }),
     localStorage: { getItem: () => null, setItem() {} }, console, Date, Math, JSON, Object, Array, String, Map, Set, Promise };
   win.window = win; win.self = win;
   return win;
+}
+
+// an event through the stand-in DOM: capture from the document down, then the target's onclick and bubbling back up
+function dispatch(document, type, target, props) {
+  let stopped = false, prevented = false;
+  const e = Object.assign({ type, target, detail: 1, pointerType: 'mouse', clientX: 0, clientY: 0,
+    stopPropagation() { stopped = true; }, preventDefault() { prevented = true; } }, props);
+  const path = []; for (let x = target; x; x = x.parentNode) path.push(x);
+  const nodes = [document, ...path.reverse()];
+  const run = (n, cap) => { for (const l of (n.listeners[type] || [])) if (l.cap === cap && !stopped) l.f.call(n, e); };
+  for (const n of nodes) { if (stopped) break; run(n, true); }
+  if (!stopped && type === 'click' && typeof target.onclick === 'function') target.onclick(e);
+  for (const n of nodes.slice().reverse()) { if (stopped) break; run(n, false); }
+  return { prevented, stopped };
 }
 
 // --- the display: none rules of wspc.css (outside @media), as simple descendant selectors -------------------------
@@ -112,8 +127,8 @@ function render(state) {
   chrome.id = 'chrome';
   w.document.body.className = 'hub-modern';
   w.document.body.children = []; w.document.body.append(desktop, chrome);
-  Object.assign(WM, { hub: 'modern', chrome, desktop, homeEl: null, prefs: {}, hooks: {}, moPanel: null, moNowHid: false, moNowGrown: false,
-    tileLayout() {}, tileSplitters() {}, tileFind: x => x === state.cur, moNowWatch() {} }, state.wm);
+  Object.assign(WM, { hub: 'modern', chrome, desktop, homeEl: null, prefs: {}, hooks: {}, moPanel: null, moHid: { now: false, dock: false },
+    tileLayout() {}, tileSplitters() {}, tileFind: x => x === state.cur }, state.wm);
   const clock = () => { const d = new El('div'); d.className = 'clock'; d.textContent = '15:24'; return d; };
   WM.renderModern(chrome, clock, { ws: 'my workspace' });
   return chrome.querySelector('.mo-now');
@@ -144,4 +159,61 @@ function render(state) {
   assert.strictEqual(now.querySelectorAll('.mo-nbtn').length, 0, 'no window, no buttons');
   for (const el of [now, ...now.all()]) assert.ok(!hiddenBy(sels, el), `"${el.className}" is hidden with no window`);
 }
+// hiding the now panel and the dock: a click anywhere on one (a button too) hides it after the button's own job; a
+// keyboard click does not; a press in its original area brings it back (and does nothing else); so does the mouse
+// leaving that area and coming back onto the half that stays; the windows keep their size throughout
+{
+  const doc = w.document, body = doc.body, H = w.innerHeight;
+  const win = { id: 'w2', title: 'Sheet', icon: '▦', min: false, el: new El('div') };
+  const calls = [];
+  let now = render({ cur: win, wm: { wins: [win], dashCur: win, moHome: false, minimize: x => calls.push('min ' + x.id), focus: x => calls.push('focus ' + x.id), close() {} } });
+  const area = JSON.stringify(WM.tileArea());
+  assert.ok(!body.classList.contains('mo-now-hidden') && !body.classList.contains('mo-dock-hidden'), 'both panels start shown');
+
+  // the minimise button: does its job, then the now panel hides
+  const min = now.querySelectorAll('.mo-nbtn')[0];
+  dispatch(doc, 'pointerdown', min, { clientX: 1100, clientY: 30 });
+  dispatch(doc, 'click', min, { clientX: 1100, clientY: 30 });
+  assert.deepStrictEqual(calls, ['min w2'], 'the minimise button still minimises');
+  assert.ok(WM.moHid.now && body.classList.contains('mo-now-hidden'), 'a click on the now panel hides it');
+  assert.strictEqual(JSON.stringify(WM.tileArea()), area, 'the windows keep their size while the now panel is hidden');
+
+  // the mouse: still in the panel's area (where it clicked), it does not come back; out of the area and back onto the
+  // half that stays, it does
+  dispatch(doc, 'pointermove', body, { clientX: 600, clientY: 10 });
+  assert.ok(WM.moHid.now, 'the mouse that never left the area does not bring it back');
+  dispatch(doc, 'pointermove', body, { clientX: 600, clientY: 300 });
+  assert.ok(WM.moHid.now, 'leaving the area alone does not bring it back');
+  dispatch(doc, 'pointermove', body, { clientX: 600, clientY: 10 });
+  assert.ok(!WM.moHid.now && !body.classList.contains('mo-now-hidden'), 'coming back onto the half that stays brings it back');
+
+  // the dock: a keyboard click on a window icon does not hide it, a mouse click does
+  let dock = WM.chrome.querySelector('.mo-dock');
+  const icon = dock.querySelector('.mo-dwin');
+  dispatch(doc, 'click', icon, { detail: 0 });
+  assert.ok(!WM.moHid.dock, 'a click from the keyboard leaves the dock shown');
+  dispatch(doc, 'pointerdown', icon, { clientX: 640, clientY: H - 40 });
+  dispatch(doc, 'click', icon, { clientX: 640, clientY: H - 40 });
+  assert.ok(WM.moHid.dock && body.classList.contains('mo-dock-hidden'), 'a click on the dock hides it');
+  assert.strictEqual(JSON.stringify(WM.tileArea()), area, 'the windows keep their size while the dock is hidden');
+
+  // a press in the dock's original area brings it back, and the click that follows does nothing else
+  calls.length = 0;
+  WM.renderModern(WM.chrome, () => new El('div'), {}); // a redraw keeps the state
+  assert.ok(body.classList.contains('mo-dock-hidden'), 'a redraw keeps the dock hidden');
+  dock = WM.chrome.querySelectorAll('.mo-dock').pop();
+  const icon2 = dock.querySelector('.mo-dwin');
+  const down = dispatch(doc, 'pointerdown', icon2, { clientX: 640, clientY: H - 50 });
+  const click = dispatch(doc, 'click', icon2, { clientX: 640, clientY: H - 50 });
+  assert.ok(!WM.moHid.dock && !body.classList.contains('mo-dock-hidden'), 'a press in the original area brings the dock back');
+  assert.ok(down.prevented && click.stopped && calls.length === 0, 'that press only brings it back');
+
+  // a press elsewhere does not bring a hidden panel back
+  WM.moBarHide('now', true);
+  dispatch(doc, 'pointerdown', body, { clientX: 600, clientY: 400 });
+  assert.ok(WM.moHid.now, 'a press outside the area leaves the now panel hidden');
+  WM.moBarHide('now', false);
+}
+const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
+assert.ok(/\.mo-now-hidden \.mo-now \{[^}]*translateY\(/.test(css) && /\.mo-dock-hidden \.mo-dock \{[^}]*translateY\(/.test(css), 'both panels slide when hidden');
 console.log('all modern hub tests passed');
