@@ -324,5 +324,22 @@
     if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(b); else for (let i = 0; i < 5; i++) b[i] = Math.floor(Math.random() * 256);
     return 'o' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
   };
-  return { OID, NAME, KINDS, MAPOBJS, BOARDS, BOUNTY_TYPES, COLORS, SHAPES, SHOP, DECK_H, LADDER_DX, GRAVITY, THROW_FORMULA, flight, encodeBoard, decodeBoard, isBoardDoc, encodeVault, decodeVault, isVaultDoc, LOBBY_WIDTH, FLOOR_WIDTH, ELEVATOR_X, encode, decode, isObjectDoc, encodeSkbd, decodeSkbd, decodeAny, encodePlayer, decodePlayer, summary, defaultFloor, encodeMap, decodeMap, newId };
+  /* display language (browser only): labels, descriptions and verbs are written in Korean and shown through the
+     page's translation function (shared/i18n.js) when it is loaded; the server keeps the Korean text. */
+  const T = typeof self !== 'undefined' && typeof self._t === 'function' ? self._t : null;
+  if (T) {
+    for (const t of [KINDS, MAPOBJS]) for (const k in t) for (const f of ['label', 'desc', 'verb']) if (t[k][f]) t[k][f] = T(t[k][f]);
+    for (const k in BOUNTY_TYPES) BOUNTY_TYPES[k] = self.I18N.tc('bounty', BOUNTY_TYPES[k]);
+    for (const k in SHAPES) SHAPES[k] = self.I18N.tc('shape', SHAPES[k]);
+    for (const it of SHOP) for (const f of ['label', 'desc']) if (it[f]) it[f] = T(it[f]);
+  }
+  /** a default name the server gave a floor or a map object, in the display language (other names stay as written) */
+  const DEFAULT_NAMES = ['로비', '안내인 엘레노어', '공지와 튜토리얼', '거울'];
+  function shownName(name) {
+    if (!T || typeof name !== 'string') return name;
+    const m = /^(\d+)층$/.exec(name);
+    if (m) return T('{0}층', m[1]);
+    return DEFAULT_NAMES.includes(name) ? T(name) : name;
+  }
+  return { OID, NAME, shownName, KINDS, MAPOBJS, BOARDS, BOUNTY_TYPES, COLORS, SHAPES, SHOP, DECK_H, LADDER_DX, GRAVITY, THROW_FORMULA, flight, encodeBoard, decodeBoard, isBoardDoc, encodeVault, decodeVault, isVaultDoc, LOBBY_WIDTH, FLOOR_WIDTH, ELEVATOR_X, encode, decode, isObjectDoc, encodeSkbd, decodeSkbd, decodeAny, encodePlayer, decodePlayer, summary, defaultFloor, encodeMap, decodeMap, newId };
 });

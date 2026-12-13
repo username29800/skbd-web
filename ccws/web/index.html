@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ccws · 성채의 공동 작업 공간</title>
+<title data-i18n="ccws · 성채의 공동 작업 공간">ccws · 성채의 공동 작업 공간</title>
 <link rel="stylesheet" href="/wspc/web/wspc.css">
 <link rel="stylesheet" href="/ccws/web/ccws.css">
 </head>
@@ -11,31 +11,36 @@
 <canvas id="world" tabindex="0"></canvas>
 <div id="hud">
   <div id="hud-floor"></div>
-  <div id="hud-keys">←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · t 던지기 · b 가방 · 1-9 주머니 · 0 빈 손</div>
+  <div id="hud-keys" data-i18n="←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · t 던지기 · b 가방 · 1-9 주머니 · 0 빈 손">←→/hl 이동 · ↑/k 점프 · ↓/j 눕기 · f 사용 · d 놓기 · t 던지기 · b 가방 · 1-9 주머니 · 0 빈 손</div>
   <div id="bubble" hidden></div>
   <div id="pockets"></div>
-  <button id="pad-toggle" type="button" title="버튼 UI 켜기/끄기 (모바일)" aria-pressed="false">🎮</button>
+  <button id="lang-toggle" type="button" title="Display language" data-i18n-title="Display language">🌐</button>
+  <button id="pad-toggle" type="button" title="버튼 UI 켜기/끄기 (모바일)" data-i18n-title="버튼 UI 켜기/끄기 (모바일)" aria-pressed="false">🎮</button>
   <div id="pad" hidden>
     <div class="pad-dir">
-      <button type="button" data-key="ArrowUp" class="u" title="점프 / 일어나기 (↑)">▲</button>
-      <button type="button" data-key="ArrowLeft" data-hold class="l" title="왼쪽 (←)">◀</button>
-      <button type="button" data-key="ArrowRight" data-hold class="r" title="오른쪽 (→)">▶</button>
-      <button type="button" data-key="ArrowDown" class="d" title="눕기 (↓)">▼</button>
+      <button type="button" data-key="ArrowUp" class="u" title="점프 / 일어나기 (↑)" data-i18n-title="점프 / 일어나기 (↑)">▲</button>
+      <button type="button" data-key="ArrowLeft" data-hold class="l" title="왼쪽 (←)" data-i18n-title="왼쪽 (←)">◀</button>
+      <button type="button" data-key="ArrowRight" data-hold class="r" title="오른쪽 (→)" data-i18n-title="오른쪽 (→)">▶</button>
+      <button type="button" data-key="ArrowDown" class="d" title="눕기 (↓)" data-i18n-title="눕기 (↓)">▼</button>
     </div>
     <div class="pad-act">
-      <button type="button" data-key="f" class="big" title="사용 (f)">f<small>사용</small></button>
-      <button type="button" data-key="d" title="놓기 (d)">d<small>놓기</small></button>
-      <button type="button" data-key="F" title="줍기 / 장식 옮기기 (Shift+F)">F<small>줍기·옮기기</small></button>
-      <button type="button" data-key="t" title="던지기 (t)">t<small>던지기</small></button>
-      <button type="button" data-key="b" title="가방 (b)">🎒<small>가방</small></button>
-      <button type="button" data-key="Shift" data-latch title="달리기 (Shift)">»<small>달리기</small></button>
-      <button type="button" data-key="Escape" title="닫기 / 내리기 (Esc)">✕<small>닫기</small></button>
+      <button type="button" data-key="f" class="big" title="사용 (f)" data-i18n-title="사용 (f)">f<small data-i18n="사용">사용</small></button>
+      <button type="button" data-key="d" title="놓기 (d)" data-i18n-title="놓기 (d)">d<small data-i18n="놓기">놓기</small></button>
+      <button type="button" data-key="F" title="줍기 / 장식 옮기기 (Shift+F)" data-i18n-title="줍기 / 장식 옮기기 (Shift+F)">F<small data-i18n="줍기·옮기기">줍기·옮기기</small></button>
+      <button type="button" data-key="t" title="던지기 (t)" data-i18n-title="던지기 (t)">t<small data-i18n="던지기">던지기</small></button>
+      <button type="button" data-key="b" title="가방 (b)" data-i18n-title="가방 (b)">🎒<small data-i18n="가방">가방</small></button>
+      <button type="button" data-key="Shift" data-latch title="달리기 (Shift)" data-i18n-title="달리기 (Shift)">»<small data-i18n="달리기">달리기</small></button>
+      <button type="button" data-key="Escape" title="닫기 / 내리기 (Esc)" data-i18n-title="닫기 / 내리기 (Esc)">✕<small data-i18n="닫기">닫기</small></button>
     </div>
   </div>
 </div>
 <div id="desktop"></div>
 <div id="chrome"></div>
-<div id="boot">성문을 여는 중…</div>
+<div id="boot" data-i18n="성문을 여는 중…">성문을 여는 중…</div>
+<script src="/shared/i18n.js"></script>
+<script src="/shared/i18n-wspc.js"></script>
+<script src="/shared/i18n-ccws.js"></script>
+<script>I18N.apply();</script>
 <script src="/shared/core.js"></script>
 <script src="/shared/ui.js"></script>
 <script src="/shared/exchange.js"></script>

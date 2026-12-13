@@ -675,6 +675,18 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 - 스케치보드 설정: 창이 `window.CCWSPadSeed['ob_<id>_'] = data.pad.cfg`를 두고 iframe을 열면, ccws 모드 패드는 `cfg`를 localStorage 대신 이 값에서 읽고(`themeMode`는 URL의 `ccws=`), `saveCfg()`마다 `postMessage({ccws: 'cfg', cfg})`로 돌려보냅니다. 창은 그것을 `data.pad`에 저장합니다(0.5초 모아서). 패드의 인스턴스 종료 처리도 일반 패드 설정을 지우지 않습니다.
 - 스케치보드 저장: 패드 iframe에 `postMessage({ccws: 'flush'})` → 패드가 남은 변경을 커밋하고 `{ccws: 'flushed'}` → `/sketch/pull` → 오브젝트 저장. 패드의 ccws 모드는 테마를 `SBUI.HOST_THEMES.ccws`(라이트/다크)로 고정하고, session 모드 스위치·프리셋 메뉴·새 캔버스·continue를 감추며, `only` 접두사의 캔버스만 보여 줍니다.
 
+## 표시 언어 (`shared/i18n.js`)
+
+패드, wspc-web, ccws-web이 함께 쓰는 하나의 번역 층입니다. 외부 패키지 없이 브라우저에서만 쓰며, 서버와 MCP 도구 이름, API 식별자, 저장되는 데이터는 바꾸지 않습니다.
+
+- 언어: 주요 언어 ko, ja, en, es (모든 UI 문구), 보조 언어 fr, de, pt (기능 문구만, 나머지는 en으로 대체).
+- 카탈로그: `shared/i18n-pad.js` (원문 영어), `shared/i18n-wspc.js`, `shared/i18n-ccws.js` (원문 한국어). 원문이 키이며(`_t('원문', ...인자)`, `{0}` 자리 표시), 뜻이 둘인 짧은 말은 `I18N.tc(문맥, 원문)`.
+  6개 열이 모두 있는 행이 기능 문구이고, 3개 열(주요 언어만)인 행은 설명·도움말입니다.
+- 정적 마크업: `data-i18n`, `data-i18n-title`, `data-i18n-ph`, `data-i18n-aria`에 원문을 두고 `I18N.apply()`가 채웁니다.
+- 설정: `localStorage['sboard.lang']` (같은 서버의 세 화면이 공유), 없으면 `navigator.languages`, `?lang=xx`는 그 페이지만. 다른 탭의 변경은 storage 이벤트로 따라갑니다.
+- `shared/ccws.js`는 브라우저에서만 오브젝트 종류·상점·의뢰 유형 이름을 번역합니다. 서버는 한국어 원문을 그대로 저장합니다.
+- 테스트: `test/i18n.test.js` (주요 언어 누락, 보조 언어 전부/없음, 자리 표시와 마크업 보존, 세 화면이 찾는 모든 문구가 카탈로그에 있는지).
+
 ## 스펙 해석 메모
 
 - **di-radial 브러시**: 경로까지의 거리가 `[내부 r, 외부 r]` 인 픽셀 → 속이 빈(외곽선) 획. 내부 r=0 이면 mono-radial.

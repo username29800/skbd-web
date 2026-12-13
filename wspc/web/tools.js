@@ -8,7 +8,7 @@
     if (opts && opts.embed) { opts.embed.innerHTML = ''; return { body: opts.embed, embedded: true }; }
     return WM.open({ title, icon, width: w, height: h });
   }
-  const insertIntoEditor = t => { const ed = W.activeEditor; if (!ed) return W.toast('열린 편집기가 없습니다'); ed.apply((k, s, o) => s ? { from: s[0], to: s[1], ins: t, caret: t.length } : { from: o, to: o, ins: t, caret: t.length }, 'edit'); ed.focus(); };
+  const insertIntoEditor = t => { const ed = W.activeEditor; if (!ed) return W.toast(_t('열린 편집기가 없습니다')); ed.apply((k, s, o) => s ? { from: s[0], to: s[1], ins: t, caret: t.length } : { from: o, to: o, ins: t, caret: t.length }, 'edit'); ed.focus(); };
 
   /* ================= engineering / graphing calculator (client/calc.js) =================
    * Button-first: a keypad drives the expression line (the keyboard works too). Memory is ten registers R0-R9 (+ ans),
@@ -23,35 +23,36 @@
    *   end                       stop;  # comment
    * A run stops after 100000 steps or with the output popup's stop button. */
   const REGS = 10, regName = i => 'R' + i;
-  const SCRIPT_SAMPLE = `# 원의 넓이와 둘레: 입력은 레지스터로 받습니다
-input R1 "반지름?"
-R2 = pi * R1^2
-R3 = 2 * pi * R1
-print "넓이 = ", R2
-print "둘레 = ", R3
-# 1부터 R1까지의 합 (반복)
-R4 = 0
-R5 = 1
-label loop
-if R5 > R1 goto done
-R4 = R4 + R5
-R5 = R5 + 1
-goto loop
-label done
-print "1..", R1, " 합 = ", R4`;
+  const SCRIPT_SAMPLE = [
+    '# ' + _t('원의 넓이와 둘레: 입력은 레지스터로 받습니다'),
+    `input R1 "${_t('반지름?')}"`,
+    'R2 = pi * R1^2',
+    'R3 = 2 * pi * R1',
+    `print "${_t('넓이')} = ", R2`,
+    `print "${_t('둘레')} = ", R3`,
+    '# ' + _t('1부터 R1까지의 합 (반복)'),
+    'R4 = 0',
+    'R5 = 1',
+    'label loop',
+    'if R5 > R1 goto done',
+    'R4 = R4 + R5',
+    'R5 = R5 + 1',
+    'goto loop',
+    'label done',
+    `print "1..", R1, " ${_t('합')} = ", R4`].join('\n');
   function runScript(src, ctx) {
     const C = root.SBCalc, lines = src.split('\n'), labels = {};
     lines.forEach((l, i) => { const m = /^\s*label\s+([A-Za-z_]\w*)\s*$/i.exec(l); if (m) labels[m[1].toLowerCase()] = i; });
     const val = x => C.evaluate(C.parse(x), { angle: ctx.angle(), vars: ctx.vars() });
-    const target = (name, n) => { const k = name.toLowerCase(); if (!(k in labels)) throw new Error(`${n + 1}행: 없는 label ${name}`); return labels[k]; };
-    const regOf = (name, n) => { const m = /^r(\d)$/i.exec(name); if (!m && name.toLowerCase() !== 'ans') throw new Error(`${n + 1}행: ${name}은(는) 레지스터가 아닙니다 (R0-R9, ans)`); return m ? +m[1] : 'ans'; };
+    const target = (name, n) => { const k = name.toLowerCase(); if (!(k in labels)) throw new Error(_t('{0}행: 없는 label {1}', n + 1, name)); return labels[k]; };
+    const regOf = (name, n) => { const m = /^r(\d)$/i.exec(name); if (!m && name.toLowerCase() !== 'ans') throw new Error(_t('{0}행: {1}은(는) 레지스터가 아닙니다 (R0-R9, ans)', n + 1, name)); return m ? +m[1] : 'ans'; };
     const cmp = (a, op, b) => ({ '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b, '==': Math.abs(a - b) < 1e-12, '!=': Math.abs(a - b) >= 1e-12 }[op]);
     const items = rest => { const out = []; const re = /\s*("([^"\\]|\\.)*"|[^,]+)\s*(,|$)/y; let m; re.lastIndex = 0; while (re.lastIndex < rest.length && (m = re.exec(rest))) { if (!m[1]) break; out.push(m[1]); } return out; };
     return (async () => {
       let pc = 0, steps = 0;
       while (pc < lines.length) {
-        if (ctx.stopped()) throw new Error('중지됨');
-        if (++steps > 100000) throw new Error('100000단계를 넘어 멈췄습니다 (무한 반복?)');
+        if (ctx.stopped()) throw new Error(_t('중지됨'));
+        if (++steps > 100000) throw new Error(_t('100000단계를 넘어 멈췄습니다 (무한 반복?)'));
         const n = pc, line = lines[pc++].replace(/^\s+|\s+$/g, '');
         if (!line || line[0] === '#' || /^label\s/i.test(line)) continue;
         let m;
@@ -59,15 +60,15 @@ print "1..", R1, " 합 = ", R4`;
           if (/^end$/i.test(line)) return;
           if ((m = /^input\s+(\w+)\s*(?:"((?:[^"\\]|\\.)*)")?$/i.exec(line))) {
             const r = regOf(m[1], n), v = await ctx.input(m[2] || `${regName(r)} = ?`, r);
-            if (v == null) throw new Error('입력을 취소했습니다');
+            if (v == null) throw new Error(_t('입력을 취소했습니다'));
             ctx.set(r, val(v)); continue;
           }
           if ((m = /^print\s*(.*)$/i.exec(line))) { ctx.print(items(m[1]).map(x => x[0] === '"' ? JSON.parse(x) : C.fmt(val(x))).join('')); continue; }
           if ((m = /^goto\s+(\w+)$/i.exec(line))) { pc = target(m[1], n); continue; }
           if ((m = /^if\s+(.+?)\s*(<=|>=|==|!=|<|>)\s*(.+?)\s+goto\s+(\w+)$/i.exec(line))) { if (cmp(val(m[1]), m[2], val(m[3]))) pc = target(m[4], n); continue; }
           if ((m = /^(\w+)\s*=\s*(.+)$/.exec(line))) { ctx.set(regOf(m[1], n), val(m[2])); continue; }
-          throw new Error('알 수 없는 문장');
-        } catch (e) { throw new Error(/^\d+행/.test(e.message) || e.message === '중지됨' || e.message === '입력을 취소했습니다' ? e.message : `${n + 1}행 "${line}": ${e.message}`); }
+          throw new Error(_t('알 수 없는 문장'));
+        } catch (e) { if (e.lined || e.message === _t('중지됨') || e.message === _t('입력을 취소했습니다')) throw e; const e2 = new Error(_t('{0}행 "{1}": {2}', n + 1, line, e.message)); e2.lined = true; throw e2; }
       }
     })();
   }
@@ -75,10 +76,10 @@ print "1..", R1, " 합 = ", R4`;
   /** create a workspace entry from the calculator (asks for folder and name) */
   async function exportEntry(kind, def, make) {
     const folders = W.listing.folders.filter(f => f.inScope !== false);
-    const v = await W.form('엔트리로 내보내기', [{ name: 'name', label: '이름', value: def }, { name: 'folder', label: '폴더', type: 'select', options: folders.map(f => ({ value: f.id, label: W.folderPath(f.id) || '/' })), value: 'root' }], '내보내기');
+    const v = await W.form(_t('엔트리로 내보내기'), [{ name: 'name', label: _t('이름'), value: def }, { name: 'folder', label: _t('폴더'), type: 'select', options: folders.map(f => ({ value: f.id, label: W.folderPath(f.id) || '/' })), value: 'root' }], _t('내보내기'));
     if (!v) return;
-    try { const m = await W.wsApi('POST', '/entries', Object.assign({ folder: v.folder, name: v.name.trim() || def }, await make())); await W.refresh(); W.toast(`엔트리 ${m.name}.${m.ext} 를 만들었습니다`); }
-    catch (e) { W.toast('내보내기 실패: ' + e.message, 5000); }
+    try { const m = await W.wsApi('POST', '/entries', Object.assign({ folder: v.folder, name: v.name.trim() || def }, await make())); await W.refresh(); W.toast(_t('엔트리 {0}.{1} 를 만들었습니다', m.name, m.ext)); }
+    catch (e) { W.toast((_t('내보내기 실패') + ': ') + e.message, 5000); }
   }
   /** opts.store = { load(key, def), save(key, value) } keeps the app state somewhere else than the instance data
    *  (ccws-web: in the tool object's .sbml); opts.title / opts.icon rename the window */
@@ -99,30 +100,30 @@ print "1..", R1, " 합 = ", R4`;
       ['0', '0'], ['.', '.'], ['mod', '%'], ['+', '+'], ['=', ':eq'], ['±', ':neg'],
     ];
     win.body.innerHTML = `<div class="calc">
-      <div class="toolbar ribbon"><button data-tab="keys" class="on" data-rg="보기">∑ 계산</button><button data-tab="graph" data-rg="보기">📈 그래프</button><button data-tab="script" data-rg="보기">⌨ 스크립트</button>
-        <span class="grow"></span><button data-ang data-rg="설정"></button><button data-exp data-rg="내보내기" data-rl="⇪ 엔트리로…">⇪ 엔트리로 ▾</button><button data-ins title="결과를 열린 편집기에 넣기" data-rg="내보내기" data-rl="→ 편집기에 넣기">→ editor</button></div>
+      <div class="toolbar ribbon"><button data-tab="keys" class="on" data-rg="${_t('보기')}">∑ ${_t('계산')}</button><button data-tab="graph" data-rg="${_t('보기')}">📈 ${_t('그래프')}</button><button data-tab="script" data-rg="${_t('보기')}">⌨ ${_t('스크립트')}</button>
+        <span class="grow"></span><button data-ang data-rg="${_t('설정')}"></button><button data-exp data-rg="${_t('내보내기')}" data-rl="⇪ ${_t('엔트리로')}…">⇪ ${_t('엔트리로')} ▾</button><button data-ins title="${_t('결과를 열린 편집기에 넣기')}" data-rg="${_t('내보내기')}" data-rl="→ ${_t('편집기에 넣기')}">→ editor</button></div>
       <div class="calc-main">
         <div class="calc-left">
-          <div data-p="keys"><div class="calc-disp"><input class="mono" data-x placeholder="식을 누르거나 입력하세요"><div class="mono calc-res" data-out></div></div>
+          <div data-p="keys"><div class="calc-disp"><input class="mono" data-x placeholder="${_t('식을 누르거나 입력하세요')}"><div class="mono calc-res" data-out></div></div>
             <div class="calc-keys">${KEYS.map(([l, k]) => `<button data-k="${esc(k)}" class="${/^[0-9.]$/.test(l) ? 'num' : k[0] === ':' ? 'fn' : ''}${k === ':eq' ? ' eq' : ''}">${esc(l)}</button>`).join('')}</div>
             <div class="mono muted calc-tape" data-tape></div></div>
           <div data-p="graph" hidden><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">f(x) = <input class="mono" data-f value="sin(x)/x" style="flex:1;min-width:140px;padding:4px">
-            <select data-pre><option value="">프리셋…</option>${C.PRESETS.map(([l, e]) => `<option value="${esc(e)}">${esc(l)}</option>`).join('')}</select></div>
+            <select data-pre><option value="">${_t('프리셋')}…</option>${C.PRESETS.map(([l, e]) => `<option value="${esc(e)}">${esc(l)}</option>`).join('')}</select></div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">x <input data-xr value="-10,10" style="width:80px"> y <input data-yr placeholder="auto" style="width:80px">
-            ∫ <input data-ab placeholder="a,b" style="width:70px"><button class="btn" data-plot>그리기</button><button class="btn" data-integ title="∫ 값을 ans와 고른 레지스터로">∫ → ans</button></div>
+            ∫ <input data-ab placeholder="a,b" style="width:70px"><button class="btn" data-plot>${_t('그리기')}</button><button class="btn" data-integ title="∫ ${_t('값을 ans와 고른 레지스터로')}">∫ → ans</button></div>
             <canvas data-g width="600" height="300" style="width:100%;margin-top:6px;border:1px solid #ccd;background:#fff"></canvas><div data-gi class="muted"></div></div>
           <div data-p="script" hidden><textarea class="mono" data-src spellcheck="false" style="width:100%;height:260px"></textarea>
-            <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn" data-run>▶ 실행</button><button class="btn" data-sample>예제</button>
-            <span class="muted">input R1 "질문" · R2 = 식 · print "글", 식 · label / goto · if a &lt; b goto 라벨 · end</span></div></div>
+            <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn" data-run>▶ ${_t('실행')}</button><button class="btn" data-sample>${_t('예제')}</button>
+            <span class="muted">${_t('input R1 "질문" · R2 = 식 · print "글", 식 · label / goto · if a &lt; b goto 라벨 · end')}</span></div></div>
         </div>
-        <div class="calc-regs"><b>레지스터</b><div class="muted" data-arm>누르면 식에 이름을 넣습니다</div><div data-regs></div></div>
+        <div class="calc-regs"><b>${_t('레지스터')}</b><div class="muted" data-arm>${_t('누르면 식에 이름을 넣습니다')}</div><div data-regs></div></div>
       </div></div>`;
     const q = s => win.body.querySelector(s), x = q('[data-x]');
     let arm = null; // 'sto' | 'rcl' | 'm+' | 'm-' while waiting for a register
-    const showAng = () => { const b = q('[data-ang]'); b.textContent = st.angle === 'deg' ? 'DEG' : 'RAD'; b.dataset.rl = `각도 단위: ${b.textContent} (누르면 ${st.angle === 'deg' ? 'RAD' : 'DEG'})`; };
+    const showAng = () => { const b = q('[data-ang]'); b.textContent = st.angle === 'deg' ? 'DEG' : 'RAD'; b.dataset.rl = _t('각도 단위: {0} (누르면 {1})', b.textContent, st.angle === 'deg' ? 'RAD' : 'DEG'); };
     const drawRegs = () => {
       q('[data-regs]').innerHTML = st.regs.map((v, i) => `<div class="calc-reg${arm ? ' armed' : ''}" data-r="${i}"><span>${regName(i)}</span><span class="mono">${esc(C.fmt(v))}</span></div>`).join('') + `<div class="calc-reg ro"><span>ans</span><span class="mono">${esc(C.fmt(st.ans))}</span></div>`;
-      q('[data-arm]').textContent = arm ? `${arm.toUpperCase()}: 레지스터를 고르세요 (Esc 취소)` : '누르면 식에 이름을 넣습니다';
+      q('[data-arm]').textContent = arm ? _t('{0}: 레지스터를 고르세요 (Esc 취소)', arm.toUpperCase()) : _t('누르면 식에 이름을 넣습니다');
     };
     const drawTape = () => { q('[data-tape]').innerHTML = st.tape.slice(0, 40).map(h => `${esc(h.x)} = <b>${esc(h.s)}</b>`).join('<br>'); };
     const insert = t => { const a = x.selectionStart ?? x.value.length, b = x.selectionEnd ?? a; x.value = x.value.slice(0, a) + t + x.value.slice(b); x.focus(); x.setSelectionRange(a + t.length, a + t.length); };
@@ -173,24 +174,24 @@ print "1..", R1, " 합 = ", R4`;
     };
     q('[data-plot]').onclick = plot;
     q('[data-pre]').onchange = () => { if (q('[data-pre]').value) { q('[data-f]').value = q('[data-pre]').value; q('[data-pre]').value = ''; plot(); } };
-    q('[data-integ]').onclick = () => { plot(); if (lastInteg == null) return W.toast('∫ 구간 a,b 를 넣으세요'); st.ans = lastInteg; persist(); drawRegs(); W.toast('ans = ' + C.fmt(lastInteg) + ' (STO로 레지스터에 저장)'); };
+    q('[data-integ]').onclick = () => { plot(); if (lastInteg == null) return W.toast(('∫ ' + _t('구간 a,b 를 넣으세요'))); st.ans = lastInteg; persist(); drawRegs(); W.toast('ans = ' + C.fmt(lastInteg) + (' (' + _t('STO로 레지스터에 저장') + ')')); };
     /* scripts: input and output through popup windows */
     q('[data-src]').value = st.script;
     q('[data-src]').oninput = () => { st.script = q('[data-src]').value; persist(); };
-    q('[data-sample]').onclick = () => { if (!q('[data-src]').value.trim() || confirm('지금 스크립트를 예제로 바꿀까요?')) { q('[data-src]').value = st.script = SCRIPT_SAMPLE; persist(); } };
+    q('[data-sample]').onclick = () => { if (!q('[data-src]').value.trim() || confirm(_t('지금 스크립트를 예제로 바꿀까요?'))) { q('[data-src]').value = st.script = SCRIPT_SAMPLE; persist(); } };
     q('[data-run]').onclick = async () => {
       let stopped = false;
-      const out = WM.open({ title: '스크립트 출력', icon: '⌨', width: 420, height: 300, onClose: () => { stopped = true; } });
-      out.body.innerHTML = `<div class="toolbar"><span data-st>실행 중…</span><span class="grow"></span><button data-stop>■ 중지</button></div><pre class="mono" data-log style="margin:0;padding:6px 8px;white-space:pre-wrap"></pre>`;
+      const out = WM.open({ title: _t('스크립트 출력'), icon: '⌨', width: 420, height: 300, onClose: () => { stopped = true; } });
+      out.body.innerHTML = `<div class="toolbar"><span data-st>${_t('실행 중')}…</span><span class="grow"></span><button data-stop>■ ${_t('중지')}</button></div><pre class="mono" data-log style="margin:0;padding:6px 8px;white-space:pre-wrap"></pre>`;
       const log = out.body.querySelector('[data-log]'), stEl = out.body.querySelector('[data-st]');
       out.body.querySelector('[data-stop]').onclick = () => { stopped = true; };
       const ctx = {
         angle: () => st.angle, vars, stopped: () => stopped,
         set: (r, v) => { if (r === 'ans') st.ans = v; else st.regs[r] = v; drawRegs(); },
         print: t => { log.textContent += t + '\n'; out.body.scrollTop = out.body.scrollHeight; },
-        input: async (prompt, r) => { const v = await W.ask('스크립트 입력 → ' + (r === 'ans' ? 'ans' : regName(r)), prompt, ''); return v == null ? null : v.trim() || '0'; },
+        input: async (prompt, r) => { const v = await W.ask((_t('스크립트 입력') + ' → ') + (r === 'ans' ? 'ans' : regName(r)), prompt, ''); return v == null ? null : v.trim() || '0'; },
       };
-      try { await runScript(q('[data-src]').value, ctx); stEl.textContent = '✓ 끝'; }
+      try { await runScript(q('[data-src]').value, ctx); stEl.textContent = ('✓ ' + _t('끝')); }
       catch (e) { stEl.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
       persist();
       if (out.el.isConnected) out.body.querySelector('[data-stop]').disabled = true;
@@ -198,10 +199,10 @@ print "1..", R1, " 합 = ", R4`;
     /* export to entries */
     if (opts && opts.store) q('[data-exp]').hidden = true; // no workspace to export into
     q('[data-exp]').onclick = e => WM.menu(e.clientX - 120, e.clientY + 10, [
-      { label: '📝  레지스터와 계산 기록 → 텍스트 엔트리', fn: () => exportEntry('text', 'calc-registers', () => ({ type: 'text', ext: 'txt', body: `# registers (${st.angle})\n` + st.regs.map((v, i) => `${regName(i)} = ${C.fmt(v)}`).join('\n') + `\nans = ${C.fmt(st.ans)}\n\n# tape (newest first)\n` + st.tape.map(h => `${h.x} = ${h.s}`).join('\n') + '\n' })) },
-      { label: '🖼  그래프 → 그림 엔트리 (png)', fn: () => { plot(); exportEntry('image', 'graph', () => ({ type: 'image', ext: 'png', b64: q('[data-g]').toDataURL('image/png').split(',')[1] })); } },
-      { label: '⌨  스크립트 → 텍스트 엔트리', fn: () => exportEntry('text', 'calc-script', () => ({ type: 'text', ext: 'calc', body: q('[data-src]').value })) },
-    ], '엔트리로 내보내기');
+      { label: ('📝  ' + _t('레지스터와 계산 기록 → 텍스트 엔트리')), fn: () => exportEntry('text', 'calc-registers', () => ({ type: 'text', ext: 'txt', body: `# registers (${st.angle})\n` + st.regs.map((v, i) => `${regName(i)} = ${C.fmt(v)}`).join('\n') + `\nans = ${C.fmt(st.ans)}\n\n# tape (newest first)\n` + st.tape.map(h => `${h.x} = ${h.s}`).join('\n') + '\n' })) },
+      { label: ('🖼  ' + _t('그래프 → 그림 엔트리 (png)')), fn: () => { plot(); exportEntry('image', 'graph', () => ({ type: 'image', ext: 'png', b64: q('[data-g]').toDataURL('image/png').split(',')[1] })); } },
+      { label: ('⌨  ' + _t('스크립트 → 텍스트 엔트리')), fn: () => exportEntry('text', 'calc-script', () => ({ type: 'text', ext: 'calc', body: q('[data-src]').value })) },
+    ], _t('엔트리로 내보내기'));
     q('[data-ins]').onclick = () => insertIntoEditor(C.fmt(current()));
     showAng(); drawRegs(); drawTape();
     return win;
@@ -276,18 +277,18 @@ print "1..", R1, " 합 = ", R4`;
     const win = mount(opts, opts.title || 'data conversion', opts.icon || '⇄', 700, 560);
     const encs = ['utf-8', 'utf-16le', 'cp949', 'ascii', 'latin1'];
     win.body.innerHTML = `<div class="pad" style="display:grid;gap:8px">
-      <b>문자열 ↔ 인코딩된 바이트</b>
+      <b>${_t('문자열 ↔ 인코딩된 바이트')}</b>
       <textarea data-s rows="3" class="mono" style="width:100%"></textarea>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">encoding <select data-e>${encs.map(e => `<option>${e}</option>`).join('')}</select>
         as <select data-r>${Object.keys(REPR).map(e => `<option>${e}</option>`).join('')}</select>
-        <button class="btn" data-enc>문자열 → 바이트 ↓</button><button class="btn" data-dec>바이트 → 문자열 ↑</button><span data-n class="muted"></span></div>
+        <button class="btn" data-enc>${_t('문자열 → 바이트')} ↓</button><button class="btn" data-dec>${_t('바이트 → 문자열')} ↑</button><span data-n class="muted"></span></div>
       <textarea data-b rows="3" class="mono" style="width:100%"></textarea>
-      <b>base-n 변환</b>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-num class="mono" value="255" style="flex:1;min-width:120px"> from base <input data-from type="number" value="10" min="2" max="36" style="width:56px"> to base <input data-to type="number" value="16" min="2" max="36" style="width:56px"><button class="btn" data-bn>변환</button></div>
+      <b>${_t('base-n 변환')}</b>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-num class="mono" value="255" style="flex:1;min-width:120px"> from base <input data-from type="number" value="10" min="2" max="36" style="width:56px"> to base <input data-to type="number" value="16" min="2" max="36" style="width:56px"><button class="btn" data-bn>${_t('변환')}</button></div>
       <div data-bout class="mono"></div>
-      <b>해시</b><div><button class="btn" data-h>위 문자열의 해시 (선택한 인코딩)</button></div>
+      <b>${_t('해시')}</b><div><button class="btn" data-h>${_t('위 문자열의 해시 (선택한 인코딩)')}</button></div>
       <table class="grid mono" data-hout style="font-size:12px"></table>
-      <div><button class="btn" data-ins>결과 → 편집기</button></div></div>`;
+      <div><button class="btn" data-ins>${_t('결과 → 편집기')}</button></div></div>`;
     const q = s => win.body.querySelector(s); let last = '';
     q('[data-s]').value = opts.text || '';
     const err = e => { q('[data-n]').innerHTML = `<span class="err">${esc(e.message)}</span>`; };
@@ -327,10 +328,10 @@ print "1..", R1, " 합 = ", R4`;
     const win = mount(opts, 'markup templates', '⟨⟩', 640, 480), ed = opts.editor;
     const custom = await W.load('templates', {});
     win.body.innerHTML = `<div class="pad" style="display:grid;gap:6px">
-      <div style="display:flex;gap:6px"><select data-t style="flex:1"></select><button class="btn" data-save>템플릿 저장…</button></div>
-      <input data-tpl class="mono" style="width:100%"><div class="muted">$1…$9 = 위치 인자 · $@ 전부 · $* 두 번째부터 · $# 개수 · [[ … $_ … ]] 인자마다 반복. 공백으로 구분한 각 줄이 따로 변환됩니다.</div>
+      <div style="display:flex;gap:6px"><select data-t style="flex:1"></select><button class="btn" data-save>${_t('템플릿 저장')}…</button></div>
+      <input data-tpl class="mono" style="width:100%"><div class="muted">$${_t('1…$9 = 위치 인자 · $@ 전부 · $* 두 번째부터 · $# 개수 · [[ … $_ … ]] 인자마다 반복. 공백으로 구분한 각 줄이 따로 변환됩니다.')}</div>
       <textarea data-in rows="5" class="mono" placeholder="apple 3 red&#10;banana 5 yellow"></textarea>
-      <div><button class="btn" data-run>변환</button> ${ed ? '<button class="btn" data-repl>편집기 선택을 변환해 바꾸기</button>' : '<button class="btn" data-ins>→ 편집기</button>'}</div>
+      <div><button class="btn" data-run>${_t('변환')}</button> ${ed ? `<button class="btn" data-repl>${_t('편집기 선택을 변환해 바꾸기')}</button>` : `<button class="btn" data-ins>→ ${_t('편집기')}</button>`}</div>
       <textarea data-out rows="6" class="mono"></textarea></div>`;
     const q = s => win.body.querySelector(s), all = () => Object.assign({}, BUILTIN_TEMPLATES, custom);
     const fill = () => { q('[data-t]').innerHTML = Object.keys(all()).map(k => `<option>${esc(k)}</option>`).join(''); q('[data-tpl]').value = all()[q('[data-t]').value]; };
@@ -345,7 +346,7 @@ print "1..", R1, " 합 = ", R4`;
       else { const l = ed.primary.l, o = ed.off(l, 0), t = ed.lines[l], r = applyTemplate(tpl, t); ed.apply(() => ({ from: o, to: o + t.length, ins: r, caret: r.length }), 'edit'); ed.cursors = [ed.primary]; }
       if (!win.embedded) WM.close(win); ed.focus();
     };
-    q('[data-save]').onclick = async () => { const n = await W.ask('템플릿 저장', '이름', ''); if (!n) return; custom[n] = q('[data-tpl]').value; W.save('templates', custom); fill(); q('[data-t]').value = n; };
+    q('[data-save]').onclick = async () => { const n = await W.ask(_t('템플릿 저장'), _t('이름'), ''); if (!n) return; custom[n] = q('[data-tpl]').value; W.save('templates', custom); fill(); q('[data-t]').value = n; };
     return win;
   };
 
@@ -353,12 +354,12 @@ print "1..", R1, " 합 = ", R4`;
   W.apps.clipboard = function (opts) {
     const win = mount(opts, 'clipboards', '📋', 460, 420);
     const render = () => {
-      win.body.innerHTML = `<div class="pad"><div class="muted">편집기에서 Ctrl+Shift+C 로 저장, Ctrl+Shift+1…0 으로 붙여넣기. 여기서 눌러도 됩니다.</div>
+      win.body.innerHTML = `<div class="pad"><div class="muted">${_t('편집기에서 Ctrl+Shift+C 로 저장, Ctrl+Shift+1…0 으로 붙여넣기. 여기서 눌러도 됩니다.')}</div>
         <table class="grid mono">${W.clip.map((c, i) => `<tr data-i="${i}"><td><b>${(i + 1) % 10}</b></td><td style="white-space:pre-wrap">${esc(c.slice(0, 300))}</td><td><button class="btn" data-x="${i}">✕</button></td></tr>`).join('')}</table>
-        <p><button class="btn" data-add>+ 직접 추가</button> <button class="btn" data-clear>모두 비우기</button></p></div>`;
+        <p><button class="btn" data-add>+ ${_t('직접 추가')}</button> <button class="btn" data-clear>${_t('모두 비우기')}</button></p></div>`;
       win.body.onclick = async e => {
         const x = e.target.closest('[data-x]'); if (x) { W.clip.splice(+x.dataset.x, 1); W.save('clipboard', W.clip); return render(); }
-        if (e.target.closest('[data-add]')) { const t = await W.form('클립보드에 추가', [{ name: 't', label: '내용', type: 'textarea' }]); if (t && t.t) W.clipPush(t.t); return render(); }
+        if (e.target.closest('[data-add]')) { const t = await W.form(_t('클립보드에 추가'), [{ name: 't', label: _t('내용'), type: 'textarea' }]); if (t && t.t) W.clipPush(t.t); return render(); }
         if (e.target.closest('[data-clear]')) { W.clip = []; W.save('clipboard', W.clip); return render(); }
         const tr = e.target.closest('tr[data-i]'); if (tr) insertIntoEditor(W.clip[+tr.dataset.i]);
       };
@@ -370,17 +371,17 @@ print "1..", R1, " 합 = ", R4`;
     const win = mount(opts, 'snippets', '✂', 560, 460), me = W.INST || 'root';
     async function render() {
       const [pub, mine] = await Promise.all([W.wsApi('GET', '/snippets'), W.wsApi('GET', '/snippets?store=' + me).catch(() => [])]);
-      win.body.innerHTML = `<div class="pad"><table class="grid"><tr><th>name</th><th>store</th><th>type</th><th></th></tr>${pub.concat(mine).map(s => `<tr><td>${esc(s.name)}</td><td>${s.store}</td><td>${s.type}</td><td>${s.type === 'text' ? `<button class="btn" data-use="${esc(s.name)}" data-st="${s.store}">overlay</button> ` : ''}<button class="btn" data-del="${esc(s.name)}" data-st="${s.store}">✕</button></td></tr>`).join('')}</table>
-        <p><button class="btn" data-new>+ 텍스트 스니펫</button> <button class="btn" data-sel>+ 편집기 선택으로</button> <button class="btn" data-seg>+ 패드 세그먼트로</button></p>
-        <p class="muted">스니펫은 .sbml 로 저장됩니다: 공용 저장소(public)와 내 인스턴스 저장소(${me}). 텍스트 스니펫의 \${1:이름} 같은 자리표시는 오버레이에서 이름만 남습니다.</p></div>`;
+      win.body.innerHTML = `<div class="pad"><table class="grid"><tr><th>${_t('이름')}</th><th>${_t('저장소')}</th><th>${_t('종류')}</th><th></th></tr>${pub.concat(mine).map(s => `<tr><td>${esc(s.name)}</td><td>${s.store}</td><td>${s.type}</td><td>${s.type === 'text' ? `<button class="btn" data-use="${esc(s.name)}" data-st="${s.store}">${_t('오버레이')}</button> ` : ''}<button class="btn" data-del="${esc(s.name)}" data-st="${s.store}">✕</button></td></tr>`).join('')}</table>
+        <p><button class="btn" data-new>+ ${_t('텍스트 스니펫')}</button> <button class="btn" data-sel>+ ${_t('편집기 선택으로')}</button> <button class="btn" data-seg>+ ${_t('패드 세그먼트로')}</button></p>
+        <p class="muted">${_t('스니펫은 .sbml 로 저장됩니다: 공용 저장소(public)와 내 인스턴스 저장소({0}). 텍스트 스니펫의 ${{1:이름}} 같은 자리표시는 오버레이에서 이름만 남습니다.', me)}</p></div>`;
       const all = pub.concat(mine);
       win.body.onclick = async e => {
-        const u = e.target.closest('[data-use]'); if (u) { const s = all.find(x => x.name === u.dataset.use && x.store === u.dataset.st); if (!W.activeEditor) return W.toast('편집기를 먼저 여세요'); return W.activeEditor.startGhost(s.text); }
-        const d = e.target.closest('[data-del]'); if (d) { if (!confirm('스니펫을 지울까요?')) return; await W.wsApi('DELETE', `/snippets/${encodeURIComponent(d.dataset.del)}?store=${d.dataset.st}`); return render(); }
-        const mk = async text => { const v = await W.form('텍스트 스니펫', [{ name: 'name', label: '이름' }, { name: 'store', label: '저장소', type: 'select', options: [{ value: 'public', label: 'public (워크스페이스 공용)' }, { value: me, label: me + ' (내 인스턴스)' }] }, { name: 'text', label: '내용', type: 'textarea', value: text || '' }], '저장'); if (!v) return; try { await W.wsApi('POST', '/snippets', v); render(); } catch (er) { W.toast(er.message, 5000); } };
+        const u = e.target.closest('[data-use]'); if (u) { const s = all.find(x => x.name === u.dataset.use && x.store === u.dataset.st); if (!W.activeEditor) return W.toast(_t('편집기를 먼저 여세요')); return W.activeEditor.startGhost(s.text); }
+        const d = e.target.closest('[data-del]'); if (d) { if (!confirm(_t('스니펫을 지울까요?'))) return; await W.wsApi('DELETE', `/snippets/${encodeURIComponent(d.dataset.del)}?store=${d.dataset.st}`); return render(); }
+        const mk = async text => { const v = await W.form(_t('텍스트 스니펫'), [{ name: 'name', label: _t('이름') }, { name: 'store', label: _t('저장소'), type: 'select', options: [{ value: 'public', label: _t('public (워크스페이스 공용)') }, { value: me, label: me + (' (' + _t('내 인스턴스') + ')') }] }, { name: 'text', label: _t('내용'), type: 'textarea', value: text || '' }], _t('저장')); if (!v) return; try { await W.wsApi('POST', '/snippets', v); render(); } catch (er) { W.toast(er.message, 5000); } };
         if (e.target.closest('[data-new]')) return mk('');
         if (e.target.closest('[data-sel]')) return mk(W.activeEditor ? W.activeEditor.selectedText() : '');
-        if (e.target.closest('[data-seg]')) { const v = await W.form('패드 세그먼트 → 스니펫', [{ name: 'name', label: '이름' }, { name: 'fromCanvas', label: '패드 캔버스 id' }, { name: 'seg', label: '세그먼트 id' }, { name: 'store', label: '저장소', value: 'public' }], '저장'); if (v) try { await W.wsApi('POST', '/snippets', v); render(); } catch (er) { W.toast(er.message, 5000); } }
+        if (e.target.closest('[data-seg]')) { const v = await W.form(_t('패드 세그먼트 → 스니펫'), [{ name: 'name', label: _t('이름') }, { name: 'fromCanvas', label: _t('패드 캔버스 id') }, { name: 'seg', label: _t('세그먼트 id') }, { name: 'store', label: _t('저장소'), value: 'public' }], _t('저장')); if (v) try { await W.wsApi('POST', '/snippets', v); render(); } catch (er) { W.toast(er.message, 5000); } }
       };
     }
     await render(); return win;
@@ -392,9 +393,9 @@ print "1..", R1, " 합 = ", R4`;
     opts = opts || {};
     const win = mount(opts, 'word cloud', '☁', 760, 560);
     win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon">
-      <button data-src data-rg="텍스트">편집기 텍스트 가져오기</button> 크기 지수 k <input data-k type="range" min="0.2" max="3" step="0.1" value="1"><span data-kv>1.0</span>
-      최소 <input data-min type="number" value="12" style="width:50px"> 최대 <input data-max type="number" value="64" style="width:50px"> 단어 <input data-n type="number" value="80" style="width:56px">
-      <label><input data-rot type="checkbox"> 세로 단어</label><button data-run data-rg="그리기">그리기</button><button data-png data-rg="그리기" data-rl="PNG로 저장">PNG</button></div>
+      <button data-src data-rg="${_t('텍스트')}">${_t('편집기 텍스트 가져오기')}</button> ${_t('크기 지수 k')} <input data-k type="range" min="0.2" max="3" step="0.1" value="1"><span data-kv>1.0</span>
+      ${_t('최소')} <input data-min type="number" value="12" style="width:50px"> ${_t('최대')} <input data-max type="number" value="64" style="width:50px"> ${_t('단어')} <input data-n type="number" value="80" style="width:56px">
+      <label><input data-rot type="checkbox"> ${_t('세로 단어')}</label><button data-run data-rg="${_t('그리기')}">${_t('그리기')}</button><button data-png data-rg="${_t('그리기')}" data-rl="${_t('PNG로 저장')}">PNG</button></div>
       <div class="grow hsplit"><textarea data-t class="mono" style="width:34%;border:0;border-right:1px solid #ddd;padding:6px"></textarea><div style="flex:1;overflow:auto"><canvas data-c width="900" height="600" style="width:100%"></canvas><div data-info class="muted pad"></div></div></div></div>`;
     const q = s => win.body.querySelector(s);
     q('[data-t]').value = opts.text || '';
@@ -407,7 +408,7 @@ print "1..", R1, " 합 = ", R4`;
       for (const m of q('[data-t]').value.toLowerCase().matchAll(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu)) { const w = m[0]; if (w.length < 2 || STOP.has(w)) continue; words.set(w, (words.get(w) || 0) + 1); }
       const list = [...words].sort((a, b) => b[1] - a[1]).slice(0, +q('[data-n]').value || 80);
       const cv = q('[data-c]'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
-      if (!list.length) { q('[data-info]').textContent = '단어가 없습니다'; return; }
+      if (!list.length) { q('[data-info]').textContent = _t('단어가 없습니다'); return; }
       const fmax = list[0][1], k = +q('[data-k]').value, mn = +q('[data-min]').value, mx = +q('[data-max]').value, rot = q('[data-rot]').checked;
       const placed = [], cx = cv.width / 2, cy = cv.height / 2, colors = ['#1971c2', '#d6336c', '#2b8a3e', '#f08c00', '#7048e8', '#0c8599', '#e8590c'];
       list.forEach(([w, f], i) => {
@@ -468,14 +469,14 @@ print "1..", R1, " 합 = ", R4`;
   W.apps.diagram = function (opts) {
     opts = opts || {};
     const win = mount(opts, 'diagram & knowledge graph', '⬡', 900, 600);
-    win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon"><button data-src data-rg="그래프" data-rl="편집기 텍스트 가져오기">편집기 텍스트</button><button data-run data-rg="그래프">그리기</button>
-      time <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play data-rg="시간">▶ 진행</button>
-      <span>scenarios:</span><span data-sc></span><label><input data-all type="checkbox" checked> 전체 시간</label><button data-png data-rg="그래프" data-rl="PNG로 저장">PNG</button></div>
+    win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon"><button data-src data-rg="${_t('그래프')}" data-rl="${_t('편집기 텍스트 가져오기')}">${_t('편집기 텍스트')}</button><button data-run data-rg="${_t('그래프')}">${_t('그리기')}</button>
+      time <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play data-rg="${_t('시간')}">▶ ${_t('진행')}</button>
+      <span>scenarios:</span><span data-sc></span><label><input data-all type="checkbox" checked> ${_t('전체 시간')}</label><button data-png data-rg="${_t('그래프')}" data-rl="${_t('PNG로 저장')}">PNG</button></div>
       <div class="grow hsplit"><textarea data-in class="mono" style="width:34%;border:0;border-right:1px solid #ddd;padding:6px;font-size:12px"></textarea>
       <div style="flex:1;overflow:auto;position:relative"><canvas data-c width="1000" height="700" style="width:100%"></canvas><div data-info class="muted pad"></div></div></div></div>`;
     const q = s => win.body.querySelector(s);
-    q('[data-in]').value = opts.text || `// 같은 키워드는 같은 노드입니다. 연산자는 파이프로 감쌉니다: == != &= =& < <= > >= -> <- <->
-// @숫자 = 시간축(진행형), #이름 = 시나리오축. // 로 시작하는 줄은 주석
+    q('[data-in]').value = opts.text || `// ${_t('같은 키워드는 같은 노드입니다. 연산자는 파이프로 감쌉니다:')} == != &= =& < <= > >= -> <- <->
+// ${_t('@숫자 = 시간축(진행형), #이름 = 시나리오축. // 로 시작하는 줄은 주석')}
 idea |->| draft
 draft |->| review
 review |==| feedback
@@ -498,7 +499,7 @@ review |==| feedback
     }
     function draw() {
       const cv = q('[data-c]'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
-      if (!G || !G.nodes.length) { q('[data-info]').textContent = '"A |->| B" 같은 줄을 입력하세요'; return; }
+      if (!G || !G.nodes.length) { q('[data-info]').textContent = `${_t('"A |->| B" 같은 줄을 입력하세요')}`; return; }
       const T = q('[data-all]').checked ? Infinity : +q('[data-t]').value; q('[data-tv]').textContent = q('[data-all]').checked ? 'all' : T;
       const scList = [...scen.keys()];
       const visible = e => e.t <= T && (!e.sc.size || [...e.sc].some(s => scen.get(s)));
@@ -528,9 +529,9 @@ review |==| feedback
     q('[data-run]').onclick = build; q('[data-src]').onclick = () => { if (W.activeEditor) { q('[data-in]').value = W.activeEditor.getText(); build(); } };
     q('[data-t]').oninput = () => { q('[data-all]').checked = false; draw(); }; q('[data-all]').onchange = draw;
     q('[data-play]').onclick = () => {
-      if (playing) { clearInterval(playing); playing = null; q('[data-play]').textContent = '▶ 진행'; return; }
-      q('[data-all]').checked = false; const tr = q('[data-t]'); tr.value = 0; draw(); q('[data-play]').textContent = '■ 멈춤';
-      playing = setInterval(() => { if (+tr.value >= +tr.max) { clearInterval(playing); playing = null; q('[data-play]').textContent = '▶ 진행'; return; } tr.value = +tr.value + 1; draw(); }, 1100);
+      if (playing) { clearInterval(playing); playing = null; q('[data-play]').textContent = ('▶ ' + _t('진행')); return; }
+      q('[data-all]').checked = false; const tr = q('[data-t]'); tr.value = 0; draw(); q('[data-play]').textContent = ('■ ' + _t('멈춤'));
+      playing = setInterval(() => { if (+tr.value >= +tr.max) { clearInterval(playing); playing = null; q('[data-play]').textContent = ('▶ ' + _t('진행')); return; } tr.value = +tr.value + 1; draw(); }, 1100);
     };
     q('[data-png]').onclick = () => { const a = $('a'); a.href = q('[data-c]').toDataURL('image/png'); a.download = 'graph.png'; a.click(); };
     build(); return win;

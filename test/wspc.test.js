@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const zlib = require('zlib');
 const assert = require('assert');
+const I18NENV = require('./i18n-env');
 const crypto = require('crypto');
 const core = require('../shared/core.js');
 const D = require('../shared/diff.js');
@@ -34,7 +35,7 @@ function client(inst) {
 /** the editor's syntax highlighter (wspc/web/syntax.js) on the built-in rule files, outside a browser */
 function syntaxUnit() {
   const vm = require('vm'), win = { WSPC: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'syntax.js'), 'utf8'), { window: win });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'syntax.js'), 'utf8'), Object.assign({ window: win }, I18NENV.ctx()));
   const S = win.WSPC.Syntax; S.rebuild();
   const toks = (ext, lines) => { const lang = S.forExt(ext); let st = null; return lines.map(l => { const r = S.highlight(lang, l, st); st = r.state; return [...r.html.matchAll(/<span class="tk-(\w+)">([^<]*)<\/span>/g)].map(m => m[1] + ':' + m[2]); }); };
   assert.deepStrictEqual(toks('js', ['if (a) f(1); /* c', 'still */ "s"']), [['keyword:if', 'function:f', 'number:1', 'comment:/* c'], ['comment:still */', 'string:"s"']]);

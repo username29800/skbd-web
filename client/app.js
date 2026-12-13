@@ -62,7 +62,7 @@
   const THEMES_KEY = 'sboard.themes';
   let themeDraft = null;
   UI.setCustomThemes(lsGet(THEMES_KEY) || []);
-  function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || 'new preset' }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
   /** the server's custom presets (GET /api/themes), kept for the next start */
   async function loadThemes() {
@@ -112,12 +112,12 @@
     const d = await r.json().catch(() => ({}));
     if (r.status === 410 && INST) instanceGone();
     if (r.status === 401 && !/\/(term|password)$/.test(p)) { S.authNeeded = true; schedule(); }
-    if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; e.code = d.code; throw e; }
+    if (!r.ok) { const e = new Error(d.error || _t('HTTP {0}', r.status)); e.status = r.status; e.code = d.code; throw e; }
     return d;
   }
   async function apiBin(p) {
     const r = await fetch(cfg.server.replace(/\/$/, '') + p, { headers: instHeaders({}) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!r.ok) throw new Error(_t('HTTP {0}', r.status));
     return new Uint8Array(await r.arrayBuffer());
   }
 
@@ -164,27 +164,27 @@
       S.me = await api('GET', '/api/whoami'); S.authNeeded = false;
       if (INST) S.instName = S.me.name || '';
       loadThemes();
-      if (!can('sync/read')) throw new Error('this instance lacks sync/read');
+      if (!can('sync/read')) throw new Error(_t('this instance lacks sync/read'));
       const list = await api('GET', '/api/canvases');
       S.online = true;
       const live = list.filter(c => !c.migratedTo && mine(c));
-      if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? 'no canvas in this instance\'s role scope' : 'no canvas, and this instance lacks sys/canvas');
+      if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? _t('no canvas in this instance\'s role scope') : _t('no canvas, and this instance lacks sys/canvas'));
       const asked = new URLSearchParams(location.search).get('canvas'); // e.g. a wspc canvas entry opened in the pad
       let id = asked && live.find(c => c.id === asked) ? asked : live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
-      if (CCWS && !id) throw new Error('the sketchboard canvas is not on the server');
+      if (CCWS && !id) throw new Error(_t('the sketchboard canvas is not on the server'));
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
       // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
       const localLines = [];
       if (S.canvasId === 'local' && S.model) for (let t = 0; t < S.model.cursor; t++) localLines.push(wireLine(S.model.entryAt(t)));
       loadPayload(p);
-      if (localLines.length && !applyLocal(localLines.map(core.parseEntry), true, { keepPre: true })) toast('offline changes could not be applied to ' + p.id);
+      if (localLines.length && !applyLocal(localLines.map(core.parseEntry), true, { keepPre: true })) toast(_t('offline changes could not be applied to {0}', p.id));
       restoreStash();
-      toast(`connected · ${S.canvasId}`);
+      toast(_t('connected · {0}', S.canvasId));
     } catch (e) {
       if (S.instGone) return;
       S.online = false;
       if (!S.model) localModel();
-      toast('offline (' + e.message + ') — working locally');
+      toast(_t('offline ({0}) — working locally', e.message));
     }
     schedule();
   }
@@ -209,7 +209,7 @@
    * deals with the buffer (erasing, the commit-time merge, replays).
    */
   function applyLocal(entries, quiet, opts) {
-    if (S.explorer) { toast('history explorer is read-only'); return false; }
+    if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
     const m = S.model;
     let flushed = false;
@@ -221,7 +221,7 @@
       core.validateEntries(m.current(), entries, {
         recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
       });
-    } catch (e) { if (!quiet) toast('rejected: ' + e.message); return false; }
+    } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
     if (m.cursor < m.length) localTruncate(m.cursor);
     for (const e of entries) m.append(e, true);
     m.cursor = m.length;
@@ -237,13 +237,13 @@
    *      committed in between, which counts as step 2).
    */
   async function commit(quiet) {
-    if (!S.online) { stash(); toast('offline — changes kept in the temp buffer'); return false; }
+    if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
     await flushPreMerge(); // the pre-merge-default buffer goes into the default segment now, as one MRG
     const m = S.model;
     const lines = [];
     for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
-    if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast('nothing to commit'); return true; }
+    if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast(_t('nothing to commit')); return true; }
     for (let attempt = 0; ; attempt++) {
       try {
         const approval = await requestApproval(); // 1
@@ -253,7 +253,7 @@
         const B = UI.COMMIT_BATCH, url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = Math.max(0, Math.ceil(lines.length / B) - 1);
         for (let k = 0; k < parts; k++) {
           await api('POST', url + '/part', { approval, part: k, entries: lines.slice(k * B, (k + 1) * B) }, true);
-          if (lines.length > 4 * B) toast(`sending ${(k + 1) * B}/${lines.length} changes…`);
+          if (lines.length > 4 * B) toast((_t('sending {0}/{1} changes', (k + 1) * B, lines.length) + '…'));
         }
         const p = await api('POST', url, {
           version: m.version, keep: S.syncedLen, entries: lines.slice(parts * B), cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
@@ -261,15 +261,15 @@
         }, true);
         const moved = p.id !== S.canvasId;
         loadPayload(p); lsSet(STASH_KEY, null);
-        toast(moved ? `max compaction reached → continued on ${p.id}` : `committed ${lines.length} change(s) · v${p.version}`);
+        toast(moved ? _t('max compaction reached → continued on {0}', p.id) : _t('committed {0} change(s) · v{1}', lines.length, p.version));
         return true;
       } catch (e) {
         // another pad's approval is current (validSyncHead): ours was used up; ask again a few times, then give up
         if (e.status === 409 && e.code === 'approval' && attempt < 3) { await new Promise(r => setTimeout(r, 400 * (attempt + 1))); continue; }
-        if (e.status === 409 && e.code === 'approval') { stash(); toast('commit refused: another commit holds the turn — try again in a moment (changes kept)'); }
+        if (e.status === 409 && e.code === 'approval') { stash(); toast(_t('commit refused: another commit holds the turn — try again in a moment (changes kept)')); }
         else if (e.status === 409) { await checkHead().catch(() => {}); if (!S.behind) S.behind = { id: S.canvasId, version: null }; refuseBehind(); }
         else if (S.instGone) return false;
-        else { stash(); toast('commit failed: ' + e.message); }
+        else { stash(); toast(_t('commit failed: {0}', e.message)); }
         return false;
       }
     }
@@ -301,7 +301,7 @@
   function refuseBehind() {
     stash();
     const to = S.behind && S.behind.migratedTo ? ` (continued as ${S.behind.migratedTo})` : S.behind && S.behind.version != null ? ` (v${S.model.version} → v${S.behind.version})` : '';
-    toast(`commit refused: the canvas changed on the server${to} — press FLIP to fetch the changes, then commit`);
+    toast(_t('commit refused: the canvas changed on the server{0} — press FLIP to fetch the changes, then commit', to));
   }
   /** FLIP while behind: load the server's latest canvas and replay this pad's pending changes on top of it. */
   async function fetchLatest() {
@@ -310,7 +310,7 @@
     for (let k = 0; p.migratedTo && k < 8; k++) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     if (hasPending()) await rebasePending(p); else loadPayload(p);
     lsSet(STASH_KEY, null); if (hasPending()) stash(); // the temp buffer follows the new base
-    toast(`fetched ${S.canvasId} v${S.model.version}` + (pend ? ` — ${pendingCount()} pending change(s) re-applied on top; commit to send them` : ''));
+    toast(_t('fetched {0} v{1}{2}', S.canvasId, S.model.version, pend ? (' — ' + _t('{0} pending change(s) re-applied on top; commit to send them', pendingCount())) : ''));
   }
   /** Replays local pending entries on top of the server's current model. */
   async function rebasePending(payload) {
@@ -322,7 +322,7 @@
     loadPayload(p); S.pendingBlobs = blobs;
     let dropped = 0;
     for (const e of pend) if (!applyLocal([e], true, { keepPre: true })) dropped++;
-    if (dropped) toast(`${dropped} pending change(s) no longer apply and were dropped`);
+    if (dropped) toast(_t('{0} pending change(s) no longer apply and were dropped', dropped));
   }
   async function sync(manual) {
     if (!S.online || S.canvasId === 'local') { await connect(); return; }
@@ -331,11 +331,11 @@
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     S.lastSync = Date.now();
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
-    if (p.id === S.canvasId && p.version === S.model.version) { S.behind = null; if (manual) toast('up to date'); return; }
+    if (p.id === S.canvasId && p.version === S.model.version) { S.behind = null; if (manual) toast(_t('up to date')); return; }
     // with pending work the pad only learns it is behind; the changes come in with FLIP (or "sync now")
     if (hasPending() && !manual) { S.behind = { id: p.id, version: p.version, migratedTo: null }; schedule(); return; }
     if (hasPending()) await rebasePending(p); else loadPayload(p);
-    if (manual) toast(`synced · v${S.model.version}`);
+    if (manual) toast(_t('synced · v{0}', S.model.version));
   }
   /** synced mode: committed state (what the output end shows), cached per commit. */
   let committedMemo = null;
@@ -352,24 +352,24 @@
   async function flipDisplay(extraUi) {
     // synced mode: the line reference points and segment geometry markers are shown as of the last flip
     S.flipMarks = { canvasId: S.canvasId, sel: S.sel.slice(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
-    if (!isRoot) { toast('flipped (this instance only — the display follows the root instance)'); return; }
-    if (!S.online || S.canvasId === 'local') { toast('flip needs the output server'); return; }
+    if (!isRoot) { toast(_t('flipped (this instance only — the display follows the root instance)')); return; }
+    if (!S.online || S.canvasId === 'local') { toast(_t('flip needs the output server')); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
     if (S.explorer) body.previewCursor = S.explorer.cursor;
     await api('POST', '/api/flip', body);
-    toast(S.explorer ? `flipped preview ${S.explorer.cursor}/${S.model.length}` : 'flipped');
+    toast(S.explorer ? _t('flipped preview {0}/{1}', S.explorer.cursor, S.model.length) : _t('flipped'));
   }
   function stash() {
     const m = S.model; if (!m || S.instGone) return;
     const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
     if (!lines.length) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: preMergeLive() })) toast('temp buffer too large for local storage');
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: preMergeLive() })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
     const st = lsGet(STASH_KEY);
     if (!st || st.canvasId !== S.canvasId) return;
     if (st.version === S.model.version && st.keep === S.syncedLen) {
-      if (applyLocal(st.lines.map(core.parseEntry), true, { keepPre: true })) toast(`restored ${st.lines.length} uncommitted change(s)`);
+      if (applyLocal(st.lines.map(core.parseEntry), true, { keepPre: true })) toast(_t('restored {0} uncommitted change(s)', st.lines.length));
       S.preMerge = st.preMerge || []; S.preMerge = preMergeLive();
       lsSet(STASH_KEY, null);
       return;
@@ -379,7 +379,7 @@
     for (const l of st.lines) if (applyLocal([core.parseEntry(l)], true, { keepPre: true })) kept++;
     S.preMerge = st.preMerge || []; S.preMerge = preMergeLive();
     lsSet(STASH_KEY, null); if (hasPending()) stash();
-    if (st.lines.length) toast(`restored ${kept} of ${st.lines.length} uncommitted change(s) on the latest v${S.model.version}`);
+    if (st.lines.length) toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', kept, st.lines.length, S.model.version));
   }
 
   /* ---------------- helpers ---------------- */
@@ -500,7 +500,7 @@
       const hit = new Set(core.segmentsIntersecting(st, bb));
       targets = (p ? [p] : []).concat(pend.filter(id => hit.has(id)));
     }
-    if (!targets.length) { toast('nothing to erase here'); return; }
+    if (!targets.length) { toast(_t('nothing to erase here')); return; }
     const r = makeRaster(bb, g => shape(g, polys, rOut, rIn, '#000'));
     const bytes = await UI.encodeRaster(r);
     const es = [];
@@ -522,20 +522,20 @@
   /** Status label of the current tool; the shape tool names its shape and the point it waits for. */
   const INKING = { draw: 1, erase: 1, modify: 1, src: 1, dst: 1, cont: 1, shape: 1, text: 1 };
   function toolLabel(short) {
-    const into = INKING[S.tool] && !explicitSel().length && autoDefault() && (S.tool === 'erase' ? curState().segs[DEFAULT_SEG] || preMergeLive().length : cfg.inkTarget === 'auto') ? ' → default segment' : '';
+    const into = INKING[S.tool] && !explicitSel().length && autoDefault() && (S.tool === 'erase' ? curState().segs[DEFAULT_SEG] || preMergeLive().length : cfg.inkTarget === 'auto') ? ' → ' + _t('default segment') : '';
     return baseToolLabel(short) + into;
   }
   function baseToolLabel(short) {
-    if (S.tool !== 'shape') return TOOLS[S.tool];
+    if (S.tool !== 'shape') return _t(TOOLS[S.tool]);
     const K = Shapes.KINDS[cfg.shape.kind], n = S.points.pick.length;
-    if (short) return `shape: ${K.label}`;
-    return `shape: ${K.label}${cfg.shape.kind === 'angle' ? ' ' + fmtAngle() : ''} · point ${n + 1}/${K.steps.length}: ${K.steps[n]}`;
+    if (short) return _t('shape: {0}', _t(K.label));
+    return _t('shape: {0}', _t(K.label) + (cfg.shape.kind === 'angle' ? ' ' + fmtAngle() : '')) + ' · ' + _t('point {0}/{1}: {2}', n + 1, K.steps.length, _t(K.steps[n]));
   }
   const fmtAngle = () => { const v = +cfg.shape.angle.toFixed(4); return cfg.shape.unit === 'rad' ? `${v} rad` : `${v}°`; };
   const CONTINUOUS = { draw: 1, erase: 1, modify: 1 };
   function setTool(t) {
     if (S.tool === 'cont' && t !== 'cont') finishCont();
-    if (S.tool === 'vpos' && t !== 'vpos' && S.vpPick) { S.viewport = S.vpPick.prev; S.vpPick = null; toast('viewport placement cancelled'); }
+    if (S.tool === 'vpos' && t !== 'vpos' && S.vpPick) { S.viewport = S.vpPick.prev; S.vpPick = null; toast(_t('viewport placement cancelled')); }
     S.tool = t; S.points.pick = []; S.menu.length = 0; schedule();
   }
   function finishCont() {
@@ -544,11 +544,11 @@
   }
   function drawLines() {
     const { src, dst } = S.points;
-    if (!src.length || !dst.length) { toast('need at least one src and one dst point'); return; }
+    if (!src.length || !dst.length) { toast(_t('need at least one src and one dst point')); return; }
     const polys = []; for (const a of src) for (const b of dst) polys.push([a, b]);
     enqueue(async () => {
       await inkAdd(polys, cfg.lineR, 0, cfg.color);
-      toast(`${polys.length} line(s) drawn`);
+      toast(_t('{0} line(s) drawn', polys.length));
       if (cfg.autoClearLines) { S.points.src = []; S.points.dst = []; }
     });
   }
@@ -586,7 +586,7 @@
         break;
       }
       case 'resize': case 'position': case 'duplicate': {
-        const p = primary(); if (!p) { toast('select a segment first'); break; }
+        const p = primary(); if (!p) { toast(_t('select a segment first')); break; }
         const g = st.segs[p];
         if (S.tool === 'resize') applyLocal([core.makeEntry(p, 'RSZ', [Math.max(1, P[0] - g.x), Math.max(1, P[1] - g.y)])]);
         else if (S.tool === 'position') applyLocal([core.makeEntry(p, 'POS', P)]);
@@ -595,12 +595,12 @@
       }
       case 'text': {
         const preset = S.textPreset; S.textPreset = null;
-        openKeyboard('text', preset || '', v => { if (v) enqueue(() => placeText(P[0], P[1], v)); });
+        openKeyboard(_t('text'), preset || '', v => { if (v) enqueue(() => placeText(P[0], P[1], v)); });
         break;
       }
       case 'attach': enqueue(() => placeAttachment(P)); break;
       case 'snippet': {
-        if (!S.snippet) { toast('choose a snippet first'); break; }
+        if (!S.snippet) { toast(_t('choose a snippet first')); break; }
         const sn = S.snippet;
         enqueue(async () => { applyLocal([await newEntry(core.randomId('s'), P[0], P[1], null, sn.bytes)]); });
         break;
@@ -624,15 +624,15 @@
   function segOp(op) {
     const st = curState();
     const sel = S.sel.filter(id => st.segs[id]);
-    if (op === 'DEL') { if (!sel.length) return toast('nothing selected'); applyLocal(sel.map(id => core.makeEntry(id, 'DEL', []))); S.sel = []; }
-    else { if (sel.length < 2) return toast('select a target and at least one more segment'); applyLocal([core.makeEntry(sel[0], op, sel.slice(1))]); S.sel = [sel[0]]; }
+    if (op === 'DEL') { if (!sel.length) return toast(_t('nothing selected')); applyLocal(sel.map(id => core.makeEntry(id, 'DEL', []))); S.sel = []; }
+    else { if (sel.length < 2) return toast(_t('select a target and at least one more segment')); applyLocal([core.makeEntry(sel[0], op, sel.slice(1))]); S.sel = [sel[0]]; }
     S.menu.length = 0; schedule();
   }
   function clearCanvas() {
     const st = curState();
-    if (!st.order.length) return toast('canvas already empty');
+    if (!st.order.length) return toast(_t('canvas already empty'));
     applyLocal(st.order.slice().reverse().map(id => core.makeEntry(id, 'DEL', [])));
-    toast('canvas cleared (undoable in history)');
+    toast(_t('canvas cleared (undoable in history)'));
   }
   function clearInput() {
     S.points = { src: [], dst: [], cont: [], pick: [] }; S.stroke = null; S.trail = []; S.flipMarks = null;
@@ -640,8 +640,8 @@
       const m = S.model;
       if (S.canvasId === 'local') { localTruncate(0); m.cursor = 0; }
       else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); loadPayload(p); });
-      toast('discarded uncommitted changes');
-    } else toast('point buffers cleared');
+      toast(_t('discarded uncommitted changes'));
+    } else toast(_t('point buffers cleared'));
     lsSet(STASH_KEY, null);
     schedule();
   }
@@ -657,7 +657,7 @@
   const FMT_LABEL = { skbd: '.skbd   sboard file (JSON) — re-importable', sbml: '.sbml   sboard file (XML) — re-importable', png: '.png   image', jpeg: '.jpg   image', webp: '.webp   image', pdf: '.pdf   document' };
   const fileExt = f => f === 'jpeg' ? 'jpg' : f;
   const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
-  function needServer() { if (!S.online || S.canvasId === 'local') throw new Error('export / import need the server (this pad is offline)'); }
+  function needServer() { if (!S.online || S.canvasId === 'local') throw new Error(_t('export / import need the server (this pad is offline)')); }
   function saveFile(name, blob) {
     const url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -665,7 +665,7 @@
   }
   async function fetchFile(p) {
     const r = await fetch(cfg.server.replace(/\/$/, '') + p, { headers: instHeaders({}) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'HTTP ' + r.status); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || _t('HTTP {0}', r.status)); }
     return r.blob();
   }
   /** Opens the file chooser (must run inside the tap); resolves only when a file was chosen. */
@@ -692,11 +692,11 @@
       return new Blob([X.pdfFromRGB(cv.width, cv.height, deflated)], { type: X.MIME.pdf });
     }
     const blob = await new Promise(res => cv.toBlob(res, X.MIME[fmt], 0.92));
-    if (!blob || blob.type !== X.MIME[fmt]) throw new Error(`this browser cannot write ${fmt} images`);
+    if (!blob || blob.type !== X.MIME[fmt]) throw new Error(_t('this browser cannot write {0} images', fmt));
     return blob;
   }
   const rasterImage = async (b64, fmt) => encodeImage(UI.canvasFromRaster(await UI.decodeBlob(core.b64decode(b64))), fmt);
-  const pendingNote = () => hasPending() ? ' (uncommitted changes not included)' : '';
+  const pendingNote = () => hasPending() ? ' (' + _t('uncommitted changes not included') + ')' : '';
   function exportCanvas(fmt) {
     enqueue(async () => {
       needServer();
@@ -704,7 +704,7 @@
       const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${base}/export?format=${fmt}`)
         : fmt === 'png' ? await fetchFile(`${base}/render.png?max=${core.LIMITS.MAX_DIM}`)
           : await encodeImage(await canvasFromImage(await fetchFile(`${base}/render.png?max=${core.LIMITS.MAX_DIM}`)), fmt);
-      saveFile(`${id}.${fileExt(fmt)}`, blob); toast(`exported ${id}.${fileExt(fmt)}${pendingNote()}`);
+      saveFile(`${id}.${fileExt(fmt)}`, blob); toast(_t('exported {0}.{1}{2}', id, fileExt(fmt), pendingNote()));
     });
   }
   function exportSegment(seg, fmt) {
@@ -712,14 +712,14 @@
       needServer();
       const base = `/api/canvases/${encodeURIComponent(S.canvasId)}`;
       if (fmt === 'original') {
-        const a = attachmentOf(seg); if (!a) throw new Error(`${seg} is not an attachment`);
-        saveFile(a.name, await fetchFile(`${base}/attachments/${a.src}`)); return toast(`saved ${a.name}`);
+        const a = attachmentOf(seg); if (!a) throw new Error(_t('{0} is not an attachment', seg));
+        saveFile(a.name, await fetchFile(`${base}/attachments/${a.src}`)); return toast(_t('saved {0}', a.name));
       }
       const url = `${base}/segments/${encodeURIComponent(seg)}/export`;
       const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${url}?format=${fmt}`)
         : await rasterImage(JSON.parse(await (await fetchFile(`${url}?format=skbd`)).text()).raster, fmt);
       const name = `${S.canvasId}_${seg}.${fileExt(fmt)}`;
-      saveFile(name, blob); toast(`exported ${name}${pendingNote()}`);
+      saveFile(name, blob); toast(_t('exported {0}{1}', name, pendingNote()));
     });
   }
   function exportSnippet(sn, fmt) {
@@ -728,7 +728,7 @@
       const q = sess() ? `store=${encodeURIComponent(sn.store)}` : '', enc = encodeURIComponent(sn.name);
       const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`/api/snippets/${enc}/export?format=${fmt}${q ? '&' + q : ''}`)
         : await rasterImage(core.b64encode(await apiBin(`/api/snippets/${enc}${q ? '?' + q : ''}`)), fmt);
-      saveFile(`${sn.name}.${fileExt(fmt)}`, blob); toast(`exported ${sn.name}.${fileExt(fmt)}`);
+      saveFile(`${sn.name}.${fileExt(fmt)}`, blob); toast(_t('exported {0}.{1}', sn.name, fileExt(fmt)));
     });
   }
   /** The attachment a segment shows (committed or not): only while it still has the original's preview source. */
@@ -738,13 +738,13 @@
   }
   /** One chooser for everything: sboard files are imported, images and PDF become attachments (decided by content). */
   function importFile(accept) {
-    if (!S.online || S.canvasId === 'local') return toast('import needs the server (this pad is offline)');
+    if (!S.online || S.canvasId === 'local') return toast(_t('import needs the server (this pad is offline)'));
     chooseFile(accept, async file => {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
       if (mime) return prepareAttachment(file.name, mime, bytes);
       const r = await api('POST', '/api/import', { data: new TextDecoder().decode(bytes) });
-      if (r.kind !== 'canvas') return toast(`imported ${r.from} as snippet "${r.name}" — segment → from snippet to place it`);
-      toast(`imported ${r.from} as canvas ${r.id}`);
+      if (r.kind !== 'canvas') return toast(_t('imported {0} as snippet "{1}" — segment → from snippet to place it', r.from, r.name));
+      toast(_t('imported {0} as canvas {1}', r.from, r.id));
       if (hasPending() && !(await commit(true))) return; // refused: stay here; the new canvas is under canvas → load
       loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(r.id)}`)); S.menu.length = 0;
     });
@@ -755,13 +755,13 @@
     if (mime === X.MIME.pdf) r = pdfCard(name, bytes.length);
     else {
       let bmp;
-      try { bmp = await createImageBitmap(new Blob([bytes], { type: mime })); } catch (e) { throw new Error(`cannot read ${name} as ${mime}`); }
+      try { bmp = await createImageBitmap(new Blob([bytes], { type: mime })); } catch (e) { throw new Error(_t('cannot read {0} as {1}', name, mime)); }
       const sz = S.model.size, k = Math.min(1, sz.w * 0.6 / bmp.width, sz.h * 0.6 / bmp.height);
       const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
       r = makeRaster({ x: 0, y: 0, w, h }, g => { g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); });
     }
     S.attach = { name, mime, bytes, raster: r };
-    setTool('attach'); toast(`tap the top-left corner for ${name} (${r.w}×${r.h})`);
+    setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', name, r.w, r.h));
   }
   function pdfCard(name, size) {
     const w = 320, h = 96;
@@ -769,48 +769,48 @@
       g.fillStyle = '#ffffff'; g.fillRect(1, 1, w - 2, h - 2);
       g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2);
       g.fillStyle = '#e03131'; g.fillRect(14, 14, 52, 68);
-      g.fillStyle = '#ffffff'; g.font = '700 17px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PDF', 40, 48);
+      g.fillStyle = '#ffffff'; g.font = '700 17px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(_t('PDF'), 40, 48);
       g.textAlign = 'left'; g.fillStyle = '#111111'; g.font = '600 16px system-ui, sans-serif';
       let t = name; while (t.length > 2 && g.measureText(t).width > w - 96) t = t.slice(0, -2) + '…';
       g.fillText(t, 80, 38);
-      g.fillStyle = '#495057'; g.font = '14px system-ui, sans-serif'; g.fillText(`${fmtSize(size)} · attachment`, 80, 62);
+      g.fillStyle = '#495057'; g.font = '14px system-ui, sans-serif'; g.fillText(_t('{0} · attachment', fmtSize(size)), 80, 62);
     });
   }
   /** Upload the original (linked to the preview's source id), then add the preview as a new, unmerged segment. */
   async function placeAttachment(P) {
-    const at = S.attach; if (!at) return toast('choose a file first (exchange → attach file)');
+    const at = S.attach; if (!at) return toast(_t('choose a file first (exchange → attach file)'));
     needServer();
     const bytes = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(bytes);
     const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/attachments`, { src, name: at.name, mime: at.mime, b64: core.b64encode(at.bytes) });
     S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size };
     const nid = core.randomId('a');
-    if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, bytes)])) { S.sel = [nid]; toast(`attached ${meta.name} as ${nid} (commit to keep it)`); }
+    if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, bytes)])) { S.sel = [nid]; toast(_t('attached {0} as {1} (commit to keep it)', meta.name, nid)); }
     S.attach = null; S.tool = 'select';
   }
   const formatMenu = (title, go, extra) => () => ({
-    title, layout: 'wide', items: [it('◀  back', back)].concat(extra || [], FORMATS.map(f => it(FMT_LABEL[f], () => go(f)))),
+    title, layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(extra || [], FORMATS.map(f => it(FMT_LABEL[f], () => go(f)))),
   });
   const exchangeMenu = () => {
     const p = primary(), att = p && attachmentOf(p);
     return {
-      title: 'export / import', layout: 'wide', items: [
-        it('◀  back', back),
-        it(`export canvas ${S.canvasId} ▸`, () => openMenu(formatMenu(`export canvas ${S.canvasId}`, exportCanvas))),
-        it(p ? `export segment ${p}${att ? '  (attachment)' : ''} ▸` : 'export segment ▸   (select one first)', () => {
-          if (!p) return toast('select a segment first (segment → select)');
-          openMenu(formatMenu(`export segment ${p}`, f => exportSegment(p, f), att ? [it(`original file   ${att.name}`, () => exportSegment(p, 'original'))] : []));
+      title: _t('export / import'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it((_t('export canvas {0}', S.canvasId) + ' ▸'), () => openMenu(formatMenu(_t('export canvas {0}', S.canvasId), exportCanvas))),
+        it(p ? (_t('export segment {0}{1}', p, att ? ('  (' + _t('attachment') + ')') : '') + ' ▸') : _t('export segment ▸   (select one first)'), () => {
+          if (!p) return toast(_t('select a segment first (segment → select)'));
+          openMenu(formatMenu(_t('export segment {0}', p), f => exportSegment(p, f), att ? [it(_t('original file   {0}', att.name), () => exportSegment(p, 'original'))] : []));
         }),
-        it('export snippet ▸', () => enqueue(async () => {
+        it((_t('export snippet') + ' ▸'), () => enqueue(async () => {
           const list = await api('GET', '/api/snippets');
           openMenu(() => ({
-            title: 'export which snippet', layout: 'wide', items: [it('◀  back', back)].concat(
-              list.map(sn => it(`${sn.name}   (${sn.w}×${sn.h})${sess() ? '   ' + sn.store : ''}`, () => openMenu(formatMenu(`export snippet ${sn.name}`, f => exportSnippet(sn, f))))),
-              list.length ? [] : [it('no snippets yet', null, { info: true })]),
+            title: _t('export which snippet'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
+              list.map(sn => it(`${sn.name}   (${sn.w}×${sn.h})${sess() ? '   ' + sn.store : ''}`, () => openMenu(formatMenu(_t('export snippet {0}', sn.name), f => exportSnippet(sn, f))))),
+              list.length ? [] : [it(_t('no snippets yet'), null, { info: true })]),
           }));
         })),
-        it('import file…   .skbd / .sbml → canvas or snippet', () => importFile('.skbd,.sbml,application/json,application/xml,text/xml')),
-        it('attach file…   png / jpeg / webp / pdf → attachment', () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
-        att && it(`open original   ${att.name}  (${fmtSize(att.size)})`, () => exportSegment(p, 'original')),
+        it(_t('import file…   .skbd / .sbml → canvas or snippet'), () => importFile('.skbd,.sbml,application/json,application/xml,text/xml')),
+        it(_t('attach file…   png / jpeg / webp / pdf → attachment'), () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
+        att && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
       ].filter(Boolean),
     };
   };
@@ -827,16 +827,16 @@
     const E = S.explorer, m = S.model, n = m.length;
     const e = E.cursor > 0 ? m.entryAt(E.cursor - 1) : null;
     const go = c => () => { E.cursor = Math.max(0, Math.min(n, c)); pruneSel(); };
-    const label = e ? `${core.formatEntry(e).split(' = ')[0]}  ${core.describeEntry(e)}` : 'base snapshot';
+    const label = e ? `${core.formatEntry(e).split(' = ')[0]}  ${core.describeEntry(e)}` : _t('base snapshot');
     return {
-      title: `history explorer · ${E.cursor} / ${n}`, layout: 'wide', items: [
-        { label: label + (E.cursor < m.backup.length ? '  [backup]' : ''), info: true },
-        { label: '◀  undo (previous)', fn: go(E.cursor - 1) },
-        { label: '▶  redo (next)', fn: go(E.cursor + 1) },
-        { label: '⏮  oldest', fn: go(0) },
-        { label: '⏭  latest', fn: go(n) },
-        { label: '✔  set here', fn: () => { const c = E.cursor; S.explorer = null; m.cursor = c; if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(`cursor set to ${c}`); } },
-        { label: '✕  leave unchanged', fn: () => { S.explorer = null; pruneSel(); } },
+      title: _t('history explorer · {0} / {1}', E.cursor, n), layout: 'wide', items: [
+        { label: label + (E.cursor < m.backup.length ? ('  ' + _t('[backup]')) : ''), info: true },
+        { label: ('◀  ' + _t('undo (previous)')), fn: go(E.cursor - 1) },
+        { label: ('▶  ' + _t('redo (next)')), fn: go(E.cursor + 1) },
+        { label: ('⏮  ' + _t('oldest')), fn: go(0) },
+        { label: ('⏭  ' + _t('latest')), fn: go(n) },
+        { label: ('✔  ' + _t('set here')), fn: () => { const c = E.cursor; S.explorer = null; m.cursor = c; if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(_t('cursor set to {0}', c)); } },
+        { label: ('✕  ' + _t('leave unchanged')), fn: () => { S.explorer = null; pruneSel(); } },
       ],
     };
   }
@@ -869,7 +869,7 @@
     if (!k) { kbBar.hidden = true; kbIn.value = ''; if (document.activeElement === kbIn) kbIn.blur(); return; }
     kbBar.hidden = false;
     kbIn.type = k.secret ? 'password' : 'text';
-    kbLabel.textContent = k.title + (coarsePointer ? '  ·  tap the field for the system keyboard' : '  ·  type here or use the keys in the menu panel');
+    kbLabel.textContent = k.title + '  ·  ' + (coarsePointer ? _t('tap the field for the system keyboard') : _t('type here or use the keys in the menu panel'));
     kbIn.setAttribute('inputmode', coarsePointer ? 'none' : 'text');
     kbIn.value = k.value;
     kbIn.focus({ preventScroll: true });
@@ -892,9 +892,9 @@
     const lv = l => () => { k.level = l; k.scroll = 0; };
     let items;
     if (k.level === 'root') items = [it('a\na–f', lv('a')), it('g\ng–l', lv('g')), it('m\nm–r', lv('m')), it('s\ns–x', lv('s')), it('y\ny z ␣ ⌫ ⏎ ⇧', lv('y')), it('0\n0–9 #+', lv('sym'))];
-    else if (k.level === 'y') items = [it(k.shift ? 'Y' : 'y', () => kbType('y')), it(k.shift ? 'Z' : 'z', () => kbType('z')), it('␣\nspace', () => kbType(' ')),
-      it('⌫\nbackspace', kbBackspace), it('⏎\nenter', kbEnter), it('⇧\nshift', () => { k.shift = !k.shift; k.level = 'root'; }, { active: k.shift })];
-    else if (k.level === 'sym') items = [it('abc', lv('root')), it('⌫', kbBackspace), it('⏎', kbEnter), it('esc', () => { S.kb = null; })].concat(SYMS.map(c => it(c, () => kbType(c))));
+    else if (k.level === 'y') items = [it(k.shift ? 'Y' : 'y', () => kbType('y')), it(k.shift ? 'Z' : 'z', () => kbType('z')), it(('␣\n' + _t('space')), () => kbType(' ')),
+      it(('⌫\n' + _t('backspace')), kbBackspace), it(('⏎\n' + _t('enter')), kbEnter), it(('⇧\n' + _t('shift')), () => { k.shift = !k.shift; k.level = 'root'; }, { active: k.shift })];
+    else if (k.level === 'sym') items = [it(_t('abc'), lv('root')), it('⌫', kbBackspace), it('⏎', kbEnter), it(_t('esc'), () => { S.kb = null; })].concat(SYMS.map(c => it(c, () => kbType(c))));
     else items = KB_GROUPS[k.level].split('').map(c => it(k.shift ? c.toUpperCase() : c, () => kbType(c)));
     return { title: `${k.title}: ${k.secret ? '•'.repeat(k.value.length) : k.value}▏`, layout: 'square', items, scroll: k.scroll };
   }
@@ -927,83 +927,83 @@
   const RADII = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
 
   const rootMenu = () => ({
-    title: 'menu', layout: 'square', items: [
-      it('✎\ndraw', () => openMenu(drawMenu)),
-      it('╱\nline', () => openMenu(lineMenu)),
-      it('▣\nsegment', () => openMenu(segMenu)),
-      it('∑\ncalc', () => openMenu(calcMenu)),
-      it('△\nshape', () => openMenu(shapeMenu), { active: S.tool === 'shape' }),
-      it('T\ntext', () => setTool('text'), { active: S.tool === 'text' }),
-      it('⟲\nhistory', enterExplorer),
-      it('▤\ncanvas', () => openMenu(canvasMenu)),
-      it('⛶\nviewport', () => openMenu(viewportMenu), { active: !!S.viewport }),
-      it('⇄\nexchange', () => openMenu(exchangeMenu)),
-      dynOn() && it('◫\ndynamics', () => openMenu(dynamicsMenu)),
-      it('⚙\nsettings', () => openMenu(settingsMenu)),
+    title: _t('menu'), layout: 'square', items: [
+      it(('✎\n' + _t('draw')), () => openMenu(drawMenu)),
+      it(('╱\n' + _t('line')), () => openMenu(lineMenu)),
+      it(('▣\n' + _t('segment')), () => openMenu(segMenu)),
+      it(('∑\n' + _t('calc')), () => openMenu(calcMenu)),
+      it(('△\n' + _t('shape')), () => openMenu(shapeMenu), { active: S.tool === 'shape' }),
+      it(('T\n' + _t('text')), () => setTool('text'), { active: S.tool === 'text' }),
+      it(('⟲\n' + _t('history')), enterExplorer),
+      it(('▤\n' + _t('canvas')), () => openMenu(canvasMenu)),
+      it(('⛶\n' + _t('viewport')), () => openMenu(viewportMenu), { active: !!S.viewport }),
+      it(('⇄\n' + _t('exchange')), () => openMenu(exchangeMenu)),
+      dynOn() && it(('◫\n' + _t('dynamics')), () => openMenu(dynamicsMenu)),
+      it(('⚙\n' + _t('settings')), () => openMenu(settingsMenu)),
     ].filter(Boolean),
   });
   const drawMenu = () => ({
-    title: 'draw', layout: 'square', items: [
+    title: _t('draw'), layout: 'square', items: [
       it('◀', back),
-      toolItem('✎\ndraw', 'draw'), toolItem('⌫\nerase', 'erase'), toolItem('↻\nmodify', 'modify'),
-      it(`brush\nr ${cfg.brush.outer}`, () => openMenu(pick('brush outer radius', RADII, () => cfg.brush.outer, v => { cfg.brush.outer = v; cfg.brush.inner = Math.min(cfg.brush.inner, v - 1); }))),
-      it(`hollow\nr ${cfg.brush.inner}`, () => openMenu(pick('brush inner radius (0 = solid)', [0].concat(RADII.filter(r => r < cfg.brush.outer)), () => cfg.brush.inner, v => { cfg.brush.inner = v; }))),
-      it(`eraser\nr ${cfg.erase.outer}`, () => openMenu(pick('eraser outer radius', RADII, () => cfg.erase.outer, v => { cfg.erase.outer = v; cfg.erase.inner = Math.min(cfg.erase.inner, v - 1); }))),
-      it(`eraser hollow\nr ${cfg.erase.inner}`, () => openMenu(pick('eraser inner radius', [0].concat(RADII.filter(r => r < cfg.erase.outer)), () => cfg.erase.inner, v => { cfg.erase.inner = v; }))),
-      it(`modify ✕\nr ${cfg.modify.erase}`, () => openMenu(pick('modify: erase radius', RADII, () => cfg.modify.erase, v => { cfg.modify.erase = v; cfg.modify.draw = Math.min(cfg.modify.draw, v); }))),
-      it(`modify ✎\nr ${cfg.modify.draw}`, () => openMenu(pick('modify: draw radius (≤ erase radius)', RADII.filter(r => r <= cfg.modify.erase), () => cfg.modify.draw, v => { cfg.modify.draw = v; }))),
-      it(`color\n${(COLORS.find(c => c[0] === cfg.color) || [0, cfg.color])[1]}`, () => openMenu(pick('color', COLORS.map(c => c[0]), () => cfg.color, v => { cfg.color = v; }, v => COLORS.find(c => c[0] === v)[1]))),
+      toolItem(('✎\n' + _t('draw')), 'draw'), toolItem(('⌫\n' + _t('erase')), 'erase'), toolItem(('↻\n' + _t('modify')), 'modify'),
+      it(_t('brush\nr {0}', cfg.brush.outer), () => openMenu(pick(_t('brush outer radius'), RADII, () => cfg.brush.outer, v => { cfg.brush.outer = v; cfg.brush.inner = Math.min(cfg.brush.inner, v - 1); }))),
+      it(_t('hollow\nr {0}', cfg.brush.inner), () => openMenu(pick(_t('brush inner radius (0 = solid)'), [0].concat(RADII.filter(r => r < cfg.brush.outer)), () => cfg.brush.inner, v => { cfg.brush.inner = v; }))),
+      it(_t('eraser\nr {0}', cfg.erase.outer), () => openMenu(pick(_t('eraser outer radius'), RADII, () => cfg.erase.outer, v => { cfg.erase.outer = v; cfg.erase.inner = Math.min(cfg.erase.inner, v - 1); }))),
+      it(_t('eraser hollow\nr {0}', cfg.erase.inner), () => openMenu(pick(_t('eraser inner radius'), [0].concat(RADII.filter(r => r < cfg.erase.outer)), () => cfg.erase.inner, v => { cfg.erase.inner = v; }))),
+      it(_t('modify ✕\nr {0}', cfg.modify.erase), () => openMenu(pick(_t('modify: erase radius'), RADII, () => cfg.modify.erase, v => { cfg.modify.erase = v; cfg.modify.draw = Math.min(cfg.modify.draw, v); }))),
+      it(_t('modify ✎\nr {0}', cfg.modify.draw), () => openMenu(pick(_t('modify: draw radius (≤ erase radius)'), RADII.filter(r => r <= cfg.modify.erase), () => cfg.modify.draw, v => { cfg.modify.draw = v; }))),
+      it(_t('color\n{0}', (COLORS.find(c => c[0] === cfg.color) || [0, cfg.color])[1]), () => openMenu(pick(_t('color'), COLORS.map(c => c[0]), () => cfg.color, v => { cfg.color = v; }, v => COLORS.find(c => c[0] === v)[1]))),
     ],
   });
   const lineMenu = () => ({
-    title: `line · src ${S.points.src.length} · dst ${S.points.dst.length} · cont ${S.points.cont.length}`, layout: 'square', items: [
+    title: _t('line · src {0} · dst {1} · cont {2}', S.points.src.length, S.points.dst.length, S.points.cont.length), layout: 'square', items: [
       it('◀', back),
-      toolItem('○\nsrc point', 'src'), toolItem('×\ndst point', 'dst'),
-      it(`╱\ndraw ${S.points.src.length}×${S.points.dst.length}`, () => { drawLines(); S.menu.length = 0; }),
-      it('∅\nclear buf', () => { S.points.src = []; S.points.dst = []; toast('line buffers cleared'); }),
-      it(`auto clear\n${cfg.autoClearLines ? 'on' : 'off'}`, () => { cfg.autoClearLines = !cfg.autoClearLines; saveCfg(); }, { active: cfg.autoClearLines }),
-      toolItem('⌇\ncontinuous', 'cont'),
-      it('✔\nfinish cont.', () => { finishCont(); S.menu.length = 0; }),
-      it(`line\nr ${cfg.lineR}`, () => openMenu(pick('line radius', RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
+      toolItem(('○\n' + _t('src point')), 'src'), toolItem(('×\n' + _t('dst point')), 'dst'),
+      it(('╱\n' + _t('draw {0}×{1}', S.points.src.length, S.points.dst.length)), () => { drawLines(); S.menu.length = 0; }),
+      it(('∅\n' + _t('clear buf')), () => { S.points.src = []; S.points.dst = []; toast(_t('line buffers cleared')); }),
+      it(_t('auto clear\n{0}', cfg.autoClearLines ? _t('on') : _t('off')), () => { cfg.autoClearLines = !cfg.autoClearLines; saveCfg(); }, { active: cfg.autoClearLines }),
+      toolItem(('⌇\n' + _t('continuous')), 'cont'),
+      it(('✔\n' + _t('finish cont.')), () => { finishCont(); S.menu.length = 0; }),
+      it(_t('line\nr {0}', cfg.lineR), () => openMenu(pick(_t('line radius'), RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
     ],
   });
   /** Shape tool: pick a shape (selects the tool), then tap its points; the angle tool takes its angle from here. */
   const shapeMenu = () => {
     const sh = cfg.shape, n = S.points.pick.length;
-    const kind = k => it(`${Shapes.KINDS[k].icon}\n${Shapes.KINDS[k].label}`, () => { sh.kind = k; saveCfg(); setTool('shape'); },
+    const kind = k => it(`${Shapes.KINDS[k].icon}\n${_t(Shapes.KINDS[k].label)}`, () => { sh.kind = k; saveCfg(); setTool('shape'); },
       { active: S.tool === 'shape' && sh.kind === k });
     return {
-      title: `shape · ${Shapes.KINDS[sh.kind].label}${S.tool === 'shape' && n ? ` · ${n} point${n === 1 ? '' : 's'}` : ''}`, layout: 'square', items: [
+      title: _t('shape · {0}{1}', Shapes.KINDS[sh.kind].label, S.tool === 'shape' && n ? (' · ' + (n === 1 ? _t('{0} point', n) : _t('{0} points', n))) : ''), layout: 'square', items: [
         it('◀', back),
       ].concat(Object.keys(Shapes.KINDS).map(kind), [
-        it(`angle\n${fmtAngle()}`, () => openKeyboard(`angle (${sh.unit === 'rad' ? 'radians' : 'degrees'})`, Calc.fmt(sh.angle), v => {
+        it(_t('angle\n{0}', fmtAngle()), () => openKeyboard(_t('angle ({0})', sh.unit === 'rad' ? _t('radians') : _t('degrees')), Calc.fmt(sh.angle), v => {
           try {
             const a = Calc.evaluate(Calc.parse(v), { angle: 'rad', vars: {} }); // expressions allowed: pi/3, 180-35
-            if (!(a > 0 && Shapes.toRadians(a, sh.unit) < 2 * Math.PI)) throw new Error(`angle must be between 0 and ${sh.unit === 'rad' ? '2π' : '360°'}`);
+            if (!(a > 0 && Shapes.toRadians(a, sh.unit) < 2 * Math.PI)) throw new Error(_t('angle must be between 0 and {0}', sh.unit === 'rad' ? '2π' : '360°'));
             sh.angle = a; saveCfg();
           } catch (e) { toast(e.message); }
         })),
-        it(`unit\n${sh.unit === 'rad' ? 'radian' : 'degree'}`, () => { sh.unit = sh.unit === 'rad' ? 'deg' : 'rad'; saveCfg(); }),
-        it('∅\nclear points', () => { S.points.pick = []; toast('shape points cleared'); }),
-        it(`line\nr ${cfg.lineR}`, () => openMenu(pick('line radius', RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
+        it(_t('unit\n{0}', sh.unit === 'rad' ? _t('radian') : _t('degree')), () => { sh.unit = sh.unit === 'rad' ? 'deg' : 'rad'; saveCfg(); }),
+        it(('∅\n' + _t('clear points')), () => { S.points.pick = []; toast(_t('shape points cleared')); }),
+        it(_t('line\nr {0}', cfg.lineR), () => openMenu(pick(_t('line radius'), RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
       ]),
     };
   };
   const segMenu = () => ({
-    title: `segment · ${S.sel.length ? S.sel.join(', ') : 'none selected'}`, layout: 'square', items: [
+    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')), layout: 'square', items: [
       it('◀', back),
-      toolItem('☝\nselect', 'select'), toolItem('☝+\nselect add', 'selectAdd'),
-      it('∅\nunselect', () => { S.sel = []; }),
-      toolItem('▭\ncreate', 'create'),
-      it('🗑\nremove', () => segOp('DEL')),
-      toolItem('⤡\nresize', 'resize'), toolItem('✥\nposition', 'position'), toolItem('⧉\nduplicate', 'duplicate'),
-      it('⊕\nmerge', () => segOp('MRG')), it('⊖\nsubtract', () => segOp('SUB')),
-      it('→✂\nto snippet', saveSnippet), it('✂→\nfrom snippet', () => enqueue(snippetMenu)),
-      it(`ink\n${cfg.inkTarget === 'auto' ? 'into selected' : 'always new'}`, () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
-      dynOn() && it('◫\ndynamics ▸', () => openMenu(dynamicsMenu)),
-      it(dynOn() ? '◫✕\ndisable dynamics' : '◫\nenable dynamics', () => {
+      toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
+      it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
+      toolItem(('▭\n' + _t('create')), 'create'),
+      it(('🗑\n' + _t('remove')), () => segOp('DEL')),
+      toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
+      it(('⊕\n' + _t('merge')), () => segOp('MRG')), it(('⊖\n' + _t('subtract')), () => segOp('SUB')),
+      it(('→✂\n' + _t('to snippet')), saveSnippet), it(('✂→\n' + _t('from snippet')), () => enqueue(snippetMenu)),
+      it(_t('ink\n{0}', cfg.inkTarget === 'auto' ? _t('into selected') : _t('always new')), () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
+      dynOn() && it(('◫\n' + _t('dynamics') + ' ▸'), () => openMenu(dynamicsMenu)),
+      it(dynOn() ? ('◫✕\n' + _t('disable dynamics')) : ('◫\n' + _t('enable dynamics')), () => {
         cfg.dynamics = !dynOn(); saveCfg();
-        toast(dynOn() ? 'segment dynamics on' : 'segment dynamics off: nothing is selected automatically');
+        toast(dynOn() ? _t('segment dynamics on') : _t('segment dynamics off: nothing is selected automatically'));
       }, { active: dynOn() }),
     ].filter(Boolean),
   });
@@ -1018,21 +1018,21 @@
     const es = pend.map(id => core.makeEntry(id, 'DEL', []));
     if (curState().segs[DEFAULT_SEG]) es.push(core.makeEntry(DEFAULT_SEG, 'DEL', []));
     es.push(await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height)));
-    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = []; toast(`default segment cleared (${S.model.width}×${S.model.height})`); }
+    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = []; toast(_t('default segment cleared ({0}×{1})', S.model.width, S.model.height)); }
   }
   async function mergeIntoDefault(small) {
     const st = curState(), n = cfg.smallSeg;
     const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || Math.max(st.segs[id].w, st.segs[id].h) <= n));
-    if (!ids.length) return toast(small ? `no segment of ${n}px or less` : 'no other segment to merge');
+    if (!ids.length) return toast(small ? _t('no segment of {0}px or less', n) : _t('no other segment to merge'));
     const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', ids)]);
-    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = preMergeLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(`merged ${ids.length} segment(s) into the default segment`); }
+    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = preMergeLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(_t('merged {0} segment(s) into the default segment', ids.length)); }
   }
   /** Capture: the first selected segment is the region, the other selected segments give the content. */
   function captureSelected() {
     const sel = explicitSel();
-    if (sel.length < 2) return toast('select the region first, then (select +) the segments to capture from');
+    if (sel.length < 2) return toast(_t('select the region first, then (select +) the segments to capture from'));
     const nid = core.randomId('c');
-    if (applyLocal([core.makeEntry(nid, 'CAP', sel)])) { S.sel = [nid]; toast(`captured ${sel.length - 1} segment(s) inside ${sel[0]} into ${nid}`); }
+    if (applyLocal([core.makeEntry(nid, 'CAP', sel)])) { S.sel = [nid]; toast(_t('captured {0} segment(s) inside {1} into {2}', sel.length - 1, sel[0], nid)); }
   }
   /**
    * Extract: a fully filled segment f over the area, CAP of the targets inside f into a new segment, then f cut out of
@@ -1043,27 +1043,27 @@
     const st = curState(), sel = explicitSel();
     const hit = id => { const g = st.segs[id]; return g.x < x + w && g.y < y + h && x < g.x + g.w && y < g.y + g.h; };
     const targets = (sel.length ? sel : st.order).filter(hit);
-    if (!targets.length) return toast('no segment in that area');
+    if (!targets.length) return toast(_t('no segment in that area'));
     const full = core.blankRaster(w, h); full.data.fill(255);
     const f = core.randomId('f'), nid = core.randomId('x');
     const es = [await newEntry(f, x, y, full), core.makeEntry(nid, 'CAP', [f].concat(targets))];
     for (const t of targets) { const k = core.randomId('f'); es.push(core.makeEntry(k, 'DUP', [f, x, y]), core.makeEntry(t, 'SUB', [k])); }
     es.push(core.makeEntry(f, 'DEL', []));
-    if (applyLocal(es)) { S.sel = [nid]; toast(`extracted ${w}×${h} from ${targets.length} segment(s) into ${nid}`); }
+    if (applyLocal(es)) { S.sel = [nid]; toast(_t('extracted {0}×{1} from {2} segment(s) into {3}', w, h, targets.length, nid)); }
   }
   /** Detach: the default segment becomes a common segment in its place (DUP + ORD below + DEL), and a new blank default is made. */
   async function detachDefault() {
     const d = curState().segs[DEFAULT_SEG];
-    if (!d) return toast('there is no default segment yet');
+    if (!d) return toast(_t('there is no default segment yet'));
     const nid = core.randomId('g');
     const es = [core.makeEntry(nid, 'DUP', [DEFAULT_SEG, d.x, d.y]), core.makeEntry(nid, 'ORD', ['below', DEFAULT_SEG]), core.makeEntry(DEFAULT_SEG, 'DEL', []),
       await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
-    if (applyLocal(es)) { S.sel = [nid]; toast(`default segment detached as ${nid}; a new blank default segment is in use`); }
+    if (applyLocal(es)) { S.sel = [nid]; toast(_t('default segment detached as {0}; a new blank default segment is in use', nid)); }
   }
   /** Z-order of the selected segments (or the default segment when nothing is selected), keeping their relative order. */
   function restack(where) {
     const st = curState(), sel = explicitSel(), ids = sel.length ? sel : primary() ? [primary()] : [];
-    if (!ids.length) return toast('select a segment first');
+    if (!ids.length) return toast(_t('select a segment first'));
     const z = ids.slice().sort((a, b) => st.order.indexOf(a) - st.order.indexOf(b));
     if (where === 'bottom') z.reverse();
     if (applyLocal(z.map(id => core.makeEntry(id, 'ORD', [where])))) toast(`${ids.join(', ')} → ${where}`);
@@ -1071,39 +1071,39 @@
   const dynamicsMenu = () => {
     const st = curState(), d = st.segs[DEFAULT_SEG], sel = explicitSel();
     return {
-      title: 'segment dynamics', layout: 'wide', items: [
-        it('◀  back', back),
-        it(`default segment: ${d ? `${d.w}×${d.h}` : 'not created yet'} · ${autoDefault() ? (sel.length ? 'not in use (something is selected)' : 'selected automatically') : 'off'}${preMergeLive().length ? ` · ${preMergeLive().length} waiting to merge at commit` : ''}`, null, { info: true }),
-        it(`default segment:  ${cfg.defaultSeg !== false ? 'enabled' : 'disabled'}`, () => { cfg.defaultSeg = cfg.defaultSeg === false; saveCfg(); }, { active: cfg.defaultSeg !== false }),
-        it('clear default segment  (delete + recreate)', () => enqueue(clearDefault)),
-        it('detach default segment  (keep it as a common segment, start a new default)', () => enqueue(detachDefault)),
-        it('merge all into default segment', () => enqueue(() => mergeIntoDefault(false))),
-        it(`merge small segments into default  (≤ ${cfg.smallSeg}px)`, () => enqueue(() => mergeIntoDefault(true))),
-        it(`small segment size:  ≤ ${cfg.smallSeg}px  (longest side) ▸`, () => openMenu(() => ({
-          title: 'small segment: longest side up to', layout: 'square', items: [it('◀', back)].concat([8, 16, 32, 64, 96, 128, 192, 256, 512].map(v => it(`${v}px`, () => { cfg.smallSeg = v; saveCfg(); back(); }, { active: cfg.smallSeg === v })),
-            [it('✎\nother…', () => openKeyboard('small segment size (px)', String(cfg.smallSeg), v => {
+      title: _t('segment dynamics'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it(_t('default segment: {0} · {1}{2}', d ? `${d.w}×${d.h}` : _t('not created yet'), autoDefault() ? (sel.length ? _t('not in use (something is selected)') : _t('selected automatically')) : _t('off'), preMergeLive().length ? (' · ' + _t('{0} waiting to merge at commit', preMergeLive().length)) : ''), null, { info: true }),
+        it(_t('default segment:  {0}', cfg.defaultSeg !== false ? _t('enabled') : _t('disabled')), () => { cfg.defaultSeg = cfg.defaultSeg === false; saveCfg(); }, { active: cfg.defaultSeg !== false }),
+        it(_t('clear default segment  (delete + recreate)'), () => enqueue(clearDefault)),
+        it(_t('detach default segment  (keep it as a common segment, start a new default)'), () => enqueue(detachDefault)),
+        it(_t('merge all into default segment'), () => enqueue(() => mergeIntoDefault(false))),
+        it(_t('merge small segments into default  (≤ {0}px)', cfg.smallSeg), () => enqueue(() => mergeIntoDefault(true))),
+        it((_t('small segment size:  ≤ {0}px  (longest side)', cfg.smallSeg) + ' ▸'), () => openMenu(() => ({
+          title: _t('small segment: longest side up to'), layout: 'square', items: [it('◀', back)].concat([8, 16, 32, 64, 96, 128, 192, 256, 512].map(v => it(_t('{0}px', v), () => { cfg.smallSeg = v; saveCfg(); back(); }, { active: cfg.smallSeg === v })),
+            [it(('✎\n' + _t('other') + '…'), () => openKeyboard(_t('small segment size (px)'), String(cfg.smallSeg), v => {
               const n = Math.round(Number(v));
-              if (!(n >= 1 && n <= core.LIMITS.MAX_DIM)) return toast(`enter 1–${core.LIMITS.MAX_DIM}`);
+              if (!(n >= 1 && n <= core.LIMITS.MAX_DIM)) return toast(_t('enter 1–{0}', core.LIMITS.MAX_DIM));
               cfg.smallSeg = n; saveCfg(); back();
             }))]),
         }))),
-        it(sel.length >= 2 ? `capture into a new segment  (inside ${sel[0]}: ${sel.slice(1).join(', ')})` : 'capture into a new segment  (select region, then select + content)', captureSelected),
-        it('extract segment  (tap top-left, then bottom-right)', () => setTool('extract'), { active: S.tool === 'extract' }),
-        it(`put segment on top  (${sel.length ? sel.join(', ') : d && autoDefault() ? DEFAULT_SEG : 'select one'})`, () => restack('top')),
-        it(`put segment on bottom  (${sel.length ? sel.join(', ') : d && autoDefault() ? DEFAULT_SEG : 'select one'})`, () => restack('bottom')),
+        it(sel.length >= 2 ? _t('capture into a new segment  (inside {0}: {1})', sel[0], sel.slice(1).join(', ')) : _t('capture into a new segment  (select region, then select + content)'), captureSelected),
+        it(_t('extract segment  (tap top-left, then bottom-right)'), () => setTool('extract'), { active: S.tool === 'extract' }),
+        it(_t('put segment on top  ({0})', sel.length ? sel.join(', ') : d && autoDefault() ? DEFAULT_SEG : _t('select one')), () => restack('top')),
+        it(_t('put segment on bottom  ({0})', sel.length ? sel.join(', ') : d && autoDefault() ? DEFAULT_SEG : _t('select one')), () => restack('bottom')),
       ],
     };
   };
   function saveSnippet() {
-    const p = primary(); if (!p) return toast('select a segment first');
-    if (!S.online) return toast('snippets are stored on the output server');
-    openKeyboard('snippet name', p, name => {
+    const p = primary(); if (!p) return toast(_t('select a segment first'));
+    if (!S.online) return toast(_t('snippets are stored on the output server'));
+    openKeyboard(_t('snippet name'), p, name => {
       if (!name) return;
       enqueue(async () => {
         const r = await cache.raster(curState().segs[p].src);
         const bytes = await UI.encodeRaster(r);
         await api('POST', `/api/snippets/${encodeURIComponent(name)}`, { b64: core.b64encode(bytes) });
-        toast(`snippet "${name}" saved`);
+        toast(_t('snippet "{0}" saved', name));
       });
     });
   }
@@ -1111,10 +1111,10 @@
     const list = await api('GET', '/api/snippets');
     if (sess()) return openMenu(sessionSnippetMenu(list));
     openMenu(() => ({
-      title: 'load snippet', layout: 'wide', items: [it('◀  back', back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})`, () => enqueue(async () => {
+      title: _t('load snippet'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})`, () => enqueue(async () => {
         S.snippet = { name: s.name, bytes: await apiBin(`/api/snippets/${encodeURIComponent(s.name)}`) };
         setTool('snippet');
-      })))).concat(list.length ? [] : [it('no snippets yet', null, { info: true })]),
+      })))).concat(list.length ? [] : [it(_t('no snippets yet'), null, { info: true })]),
     }));
   }
   /** Session mode: own store, direct children's stores and the public one; publish / delete per snippet. */
@@ -1125,20 +1125,20 @@
       setTool('snippet');
     });
     return {
-      title: 'snippets · mine, my children\'s, public', layout: 'wide', items: [it('◀  back', back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})   ${where(s)}`, () => openMenu(() => ({
-        title: `snippet ${s.name} · ${where(s)}`, layout: 'wide', items: [
-          it('◀  back', back),
-          it('use  (tap the top-left on the canvas)', () => { S.menu.length = 0; use(s); }),
-          s.store !== 'public' && it('publish ▸  (with a comment)', () => openKeyboard('comment for the public snippet', '', comment => enqueue(async () => {
+      title: _t('snippets · mine, my children\'s, public'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(s => it(`${s.name}   (${s.w}×${s.h})   ${where(s)}`, () => openMenu(() => ({
+        title: _t('snippet {0} · {1}', s.name, where(s)), layout: 'wide', items: [
+          it(('◀  ' + _t('back')), back),
+          it(_t('use  (tap the top-left on the canvas)'), () => { S.menu.length = 0; use(s); }),
+          s.store !== 'public' && it(_t('publish ▸  (with a comment)'), () => openKeyboard(_t('comment for the public snippet'), '', comment => enqueue(async () => {
             const r = await api('POST', `/api/snippets/${encodeURIComponent(s.name)}/publish`, { store: s.store, comment });
-            list.push({ name: r.name, w: s.w, h: s.h, store: 'public', comment, by: me }); toast(`published ${r.name}`);
+            list.push({ name: r.name, w: s.w, h: s.h, store: 'public', comment, by: me }); toast(_t('published {0}', r.name));
           }))),
-          (s.store === me || (s.store === 'public' && (isRoot || s.by === me))) && it('delete', () => enqueue(async () => {
+          (s.store === me || (s.store === 'public' && (isRoot || s.by === me))) && it(_t('delete'), () => enqueue(async () => {
             await api('DELETE', `/api/snippets/${encodeURIComponent(s.name)}?store=${encodeURIComponent(s.store)}`);
-            list.splice(list.indexOf(s), 1); toast(`deleted ${s.name}`); back();
+            list.splice(list.indexOf(s), 1); toast(_t('deleted {0}', s.name)); back();
           })),
         ].filter(Boolean),
-      }))))).concat(list.length ? [] : [it('no snippets yet', null, { info: true })]),
+      }))))).concat(list.length ? [] : [it(_t('no snippets yet'), null, { info: true })]),
     };
   };
   function calcEval() {
@@ -1147,20 +1147,20 @@
     catch (e) { c.result = 'error: ' + e.message; }
   }
   const calcMenu = () => ({
-    title: 'calculator', layout: 'wide', items: [
-      it('◀  back', back),
-      it(`expr:  ${S.calc.expr || '…'}`, () => openKeyboard('expr', S.calc.expr, v => { S.calc.expr = v; calcEval(); })),
-      it(`=  ${S.calc.result || '(tap to evaluate)'}`, calcEval),
-      it(`angle:  ${S.calc.angle.toUpperCase()}`, () => { S.calc.angle = S.calc.angle === 'rad' ? 'deg' : 'rad'; if (S.calc.expr) calcEval(); }),
-      it('result → text (tap position)', () => { if (!S.calc.result) return toast('no result yet'); S.textPreset = S.calc.result; setTool('text'); }),
-      it('expression → text (tap position)', () => { S.textPreset = `${S.calc.expr} = ${S.calc.result}`; setTool('text'); }),
-      it('graph ▸', () => openMenu(graphMenu)),
+    title: _t('calculator'), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('expr:  {0}', S.calc.expr || '…'), () => openKeyboard(_t('expr'), S.calc.expr, v => { S.calc.expr = v; calcEval(); })),
+      it(`=  ${S.calc.result || ('(' + _t('tap to evaluate') + ')')}`, calcEval),
+      it(_t('angle:  {0}', S.calc.angle.toUpperCase()), () => { S.calc.angle = S.calc.angle === 'rad' ? 'deg' : 'rad'; if (S.calc.expr) calcEval(); }),
+      it(_t('result → text (tap position)'), () => { if (!S.calc.result) return toast(_t('no result yet')); S.textPreset = S.calc.result; setTool('text'); }),
+      it(_t('expression → text (tap position)'), () => { S.textPreset = `${S.calc.expr} = ${S.calc.result}`; setTool('text'); }),
+      it((_t('graph') + ' ▸'), () => openMenu(graphMenu)),
     ],
   });
   function parsePair(v, allowEmpty) {
     if (allowEmpty && !v.trim()) return null;
     const parts = v.split(/[,;]/).map(s => Calc.evaluate(Calc.parse(s), { angle: 'rad', vars: {} }));
-    if (parts.length !== 2 || !parts.every(isFinite) || parts[0] >= parts[1]) throw new Error('enter "a,b" with a < b');
+    if (parts.length !== 2 || !parts.every(isFinite) || parts[0] >= parts[1]) throw new Error(_t('enter "a,b" with a < b'));
     return parts;
   }
   const pairInput = (title, cur, set, allowEmpty) => () => openKeyboard(title, cur ? cur.map(Calc.fmt).join(',') : '', v => {
@@ -1171,18 +1171,18 @@
     let integ = '';
     if (c.integ) { try { integ = Calc.fmt(Calc.integrate(Calc.compile(c.fx, { angle: c.angle }), c.ab[0], c.ab[1])); } catch (e) { integ = e.message; } }
     return {
-      title: 'graphing', layout: 'wide', items: [
-        it('◀  back', back),
+      title: _t('graphing'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
         it(`f(x) =  ${c.fx}`, () => openKeyboard('f(x)', c.fx, v => { try { Calc.parse(v); c.fx = v; } catch (e) { toast(e.message); } })),
-        it('presets ▸', () => openMenu(() => ({
-          title: 'graph presets', layout: 'square',
+        it((_t('presets') + ' ▸'), () => openMenu(() => ({
+          title: _t('graph presets'), layout: 'square',
           items: [it('◀', back)].concat(Calc.PRESETS.map(([n, e]) => it(`${n}\n${e}`, () => { c.fx = e; back(); }, { active: c.fx === e }))),
         }))),
-        it(`x range:  [${c.xr.map(Calc.fmt).join(', ')}]`, pairInput('x range a,b', c.xr, v => { c.xr = v; })),
-        it(`y range:  ${c.yr ? '[' + c.yr.map(Calc.fmt).join(', ') + ']' : 'auto'}`, pairInput('y range a,b (empty = auto)', c.yr, v => { c.yr = v; }, true)),
-        it(`integrate (shade area):  ${c.integ ? 'on' : 'off'}`, () => { c.integ = !c.integ; }, { active: c.integ }),
-        it(`∫ from ${Calc.fmt(c.ab[0])} to ${Calc.fmt(c.ab[1])}` + (c.integ ? `   =  ${integ}` : ''), pairInput('integration bounds a,b', c.ab, v => { c.ab = v; })),
-        it('place graph on canvas (tap 2 corners)', () => setTool('graph')),
+        it(_t('x range:  [{0}]', c.xr.map(Calc.fmt).join(', ')), pairInput(_t('x range a,b'), c.xr, v => { c.xr = v; })),
+        it(_t('y range:  {0}', c.yr ? '[' + c.yr.map(Calc.fmt).join(', ') + ']' : _t('auto')), pairInput(_t('y range a,b (empty = auto)'), c.yr, v => { c.yr = v; }, true)),
+        it(_t('integrate (shade area):  {0}', c.integ ? _t('on') : _t('off')), () => { c.integ = !c.integ; }, { active: c.integ }),
+        it(('∫ ' + _t('from {0} to {1}{2}', Calc.fmt(c.ab[0]), Calc.fmt(c.ab[1]), c.integ ? `   =  ${integ}` : '')), pairInput(_t('integration bounds a,b'), c.ab, v => { c.ab = v; })),
+        it(_t('place graph on canvas (tap 2 corners)'), () => setTool('graph')),
       ],
     };
   };
@@ -1201,19 +1201,19 @@
     const clamp = (key, v) => Math.max(MIN, Math.min(MAX[key], Math.round(v)));
     const typeIn = (key, label) => () => openKeyboard(`${label} (${MIN}-${MAX[key]})`, String(ed[key]), v => {
       const n = parseInt(v, 10);
-      if (!isFinite(n)) return toast('enter a whole number');
-      if (n < MIN || n > MAX[key]) toast(`${label} clamped to ${MIN}-${MAX[key]}`);
+      if (!isFinite(n)) return toast(_t('enter a whole number'));
+      if (n < MIN || n > MAX[key]) toast(_t('{0} clamped to {1}-{2}', label, MIN, MAX[key]));
       ed[key] = clamp(key, n);
     });
     const bump = (key, d) => () => { ed[key] = clamp(key, ed[key] + d); };
     return () => ({
       title: `${o.title}  ·  ${ed.w} × ${ed.h}`, layout: 'square', items: [
         it('◀', back),
-        it(`W\n${ed.w}`, typeIn('w', 'width')), it(`W\n− ${ed.step}`, bump('w', -ed.step)), it(`W\n+ ${ed.step}`, bump('w', ed.step)),
-        it(`step\n${ed.step}`, () => { ed.step = SIZE_STEPS[(SIZE_STEPS.indexOf(ed.step) + 1) % SIZE_STEPS.length]; }),
-        it(`H\n${ed.h}`, typeIn('h', 'height')), it(`H\n− ${ed.step}`, bump('h', -ed.step)), it(`H\n+ ${ed.step}`, bump('h', ed.step)),
-      ].concat(o.presets ? [it('presets ▸', () => openMenu(() => ({
-        title: 'canvas size presets', layout: 'square', items: [it('◀', back)].concat([[1600, 1000], [1920, 1080], [2400, 1600], [1000, 1400], [1200, 1200]].map(([w, h]) =>
+        it(`W\n${ed.w}`, typeIn('w', _t('width'))), it(`W\n− ${ed.step}`, bump('w', -ed.step)), it(`W\n+ ${ed.step}`, bump('w', ed.step)),
+        it(_t('step\n{0}', ed.step), () => { ed.step = SIZE_STEPS[(SIZE_STEPS.indexOf(ed.step) + 1) % SIZE_STEPS.length]; }),
+        it(`H\n${ed.h}`, typeIn('h', _t('height'))), it(`H\n− ${ed.step}`, bump('h', -ed.step)), it(`H\n+ ${ed.step}`, bump('h', ed.step)),
+      ].concat(o.presets ? [it((_t('presets') + ' ▸'), () => openMenu(() => ({
+        title: _t('canvas size presets'), layout: 'square', items: [it('◀', back)].concat([[1600, 1000], [1920, 1080], [2400, 1600], [1000, 1400], [1200, 1200]].map(([w, h]) =>
           it(`${w}\n× ${h}`, () => { ed.w = w; ed.h = h; back(); }, { active: ed.w === w && ed.h === h }))),
       })))] : []).concat([it(o.apply, () => o.done(ed.w, ed.h))]),
     });
@@ -1224,27 +1224,27 @@
    */
   async function resizeCanvas(w, h) {
     S.menu.length = 0;
-    if (w === S.model.width && h === S.model.height) return toast(`canvas is already ${w}×${h}`);
+    if (w === S.model.width && h === S.model.height) return toast(_t('canvas is already {0}×{1}', w, h));
     const tmp = core.randomId('z');
     const es = [await newEntry(tmp, 0, 0, core.blankRaster(1, 1)), core.makeEntry(tmp, 'CSZ', [w, h]), core.makeEntry(tmp, 'DEL', [])];
-    if (applyLocal(es)) toast(`canvas resized to ${w}×${h} (commit to send)`);
+    if (applyLocal(es)) toast(_t('canvas resized to {0}×{1} (commit to send)', w, h));
   }
   /** Canvas → snippet: composite every segment (z-order) into one temporary raster, cropped to the ink, and save it. Nothing is committed. */
   function canvasToSnippet() {
-    if (!S.online) return toast('snippets are stored on the output server');
+    if (!S.online) return toast(_t('snippets are stored on the output server'));
     const st = curState();
-    if (!st.order.length) return toast('canvas is empty');
-    openKeyboard('snippet name', S.canvasId, name => {
+    if (!st.order.length) return toast(_t('canvas is empty'));
+    openKeyboard(_t('snippet name'), S.canvasId, name => {
       if (!name) return;
       enqueue(async () => {
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const id of st.order) { const g = st.segs[id]; x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); }
         x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(st.size.w, x1); y1 = Math.min(st.size.h, y1);
-        if (x1 <= x0 || y1 <= y0) return toast('no segment lies inside the canvas');
+        if (x1 <= x0 || y1 <= y0) return toast(_t('no segment lies inside the canvas'));
         const out = core.blankRaster(x1 - x0, y1 - y0);
         for (const id of st.order) { const g = st.segs[id]; core.blitOver(out, await cache.raster(g.src), g.x - x0, g.y - y0); }
         await api('POST', `/api/snippets/${encodeURIComponent(name)}`, { b64: core.b64encode(await UI.encodeRaster(out)) });
-        toast(`snippet "${name}" saved (${out.w}×${out.h}, ${st.order.length} segment(s) merged)`);
+        toast(_t('snippet "{0}" saved ({1}×{2}, {3} segment(s) merged)', name, out.w, out.h, st.order.length));
       });
     });
   }
@@ -1260,13 +1260,13 @@
     S.menu.length = 0;
     const prev = S.vpPick ? S.vpPick.prev : S.viewport, tool = S.vpPick ? S.vpPick.tool : S.tool;
     S.tool = 'vpos'; S.vpPick = { w, h, prev, tool };
-    toast(`tap the top-left corner of the ${w}×${h} viewport`); schedule();
+    toast(_t('tap the top-left corner of the {0}×{1} viewport', w, h)); schedule();
   }
   function placeViewport(P) {
     const pk = S.vpPick; if (!pk) return;
     S.viewport = clampViewport({ x: P[0], y: P[1], w: pk.w, h: pk.h });
     S.vpPick = null; S.tool = pk.tool;
-    toast(`viewport ${S.viewport.w}×${S.viewport.h} at ${S.viewport.x},${S.viewport.y}`);
+    toast(_t('viewport {0}×{1} at {2},{3}', S.viewport.w, S.viewport.h, S.viewport.x, S.viewport.y));
   }
   function outlineViewport(v, rect) {
     ctx.save(); ctx.strokeStyle = 'rgba(61,109,242,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
@@ -1274,88 +1274,101 @@
   }
   const viewportMenu = () => {
     const v = S.viewport, sz = S.model.size;
-    const sizeOf = (w, h, apply, done) => sizeEditor({ title: 'viewport size', w, h, min: 16, maxW: sz.w, maxH: sz.h, apply, done });
+    const sizeOf = (w, h, apply, done) => sizeEditor({ title: _t('viewport size'), w, h, min: 16, maxW: sz.w, maxH: sz.h, apply, done });
     return {
-      title: v ? `viewport  ·  ${v.w}×${v.h} at ${v.x},${v.y}` : 'viewport  ·  off', layout: 'wide', items: [it('◀  back', back)].concat(v ? [
-        it('resize viewport ▸', () => openMenu(sizeOf(v.w, v.h, '✔\nresize', (w, h) => {
+      title: v ? _t('viewport  ·  {0}×{1} at {2},{3}', v.w, v.h, v.x, v.y) : _t('viewport  ·  off'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(v ? [
+        it((_t('resize viewport') + ' ▸'), () => openMenu(sizeOf(v.w, v.h, ('✔\n' + _t('resize')), (w, h) => {
           S.viewport = clampViewport({ x: v.x, y: v.y, w, h }); S.menu.length = 0; schedule(); // keeps the top-left
         }))),
-        it('set viewport position  (tap new top-left)', () => pickViewport(v.w, v.h)),
-        it('disable viewport  (back to the whole canvas)', () => { S.viewport = null; S.vpPick = null; S.menu.length = 0; toast('viewport off'); }),
+        it(_t('set viewport position  (tap new top-left)'), () => pickViewport(v.w, v.h)),
+        it(_t('disable viewport  (back to the whole canvas)'), () => { S.viewport = null; S.vpPick = null; S.menu.length = 0; toast(_t('viewport off')); }),
       ] : [
-        it('enable viewport ▸', () => openMenu(sizeOf(Math.round(sz.w / 2), Math.round(sz.h / 2), '⌖\nplace', (w, h) => pickViewport(w, h)))),
+        it((_t('enable viewport') + ' ▸'), () => openMenu(sizeOf(Math.round(sz.w / 2), Math.round(sz.h / 2), ('⌖\n' + _t('place')), (w, h) => pickViewport(w, h)))),
       ]),
     };
   };
   const canvasMenu = () => ({
-    title: 'canvas', layout: 'wide', items: [
-      it('◀  back', back),
+    title: _t('canvas'), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
       it(canvasInfo(), null, { info: true }),
-      it('save  (commit to output)', () => enqueue(() => commit())),
-      it('sync now', () => enqueue(() => sync(true))),
-      it('load ▸', () => enqueue(async () => {
+      it(_t('save  (commit to output)'), () => enqueue(() => commit())),
+      it(_t('sync now'), () => enqueue(() => sync(true))),
+      it((_t('load') + ' ▸'), () => enqueue(async () => {
         const list = (await api('GET', '/api/canvases')).filter(mine);
-        openMenu(() => ({ title: 'load canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(
+        openMenu(() => ({ title: _t('load canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(
           `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
             if (hasPending() && !(await commit(true))) return; // refused: keep the pending work on this canvas
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
-      !CCWS && it('new canvas ▸', () => openMenu(sizeEditor({
-        title: 'new canvas', w: 1600, h: 1000, apply: '✚\ncreate', presets: true,
+      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(sizeEditor({
+        title: _t('new canvas'), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
         done: (w, h) => enqueue(async () => {
           if (hasPending() && !(await commit(true))) return;
-          loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast(`new canvas ${S.canvasId} (${w}×${h})`);
+          loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast(_t('new canvas {0} ({1}×{2})', S.canvasId, w, h));
         }),
       }))),
-      it(`resize canvas ▸   (${S.model.width}×${S.model.height})`, () => {
-        if (S.explorer) return toast('history explorer is read-only');
+      it(_t('resize canvas ▸   ({0}×{1})', S.model.width, S.model.height), () => {
+        if (S.explorer) return toast(_t('history explorer is read-only'));
         openMenu(sizeEditor({
-          title: 'resize canvas', w: S.model.width, h: S.model.height, apply: '✔\nresize',
+          title: _t('resize canvas'), w: S.model.width, h: S.model.height, apply: ('✔\n' + _t('resize')),
           done: (w, h) => enqueue(() => resizeCanvas(w, h)),
         }));
       }),
-      it('delete ▸', () => enqueue(async () => {
+      it((_t('delete') + ' ▸'), () => enqueue(async () => {
         const list = (await api('GET', '/api/canvases')).filter(mine);
-        openMenu(() => ({ title: 'delete canvas', layout: 'wide', items: [it('◀  back', back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
-          title: `delete ${c.id}? this cannot be undone`, layout: 'square', items: [
-            it('✕\nkeep', back),
-            it('🗑\ndelete', () => enqueue(async () => {
+        openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
+          title: _t('delete {0}? this cannot be undone', c.id), layout: 'square', items: [
+            it(('✕\n' + _t('keep')), back),
+            it(('🗑\n' + _t('delete')), () => enqueue(async () => {
               await api('DELETE', `/api/canvases/${encodeURIComponent(c.id)}`);
-              toast(`deleted ${c.id}`); S.menu.length = 0;
+              toast(_t('deleted {0}', c.id)); S.menu.length = 0;
               if (c.id === S.canvasId) { S.canvasId = null; await connect(); }
             })),
           ],
         }))))) }));
       })),
-      it('canvas → snippet  (all segments merged)', canvasToSnippet),
-      !CCWS && it('continue on a new canvas (snapshot)', () => enqueue(async () => {
+      it(_t('canvas → snippet  (all segments merged)'), canvasToSnippet),
+      !CCWS && it(_t('continue on a new canvas (snapshot)'), () => enqueue(async () => {
         if (hasPending() && !(await commit(true))) return;
-        loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast('continued on ' + S.canvasId);
+        loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast(_t('continued on {0}', S.canvasId));
       })),
-      it('clean up unreferenced sources', () => enqueue(async () => {
-        const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/gc`); toast(`removed ${r.removed} source(s)`);
+      it(_t('clean up unreferenced sources'), () => enqueue(async () => {
+        const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/gc`); toast(_t('removed {0} source(s)', r.removed));
       })),
     ].filter(Boolean),
   });
   const MODES = ['integrated', 'synced', 'local-cached', 'dedicated'], SYNCS = [0, 5, 15, 60];
   const settingsMenu = () => ({
-    title: 'settings', layout: 'wide', items: [
-      it('◀  back', back),
-      it(`pad mode:  ${cfg.mode}`, () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); applyModeLayout(); }),
-      it(`auto sync:  ${cfg.syncSec ? 'every ' + cfg.syncSec + ' s' : 'off (manual)'}`, () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
-      it(`output auto-flip after commit:  ${S.serverAutoFlip ? 'on' : 'off'}`, () => enqueue(async () => {
+    title: _t('settings'), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('pad mode:  {0}', cfg.mode), () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); applyModeLayout(); }),
+      it(_t('auto sync:  {0}', cfg.syncSec ? _t('every {0} s', cfg.syncSec) : _t('off (manual)')), () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
+      it(_t('output auto-flip after commit:  {0}', S.serverAutoFlip ? _t('on') : _t('off')), () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
-      CCWS ? it(`theme:  ccws sketchboard · ${UI.pal.mode}`, null, { info: true }) : it(`theme:  ${UI.pal.label} · ${themeModeLabel()}   ▸`, () => openMenu(themeMenu)),
-      it(`light / dark:  ${UI.pal.dark ? 'dark → light' : 'light → dark'}`, () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
-      it(`text size:  ${cfg.textSize}px`, () => openMenu(pick('text size', [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
-      it(`server:  ${cfg.server}`, () => openKeyboard('server url', cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
-      it('reconnect', () => enqueue(connect)),
-      it(`instance ▸   (${instLabel()})`, () => openMenu(instanceMenu)),
+      CCWS ? it(_t('theme:  ccws sketchboard · {0}', UI.pal.mode), null, { info: true }) : it((_t('theme:  {0} · {1}', UI.pal.label, themeModeLabel()) + '   ▸'), () => openMenu(themeMenu)),
+      it(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
+      it(_t('text size:  {0}px', cfg.textSize), () => openMenu(pick(_t('text size'), [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
+      it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
+      it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
+      it(_t('reconnect'), () => enqueue(connect)),
+      it(_t('instance ▸   ({0})', instLabel()), () => openMenu(instanceMenu)),
     ],
   });
+  /* Display language (shared/i18n.js): the choice is kept per browser and shared with wspc-web and ccws-web on this
+     server; the pad re-renders in place, so nothing in progress is lost. */
+  const langName = id => { const l = I18N.LANGS.find(x => x.id === id); return l ? l.name : id; };
+  const languageMenu = () => ({
+    title: _t('display language'), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('Full translation'), null, { info: true }),
+    ].concat(I18N.LANGS.filter(l => l.primary).map(l => it(l.name, () => { I18N.set(l.id); back(); }, { active: I18N.lang === l.id })),
+      [it(_t('Partial: menus, buttons, messages'), null, { info: true })],
+      I18N.LANGS.filter(l => !l.primary).map(l => it(`${l.name} — ${I18N.PARTIAL[l.id]}`, () => { I18N.set(l.id); back(); }, { active: I18N.lang === l.id }))),
+  });
+  I18N.onChange(() => { I18N.apply(); schedule(); });
   const themeModeLabel = () => cfg.themeMode === 'system' ? `system (${UI.pal.dark ? 'dark' : 'light'})` : UI.pal.mode;
   /* Colour theme (shared/ui.js): the mode (dark / light / follow the system), the presets by mood, making and deleting
      custom presets. A preset = accent, accent effect, secondary, point colour; custom ones live on the server. */
@@ -1363,31 +1376,31 @@
   const useTheme = k => { cfg.theme = k; saveCfg(); applyTheme(); };
   const mayDeleteTheme = k => UI.THEMES[k] && UI.THEMES[k].custom && (isRoot || UI.THEMES[k].creator === INST);
   const themeMenu = () => ({
-    title: `theme · ${UI.pal.label} · ${themeModeLabel()}`, layout: 'square', items: [
+    title: _t('theme · {0} · {1}', UI.pal.label, themeModeLabel()), layout: 'square', items: [
       it('◀', back),
-      it('◐\ndark', () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
-      it('☀\nlight', () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
-      it('⚙\nsystem', () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
-    ].concat(UI.themeGroups().map(g => it(`${g.label}\n${g.ko}\n${g.themes.length} presets ▸`, () => openMenu(moodMenu(g.id)), { active: g.themes.includes(UI.pal.name) })),
-      [it('＋\nnew preset', () => startThemeDraft(UI.pal.mood))]),
+      it(('◐\n' + _t('dark')), () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
+      it(('☀\n' + _t('light')), () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
+      it(('⚙\n' + _t('system')), () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
+    ].concat(UI.themeGroups().map(g => it((_t('{0}\n{1} presets', _t(g.label), g.themes.length) + ' ▸'), () => openMenu(moodMenu(g.id)), { active: g.themes.includes(UI.pal.name) })),
+      [it(('＋\n' + _t('new preset')), () => startThemeDraft(UI.pal.mood))]),
   });
   /** the presets of one mood: tap to use; new / delete custom presets of this mood */
   const moodMenu = id => () => {
     const g = UI.themeGroups().find(x => x.id === id), mine = g.themes.filter(mayDeleteTheme);
-    return { title: `theme · ${g.label} · ${g.ko}`, layout: 'square', items: [it('◀', back)].concat(
+    return { title: _t('theme · {0}', _t(g.label)), layout: 'square', items: [it('◀', back)].concat(
       g.themes.map(k => { const t = UI.THEMES[k]; return it(`${t.label}${t.custom ? ' ✎' : ''}\n${t.alter}`, () => useTheme(k), { active: UI.pal.name === k, swatch: t.accent }); }),
-      [it('＋\nnew preset', () => startThemeDraft(id))],
-      mine.length ? [it('✕\ndelete ▸', () => openMenu(deleteThemeMenu(id)))] : []) };
+      [it(('＋\n' + _t('new preset')), () => startThemeDraft(id))],
+      mine.length ? [it(('✕\n' + _t('delete') + ' ▸'), () => openMenu(deleteThemeMenu(id)))] : []) };
   };
   const deleteThemeMenu = id => () => ({
-    title: `delete a custom preset · ${moodOf(id).label}`, layout: 'square', items: [it('◀', back)].concat(
+    title: _t('delete a custom preset · {0}', moodOf(id).label), layout: 'square', items: [it('◀', back)].concat(
       UI.themeGroups().find(x => x.id === id).themes.filter(mayDeleteTheme).map(k => it(`✕\n${UI.THEMES[k].label}`, () => openMenu(() => ({
-        title: `delete the preset "${UI.THEMES[k] ? UI.THEMES[k].label : k}"?`, layout: 'wide', items: [
-          it('◀  keep it', back),
-          it(`✕  delete "${UI.THEMES[k] ? UI.THEMES[k].label : k}"`, () => enqueue(async () => {
+        title: _t('delete the preset "{0}"?', UI.THEMES[k] ? UI.THEMES[k].label : k), layout: 'wide', items: [
+          it(('◀  ' + _t('keep it')), back),
+          it(('✕  ' + _t('delete "{0}"', UI.THEMES[k] ? UI.THEMES[k].label : k)), () => enqueue(async () => {
             await api('DELETE', `/api/themes/${encodeURIComponent(k)}`);
             if (cfg.theme === k) { cfg.theme = 'sboard'; saveCfg(); }
-            await loadThemes(); toast('preset deleted'); S.menu.pop(); S.menu.pop();
+            await loadThemes(); toast(_t('preset deleted')); S.menu.pop(); S.menu.pop();
           })),
         ] })), { swatch: UI.THEMES[k].accent }))),
   });
@@ -1403,25 +1416,25 @@
   /** colour picker for one draft colour: swatches, or a hex code typed in */
   const themeColorMenu = (k, what) => () => ({
     title: `${what} · ${themeDraft ? themeDraft[k] : ''}`, layout: 'square', items: [it('◀', back),
-      it('#\nhex…', () => openKeyboard(`${what} (#rrggbb)`, themeDraft[k], v => {
-        try { setDraft(k, UI.normTheme(Object.assign({}, themeDraft, { label: 'x', [k]: v }))[k]); back(); } catch (e) { toast('a colour like #3d6df2'); }
+      it(('#\n' + _t('hex') + '…'), () => openKeyboard(_t('{0} (#rrggbb)', what), themeDraft[k], v => {
+        try { setDraft(k, UI.normTheme(Object.assign({}, themeDraft, { label: 'x', [k]: v }))[k]); back(); } catch (e) { toast(_t('a colour like #3d6df2')); }
       }))].concat(THEME_SWATCHES.map(c => it(c, () => { setDraft(k, c); back(); }, { active: themeDraft && themeDraft[k] === c, swatch: c }))),
   });
   function themeDraftMenu() {
     const d = themeDraft || {}, m = moodOf(d.mood);
-    return { title: `new theme preset · ${d.label || 'unnamed'}`, layout: 'wide', items: [
-      it('◀  cancel', back),
-      it('the pad shows the preset as you change it', null, { info: true }),
-      it(`mood group:  ${m.label} · ${m.ko}   ▸`, () => openMenu(() => ({ title: 'mood group', layout: 'square', items: [it('◀', back)].concat(
-        UI.MOODS.map(x => it(`${x.label}\n${x.ko}`, () => { setDraft('mood', x.id); back(); }, { active: themeDraft && themeDraft.mood === x.id }))) }))),
-      it(`accent colour:  ${d.accent}   ▸`, () => openMenu(themeColorMenu('accent', 'accent colour')), { swatch: d.accent }),
-      it(`accent effect:  ${d.alter}   ▸`, () => openMenu(() => ({ title: 'accent effect', layout: 'wide', items: [it('◀  back', back)].concat(
-        Object.keys(UI.ALTERS).map(a => it(UI.ALTERS[a], () => { setDraft('alter', a); back(); }, { active: themeDraft && themeDraft.alter === a }))) }))),
-      it(`secondary colour:  ${d.secondary}   ▸`, () => openMenu(themeColorMenu('secondary', 'secondary colour')), { swatch: d.secondary }),
-      it(`point colour:  ${d.point}   ▸`, () => openMenu(themeColorMenu('point', 'point colour')), { swatch: d.point }),
-      it(`name:  ${d.label || '(tap to name it)'}   ▸`, () => openKeyboard('preset name', d.label, v => { if (v != null) setDraft('label', v.trim().slice(0, 24)); })),
-      it('✓  save the preset', () => {
-        if (!themeDraft.label) return openKeyboard('preset name', '', v => { if (v && v.trim()) { setDraft('label', v.trim().slice(0, 24)); saveThemeDraft(); } });
+    return { title: _t('new theme preset · {0}', d.label || _t('unnamed')), layout: 'wide', items: [
+      it(('◀  ' + _t('cancel')), back),
+      it(_t('the pad shows the preset as you change it'), null, { info: true }),
+      it((_t('mood group:  {0}', _t(m.label)) + '   ▸'), () => openMenu(() => ({ title: _t('mood group'), layout: 'square', items: [it('◀', back)].concat(
+        UI.MOODS.map(x => it(_t(x.label), () => { setDraft('mood', x.id); back(); }, { active: themeDraft && themeDraft.mood === x.id }))) }))),
+      it((_t('accent colour:  {0}', d.accent) + '   ▸'), () => openMenu(themeColorMenu('accent', _t('accent colour'))), { swatch: d.accent }),
+      it((_t('accent effect:  {0}', d.alter) + '   ▸'), () => openMenu(() => ({ title: _t('accent effect'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
+        Object.keys(UI.ALTERS).map(a => it(_t(UI.ALTERS[a]), () => { setDraft('alter', a); back(); }, { active: themeDraft && themeDraft.alter === a }))) }))),
+      it((_t('secondary colour:  {0}', d.secondary) + '   ▸'), () => openMenu(themeColorMenu('secondary', _t('secondary colour'))), { swatch: d.secondary }),
+      it((_t('point colour:  {0}', d.point) + '   ▸'), () => openMenu(themeColorMenu('point', _t('point colour'))), { swatch: d.point }),
+      it((_t('name:  {0}', d.label || ('(' + _t('tap to name it') + ')')) + '   ▸'), () => openKeyboard(_t('preset name'), d.label, v => { if (v != null) setDraft('label', v.trim().slice(0, 24)); })),
+      it(('✓  ' + _t('save the preset')), () => {
+        if (!themeDraft.label) return openKeyboard(_t('preset name'), '', v => { if (v && v.trim()) { setDraft('label', v.trim().slice(0, 24)); saveThemeDraft(); } });
         saveThemeDraft();
       }),
     ] };
@@ -1430,43 +1443,43 @@
     const p = await api('POST', '/api/themes', themeDraft);
     await loadThemes(); themeDraft = null;
     while (S.menu.length && !S.menu[S.menu.length - 1].draft) S.menu.pop();
-    S.menu.pop(); useTheme(p.id); toast(`saved the preset ${p.label} (${moodOf(p.mood).label})`);
+    S.menu.pop(); useTheme(p.id); toast(_t('saved the preset {0} ({1})', p.label, moodOf(p.mood).label));
   });
   const instLabel = () => isRoot ? 'root' : INST + (S.instName ? ` · ${S.instName}` : '');
-  const capsLabel = caps => caps.length ? caps.join(' · ') : 'no capabilities';
+  const capsLabel = caps => caps.length ? caps.join(' · ') : _t('no capabilities');
   const instanceMenu = () => ({
-    title: 'instance', layout: 'wide', items: [
-      it('◀  back', back),
-      it(isRoot ? 'root instance — flips reach the display, holds every capability' : `instance ${instLabel()} — flips stay on this pad`, null, { info: true }),
-      !isRoot && S.me && !sess() && it(`capabilities:  ${capsLabel(S.me.caps)}`, null, { info: true }),
-      !isRoot && sess() && it(`role:  ${roleLabel(S.me.role)}`, null, { info: true }),
-      !isRoot && sess() && it(`effective parent:  ${S.me.parent || 'none (root only)'}`, null, { info: true }),
-      CCWS && it(`session mode:  ${sess() ? 'on' : 'off'} — fixed in the ccws sketchboard`, null, { info: true }),
-      isRoot && !CCWS && S.me && it(`session mode:  ${sess() ? 'on — roles, hierarchy, per-instance snippets' : 'off'}`, () => enqueue(async () => {
+    title: _t('instance'), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(isRoot ? _t('root instance — flips reach the display, holds every capability') : _t('instance {0} — flips stay on this pad', instLabel()), null, { info: true }),
+      !isRoot && S.me && !sess() && it(_t('capabilities:  {0}', capsLabel(S.me.caps)), null, { info: true }),
+      !isRoot && sess() && it(_t('role:  {0}', roleLabel(S.me.role)), null, { info: true }),
+      !isRoot && sess() && it(_t('effective parent:  {0}', S.me.parent || _t('none (root only)')), null, { info: true }),
+      CCWS && it(_t('session mode:  {0} — fixed in the ccws sketchboard', sess() ? _t('on') : _t('off')), null, { info: true }),
+      isRoot && !CCWS && S.me && it(_t('session mode:  {0}', sess() ? _t('on — roles, hierarchy, per-instance snippets') : _t('off')), () => enqueue(async () => {
         await api('POST', '/api/settings', { sessionMode: !sess() });
-        S.me = await api('GET', '/api/whoami'); toast(`session mode ${sess() ? 'on' : 'off'}`);
+        S.me = await api('GET', '/api/whoami'); toast(_t('session mode {0}', sess() ? _t('on') : _t('off')));
       }), { active: sess() }),
-      sess() && it('roles ▸', () => enqueue(async () => openMenu(rolesMenu(await api('GET', '/api/roles'))))),
-      !isRoot && it('rename ▸', () => openKeyboard('instance name', S.instName, v => enqueue(async () => {
+      sess() && it((_t('roles') + ' ▸'), () => enqueue(async () => openMenu(rolesMenu(await api('GET', '/api/roles'))))),
+      !isRoot && it((_t('rename') + ' ▸'), () => openKeyboard(_t('instance name'), S.instName, v => enqueue(async () => {
         S.instName = (await api('POST', `/api/instances/${INST}`, { name: v || '' })).name;
       }))),
-      it(`password ▸   (${S.me && S.me.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(INST || 'root', isRoot ? 'root instance' : 'this instance', () => S.me && S.me.protected, v => { if (S.me) S.me.protected = v; }))),
-      (isRoot || !sess()) && it('new instance  (opens it here)', () => leavePad('/inst')),
-      !isRoot && sess() && can('sys/destructive') && it(`new child instance of ${INST} ▸`, newChild),
-      it('instances ▸', () => enqueue(async () => openMenu(instanceList(await api('GET', '/api/instances'))))),
-      isRoot && S.me && !sess() && it('new-instance capabilities ▸', () => openMenu(capsMenu('new instances start with', () => S.me.instanceCaps, async caps => {
+      it(_t('password ▸   ({0})', S.me && S.me.protected ? _t('set') : _t('none')), () => openMenu(passwordMenu(INST || 'root', isRoot ? _t('root instance') : _t('this instance'), () => S.me && S.me.protected, v => { if (S.me) S.me.protected = v; }))),
+      (isRoot || !sess()) && it(_t('new instance  (opens it here)'), () => leavePad('/inst')),
+      !isRoot && sess() && can('sys/destructive') && it((_t('new child instance of {0}', INST) + ' ▸'), newChild),
+      it((_t('instances') + ' ▸'), () => enqueue(async () => openMenu(instanceList(await api('GET', '/api/instances'))))),
+      isRoot && S.me && !sess() && it((_t('new-instance capabilities') + ' ▸'), () => openMenu(capsMenu(_t('new instances start with'), () => S.me.instanceCaps, async caps => {
         S.me.instanceCaps = (await api('POST', '/api/settings', { instanceCaps: caps })).instanceCaps;
       }))),
-      !isRoot && !sess() && it('end this instance ▸', () => openMenu(() => ({
-        title: `end ${INST}? its settings and uncommitted changes are dropped`, layout: 'square', items: [
-          it('✕\nkeep', back),
-          it('⏻\nend', () => {
+      !isRoot && !sess() && it((_t('end this instance') + ' ▸'), () => openMenu(() => ({
+        title: _t('end {0}? its settings and uncommitted changes are dropped', INST), layout: 'square', items: [
+          it(('✕\n' + _t('keep')), back),
+          it(('⏻\n' + _t('end')), () => {
             const end = pw => enqueue(async () => {
               if (hasPending()) await commit(true);
               await api('POST', `/api/instances/${INST}/term`, { password: pw });
               instanceGone(); location.href = '/';
             });
-            if (S.me && S.me.protected) openKeyboard(`password of ${INST}`, '', end, true); else end();
+            if (S.me && S.me.protected) openKeyboard(_t('password of {0}', INST), '', end, true); else end();
           }),
         ],
       }))),
@@ -1474,26 +1487,26 @@
   });
   /** Instance list: anyone can switch; the root instance also manages each one (capabilities, password, force end). */
   const instanceList = list => () => ({
-    title: 'instances', layout: 'wide', items: [it('◀  back', back), it('root', () => leavePad('/'), { active: isRoot })].concat(list.map(i => {
+    title: _t('instances'), layout: 'wide', items: [it(('◀  ' + _t('back')), back), it(_t('root'), () => leavePad('/'), { active: isRoot })].concat(list.map(i => {
       const label = `${i.code}${i.name ? '   ' + i.name : ''}${i.protected ? '   🔒' : ''}`;
       if (sess()) return isMyChild(i) ? it(label + ' ▸', () => openMenu(sessionChildMenu(i, list)))
-        : it(label + (i.parent ? `   (under ${i.parent})` : ''), () => leavePad('/' + i.code), { active: i.code === INST });
+        : it(label + (i.parent ? ('   (' + _t('under {0}', i.parent) + ')') : ''), () => leavePad('/' + i.code), { active: i.code === INST });
       if (!isRoot) return it(label, () => leavePad('/' + i.code), { active: i.code === INST });
       return it(label + ' ▸', () => openMenu(() => ({
-        title: `instance ${i.code}`, layout: 'wide', items: [
-          it('◀  back', back),
-          it(`capabilities:  ${capsLabel(i.caps)}`, null, { info: true }),
-          it('open', () => leavePad('/' + i.code)),
-          it('capabilities ▸', () => openMenu(capsMenu(`capabilities of ${i.code}`, () => i.caps, async caps => {
+        title: _t('instance {0}', i.code), layout: 'wide', items: [
+          it(('◀  ' + _t('back')), back),
+          it(_t('capabilities:  {0}', capsLabel(i.caps)), null, { info: true }),
+          it(_t('open'), () => leavePad('/' + i.code)),
+          it((_t('capabilities') + ' ▸'), () => openMenu(capsMenu(_t('capabilities of {0}', i.code), () => i.caps, async caps => {
             i.caps = (await api('POST', `/api/instances/${i.code}/caps`, { caps })).caps;
           }))),
-          it(`password ▸   (${i.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(i.code, i.code, () => i.protected, v => { i.protected = v; }))),
-          it('force end  (no password, sys/destructive) ▸', () => openMenu(() => ({
-            title: `end ${i.code} now? its open pads stop`, layout: 'square', items: [
-              it('✕\nkeep', back),
-              it('⏻\nend', () => enqueue(async () => {
+          it(_t('password ▸   ({0})', i.protected ? _t('set') : _t('none')), () => openMenu(passwordMenu(i.code, i.code, () => i.protected, v => { i.protected = v; }))),
+          it((_t('force end  (no password, sys/destructive)') + ' ▸'), () => openMenu(() => ({
+            title: _t('end {0} now? its open pads stop', i.code), layout: 'square', items: [
+              it(('✕\n' + _t('keep')), back),
+              it(('⏻\n' + _t('end')), () => enqueue(async () => {
                 await api('POST', `/api/instances/${i.code}/term`, { force: true });
-                toast(`ended ${i.code}`); list.splice(list.indexOf(i), 1); back(); back();
+                toast(_t('ended {0}', i.code)); list.splice(list.indexOf(i), 1); back(); back();
               })),
             ],
           }))),
@@ -1503,25 +1516,25 @@
   });
   /** Toggle list of the five capabilities; each tap saves at once. */
   const capsMenu = (title, get, save) => () => ({
-    title, layout: 'wide', items: [it('◀  back', back)].concat(((S.me && S.me.allCaps) || []).map(c => it(c, () => enqueue(async () => {
+    title, layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(((S.me && S.me.allCaps) || []).map(c => it(c, () => enqueue(async () => {
       const cur = get(), next = cur.indexOf(c) >= 0 ? cur.filter(x => x !== c) : cur.concat([c]);
       await save(next);
     }), { active: get().indexOf(c) >= 0 }))),
   });
   /** Set / clear a password (who = instance code or "root"); typed on the masked pad keyboard. */
   const passwordMenu = (who, label, isSet, setFlag) => () => ({
-    title: `password of ${label}`, layout: 'wide', items: [
-      it('◀  back', back),
-      it(isSet() ? 'protected — entering and ending need the password' : 'not protected', null, { info: true }),
-      it(isSet() ? 'change password ▸' : 'set password ▸', () => openKeyboard(`new password for ${label}`, '', v => {
-        if (!v) return toast('empty password — nothing changed');
-        openKeyboard('repeat the password', '', v2 => {
-          if (v2 !== v) return toast('passwords differ — nothing changed');
-          enqueue(async () => { await api('POST', `/api/instances/${who}/password`, { password: v }); setFlag(true); toast(`password set for ${label}`); });
+    title: _t('password of {0}', label), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(isSet() ? _t('protected — entering and ending need the password') : _t('not protected'), null, { info: true }),
+      it(isSet() ? (_t('change password') + ' ▸') : (_t('set password') + ' ▸'), () => openKeyboard(_t('new password for {0}', label), '', v => {
+        if (!v) return toast(_t('empty password — nothing changed'));
+        openKeyboard(_t('repeat the password'), '', v2 => {
+          if (v2 !== v) return toast(_t('passwords differ — nothing changed'));
+          enqueue(async () => { await api('POST', `/api/instances/${who}/password`, { password: v }); setFlag(true); toast(_t('password set for {0}', label)); });
         }, true);
       }, true)),
-      isSet() && it('remove password', () => enqueue(async () => {
-        await api('POST', `/api/instances/${who}/password`, { password: null }); setFlag(false); toast(`password removed from ${label}`);
+      isSet() && it(_t('remove password'), () => enqueue(async () => {
+        await api('POST', `/api/instances/${who}/password`, { password: null }); setFlag(false); toast(_t('password removed from {0}', label));
       })),
     ].filter(Boolean),
   });
@@ -1529,8 +1542,8 @@
    * Roles (capabilities + canvas scope) replace capabilities; instances form a tree (the root + one effective parent);
    * snippets live in per-instance stores plus a public one. The server enforces all of it; these menus drive it. */
   const sess = () => !!(S.me && S.me.sessionMode);
-  const scopeLabel = s => !s || !s.length ? 'no canvases' : s.indexOf('*') >= 0 ? 'all canvases' : s.join(', ');
-  const roleLabel = r => r ? `${r.preset ? r.preset + ' · ' : ''}${capsLabel(r.caps)} · ${scopeLabel(r.scope)}` : 'no role (nothing allowed)';
+  const scopeLabel = s => !s || !s.length ? _t('no canvases') : s.indexOf('*') >= 0 ? _t('all canvases') : s.join(', ');
+  const roleLabel = r => r ? `${r.preset ? r.preset + ' · ' : ''}${capsLabel(r.caps)} · ${scopeLabel(r.scope)}` : _t('no role (nothing allowed)');
   const isMyChild = i => isRoot || i.parent === INST;
   /** Descendants of code within a listing (for delegation targets: never under itself or below). */
   function descendants(list, code) {
@@ -1539,40 +1552,40 @@
     return out;
   }
   const sessionChildMenu = (i, list) => () => ({
-    title: `instance ${i.code}${i.name ? ' · ' + i.name : ''}`, layout: 'wide', items: [
-      it('◀  back', back),
-      it(`role:  ${roleLabel(i.role)}`, null, { info: true }),
-      it(`effective parent:  ${i.parent || 'none (root only)'}`, null, { info: true }),
-      it('open', () => leavePad('/' + i.code)),
-      it('assign role ▸', () => enqueue(async () => {
+    title: _t('instance {0}{1}', i.code, i.name ? ' · ' + i.name : ''), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('role:  {0}', roleLabel(i.role)), null, { info: true }),
+      it(_t('effective parent:  {0}', i.parent || _t('none (root only)')), null, { info: true }),
+      it(_t('open'), () => leavePad('/' + i.code)),
+      it((_t('assign role') + ' ▸'), () => enqueue(async () => {
         const presets = (await api('GET', '/api/roles')).filter(t => t.kind === 'preset');
         openMenu(() => ({
-          title: `role for ${i.code} (masked by your own role)`, layout: 'wide', items: [it('◀  back', back),
-            it('no role', () => enqueue(async () => { Object.assign(i, await api('POST', `/api/instances/${i.code}/role`, { role: null })); back(); }), { active: !i.role })]
+          title: _t('role for {0} (masked by your own role)', i.code), layout: 'wide', items: [it(('◀  ' + _t('back')), back),
+            it(_t('no role'), () => enqueue(async () => { Object.assign(i, await api('POST', `/api/instances/${i.code}/role`, { role: null })); back(); }), { active: !i.role })]
             .concat(presets.map(p => it(`${p.id}   ${capsLabel(p.caps)} · ${scopeLabel(p.scope)}`, () => enqueue(async () => {
               Object.assign(i, await api('POST', `/api/instances/${i.code}/role`, { role: p.id }));
               toast(`${i.code}: ${roleLabel(i.role)}`); back();
             }), { active: !!i.role && i.role.preset === p.id }))),
         }));
       })),
-      it('delegate to another parent ▸', () => {
+      it((_t('delegate to another parent') + ' ▸'), () => {
         const no = descendants(list, i.code);
         openMenu(() => ({
-          title: `new effective parent of ${i.code}`, layout: 'wide', items: [it('◀  back', back),
-            it('none (root only)', () => enqueue(async () => { Object.assign(i, await api('POST', `/api/instances/${i.code}/parent`, { parent: null })); back(); }), { active: !i.parent })]
+          title: _t('new effective parent of {0}', i.code), layout: 'wide', items: [it(('◀  ' + _t('back')), back),
+            it(_t('none (root only)'), () => enqueue(async () => { Object.assign(i, await api('POST', `/api/instances/${i.code}/parent`, { parent: null })); back(); }), { active: !i.parent })]
             .concat(list.filter(x => !no.has(x.code)).map(x => it(`${x.code}${x.name ? '   ' + x.name : ''}`, () => enqueue(async () => {
               Object.assign(i, await api('POST', `/api/instances/${i.code}/parent`, { parent: x.code }));
-              toast(`${i.code} now belongs to ${x.code}`); back(); back();
+              toast(_t('{0} now belongs to {1}', i.code, x.code)); back(); back();
             }), { active: i.parent === x.code }))),
         }));
       }),
-      isRoot && it(`password ▸   (${i.protected ? 'set' : 'none'})`, () => openMenu(passwordMenu(i.code, i.code, () => i.protected, v => { i.protected = v; }))),
-      can('sys/destructive') && it('end  (sys/destructive) ▸', () => openMenu(() => ({
-        title: `end ${i.code} now? its open pads stop`, layout: 'square', items: [
-          it('✕\nkeep', back),
-          it('⏻\nend', () => enqueue(async () => {
+      isRoot && it(_t('password ▸   ({0})', i.protected ? _t('set') : _t('none')), () => openMenu(passwordMenu(i.code, i.code, () => i.protected, v => { i.protected = v; }))),
+      can('sys/destructive') && it((_t('end  (sys/destructive)') + ' ▸'), () => openMenu(() => ({
+        title: _t('end {0} now? its open pads stop', i.code), layout: 'square', items: [
+          it(('✕\n' + _t('keep')), back),
+          it(('⏻\n' + _t('end')), () => enqueue(async () => {
             await api('POST', `/api/instances/${i.code}/term`, {});
-            toast(`ended ${i.code}`); list.splice(list.indexOf(i), 1); back(); back();
+            toast(_t('ended {0}', i.code)); list.splice(list.indexOf(i), 1); back(); back();
           })),
         ],
       }))),
@@ -1581,22 +1594,22 @@
   function newChild() {
     enqueue(async () => {
       const i = await api('POST', '/api/instances', {});
-      toast(`created ${i.code} under ${INST || 'root'}`);
+      toast(_t('created {0} under {1}', i.code, INST || _t('root')));
       openMenu(sessionChildMenu(i, (await api('GET', '/api/instances'))));
     });
   }
   /** Saved role presets; each can be deleted by its creator (or the root). */
   const rolesMenu = tags => () => ({
-    title: 'roles', layout: 'wide', items: [
-      it('◀  back', back),
-      it('build a role ▸', () => openRoleBuilder()),
+    title: _t('roles'), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it((_t('build a role') + ' ▸'), () => openRoleBuilder()),
     ].concat(tags.filter(t => t.kind === 'preset').map(p => it(`${p.id}   ${capsLabel(p.caps)} · ${scopeLabel(p.scope)}`, () => openMenu(() => ({
-      title: `role ${p.id}`, layout: 'wide', items: [
-        it('◀  back', back),
-        it(`${capsLabel(p.caps)} · ${scopeLabel(p.scope)} · made by ${p.creator}`, null, { info: true }),
-        (isRoot || p.creator === INST) && it('delete (assigned copies stay)', () => enqueue(async () => {
+      title: _t('role {0}', p.id), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it(_t('{0} · {1} · made by {2}', capsLabel(p.caps), scopeLabel(p.scope), p.creator), null, { info: true }),
+        (isRoot || p.creator === INST) && it(_t('delete (assigned copies stay)'), () => enqueue(async () => {
           await api('DELETE', `/api/roles/${encodeURIComponent(p.id)}`);
-          tags.splice(tags.indexOf(p), 1); toast(`deleted ${p.id}`); back();
+          tags.splice(tags.indexOf(p), 1); toast(_t('deleted {0}', p.id)); back();
         })),
       ].filter(Boolean),
     }))))),
@@ -1617,33 +1630,33 @@
       };
       const mark = (kind, v) => rb.add[kind].indexOf(v) >= 0 ? '+ ' : rb.rm[kind].indexOf(v) >= 0 ? '− ' : '   ';
       const overrideMenu = () => ({
-        title: 'override: tap = add (+) → remove (−) → none', layout: 'wide', items: [it('◀  back', back)]
+        title: _t('override: tap = add (+) → remove (−) → none'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)]
           .concat(S.me.allCaps.map(c => it(mark('caps', c) + c, () => cycle('caps', c))))
-          .concat(rb.tags.filter(t => t.kind === 'canvas').map(t => it(mark('scope', t.scope[0]) + 'canvas ' + (t.scope[0] === '*' ? '* (all)' : t.scope[0]), () => cycle('scope', t.scope[0])))),
+          .concat(rb.tags.filter(t => t.kind === 'canvas').map(t => it(_t('{0}canvas {1}', mark('scope', t.scope[0]), t.scope[0] === '*' ? ('* (' + _t('all') + ')') : t.scope[0]), () => cycle('scope', t.scope[0])))),
       });
       const tagMenu = () => ({
-        title: 'pick one source role tag', layout: 'wide', items: [it('◀  back', back)].concat(rb.tags.map(t => it(
+        title: _t('pick one source role tag'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(rb.tags.map(t => it(
           `${t.id}${t.kind === 'preset' ? '   ' + capsLabel(t.caps) + ' · ' + scopeLabel(t.scope) : ''}`,
           () => { rb.sel = t.id; back(); }, { active: rb.sel === t.id }))),
       });
       const v = () => rb.view || { draft: { caps: [], scope: [] }, role: { caps: [], scope: [] }, dropped: { caps: [], scope: [] } };
       openMenu(() => ({
-        title: 'build a role', layout: 'wide', items: [
-          it('◀  back', back),
-          it(`role space:  ${capsLabel(v().draft.caps)} · ${scopeLabel(v().draft.scope)}`, null, { info: true }),
-          it(`after masking:  ${capsLabel(v().role.caps)} · ${scopeLabel(v().role.scope)}`, null, { info: true }),
-          (v().dropped.caps.length || v().dropped.scope.length) && it(`masked out (you lack it):  ${v().dropped.caps.concat(v().dropped.scope).join(', ')}`, null, { info: true }),
-          it(`source tag:  ${rb.sel || 'none'} ▸`, () => openMenu(tagMenu)),
-          it(rb.sel ? `commit ${rb.sel}` : 'commit  (pick a tag first)', () => { if (!rb.sel) return; rb.commits.push([rb.sel]); rb.sel = null; refresh(); }),
-          it(`commits:  ${rb.commits.length ? rb.commits.map(c => c.join('+')).join(' → ') : 'none'}`, null, { info: true }),
-          it(`override ▸   (+${rb.add.caps.length + rb.add.scope.length} / −${rb.rm.caps.length + rb.rm.scope.length})`, () => openMenu(overrideMenu)),
-          it('reset', () => { rb.commits = []; rb.sel = null; rb.add = { caps: [], scope: [] }; rb.rm = { caps: [], scope: [] }; rb.view = null; }),
-          it('build + save ▸', () => openKeyboard('role name', '', name => {
+        title: _t('build a role'), layout: 'wide', items: [
+          it(('◀  ' + _t('back')), back),
+          it(_t('role space:  {0} · {1}', capsLabel(v().draft.caps), scopeLabel(v().draft.scope)), null, { info: true }),
+          it(_t('after masking:  {0} · {1}', capsLabel(v().role.caps), scopeLabel(v().role.scope)), null, { info: true }),
+          (v().dropped.caps.length || v().dropped.scope.length) && it(_t('masked out (you lack it):  {0}', v().dropped.caps.concat(v().dropped.scope).join(', ')), null, { info: true }),
+          it((_t('source tag:  {0}', rb.sel || _t('none')) + ' ▸'), () => openMenu(tagMenu)),
+          it(rb.sel ? _t('commit {0}', rb.sel) : _t('commit  (pick a tag first)'), () => { if (!rb.sel) return; rb.commits.push([rb.sel]); rb.sel = null; refresh(); }),
+          it(_t('commits:  {0}', rb.commits.length ? rb.commits.map(c => c.join('+')).join(' → ') : _t('none')), null, { info: true }),
+          it(_t('override ▸   (+{0} / −{1})', rb.add.caps.length + rb.add.scope.length, rb.rm.caps.length + rb.rm.scope.length), () => openMenu(overrideMenu)),
+          it(_t('reset'), () => { rb.commits = []; rb.sel = null; rb.add = { caps: [], scope: [] }; rb.rm = { caps: [], scope: [] }; rb.view = null; }),
+          it((_t('build + save') + ' ▸'), () => openKeyboard(_t('role name'), '', name => {
             if (!name) return;
             enqueue(async () => {
               const p = await api('POST', '/api/roles', Object.assign({ name }, body()));
               const lost = p.dropped.caps.concat(p.dropped.scope);
-              toast(`saved role ${p.id}${lost.length ? ' (masked out: ' + lost.join(', ') + ')' : ''}`);
+              toast(_t('saved role {0}{1}', p.id, lost.length ? (' (' + _t('masked out: {0}', lost.join(', ')) + ')') : ''));
               rb.tags = await api('GET', '/api/roles');
             });
           })),
@@ -1747,8 +1760,8 @@
   function endedNotice(g, r, dpr) {
     g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(r.x, r.y, r.w, r.h);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${Math.min(20, r.w / 18) * dpr}px system-ui`;
-    g.fillText(S.instGone ? `instance ${INST} has ended — tap to open the root pad`
-      : S.authNeeded ? 'login required (password) — tap to sign in' : 'session ended — committed. tap to resume', r.x + r.w / 2, r.y + r.h / 2);
+    g.fillText(S.instGone ? _t('instance {0} has ended — tap to open the root pad', INST)
+      : S.authNeeded ? _t('login required (password) — tap to sign in') : _t('session ended — committed. tap to resume'), r.x + r.w / 2, r.y + r.h / 2);
   }
   /* ---------------- side panel: menu ---------------- */
   function applyModeLayout() { schedule(); } // render() -> applyPanels() picks the popup or the side-panel menu for the mode
@@ -1792,13 +1805,13 @@
     const me = S.me, sess = me && me.sessionMode;
     infoEl.innerHTML = [ // one span per line (landscape) or per " · " item (portrait)
       `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasId)}</b>${S.busy ? ' …' : ''}`,
-      `${isRoot ? 'root instance' : 'instance ' + escapeHtml(instLabel())}${sess ? ' · <span class="sess">session</span>' : ''}`,
-      sess && !isRoot ? `role: ${escapeHtml(me.role ? me.role.preset || 'custom' : 'none')}` : '',
-      `tool: ${escapeHtml(toolLabel(true))} · mode: ${cfg.mode}`,
+      `${isRoot ? _t('root instance') : _t('instance {0}', escapeHtml(instLabel()))}${sess ? ' · <span class="sess">' + _t('session') + '</span>' : ''}`,
+      sess && !isRoot ? _t('role: {0}', escapeHtml(me.role ? me.role.preset || _t('custom') : _t('none'))) : '',
+      _t('tool: {0}', escapeHtml(toolLabel(true))) + ' · ' + _t('mode: {0}', cfg.mode),
     ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
     const pend = pendingCount(), moved = m.cursor !== S.syncedCursor;
     revEl.innerHTML = `<b>rev ${m.cursor}/${m.length}</b> · v${m.version} · c${m.compressCount}<br>` +
-      (S.behind ? `<span class="pend">server has ${S.behind.migratedTo ? 'moved to ' + escapeHtml(S.behind.migratedTo) : 'v' + (S.behind.version != null ? S.behind.version : '?')} — FLIP to fetch</span>` : pend || moved ? `<span class="pend">${pend} uncommitted change${pend === 1 ? '' : 's'}${moved && !pend ? ' (cursor moved)' : ''}</span>` : 'no uncommitted changes');
+      (S.behind ? `<span class="pend">${S.behind.migratedTo ? _t('server has moved to {0} — FLIP to fetch', escapeHtml(S.behind.migratedTo)) : _t('server has v{0} — FLIP to fetch', S.behind.version != null ? S.behind.version : '?')}</span>` : pend || moved ? `<span class="pend">${pend === 1 ? _t('{0} uncommitted change', pend) : _t('{0} uncommitted changes', pend)}${moved && !pend ? ' (' + _t('cursor moved') + ')' : ''}</span>` : _t('no uncommitted changes'));
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;
     document.getElementById('b-commit').classList.toggle('hot', hasPending() && !S.behind);
@@ -1816,7 +1829,7 @@
     document.body.classList.toggle('menu-closed', !menuShown);
     document.body.classList.toggle('ribbon-off', !!S.ribbonOff && !S.kb && !S.explorer); // the wspc window hid the ribbon
     menuBtn.classList.toggle('on', menuShown);
-    menuBtn.textContent = menuShown ? (cfg.menuOpen ? '☰ fold' : '☰ keep open') : '☰ menu';
+    menuBtn.textContent = '☰ ' + (menuShown ? (cfg.menuOpen ? _t('fold') : _t('keep open')) : _t('menu'));
   }
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -1834,7 +1847,7 @@
     if (activePointer != null) return;
     const c = toCanvas(p);
     if (CONTINUOUS[S.tool]) {
-      if (S.explorer) return toast('history explorer is read-only');
+      if (S.explorer) return toast(_t('history explorer is read-only'));
       activePointer = e.pointerId; pad.setPointerCapture(e.pointerId);
       S.stroke = { tool: S.tool, pts: [c.map(v => Math.round(v * 2) / 2)] };
       schedule();
@@ -1898,7 +1911,7 @@
     try { if (S.online && isRoot) await flipDisplay({ ended: true }); } catch (e) { /* display unreachable */ }
     if (!ok && hasPending()) stash();
     S.ended = true; S.menu.length = 0; S.kb = null;
-    toast(ok ? 'committed and ended' : 'ended — uncommitted changes kept locally');
+    toast(ok ? _t('committed and ended') : _t('ended — uncommitted changes kept locally'));
   }));
 
   /* ---------------- docs: the pad guide ----------------
@@ -1964,7 +1977,7 @@
   setInterval(() => {
     if (cfg.syncSec && !S.instGone && !S.authNeeded && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
       S.lastSync = Date.now();
-      enqueue(() => sync(false).catch(e => { S.online = false; toast('sync failed: ' + e.message); }));
+      enqueue(() => sync(false).catch(e => { S.online = false; toast(_t('sync failed: {0}', e.message)); }));
     }
     if (S.toast && Date.now() - S.toastAt < 4500) schedule();
   }, 1000);

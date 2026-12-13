@@ -11,7 +11,7 @@
   const THEMES = { kde3: 'KDE 3 style', plasma4: 'Plasma 4 style', twm: 'vtwm / ctwm style', cde: 'CDE / Motif style', afterstep: 'AfterStep style', gnome2: 'GNOME 2 style', gnome3: 'GNOME 3 style' };
   const THEME_ALIAS = { kde: 'kde3' }; // the earlier combined KDE 3/4 theme
   const HUBS = { desktop: 'web desktop', dashboard: 'flat dashboard', modern: 'modern dashboard' };
-  const HUB_KO = { desktop: '웹 데스크톱', dashboard: '플랫 대시보드', modern: '모던 대시보드' };
+  const HUB_KO = { desktop: _t('웹 데스크톱'), dashboard: _t('플랫 대시보드'), modern: _t('모던 대시보드') };
   /** themes of other hosts, not offered in the theme menu: ccws-web (windows as popups over the map, no desktop chrome) */
   const HOST_THEMES = { ccws: 'ccws castle' };
   /** customisation defaults per theme (stored with the theme in the instance data "desktop") */
@@ -253,7 +253,7 @@
         it.addEventListener('click', () => this.rbPick(o, btn));
         m.append(it);
       }
-      if (!m.children.length) m.append($('div', 'rb-none', '지금은 쓸 수 있는 항목이 없습니다'));
+      if (!m.children.length) m.append($('div', 'rb-none', _t('지금은 쓸 수 있는 항목이 없습니다')));
       m.addEventListener('keydown', e => this.rbKey(e));
       document.body.append(m);
       this.rbCur = { menu: m, btn, bar };
@@ -512,30 +512,43 @@
     launchItems() { return this.launchers.map(l => ({ label: `${l.icon}  ${l.label}`, fn: l.fn })); },
     rootMenu(x, y) {
       this.menu(x, y, this.launchItems().concat(['-',
-        { label: '⇆  desk ' + (this.desk % 4 + 1) + ' 로 이동', fn: () => this.switchDesk(this.desk % 4 + 1) },
+        { label: '⇆  ' + _t('desk {0}(으)로 이동', this.desk % 4 + 1), fn: () => this.switchDesk(this.desk % 4 + 1) },
       ], this.themeItems(x, y), ['-',
-        { label: '✦  테마 바꾸기…', fn: () => this.themeMenu(x, y) },
-        { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') },
+        { label: ('✦  ' + _t('테마 바꾸기') + '…'), fn: () => this.themeMenu(x, y) },
+        { label: ('▦  ' + _t('대시보드 허브로 전환')), fn: () => this.setHub('dashboard') },
       ]), this.theme === 'twm' ? 'Root Menu' : 'wspc');
     },
     /** theme-specific quick settings for context menus (Plasma 4 detail level, KDE 3 panel size / information, GNOME 2) */
     themeItems(x, y) {
       const p = this.pref(), T = this.theme, set = patch => () => this.setPrefs(T, patch), dot = on => on ? '● ' : '○ ';
-      const custom = { label: '⚙  ' + ({ kde3: '제어 센터…', plasma4: '패널·데스크톱 설정…', gnome2: '모양새·패널 위젯…' }[T] || ''), fn: () => this.hooks.customize && this.hooks.customize(T) };
+      const custom = { label: '⚙  ' + ({ kde3: (_t('제어 센터') + '…'), plasma4: (_t('패널·데스크톱 설정') + '…'), gnome2: (_t('모양새·패널 위젯') + '…') }[T] || ''), fn: () => this.hooks.customize && this.hooks.customize(T) };
       if (T === 'plasma4') return ['-',
-        { label: dot(p.detail === 'compact') + '정보 표시: 간단히', fn: set({ detail: 'compact' }) },
-        { label: dot(p.detail === 'detailed') + '정보 표시: 자세히', fn: set({ detail: 'detailed' }) },
-        { label: '⇅  패널 위치: ' + (p.pos === 'top' ? '아래로' : '위로'), fn: set({ pos: p.pos === 'top' ? 'bottom' : 'top' }) }, custom];
+        { label: dot(p.detail === 'compact') + _t('정보 표시: 간단히'), fn: set({ detail: 'compact' }) },
+        { label: dot(p.detail === 'detailed') + _t('정보 표시: 자세히'), fn: set({ detail: 'detailed' }) },
+        { label: ('⇅  ' + _t('패널 위치') + ': ') + (p.pos === 'top' ? _t('아래로') : _t('위로')), fn: set({ pos: p.pos === 'top' ? 'bottom' : 'top' }) }, custom];
       if (T === 'kde3') return ['-',
-        ...[['minimal', '최소'], ['normal', '보통'], ['rich', '풍부']].map(([v, l]) => ({ label: dot(p.info === v) + '정보 표시: ' + l, fn: set({ info: v }) })),
-        ...[[0.85, '작게'], [1, '보통'], [1.2, '크게'], [1.4, '아주 크게']].map(([v, l]) => ({ label: dot(p.scale === v) + 'UI 크기: ' + l, fn: set({ scale: v }) })), custom];
+        ...[['minimal', I18N.tc('info', '최소')], ['normal', _t('보통')], ['rich', _t('풍부')]].map(([v, l]) => ({ label: dot(p.info === v) + (_t('정보 표시') + ': ') + l, fn: set({ info: v }) })),
+        ...[[0.85, _t('작게')], [1, _t('보통')], [1.2, _t('크게')], [1.4, _t('아주 크게')]].map(([v, l]) => ({ label: dot(p.scale === v) + (_t('UI 크기') + ': ') + l, fn: set({ scale: v }) })), custom];
       if (T === 'gnome2') return ['-', custom];
       return [];
     },
     themeMenu(x, y) {
       this.menu(x, y, Object.keys(THEMES).map(t => ({ label: (t === this.theme && this.hub === 'desktop' ? '● ' : '○ ') + THEMES[t], fn: () => { if (this.hub !== 'desktop') this.setHub('desktop'); this.setTheme(t); if (this.onTheme) this.onTheme(t); } }))
-        .concat(['-', { label: (this.hub === 'dashboard' ? '● ' : '○ ') + '플랫 대시보드 (허브)', fn: () => this.setHub('dashboard') },
-          { label: (this.hub === 'modern' ? '● ' : '○ ') + '모던 대시보드 (허브)', fn: () => this.setHub('modern') }]), 'Theme');
+        .concat(['-', { label: (this.hub === 'dashboard' ? '● ' : '○ ') + _t('플랫 대시보드 (허브)'), fn: () => this.setHub('dashboard') },
+          { label: (this.hub === 'modern' ? '● ' : '○ ') + _t('모던 대시보드 (허브)'), fn: () => this.setHub('modern') },
+          '-', { label: ('🌐  ' + _t('Display language') + '…'), fn: () => this.langMenu(x, y) }]), 'Theme');
+    },
+    /** the display language (shared/i18n.js), shared with the pad and ccws-web: the page reloads in the new language */
+    langMenu(x, y) {
+      this.menu(x, y, I18N.LANGS.map(l => ({ label: (l.id === I18N.lang ? '● ' : '○ ') + l.name + (l.primary ? '' : ' — ' + I18N.PARTIAL[l.id]), fn: () => this.pickLanguage(l.id) })), _t('Display language'));
+    },
+    /** false when open windows hold uncommitted text (their title ends in ●) and the user keeps them */
+    mayReload() {
+      return !this.wins.some(w => / ●$/.test(w.title || '')) || confirm(_t('Some open windows have uncommitted changes, and reloading loses them. Reload in the new language anyway?'));
+    },
+    pickLanguage(id) {
+      if (id === I18N.lang || !this.mayReload()) return;
+      I18N.set(id); location.reload();
     },
     desktopClick(e) {
       if (this.theme === 'twm' && e.button === 0) this.rootMenu(e.clientX, e.clientY); // vtwm / ctwm: the root menu lives on the root window
@@ -545,10 +558,11 @@
       const tip = this.hub === 'modern' && this.chrome.querySelector('.mo-now-msg.tip'); if (tip) tip.textContent = this.moTip(); // a new line each minute
     },
     clockText() {
-      const d = new Date(), hm = d.toTimeString().slice(0, 5), day = '일월화수목금토'[d.getDay()], p = this.pref();
-      if (this.dashLike()) return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
-      if (this.theme === 'gnome3') return `${day} ${d.getMonth() + 1}월 ${d.getDate()}일 ${hm}`;
-      if (this.theme === 'gnome2') return `${d.getMonth() + 1}월 ${d.getDate()}일 (${day}) ${hm}`;
+      // dates in the display language (Intl): "12월 13일 (일)", "Sun, Dec 13", ...
+      const d = new Date(), hm = d.toTimeString().slice(0, 5), loc = I18N.locale, p = this.pref();
+      const day = d.toLocaleDateString(loc, { weekday: 'short' }), md = d.toLocaleDateString(loc, { month: 'short', day: 'numeric' });
+      if (this.dashLike() || this.theme === 'gnome2') return `${d.toLocaleDateString(loc, { weekday: 'short', month: 'short', day: 'numeric' })} ${hm}`;
+      if (this.theme === 'gnome3') return `${day} ${md} ${hm}`;
       if ((this.theme === 'kde3' && p.info === 'rich') || (this.theme === 'plasma4' && p.detail === 'detailed')) return `${hm}\n${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} (${day})`;
       return hm;
     },
@@ -568,7 +582,7 @@
       const clock = () => { const d = $('div', 'clock'); d.textContent = this.clockText(); return d; };
       const desks = (cls, label) => { const d = $('div', cls); for (let n = 1; n <= 4; n++) { const s = $('span', n === this.desk ? 'on' : '', label(n)); s.onclick = () => this.switchDesk(n); d.append(s); } return d; };
       const winsHere = this.wins.filter(w => w.desk === this.desk), P = this.pref(), st = this.hooks.status ? this.hooks.status() : null;
-      const ctx = el => el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); this.menu(e.clientX, e.clientY, this.themeItems(e.clientX, e.clientY).filter(i => i !== '-').concat(['-', { label: '✦  테마…', fn: () => this.themeMenu(e.clientX, e.clientY) }]), THEMES[this.theme]); });
+      const ctx = el => el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); this.menu(e.clientX, e.clientY, this.themeItems(e.clientX, e.clientY).filter(i => i !== '-').concat(['-', { label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(e.clientX, e.clientY) }]), THEMES[this.theme]); });
       const taskClick = w => () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w));
       if (this.hub === 'dashboard') { this.renderDash(c, clock, st); return; }
       if (this.hub === 'modern') { this.renderModern(c, clock, st); return; }
@@ -579,20 +593,20 @@
         // UI element size come from the KDE 3 control centre (desk.js) or the panel's context menu.
         const rich = P.info === 'rich', min = P.info === 'minimal';
         const p = $('div', 'k3-panel k3-' + P.info), k = $('button', 'kbtn', '<b>K</b>');
-        k.title = 'K 메뉴';
-        k.onclick = () => { const r = k.getBoundingClientRect(); this.menu(r.left, 0, this.launchItems().concat(['-', { label: '⚙  제어 센터…', fn: () => this.hooks.customize && this.hooks.customize('kde3') }, { label: '✦  테마…', fn: () => this.themeMenu(r.left, r.top - 260) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }]), 'wspc · KDE'); const m = this.menuEl; if (m) m.style.top = Math.max(0, r.top - m.offsetHeight - 2) + 'px'; };
+        k.title = _t('K 메뉴');
+        k.onclick = () => { const r = k.getBoundingClientRect(); this.menu(r.left, 0, this.launchItems().concat(['-', { label: ('⚙  ' + _t('제어 센터') + '…'), fn: () => this.hooks.customize && this.hooks.customize('kde3') }, { label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(r.left, r.top - 260) }, { label: ('▦  ' + _t('대시보드 허브로 전환')), fn: () => this.setHub('dashboard') }]), 'wspc · KDE'); const m = this.menuEl; if (m) m.style.top = Math.max(0, r.top - m.offsetHeight - 2) + 'px'; };
         p.append(k, $('span', 'k3-grip'));
         if (!min) { const ql = $('div', 'k3-quick'); for (const l of this.launchers.slice(0, rich ? 6 : 4)) { const b = $('span', '', esc(l.icon)); b.title = l.label; b.onclick = l.fn; ql.append(b); } p.append(ql, $('span', 'k3-grip')); }
         const tasks = $('div', 'tasks');
         for (const w of winsHere) {
           const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : ''));
-          t.innerHTML = min ? esc(w.icon) : `${esc(w.icon)} ${esc(w.min ? '[' + w.title + ']' : w.title)}${rich ? `<small>desk ${w.desk}${w.max ? ' · 최대화' : ''}</small>` : ''}`;
+          t.innerHTML = min ? esc(w.icon) : `${esc(w.icon)} ${esc(w.min ? '[' + w.title + ']' : w.title)}${rich ? `<small>desk ${w.desk}${w.max ? (' · ' + _t('최대화')) : ''}</small>` : ''}`;
           t.title = w.title; t.onclick = taskClick(w); tasks.append(t);
         }
         const pager = $('div', 'pager');
-        for (let n = 1; n <= 4; n++) { const k2 = this.wins.filter(w => w.desk === n).length, s2 = $('span', n === this.desk ? 'on' : '', `${n}${rich && k2 ? `<i>${'•'.repeat(Math.min(k2, 4))}</i>` : ''}`); s2.title = `desk ${n}: 창 ${k2}개`; s2.onclick = () => this.switchDesk(n); pager.append(s2); }
+        for (let n = 1; n <= 4; n++) { const k2 = this.wins.filter(w => w.desk === n).length, s2 = $('span', n === this.desk ? 'on' : '', `${n}${rich && k2 ? `<i>${'•'.repeat(Math.min(k2, 4))}</i>` : ''}`); s2.title = _t('desk {0}: 창 {1}개', n, k2); s2.onclick = () => this.switchDesk(n); pager.append(s2); }
         p.append(tasks, pager);
-        if (rich && st) { const tray = $('div', 'k3-tray', `<span title="워크스페이스">🗂 ${esc(st.ws)}</span><span title="엔트리 / 폴더">${st.entries}e · ${st.folders}f</span><span title="열린 창">▢ ${this.wins.length}</span>`); p.append(tray); }
+        if (rich && st) { const tray = $('div', 'k3-tray', `<span title="${_t('워크스페이스')}">🗂 ${esc(st.ws)}</span><span title="${_t('엔트리 / 폴더')}">${st.entries}e · ${st.folders}f</span><span title="${_t('열린 창')}">▢ ${this.wins.length}</span>`); p.append(tray); }
         const ck = clock(); if (rich) ck.classList.add('two'); p.append(ck);
         ctx(p); c.append(p);
       } else if (this.theme === 'plasma4') {
@@ -601,16 +615,16 @@
         const det = P.detail === 'detailed';
         const p = $('div', 'p4-panel' + (det ? ' det' : '')), ko = $('button', 'p4-kickoff', '');
         ko.title = 'Kickoff';
-        ko.onclick = () => { const r = ko.getBoundingClientRect(); this.menu(r.left, P.pos === 'top' ? r.bottom + 4 : 0, this.launchItems().concat(['-', { label: '⚙  패널·데스크톱 설정…', fn: () => this.hooks.customize && this.hooks.customize('plasma4') }, { label: '✦  테마…', fn: () => this.themeMenu(r.left, 60) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }]), 'Kickoff'); const m = this.menuEl; if (m && P.pos !== 'top') m.style.top = Math.max(0, r.top - m.offsetHeight - 4) + 'px'; };
+        ko.onclick = () => { const r = ko.getBoundingClientRect(); this.menu(r.left, P.pos === 'top' ? r.bottom + 4 : 0, this.launchItems().concat(['-', { label: ('⚙  ' + _t('패널·데스크톱 설정') + '…'), fn: () => this.hooks.customize && this.hooks.customize('plasma4') }, { label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(r.left, 60) }, { label: ('▦  ' + _t('대시보드 허브로 전환')), fn: () => this.setHub('dashboard') }]), 'Kickoff'); const m = this.menuEl; if (m && P.pos !== 'top') m.style.top = Math.max(0, r.top - m.offsetHeight - 4) + 'px'; };
         const tasks = $('div', 'tasks');
         for (const w of winsHere) {
           const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : ''));
-          t.innerHTML = det ? `<span class="i">${esc(w.icon)}</span><span class="t">${esc(w.title)}<small>${w.min ? '최소화됨' : w.max ? '최대화' : '창'} · desk ${w.desk}</small></span>` : `<span class="i">${esc(w.icon)}</span>`;
+          t.innerHTML = det ? `<span class="i">${esc(w.icon)}</span><span class="t">${esc(w.title)}<small>${w.min ? _t('최소화됨') : w.max ? _t('최대화') : _t('창')} · desk ${w.desk}</small></span>` : `<span class="i">${esc(w.icon)}</span>`;
           t.title = w.title; t.onclick = taskClick(w); tasks.append(t);
         }
-        const tray = $('div', 'p4-tray', det && st ? `<span>🗂 ${esc(st.ws)}</span><span>${st.entries} 엔트리</span>` : '<span>🔊</span><span>🔋</span>');
+        const tray = $('div', 'p4-tray', det && st ? `<span>🗂 ${esc(st.ws)}</span><span>${_t('{0} 엔트리', st.entries)}</span>` : '<span>🔊</span><span>🔋</span>');
         const cashew = $('button', 'p4-cashew', det ? '◧' : '◨');
-        cashew.title = det ? '간단히 보기' : '자세히 보기';
+        cashew.title = det ? _t('간단히 보기') : _t('자세히 보기');
         cashew.onclick = () => this.setPrefs('plasma4', { detail: det ? 'compact' : 'detailed' });
         const ck = clock(); if (det) ck.classList.add('two');
         p.append(ko, tasks, desks('pager', n => n), tray, ck, cashew);
@@ -637,25 +651,25 @@
         const drop = (label, items, title) => { const b = $('div', 'g2-menu', label); b.onclick = () => { const r = b.getBoundingClientRect(); this.menu(r.left, r.bottom, items(), title); }; return b; };
         const places = this.launchers.filter(l => /explorer|settings/i.test(l.short + l.label));
         top.append($('div', 'g2-foot', '🦶'),
-          drop('프로그램', () => this.launchItems(), 'Applications'),
-          drop('위치', () => (places.length ? places : this.launchers.slice(0, 1)).map(l => ({ label: `${l.icon}  ${l.label}`, fn: l.fn })), 'Places'),
-          drop('시스템', () => [{ label: '🖼  기본 설정 ▸ 배경…', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'wallpaper') }, { label: '⚙  기본 설정 ▸ 패널 위젯…', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'widgets') }, { label: '✦  테마…', fn: () => this.themeMenu(40, 30) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }, { label: '⇆  다음 작업 공간', fn: () => this.switchDesk(this.desk % 4 + 1) }, { label: '▭  바탕 화면 보기', fn: () => this.showDesktop() }], 'System'));
+          drop(_t('프로그램'), () => this.launchItems(), 'Applications'),
+          drop(_t('위치'), () => (places.length ? places : this.launchers.slice(0, 1)).map(l => ({ label: `${l.icon}  ${l.label}`, fn: l.fn })), 'Places'),
+          drop(_t('시스템'), () => [{ label: ('🖼  ' + _t('기본 설정 ▸ 배경') + '…'), fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'wallpaper') }, { label: ('⚙  ' + _t('기본 설정 ▸ 패널 위젯') + '…'), fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'widgets') }, { label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(40, 30) }, { label: ('▦  ' + _t('대시보드 허브로 전환')), fn: () => this.setHub('dashboard') }, { label: ('⇆  ' + _t('다음 작업 공간')), fn: () => this.switchDesk(this.desk % 4 + 1) }, { label: ('▭  ' + _t('바탕 화면 보기')), fn: () => this.showDesktop() }], 'System'));
         const quick = $('div', 'g2-quick');
         for (const l of this.launchers.slice(0, 4)) { const q = $('span', '', esc(l.icon)); q.title = l.label; q.onclick = l.fn; quick.append(q); }
         top.append(quick, $('div', 'g2-fill'), this.widgetBox('top'), clock());
-        const sd = $('div', 'g2-showdesk', '▭'); sd.title = '바탕 화면 보기'; sd.onclick = () => this.showDesktop();
+        const sd = $('div', 'g2-showdesk', '▭'); sd.title = _t('바탕 화면 보기'); sd.onclick = () => this.showDesktop();
         const tasks = $('div', 'g2-tasks');
         for (const w of winsHere) { const t = $('div', 'task' + (w === this.focused && !w.min ? ' on' : '') + (w.min ? ' min' : '')); t.textContent = `${w.icon} ${w.min ? '[' + w.title + ']' : w.title}`; t.onclick = taskClick(w); tasks.append(t); }
         bot.append(sd, tasks, this.widgetBox('bottom'), desks('g2-ws', () => ''));
-        for (const pnl of [top, bot]) pnl.addEventListener('contextmenu', e => { if (e.target.closest('.g2-widget')) return; e.preventDefault(); this.menu(e.clientX, e.clientY, [{ label: '＋  패널에 추가… (위젯)', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'widgets') }, { label: '🖼  바탕 화면 배경 바꾸기…', fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'wallpaper') }, '-', { label: '✦  테마…', fn: () => this.themeMenu(e.clientX, e.clientY) }], '패널'); });
+        for (const pnl of [top, bot]) pnl.addEventListener('contextmenu', e => { if (e.target.closest('.g2-widget')) return; e.preventDefault(); this.menu(e.clientX, e.clientY, [{ label: ('＋  ' + _t('패널에 추가… (위젯)')), fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'widgets') }, { label: ('🖼  ' + _t('바탕 화면 배경 바꾸기') + '…'), fn: () => this.hooks.customize && this.hooks.customize('gnome2', 'wallpaper') }, '-', { label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(e.clientX, e.clientY) }], _t('패널')); });
         c.append(top, bot);
       } else if (this.theme === 'gnome3') {
         // top bar: Activities, the date and time in the middle, a status menu; Activities (or the hot corner) opens the overview
-        const bar = $('div', 'g3-bar'), act = $('div', 'g3-act' + (this.overview ? ' on' : ''), '현재 활동');
+        const bar = $('div', 'g3-bar'), act = $('div', 'g3-act' + (this.overview ? ' on' : ''), _t('현재 활동'));
         act.onclick = () => this.toggleOverview();
         const focus = $('div', 'g3-app', this.focused && !this.overview ? `${esc(this.focused.icon)} ${esc(this.focused.title)}` : '');
         const sm = $('div', 'g3-status', '🔊 🔋 ⏻ ▾');
-        sm.onclick = () => { const r = sm.getBoundingClientRect(); this.menu(r.right - 200, r.bottom + 4, [{ label: '✦  테마…', fn: () => this.themeMenu(r.right - 200, 40) }, { label: '▦  현재 활동', fn: () => this.toggleOverview(true) }, { label: '▦  대시보드 허브로 전환', fn: () => this.setHub('dashboard') }], 'wspc'); };
+        sm.onclick = () => { const r = sm.getBoundingClientRect(); this.menu(r.right - 200, r.bottom + 4, [{ label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(r.right - 200, 40) }, { label: ('▦  ' + _t('현재 활동')), fn: () => this.toggleOverview(true) }, { label: ('▦  ' + _t('대시보드 허브로 전환')), fn: () => this.setHub('dashboard') }], 'wspc'); };
         bar.append(act, focus, clock(), $('div', 'g3-fill'), sm);
         c.append(bar);
         if (this.overview) c.append(this.overviewEl(winsHere));
@@ -672,8 +686,8 @@
     /** Plasma 4 "detailed": a desktop plasmoid with the workspace status and this desk's windows (in the icon layer) */
     plasmoid(winsHere, st) {
       const d = $('div', 'p4-plasmoid');
-      d.innerHTML = `<div class="h">${st ? '🗂 ' + esc(st.ws) : 'wspc'}</div>` + (st ? `<div class="kv"><span>엔트리</span><b>${st.entries}</b><span>폴더</span><b>${st.folders}</b><span>멤버</span><b>${st.members}</b></div>` : '') +
-        `<div class="h2">desk ${this.desk} · 창 ${winsHere.length}개</div>` + (winsHere.map(w => `<div class="w" data-w="${w.id}">${esc(w.icon)} ${esc(w.title)}${w.min ? ' <i>(최소화)</i>' : ''}</div>`).join('') || '<div class="none">열린 창 없음</div>');
+      d.innerHTML = `<div class="h">${st ? '🗂 ' + esc(st.ws) : 'wspc'}</div>` + (st ? `<div class="kv"><span>${_t('엔트리')}</span><b>${st.entries}</b><span>${_t('폴더')}</span><b>${st.folders}</b><span>${_t('멤버')}</span><b>${st.members}</b></div>` : '') +
+        `<div class="h2">${_t('desk {0} · 창 {1}개', this.desk, winsHere.length)}</div>` + (winsHere.map(w => `<div class="w" data-w="${w.id}">${esc(w.icon)} ${esc(w.title)}${w.min ? ` <i>(${_t('최소화')})</i>` : ''}</div>`).join('') || `<div class="none">${_t('열린 창 없음')}</div>`);
       d.addEventListener('click', e => { const r = e.target.closest('[data-w]'); const w = r && this.wins.find(x => x.id === r.dataset.w); if (w) this.restore(w); });
       return d;
     },
@@ -706,16 +720,17 @@
       this.homeEl.hidden = !!this.dashCur;
       const side = $('nav', 'dash-side'), top = $('div', 'dash-top');
       const item = (icon, label, on, fn, extra) => { const d = $('div', 'dash-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = fn; if (extra) d.append(extra); return d; };
-      side.append($('div', 'dash-brand', '<span class="i">◆</span><span class="l">wspc</span>'), item('⌂', '홈', !this.dashCur, () => this.dashShow(null) || this.changed()));
-      if (this.wins.length) side.append($('div', 'dash-sec', '<span class="l">열린 창</span>'));
-      for (const w of this.wins) { const x = $('b', 'dash-x', '×'); x.title = '닫기'; x.onclick = e => { e.stopPropagation(); this.close(w); }; side.append(item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x)); }
-      side.append($('div', 'dash-sec', '<span class="l">앱</span>'));
+      side.append($('div', 'dash-brand', '<span class="i">◆</span><span class="l">wspc</span>'), item('⌂', _t('홈'), !this.dashCur, () => this.dashShow(null) || this.changed()));
+      if (this.wins.length) side.append($('div', 'dash-sec', `<span class="l">${_t('열린 창')}</span>`));
+      for (const w of this.wins) { const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); }; side.append(item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x)); }
+      side.append($('div', 'dash-sec', `<span class="l">${_t('앱')}</span>`));
       for (const l of this.launchers) side.append(item(l.icon, l.label, false, l.fn));
       const cur = this.dashCur;
-      top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : '홈')), $('div', 'dash-fill'), clock());
-      const sw = $('button', 'dash-btn', '🖥 데스크톱'); sw.title = '웹 데스크톱 허브로 전환'; sw.onclick = () => this.setHub('desktop');
-      const mo = $('button', 'dash-btn', '◐ 모던'); mo.title = '모던 대시보드 허브로 전환'; mo.onclick = () => this.setHub('modern');
-      top.append(mo, sw);
+      top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : _t('홈'))), $('div', 'dash-fill'), clock());
+      const sw = $('button', 'dash-btn', ('🖥 ' + _t('데스크톱'))); sw.title = _t('웹 데스크톱 허브로 전환'); sw.onclick = () => this.setHub('desktop');
+      const mo = $('button', 'dash-btn', ('◐ ' + _t('모던'))); mo.title = _t('모던 대시보드 허브로 전환'); mo.onclick = () => this.setHub('modern');
+      const lg = $('button', 'dash-btn', '🌐'); lg.title = _t('Display language'); lg.onclick = () => { const r = lg.getBoundingClientRect(); this.langMenu(r.left, r.bottom + 4); };
+      top.append(lg, mo, sw);
       c.append(side, top);
     },
     /**
@@ -738,16 +753,16 @@
      */
     MO_NOW_H: 40, MO_DOCK_H: 60, // the dock is 1.5 × the now panel
     MO_TIPS: [
-      '오늘도 한 걸음씩, 잘하고 있어요.',
-      '작은 진전도 진전이에요. 하나씩 해 봐요.',
-      '잠깐 숨 고르고 다시 시작해도 괜찮아요.',
-      '좋은 아이디어는 메모해 두면 더 커져요.',
-      '팁: 왼쪽 아래 ☰ 버튼은 앱과 워크스페이스가 있는 dash 메뉴를 열어요.',
-      '팁: 오른쪽 아래 ◐ 버튼에서 색 테마와 배경 화면을 바꿀 수 있어요.',
-      '팁: 독의 아이콘 위에 마우스를 올리거나 길게 누르면 창 이름이 보여요.',
-      '팁: 창은 화면에 최대 세 개까지 나란히 놓여요. 창 사이 틈을 끌면 비율이 바뀌어요.',
-      '팁: 이 패널이나 독을 누르면 반쯤 숨고, 다시 누르거나 마우스를 뺐다가 다시 올리면 펼쳐져요.',
-      '팁: Esc 키로 열려 있는 옆 패널을 닫을 수 있어요.',
+      _t('오늘도 한 걸음씩, 잘하고 있어요.'),
+      _t('작은 진전도 진전이에요. 하나씩 해 봐요.'),
+      _t('잠깐 숨 고르고 다시 시작해도 괜찮아요.'),
+      _t('좋은 아이디어는 메모해 두면 더 커져요.'),
+      _t('팁: 왼쪽 아래 ☰ 버튼은 앱과 워크스페이스가 있는 dash 메뉴를 열어요.'),
+      _t('팁: 오른쪽 아래 ◐ 버튼에서 색 테마와 배경 화면을 바꿀 수 있어요.'),
+      _t('팁: 독의 아이콘 위에 마우스를 올리거나 길게 누르면 창 이름이 보여요.'),
+      _t('팁: 창은 화면에 최대 세 개까지 나란히 놓여요. 창 사이 틈을 끌면 비율이 바뀌어요.'),
+      _t('팁: 이 패널이나 독을 누르면 반쯤 숨고, 다시 누르거나 마우스를 뺐다가 다시 올리면 펼쳐져요.'),
+      _t('팁: Esc 키로 열려 있는 옆 패널을 닫을 수 있어요.'),
     ],
     moTip() { return this.MO_TIPS[Math.floor(Date.now() / 60000) % this.MO_TIPS.length]; },
     moHid: { now: false, dock: false }, // the now panel / the dock is slid half off the screen (not kept: they open shown)
@@ -771,23 +786,23 @@
       // top: the now panel — left end: the selected window's title (else the workspace's name); middle: a line or a
       // tip (or the companion); right end: the clock, then minimise and close
       const now = $('div', 'mo-now'), left = $('div', 'mo-now-l'), msg = $('div', 'mo-now-msg'), right = $('div', 'mo-now-r');
-      now.setAttribute('role', 'region'); now.setAttribute('aria-label', 'now 패널');
+      now.setAttribute('role', 'region'); now.setAttribute('aria-label', _t('now 패널'));
       if (cur) { left.classList.add('cur'); left.innerHTML = `<span class="i">${esc(cur.icon)}</span><span class="t">${esc(cur.title)}</span>`; left.title = cur.title; }
       else left.innerHTML = `<span class="i">◆</span><span class="t">${esc(st && st.ws ? st.ws : 'wspc')}</span>`;
       const filled = this.hooks.nowCompanion ? this.hooks.nowCompanion(msg, { win: cur, ws: st && st.ws }) === true : false;
       if (!filled) { msg.classList.add('tip'); msg.textContent = this.moTip(); }
       right.append(clock());
-      if (cur) right.append(btn('mo-nbtn', '_', '최소화', () => this.minimize(cur)), btn('mo-nbtn', '×', '창 닫기', () => this.close(cur)));
+      if (cur) right.append(btn('mo-nbtn', '_', _t('최소화'), () => this.minimize(cur)), btn('mo-nbtn', '×', _t('창 닫기'), () => this.close(cur)));
       now.append(left, msg, right);
       this.moBar(now, 'now');
       c.append(now);
 
       // bottom: the dock
       const dock = $('div', 'mo-dock'), wins = $('div', 'mo-dwins');
-      dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', '독');
+      dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', _t('독'));
       // a window's icon: its name on hover or a long press; a click on the selected window (on screen) hides or shows
       // that app's ribbon; on any other window (not selected, minimised, off screen) it brings that window up
-      const dname = w => w.title + (w.min ? ' (최소화됨)' : '') + (w.ribbonOff ? ' · 리본 숨김' : '');
+      const dname = w => w.title + (w.min ? (' (' + _t('최소화됨') + ')') : '') + (w.ribbonOff ? (' · ' + _t('리본 숨김')) : '');
       for (const w of this.wins) {
         const tiled = !this.moHome && !!this.tileFind(w);
         const d = btn('mo-dwin' + (tiled ? ' tiled' : '') + (w.min ? ' min' : '') + (w.ribbonOff ? ' noribbon' : ''), esc(w.icon), dname(w), () => {
@@ -798,9 +813,9 @@
         }, w === cur);
         wins.append(d);
       }
-      if (!this.wins.length) wins.append($('span', 'mo-dempty', '열린 창이 없습니다'));
-      dock.append(btn('mo-dbtn', '☰', 'dash — 앱, 워크스페이스, 허브', () => this.moToggle('left'), this.moPanel === 'left'), wins,
-        btn('mo-dbtn', '◐', '설정 — 색 테마, 모드, 배경 화면, 시각 효과', () => this.moToggle('right'), this.moPanel === 'right'));
+      if (!this.wins.length) wins.append($('span', 'mo-dempty', _t('열린 창이 없습니다')));
+      dock.append(btn('mo-dbtn', '☰', _t('dash — 앱, 워크스페이스, 허브'), () => this.moToggle('left'), this.moPanel === 'left'), wins,
+        btn('mo-dbtn', '◐', _t('설정 — 색 테마, 모드, 배경 화면, 시각 효과'), () => this.moToggle('right'), this.moPanel === 'right'));
       this.moBar(dock, 'dock');
       c.append(dock);
       this.moCarryPut(c);
@@ -810,8 +825,8 @@
       if (!this.moPanel) return;
       const scrim = $('div', 'mo-scrim'), pnl = $('div', 'mo-panel ' + this.moPanel), pbody = $('div', 'mo-pbody');
       scrim.onclick = () => this.moClose();
-      const head = $('div', 'mo-phead', `<b>${this.moPanel === 'left' ? '◆ dash' : '◐ 설정'}</b>`);
-      head.append(btn('mo-btn', '×', '닫기', () => this.moClose()));
+      const head = $('div', 'mo-phead', `<b>${this.moPanel === 'left' ? '◆ dash' : ('◐ ' + _t('설정'))}</b>`);
+      head.append(btn('mo-btn', '×', _t('닫기'), () => this.moClose()));
       pnl.append(head, pbody);
       if (this.moPanel === 'left') this.moDash(pbody, st);
       else if (this.hooks.modernSettings) this.hooks.modernSettings(pbody);
@@ -944,7 +959,7 @@
         const r = n.rect, a = n.a.rect, G = this.TILE_GAP, row = n.dir === 'row';
         const h = $('div', 'mo-split ' + (row ? 'row' : 'col'));
         Object.assign(h.style, row ? { left: (a.x + a.w) + 'px', top: r.y + 'px', width: G + 'px', height: r.h + 'px' } : { left: r.x + 'px', top: (a.y + a.h) + 'px', width: r.w + 'px', height: G + 'px' });
-        h.title = '끌어서 나누는 비율 바꾸기';
+        h.title = _t('끌어서 나누는 비율 바꾸기');
         h.addEventListener('pointerdown', e => {
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
@@ -967,19 +982,19 @@
       const item = (icon, label, on, fn, meta) => { const d = $('div', 'mo-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>${meta ? `<span class="m">${esc(meta)}</span>` : ''}`); d.title = label; d.onclick = () => { this.moClose(); fn(); }; return d; };
       const sec = t => $('div', 'mo-sec', esc(t));
       if (this.hooks.dashCompanion) { const comp = $('div', 'mo-companion'); this.hooks.dashCompanion(comp); body.append(comp); } // the AI companion's place, later
-      body.append(item('⌂', st && st.ws ? `홈 — ${st.ws}` : '홈', this.moHome, () => { this.dashShow(null); this.changed(); }));
-      body.append(sec('앱'));
+      body.append(item('⌂', st && st.ws ? _t('홈 — {0}', st.ws) : _t('홈'), this.moHome, () => { this.dashShow(null); this.changed(); }));
+      body.append(sec(_t('앱')));
       const grid = $('div', 'mo-apps');
       for (const l of this.launchers) { const a = $('div', 'mo-app', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); a.title = l.label; a.onclick = () => { this.moClose(); l.fn(); }; grid.append(a); }
       body.append(grid);
       if (this.hooks.workspaces) {
-        body.append(sec('워크스페이스'));
+        body.append(sec(_t('워크스페이스')));
         const list = $('div', 'mo-wslist');
         const draw = () => {
           list.innerHTML = '';
           const ws = this.moWs;
-          if (!ws) { list.append($('div', 'mo-empty', '불러오는 중…')); return; }
-          if (ws.error) { list.append($('div', 'mo-empty', '목록을 불러오지 못했습니다')); return; }
+          if (!ws) { list.append($('div', 'mo-empty', (_t('불러오는 중') + '…'))); return; }
+          if (ws.error) { list.append($('div', 'mo-empty', _t('목록을 불러오지 못했습니다'))); return; }
           const here = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
           for (const w of ws) { const on = w.id === here; list.append(item(on ? '●' : '○', w.name, on, () => { if (!on) this.hooks.useWorkspace(w.id); }, w.meta)); }
         };
@@ -988,7 +1003,7 @@
         if (this.moOpening || !this.moWs) // read again each time the panel opens
           Promise.resolve(this.hooks.workspaces()).then(l => { this.moWs = l; }, () => { this.moWs = { error: true }; }).then(() => { if (body.isConnected) draw(); });
       }
-      body.append(sec('허브'));
+      body.append(sec(_t('허브')));
       const hubs = $('div', 'mo-seg');
       for (const h of Object.keys(HUBS)) { const b = $('button', h === this.hub ? 'on' : '', esc(HUB_KO[h])); b.type = 'button'; b.onclick = () => this.setHub(h); hubs.append(b); }
       body.append(hubs);
@@ -1015,7 +1030,7 @@
       const dash = $('div', 'g3-dash');
       for (const l of this.launchers) { const d = $('div', 'g3-dicon', esc(l.icon)); d.title = l.label; d.onclick = pick(l.fn); dash.append(d); }
       const mid = $('div', 'g3-mid'), search = $('input', 'g3-search');
-      search.placeholder = '검색하려면 입력하십시오'; search.value = this.ovQuery || '';
+      search.placeholder = _t('검색하려면 입력하십시오'); search.value = this.ovQuery || '';
       search.oninput = () => { this.ovQuery = search.value; const pos = search.selectionStart; this.renderChrome(); const i = this.chrome.querySelector('.g3-search'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } };
       search.onkeydown = e => { if (e.key === 'Enter') { const first = this.chrome.querySelector('.g3-win, .g3-tile'); if (first) first.click(); } };
       mid.append(search);
@@ -1023,17 +1038,17 @@
       for (const w of winsHere.filter(w => !q || w.title.toLowerCase().includes(q))) {
         const r = w.el.getBoundingClientRect(), card = $('div', 'g3-win' + (w.min ? ' min' : ''));
         card.style.aspectRatio = w.min || !r.width ? '4 / 3' : `${r.width} / ${r.height}`;
-        card.innerHTML = `<div class="g3-thumb">${esc(w.icon)}</div><div class="g3-cap">${esc(w.title)}${w.min ? ' (최소화)' : ''}</div>`;
+        card.innerHTML = `<div class="g3-thumb">${esc(w.icon)}</div><div class="g3-cap">${esc(w.title)}${w.min ? (' (' + _t('최소화') + ')') : ''}</div>`;
         const x = $('span', 'g3-close', '×'); x.onclick = e => { e.stopPropagation(); this.close(w); }; card.append(x);
         card.onclick = pick(() => this.restore(w)); wins.append(card);
       }
-      if (!wins.children.length) wins.append($('div', 'g3-none', q ? '일치하는 창이 없습니다' : '이 작업 공간에 열린 창이 없습니다'));
+      if (!wins.children.length) wins.append($('div', 'g3-none', q ? _t('일치하는 창이 없습니다') : _t('이 작업 공간에 열린 창이 없습니다')));
       const apps = $('div', 'g3-apps');
       for (const l of this.launchers.filter(l => !q || (l.label + ' ' + (l.short || '')).toLowerCase().includes(q))) { const t = $('div', 'g3-tile', `<div class="g">${esc(l.icon)}</div>${esc(l.label)}`); t.onclick = pick(l.fn); apps.append(t); }
       mid.append(wins, apps);
       const ws = $('div', 'g3-wsl');
       for (let n = 1; n <= 4; n++) {
-        const k = this.wins.filter(w => w.desk === n && !w.min).length, s = $('div', n === this.desk ? 'on' : '', `${n}<small>${k ? k + '개 창' : ''}</small>`);
+        const k = this.wins.filter(w => w.desk === n && !w.min).length, s = $('div', n === this.desk ? 'on' : '', `${n}<small>${k ? _t('{0}개 창', k) : ''}</small>`);
         s.onclick = () => { this.switchDesk(n); }; ws.append(s);
       }
       ov.append(dash, mid, ws);
@@ -1051,4 +1066,10 @@
     },
   };
   root.WM = WM;
+  // a language picked in another tab of this server: reload to follow it, unless open windows hold uncommitted text
+  I18N.onChange((l, fromOtherPage) => {
+    if (!fromOtherPage) return;
+    if (!WM.wins.some(w => / ●$/.test(w.title || ''))) return location.reload();
+    if (root.WSPC && root.WSPC.toast) root.WSPC.toast(_t('The display language was changed in another tab. Reload this page to show it here.'), 8000);
+  });
 })(window);

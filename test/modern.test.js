@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const I18NENV = require('./i18n-env');
 
 const WEB = path.join(__dirname, '..', 'wspc', 'web');
 
@@ -133,7 +134,7 @@ function matches(sel, el) {
 const hiddenBy = (sels, el) => { for (let x = el; x && x.tagName !== 'HTML'; x = x.parentNode) { const s = sels.find(s => matches(s, x)); if (s) return { el: x, sel: s }; } return null; };
 
 // --- the test ------------------------------------------------------------------------------------------------------
-const w = makeWindow();
+const w = Object.assign(makeWindow(), I18NENV.ctx());
 vm.createContext(w);
 vm.runInContext(fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8'), w, { filename: 'wm.js' });
 const WM = w.WM;
@@ -449,7 +450,8 @@ function render(state) {
 }
 // the apps declare their groups
 {
-  const src = f => fs.readFileSync(path.join(WEB, f), 'utf8');
+  // group names are display text: read _t('보기') and ${_t('보기')} (shared/i18n.js) as the Korean source they look up
+  const src = f => fs.readFileSync(path.join(WEB, f), 'utf8').replace(/\$\{_t\('([^']*)'\)\}/g, '$1').replace(/_t\(('[^']*')\)/g, '$1');
   const has = (f, ...gs) => { for (const g of gs) assert.ok(src(f).includes(g), `${f} declares the ribbon group ${g}`); };
   has('editor.js', "['파일'", "['기록'", "['창'", "['보기'", "['편집'", "dataset.rg = '버전'");
   has('explorer.js', "'이동'", "'새로 만들기'", "'항목'", "'창'", "'워크스페이스'");

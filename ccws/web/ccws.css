@@ -28,12 +28,13 @@ body { font-family: "Noto Serif KR", "Batang", Georgia, serif; }
 .pk.empty-hand { font-size: 20px; }
 /* button UI (mobile): the toggle at the top right, a d-pad bottom left, the actions bottom right; a maximised window
    covers them (body.win-max hides them outright so they never peek out under its edges) */
-#pad-toggle { position: absolute; right: 10px; top: 8px; width: 42px; height: 42px; pointer-events: auto; cursor: pointer; font-size: 21px; line-height: 1;
+#pad-toggle, #lang-toggle { position: absolute; right: 10px; top: 8px; width: 42px; height: 42px; pointer-events: auto; cursor: pointer; font-size: 21px; line-height: 1;
   border: 2px solid #2a1b0e; border-radius: 8px; background: linear-gradient(#5a3d26, #3b2716); color: #fbe9c0; box-shadow: inset 0 1px 0 rgba(255,220,160,.25), 0 3px 8px rgba(0,0,0,.5);
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 #pad-toggle.on { border-color: var(--brass2); box-shadow: 0 0 0 2px var(--brass), 0 0 10px rgba(231,184,90,.6); }
 body.pad-on #hud-keys { display: none; }
-body.win-max #pad-toggle, body.win-max #pad { display: none; }
+#lang-toggle { right: 58px; font-size: 19px; }
+body.win-max #pad-toggle, body.win-max #lang-toggle, body.win-max #pad { display: none; }
 #pad { position: absolute; left: 0; right: 0; bottom: 84px; pointer-events: none; user-select: none; -webkit-user-select: none; }
 #pad[hidden] { display: none; }
 #pad button { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; cursor: pointer; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1; color: #fbe9c0; text-shadow: 0 1px 0 #000;

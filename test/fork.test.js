@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const vm = require('vm');
 const assert = require('assert');
+const I18NENV = require('./i18n-env');
 const crypto = require('crypto');
 const D = require('../shared/diff.js');
 
@@ -26,7 +27,7 @@ function client(inst) {
 /** the explorer's paste rules (wspc/web/explorer.js W.exPastePlan), outside a browser */
 function pasteUnit() {
   const W = { listeners: [], apps: {} }, win = { WSPC: W, WM: { $: () => ({}), esc: s => s } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'explorer.js'), 'utf8'), { window: win, WSPC: W, WM: win.WM, self: win });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'explorer.js'), 'utf8'), Object.assign({ window: win, WSPC: W, WM: win.WM, self: win }, I18NENV.ctx()));
   const fl = [{ id: 'root', parent: null }, { id: 'a', parent: 'root' }, { id: 'b', parent: 'a' }, { id: 'c', parent: 'root' }];
   const ents = [{ id: 'e1', folder: 'a' }];
   const plan = (clip, to, ws) => JSON.parse(JSON.stringify(W.exPastePlan(clip, to, ws || 'w1', fl, ents))); // objects of the vm context

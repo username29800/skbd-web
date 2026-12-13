@@ -185,7 +185,7 @@
   for (const k of ['solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin']) THEMES[k].ide = true;
   /* ccws-web's own scheme (host: not offered in wspc-web's theme menu): parchment and iron-gall ink by day, a
      candle-lit stone hall by night; brass for structure, crimson and verdigris for literals */
-  THEMES.ccws = { label: 'ccws · 양피지와 촛불', host: 'ccws',
+  THEMES.ccws = { label: _t('ccws · 양피지와 촛불'), host: 'ccws',
     light: v('#f4e9cc', '#3a2a18', '#e8d8b0', '#8f7650', 'rgba(176,122,44,.26)', '#5a3a14', 'rgba(150,110,50,.08)',
       { keyword: '#8a4b12', type: '#2f6b5a', constant: '#9b2d20', builtin: '#5c4a8a', string: '#3f6b2a', number: '#9b2d20', comment: '#8d7a5c', operator: '#6b4a24', punctuation: '#7d6545', function: '#7a3f0a', tag: '#8a3a2a', attr: '#6b5a12', heading: '#8a4b12', emphasis: '#9b2d20', link: '#2f6b5a', meta: '#857055', variable: '#6e2c55' }),
     dark: v('#1d1913', '#eadfc4', '#15120d', '#8c7a5a', 'rgba(212,160,74,.28)', '#f0c060', 'rgba(240,192,96,.06)',
