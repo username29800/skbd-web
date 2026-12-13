@@ -258,6 +258,76 @@ function render(state) {
   assert.ok(!w.styleReads.some(r => r.inline), 'a redraw long after the slide does not move the panels');
   WM.moBarHide('now', false);
 }
+// the dock's window icons: a click on the selected window's icon hides that app's ribbon (its .ribbon bars, through the
+// window's no-ribbon class, which wspc.css hides), and the next click shows it again; a click on another window's
+// icon (not selected, or minimised) brings that window up and leaves every ribbon as it was; a selected window with no
+// ribbon only stays selected
+{
+  const doc = w.document;
+  const mk = (id, title, ribbon) => {
+    const el = new El('div'); el.className = 'win tile'; const body = new El('div'); body.className = 'body'; el.append(body);
+    if (ribbon) { const bar = new El('div'); bar.className = 'toolbar ribbon'; body.append(bar); }
+    const pane = new El('div'); pane.className = 'pad'; body.append(pane);
+    return { id, title, icon: '▢', min: false, el, body };
+  };
+  const a = mk('wa', 'Editor', true), b = mk('wb', 'Explorer', true), c = mk('wc', 'Clipboards', false);
+  const calls = [];
+  const draw = (cur, extra) => {
+    render({ cur, wm: Object.assign({ wins: [a, b, c], dashCur: cur, moHome: false, focus: x => calls.push('focus ' + x.id), close() {}, minimize() {} }, extra) });
+    return WM.chrome.querySelectorAll('.mo-dwin');
+  };
+  const ribbonHidden = win => !!hiddenBy(sels, win.body.querySelector('.ribbon'));
+  let icons = draw(a);
+  assert.ok(!ribbonHidden(a), 'a ribbon starts shown');
+  dispatch(doc, 'click', icons[0], { detail: 0 });
+  assert.ok(a.ribbonOff && a.el.classList.contains('no-ribbon'), "a click on the selected window's icon hides its ribbon");
+  assert.ok(ribbonHidden(a), 'wspc.css hides the ribbon of that window');
+  assert.ok(!a.body.querySelector('.pad').classList.contains('no-ribbon') && !hiddenBy(sels, a.body.querySelector('.pad')), 'the rest of the window stays');
+  assert.ok(icons[0].classList.contains('noribbon') && /리본 숨김/.test(icons[0].getAttribute('aria-label')), 'the icon shows that the ribbon is hidden');
+  assert.deepStrictEqual(calls, [], 'the selected window is not brought up again');
+  icons = draw(a);
+  assert.ok(icons[0].classList.contains('noribbon'), 'a redraw keeps the mark');
+  dispatch(doc, 'click', icons[0], { detail: 0 });
+  assert.ok(!a.ribbonOff && !ribbonHidden(a) && !icons[0].classList.contains('noribbon'), 'the next click shows the ribbon again');
+
+  // another window's icon: it comes up, nothing else changes
+  dispatch(doc, 'click', icons[1], { detail: 0 });
+  assert.deepStrictEqual(calls, ['focus wb'], "another window's icon brings that window up");
+  assert.ok(!b.ribbonOff && !a.ribbonOff, '... and hides no ribbon');
+  calls.length = 0;
+  a.min = true;
+  icons = draw(a);
+  dispatch(doc, 'click', icons[0], { detail: 0 });
+  assert.deepStrictEqual(calls, ['focus wa'], 'a minimised window comes back up');
+  assert.ok(!a.ribbonOff, '... with its ribbon as it was');
+  a.min = false; calls.length = 0;
+
+  // no ribbon: the click does nothing more
+  icons = draw(c);
+  dispatch(doc, 'click', icons[2], { detail: 0 });
+  assert.ok(!c.ribbonOff && !c.el.classList.contains('no-ribbon') && calls.length === 0, 'a window with no ribbon is left as it is');
+
+  // the app hears about it (win.onRibbon), and setRibbon takes an explicit state
+  const heard = []; b.onRibbon = show => heard.push(show);
+  WM.setRibbon(b, false); WM.setRibbon(b, false); WM.setRibbon(b);
+  assert.deepStrictEqual(heard, [false, false, true], 'the app is told each time, with the new state');
+  WM.moBarHide('dock', false);
+}
+
+// every app's main bar is marked as its ribbon
+{
+  const src = f => fs.readFileSync(path.join(WEB, f), 'utf8');
+  const count = (f, re) => (src(f).match(re) || []).length;
+  assert.strictEqual(count('apps.js', /'toolbar ribbon'/g), 3, 'pad, web browser and chat room');
+  assert.strictEqual(count('editor.js', /'toolbar ribbon'/g), 2, 'text editor and history');
+  assert.strictEqual(count('explorer.js', /'toolbar ribbon'/g), 1, 'explorer');
+  assert.strictEqual(count('tools.js', /class="toolbar ribbon"/g), 3, 'calculator, word cloud and diagram');
+  assert.strictEqual(count('console.js', /class="toolbar ribbon"/g), 1, 'console');
+  assert.strictEqual(count('desk.js', /class="toolbar ribbon"/g), 1, 'GNOME 2 appearance');
+  const pad = fs.readFileSync(path.join(__dirname, '..', 'client', 'app.js'), 'utf8');
+  assert.ok(/wspc: 'ribbon\?'/.test(pad) && /e\.data\.wspc !== 'ribbon'/.test(pad) && /ribbon-off/.test(pad), 'the sboard pad asks for the state and hides its menu panel');
+}
+
 const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
 assert.ok(/\.mo-now-hidden \.mo-now \{[^}]*translateY\(/.test(css) && /\.mo-dock-hidden \.mo-dock \{[^}]*translateY\(/.test(css), 'both panels slide when hidden');
 console.log('all modern hub tests passed');

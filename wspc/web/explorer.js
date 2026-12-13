@@ -102,7 +102,7 @@
     const win = opts.embed ? { body: opts.embed, el: opts.embed, embedded: true } : WM.open({ title: `explorer · ${W.listing.name}`, icon: '🗂', width: 900, height: 520 });
     if (opts.embed) opts.embed.innerHTML = '';
     const box = $('div', 'vfill'); win.body.append(box);
-    const tb = $('div', 'toolbar'), panesEl = $('div', 'grow panes'); box.append(tb, panesEl);
+    const tb = $('div', 'toolbar ribbon'), panesEl = $('div', 'grow panes'); box.append(tb, panesEl);
     const panes = [{ folder: opts.folder || 'root', sel: null, util: null }];
     let act = 0;
     const B = (label, fn, title) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = fn; tb.append(b); return b; };

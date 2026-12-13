@@ -13,7 +13,7 @@
   W.apps.console = function () {
     const win = WM.open({ title: '인스턴스·권한 관리 콘솔', icon: '🛡', width: 900, height: 620 });
     if (W.INST) { win.body.innerHTML = '<div class="pad">이 콘솔은 루트 인스턴스의 워크스페이스에서 루트 인스턴스만 열 수 있습니다.</div>'; return win; }
-    win.body.innerHTML = `<div class="toolbar"><button data-t="inst" class="on">👥 인스턴스</button><button data-t="roles">🏷 역할</button><button data-t="set">⚙ 설정</button>
+    win.body.innerHTML = `<div class="toolbar ribbon"><button data-t="inst" class="on">👥 인스턴스</button><button data-t="roles">🏷 역할</button><button data-t="set">⚙ 설정</button>
       <span class="grow"></span><span class="muted" data-mode></span><button data-re title="다시 불러오기">⟳</button></div><div class="pad console" data-b></div>`;
     const body = win.body.querySelector('[data-b]');
     let tab = 'inst', S = null, insts = [], tags = [];

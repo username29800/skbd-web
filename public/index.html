@@ -74,6 +74,8 @@
   }
   /* integrated / synced: the menu is a popup over the stage that folds to its header on every layout;
      local-cached / dedicated keep it on the side panel as a separate small screen (see applyPanels) */
+  /* in a wspc-web window whose dock icon hid the app's ribbon: no menu panel at all (the stage takes the room) */
+  body.ribbon-off #side { display: none !important; }
   body.menu-popup { display: block; }
   body.menu-popup #stage { position: absolute; inset: 10px; }
   body.menu-popup #side { position: absolute; z-index: 4; left: 22px; top: 22px; bottom: 120px; width: clamp(220px, 26vw, 330px);
@@ -2162,6 +2164,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
+  // in a wspc-web window (the sboard pad app): the window's dock icon hides or shows the app's ribbon, which here is the
+  // menu panel; the state comes from the window ({ wspc: 'ribbon', show }) and is not kept in the pad's settings
+  if (parent !== window) {
+    addEventListener('message', e => {
+      if (e.origin !== location.origin || e.source !== parent || !e.data || e.data.wspc !== 'ribbon') return;
+      S.ribbonOff = !e.data.show; schedule();
+    });
+    try { parent.postMessage({ wspc: 'ribbon?' }, location.origin); } catch (e) { /* not a page of this server */ }
+  }
   let cache = null;
   function newCache(canvasId) {
     cache = new UI.SourceCache({
@@ -3883,6 +3894,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     // a folded menu still opens while the 6-key keyboard or the history explorer needs it
     const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;
     document.body.classList.toggle('menu-closed', !menuShown);
+    document.body.classList.toggle('ribbon-off', !!S.ribbonOff && !S.kb && !S.explorer); // the wspc window hid the ribbon
     menuBtn.classList.toggle('on', menuShown);
     menuBtn.textContent = menuShown ? (cfg.menuOpen ? '☰ fold' : '☰ keep open') : '☰ menu';
   }

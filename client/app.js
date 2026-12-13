@@ -84,6 +84,15 @@
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
+  // in a wspc-web window (the sboard pad app): the window's dock icon hides or shows the app's ribbon, which here is the
+  // menu panel; the state comes from the window ({ wspc: 'ribbon', show }) and is not kept in the pad's settings
+  if (parent !== window) {
+    addEventListener('message', e => {
+      if (e.origin !== location.origin || e.source !== parent || !e.data || e.data.wspc !== 'ribbon') return;
+      S.ribbonOff = !e.data.show; schedule();
+    });
+    try { parent.postMessage({ wspc: 'ribbon?' }, location.origin); } catch (e) { /* not a page of this server */ }
+  }
   let cache = null;
   function newCache(canvasId) {
     cache = new UI.SourceCache({
@@ -1805,6 +1814,7 @@
     // a folded menu still opens while the 6-key keyboard or the history explorer needs it
     const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;
     document.body.classList.toggle('menu-closed', !menuShown);
+    document.body.classList.toggle('ribbon-off', !!S.ribbonOff && !S.kb && !S.explorer); // the wspc window hid the ribbon
     menuBtn.classList.toggle('on', menuShown);
     menuBtn.textContent = menuShown ? (cfg.menuOpen ? '☰ fold' : '☰ keep open') : '☰ menu';
   }

@@ -99,7 +99,7 @@ print "1..", R1, " 합 = ", R4`;
       ['0', '0'], ['.', '.'], ['mod', '%'], ['+', '+'], ['=', ':eq'], ['±', ':neg'],
     ];
     win.body.innerHTML = `<div class="calc">
-      <div class="toolbar"><button data-tab="keys" class="on">∑ 계산</button><button data-tab="graph">📈 그래프</button><button data-tab="script">⌨ 스크립트</button>
+      <div class="toolbar ribbon"><button data-tab="keys" class="on">∑ 계산</button><button data-tab="graph">📈 그래프</button><button data-tab="script">⌨ 스크립트</button>
         <span class="grow"></span><button data-ang></button><button data-exp>⇪ 엔트리로 ▾</button><button data-ins title="결과를 열린 편집기에 넣기">→ editor</button></div>
       <div class="calc-main">
         <div class="calc-left">
@@ -391,7 +391,7 @@ print "1..", R1, " 합 = ", R4`;
   W.apps.cloud = function (opts) {
     opts = opts || {};
     const win = mount(opts, 'word cloud', '☁', 760, 560);
-    win.body.innerHTML = `<div class="vfill"><div class="toolbar">
+    win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon">
       <button data-src>편집기 텍스트 가져오기</button> 크기 지수 k <input data-k type="range" min="0.2" max="3" step="0.1" value="1"><span data-kv>1.0</span>
       최소 <input data-min type="number" value="12" style="width:50px"> 최대 <input data-max type="number" value="64" style="width:50px"> 단어 <input data-n type="number" value="80" style="width:56px">
       <label><input data-rot type="checkbox"> 세로 단어</label><button data-run>그리기</button><button data-png>PNG</button></div>
@@ -468,7 +468,7 @@ print "1..", R1, " 합 = ", R4`;
   W.apps.diagram = function (opts) {
     opts = opts || {};
     const win = mount(opts, 'diagram & knowledge graph', '⬡', 900, 600);
-    win.body.innerHTML = `<div class="vfill"><div class="toolbar"><button data-src>편집기 텍스트</button><button data-run>그리기</button>
+    win.body.innerHTML = `<div class="vfill"><div class="toolbar ribbon"><button data-src>편집기 텍스트</button><button data-run>그리기</button>
       time <input data-t type="range" min="0" max="0" step="1" value="0" style="width:140px"><span data-tv>0</span><button data-play>▶ 진행</button>
       <span>scenarios:</span><span data-sc></span><label><input data-all type="checkbox" checked> 전체 시간</label><button data-png>PNG</button></div>
       <div class="grow hsplit"><textarea data-in class="mono" style="width:34%;border:0;border-right:1px solid #ddd;padding:6px;font-size:12px"></textarea>

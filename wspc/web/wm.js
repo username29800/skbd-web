@@ -141,6 +141,7 @@
       const w = Math.min(o.width || 640, a.w - 20), h = Math.min(o.height || 440, a.h - 20);
       const win = { id: 'w' + Math.random().toString(36).slice(2, 8), title: o.title || 'window', icon: o.icon || '▢', desk: this.desk, min: false, max: false, onClose: o.onClose, data: o.data || {} };
       const el = win.el = $('div', 'win');
+      this.ribbonWatch();
       el.style.left = Math.max(a.x + 8, Math.min(a.w - w - 8, (o.x != null ? o.x : 40 + (n % 8) * 28))) + 'px';
       el.style.top = Math.max(a.y + 8, Math.min(a.h - h - 8, (o.y != null ? o.y : 30 + (n % 8) * 24))) + 'px';
       el.style.width = w + 'px'; el.style.height = h + 'px';
@@ -163,6 +164,36 @@
     },
     btn(cls, txt, fn) { const b = $('button', cls, txt); b.addEventListener('click', e => { e.stopPropagation(); fn(); }); b.addEventListener('pointerdown', e => e.stopPropagation()); return b; },
     setTitle(win, t) { win.title = t; win.titleEl.textContent = t; this.changed(); },
+
+    /* ---------- the ribbon: an app's menu or tool bar, hidden or shown per window (the modern dock's window icons) ----------
+     * An app marks its menu / tool bar with the class ribbon (more than one is fine: an editor's panes add theirs).
+     * setRibbon hides or shows every ribbon of the window (class no-ribbon on it, see wspc.css), tells the app
+     * (win.onRibbon(show), if it set one) and posts { wspc: 'ribbon', show } to the window's frames of this origin.
+     * A framed page of this server asks for the state with { wspc: 'ribbon?' } (the sboard pad does: its ribbon is its
+     * menu panel), which also counts as a ribbon of that window. The state lasts as long as the window. */
+    hasRibbon(win) { return !!(win && win.body && (win.onRibbon || win.ribbonFrame || win.body.querySelector('.ribbon'))); },
+    setRibbon(win, show) {
+      if (!win) return;
+      show = show === undefined ? !!win.ribbonOff : !!show;
+      win.ribbonOff = !show;
+      if (win.el) win.el.classList.toggle('no-ribbon', !show);
+      if (win.onRibbon) { try { win.onRibbon(show); } catch (e) { /* the app's own trouble */ } }
+      this.ribbonPost(win);
+      if (win.onResize) setTimeout(() => win.onResize(), 0); // the body's content area changed
+    },
+    ribbonFrames(win) { return win && win.body && win.body.querySelectorAll ? Array.from(win.body.querySelectorAll('iframe')) : []; },
+    ribbonPost(win, to) {
+      const targets = to ? [to] : this.ribbonFrames(win).map(f => f.contentWindow);
+      for (const t of targets) { try { if (t) t.postMessage({ wspc: 'ribbon', show: !win.ribbonOff }, location.origin); } catch (e) { /* gone */ } }
+    },
+    ribbonWatch() {
+      if (this.ribbonWatching) return; this.ribbonWatching = true;
+      addEventListener('message', e => {
+        if (e.origin !== location.origin || !e.data || e.data.wspc !== 'ribbon?') return;
+        const win = this.wins.find(w => this.ribbonFrames(w).some(f => f.contentWindow === e.source));
+        if (win) { win.ribbonFrame = true; this.ribbonPost(win, e.source); }
+      });
+    },
     focus(win) {
       const modernHome = this.hub === 'modern' && (this.moHome || !this.tileFind(win));
       if (this.focused === win && win.el.style.zIndex == this.z && !modernHome) return;
@@ -628,9 +659,17 @@
       // bottom: the dock
       const dock = $('div', 'mo-dock'), wins = $('div', 'mo-dwins');
       dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', '독');
+      // a window's icon: its name on hover or a long press; a click on the selected window (on screen) hides or shows
+      // that app's ribbon; on any other window (not selected, minimised, off screen) it brings that window up
+      const dname = w => w.title + (w.min ? ' (최소화됨)' : '') + (w.ribbonOff ? ' · 리본 숨김' : '');
       for (const w of this.wins) {
         const tiled = !this.moHome && !!this.tileFind(w);
-        const d = btn('mo-dwin' + (tiled ? ' tiled' : '') + (w.min ? ' min' : ''), esc(w.icon), w.title + (w.min ? ' (최소화됨)' : ''), () => this.focus(w), w === cur);
+        const d = btn('mo-dwin' + (tiled ? ' tiled' : '') + (w.min ? ' min' : '') + (w.ribbonOff ? ' noribbon' : ''), esc(w.icon), dname(w), () => {
+          if (w !== cur || w.min || !tiled) return this.focus(w);
+          if (!this.hasRibbon(w)) return;
+          this.setRibbon(w);
+          d.classList.toggle('noribbon', !!w.ribbonOff); d.setAttribute('aria-label', dname(w));
+        }, w === cur);
         wins.append(d);
       }
       if (!this.wins.length) wins.append($('span', 'mo-dempty', '열린 창이 없습니다'));

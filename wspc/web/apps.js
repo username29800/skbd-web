@@ -20,7 +20,7 @@
   W.apps.pad = function (opts) {
     opts = opts || {};
     const win = mount(opts, 'sboard pad', '🖊', 900, 640); column(win.body);
-    const bar = $('div', 'toolbar'), sel = $('select'), f = frame(null);
+    const bar = $('div', 'toolbar ribbon'), sel = $('select'), f = frame(null);
     const go = id => { f.src = padBase() + (id ? '?canvas=' + encodeURIComponent(id) : ''); };
     const B = (t, fn, title) => { const b = $('button', 'btn', t); b.onclick = fn; if (title) b.title = title; bar.append(b); return b; };
     bar.append($('span', 'muted', 'canvas'), sel);
@@ -43,7 +43,7 @@
   W.apps.browser = function (opts) {
     opts = opts || {};
     const win = mount(opts, 'web browser', '🌐', 960, 640); column(win.body);
-    const bar = $('div', 'toolbar'), url = $('input', 'mono'), host = $('div');
+    const bar = $('div', 'toolbar ribbon'), url = $('input', 'mono'), host = $('div');
     url.placeholder = 'https://… (주소 또는 검색어)'; url.style.cssText = 'flex:1;min-width:160px;padding:4px';
     host.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto';
     const hist = [], fwd = [];
@@ -265,7 +265,7 @@
     let list, who, input, chips, fmt, note;
     function room() {
       win.body.innerHTML = '';
-      const head = $('div', 'toolbar');
+      const head = $('div', 'toolbar ribbon');
       who = $('span', 'muted'); who.style.flex = '1';
       const back = $('button', 'btn', '◀ 채널'); back.title = '나가서 채널 목록으로'; back.onclick = () => { quit(); enter(); };
       const hide = $('button', 'btn', '🙈 숨기기 투표'); hide.title = '지금 참가자의 과반수가 동의하면 채널이 숨겨집니다';
