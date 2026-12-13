@@ -558,7 +558,9 @@ table.grid tr:hover td { background: #f3f6fc; }
   border-radius: var(--mo-r); background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass); box-shadow: var(--mo-out);
   border: 1px solid var(--mo-line); overflow: hidden; color: var(--mo-fg); transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease, box-shadow .2s; }
 .hub-modern .win.tile.sel { box-shadow: var(--mo-out), 0 0 0 2px var(--mo-acc); }
-.hub-modern .win.tile:not(.sel) .tb { opacity: .78; }
+/* an unselected tile whose page is a frame: a press there would go to the frame, not to this document, so a cover
+   takes the first press and selects the window (wm.js tileLayout) */
+.hub-modern .win.tile.mo-frame::after { content: ''; position: absolute; inset: 0; z-index: 5; cursor: pointer; }
 .hub-modern.mo-dragging .win.tile { transition: none; }
 .hub-modern.mo-dragging, .hub-modern.mo-dragging * { user-select: none; }
 .mo-split { position: absolute; pointer-events: auto; z-index: 1; display: grid; place-items: center; touch-action: none; }
@@ -636,8 +638,8 @@ table.grid tr:hover td { background: #f3f6fc; }
 @media (max-width: 640px) { .mo-now .clock { display: none; } .mo-now-l.win ~ .mo-now-msg { display: none; } .mo-dock { gap: 6px; padding: 0 8px; } .mo-dwins { justify-content: flex-start; gap: 8px; }
   .hub-modern .dash-home { left: 8px; right: 8px; } }
 /* the selected tile gives its title bar to the now panel */
-.hub-modern .win.tile.sel .tb { display: none; }
-.hub-modern .win.tile.sel .body { margin-top: 10px; }
+.hub-modern .win.tile .tb { display: none; } /* every tile: the now panel shows the selected one's name and buttons */
+.hub-modern .win.tile .body { margin-top: 10px; }
 /* motion off (settings ▸ visual effects) */
 .hub-modern.mo-still *, .hub-modern.mo-still *::after, .mo-still .mo-tip { transition: none !important; }
 /* sliding panels */

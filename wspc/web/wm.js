@@ -268,6 +268,7 @@
         const r = at.get(w);
         w.el.classList.remove('dash-on');
         w.el.classList.toggle('tile', !!r); w.el.classList.toggle('sel', !!r && w === this.dashCur);
+        w.el.classList.toggle('mo-frame', !!r && w !== this.dashCur && !!w.body.querySelector('iframe')); // see wspc.css
         if (!r) { w.tileKey = null; continue; }
         const s = w.el.style, key = `${r.x},${r.y},${r.w},${r.h}`;
         s.setProperty('--tx', r.x + 'px'); s.setProperty('--ty', r.y + 'px'); s.setProperty('--tw', r.w + 'px'); s.setProperty('--th', r.h + 'px');
@@ -562,8 +563,8 @@
     /**
      * Modern dashboard hub: four sliding popup panels over the wallpaper, around the home page or the tiled windows.
      *  - top — the "now" panel (.mo-now): a thin strip meant to stay out. It takes over the selected window's title bar:
-     *    the icon and title at its left end, minimise and close at its right end (the tile itself then shows no title
-     *    bar); the space in the middle holds a short encouraging line or a feature tip (MO_TIPS, a new one each minute).
+     *    the icon and name at its left end, minimise and close at its right end. No tile shows a title bar, selected or
+     *    not: a press anywhere in a tile selects it (a cover takes the first press on a tile whose page is a frame); the space in the middle holds a short encouraging line or a feature tip (MO_TIPS, a new one each minute).
      *    A click (or tap) outside it, or input in a window, slides it up so that only its lower half stays on screen; a
      *    click (or keyboard focus) anywhere on the hidden strip brings it back (moNowHide, moNowWatch). While it is
      *    hidden, the tiles and the home page grow upward into the room it gave up, and shrink back when it returns
@@ -690,8 +691,10 @@
       document.addEventListener('keydown', typed, true);
       document.addEventListener('input', typed, true);
       addEventListener('blur', () => setTimeout(() => {
-        const a = document.activeElement;
-        if (on() && a && a.tagName === 'IFRAME' && inWin(a)) this.moNowHide(true);
+        const a = document.activeElement, w = a && a.tagName === 'IFRAME' && this.wins.find(x => x.el.contains(a));
+        if (!w || this.hub !== 'modern') return;
+        if (w !== this.dashCur) this.focus(w); // the tiles have no title bar: focus going into a window's frame selects it
+        if (!this.moNowHid) this.moNowHide(true);
       }, 0));
     },
     /** the name of a panel button in a bubble: on mouse hover, or on a long press (touch, pen) — the press then does not
