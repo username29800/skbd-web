@@ -50,6 +50,8 @@ function assetFiles() {
     ...list('about/img', /\.webp$/),
     ...list('wspc/web', /\.(js|css|html)$/),
     ...list('ccws/web', /\.(js|css|html)$/),
+    ...list('odcs/web', /\.(js|css|html)$/),
+    ...list('odcs/web/img', /\.webp$/),
   ].filter(f => fs.existsSync(path.join(ROOT, f)));
 }
 /** local modules reachable from the entries through require('./…' | '../…') */

@@ -49,6 +49,7 @@
   '모자': ['帽子', 'Cap', 'Gorra', 'Casquette', 'Mütze', 'Boné'],
   '머리 모양': ['髪型', 'Hairstyle', 'Peinado', 'Coiffure', 'Frisur', 'Penteado'],
   '머리 색': ['髪の色', 'Hair colour', 'Color de pelo', 'Couleur des cheveux', 'Haarfarbe', 'Cor do cabelo'],
+  '그림 그대로': ['イラストのまま', 'As drawn', 'Como en la ilustración', 'Comme sur l’illustration', 'Wie gezeichnet', 'Como na ilustração'],
   '눈 모양': ['目の形', 'Eye shape', 'Forma de ojos', 'Forme des yeux', 'Augenform', 'Formato dos olhos'],
   '눈동자 색': ['瞳の色', 'Eye colour', 'Color de ojos', 'Couleur des yeux', 'Augenfarbe', 'Cor dos olhos'],
   '피부 색': ['肌の色', 'Skin tone', 'Tono de piel', 'Teint', 'Hautton', 'Tom de pele'],

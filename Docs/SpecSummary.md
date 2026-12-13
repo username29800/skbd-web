@@ -692,7 +692,7 @@ wspc-web과 함께 켜지는 데스크톱 컴패니언(`odcs/server.js`, `odcs/w
 ### 데이터 (`shared/odcs.js`, UMD: node `module.exports`, 브라우저 `SBOdcs`)
 
 - **odcs 폴더**: 워크스페이스 루트 아래 `odcs`(폴더 메타 `odcs: true`), 처음 쓸 때 만듦. 인스턴스마다 엔트리 두 개(메타 `odcs: 'companion' | 'chat'`, `odcsBy`), 모두 type `data`, 권한 `wspc-alwlist`(목록 비움), 원자적으로 쓰고 히스토리 없음(버전 0만).
-  - `companion-<inst|root>.skbd`: `{format:'skbd', version:1, kind:'odcs-companion', app:'sboard', savedAt, companion:{name, setup:{gender, at}|null, avatar:{kind:'mascot'|'human', human:{hair, hairColor, eyes, eyeColor, skin, outfit, outfitColor, accessory}}, expression, state:{companion, user}, marks, log}}`. `state.<side> = {mood:{happy, calm, tension, hope, esteem, self}(0-100), intimacy(0-5000), affinity(0-2000)}`. `log`는 이벤트 기록(최근 40).
+  - `companion-<inst|root>.skbd`: `{format:'skbd', version:1, kind:'odcs-companion', app:'sboard', savedAt, companion:{name, setup:{gender, at}|null, avatar:{kind:'mascot'|'human', human:{v:2, hairColor, eyeColor, outfitColor, accessory}}, expression, state:{companion, user}, marks, log}}`. `state.<side> = {mood:{happy, calm, tension, hope, esteem, self}(0-100), intimacy(0-5000), affinity(0-2000)}`. `log`는 이벤트 기록(최근 40).
   - `chat-<inst|root>.sbml`: `<sbml kind="odcs-chat"><m sender="user|companion" t x?>텍스트</m>…</sbml>`(`x` = 답장 표정). 최근 500개(`LOG_KEEP`), 메시지 2000자(`MSG_MAX`).
 - **접근**: 엔트리 경로(`eRoute`)와 목록에서 odcs 엔트리는 만든 인스턴스(`odcsBy`)만 보고, 루트와 워크스페이스 소유자는 모든 권한이라 볼 수 있음. 승인·커밋·패드·from-pad·다른 폴더로 이동·포크는 403. `data` 검증이 두 문서를 받아들임. odcs API(`…/odcs`)는 워크스페이스 멤버(`access`)여야 하고, 언제나 자기 엔트리만 다룸.
 - **첫 사용**: `setup`이 null이면 컴패니언은 설정 전(`act`·`chat`·`avatar`는 409). 설정 때 `gender`(`female` | `male`) 필수, 인간형 아바타의 기본 모습이 성별을 따름. 성별은 `avatar`로 바꿀 수 없고(409), `reset {confirm:'reset'}`이 컴패니언 문서와 메시지 기록을 처음 상태로 되돌린 뒤 다시 `setup`.
@@ -733,11 +733,11 @@ wspc-web과 함께 켜지는 데스크톱 컴패니언(`odcs/server.js`, `odcs/w
 | `DELETE …/odcs/chat` | 메시지 기록만 지움 |
 | `GET/POST /odcs/api/llm {provider?, model?, key?, clearKey?}` | 이 인스턴스의 LLM 설정 |
 
-페이지: `/odcs`, `/<code>/odcs`(`odcs/web/index.html`), 정적 파일 `/odcs/web/<이름>.(js|css)`.
+페이지: `/odcs`, `/<code>/odcs`(`odcs/web/index.html`), 정적 파일 `/odcs/web/<이름>.(js|css)`, 아바타 그림 `/odcs/web/img/<이름>.webp`(실행 파일에도 포함).
 
 ### 화면 (`odcs/web/avatar.js`, `ui.js`, `wspc/web/companion.js`)
 
-- **아바타**(`SBOdcsAvatar`): 외부 그림 없이 SVG로 그림. 마스코트(파란 평행사변형 + 두 눈), 인간형 전신(애니 풍 눈 — 홍채 그라데이션·하이라이트·속눈썹, 눈썹·입·볼·효과 기호; 머리·옷·액세서리 부분 조합), SD. 리깅 그룹(`.rb` 숨쉬기, `.hb-wrap` 머리카락, `.ar-l/.ar-r` 어깨와 `.fa-l/.fa-r` 팔꿈치, `.hd` 머리, `.fc` 얼굴)을 rAF로 움직이고(깜빡임, 표정별 자세, `turn(v)` 고개 돌리기, `poke()`), 페이지가 숨거나 `prefers-reduced-motion`이나 `body.mo-still`이면 멈춤. `create(opts) → {el, set, express, turn, poke, destroy}`.
+- **아바타**(`SBOdcsAvatar`): 마스코트(파란 평행사변형 + 두 눈)는 SVG로 그림. 인간형은 `odcs/web/img/<gender>-*.webp` 그림 레이어(`body`, `head`, 여성 `hand`)를 SVG `<image>`로 겹치고, 경계는 깃털 처리한 다각형 알파로 이음. 색 바꾸기는 회색 마스크(`<gender>-m-hair|eye|wear`) 안에서 레이어 사본에 그라데이션 맵 필터(feColorMatrix 휘도 + feComponentTransfer 표, 원래 명암 구간 `ART[g].tone`에 맞춤)를 씌움. 표정은 벡터 덧그림(피부색 눈꺼풀, 감은 눈 선, 입, 볼, 눈물·효과 기호). 리깅 그룹: `.rb` 몸(숨쉬기), `.hd` 머리(목 축 `ART[g].neck`), `.ha` 여성 손(손목 축), `.fc` 얼굴, `.eb` 깜빡임. 틀은 칸이 세로로 길면(높이 > 너비 1.7배) `full`(전신), 아니면 `bust`(가슴 위). SD는 `<gender>-sd.webp`(120×600, 표정 얼굴 5칸)에서 표정별 칸(`ART[g].sd.face`)을 보여 줌. `human` 데이터는 `{v:2, hairColor, eyeColor, outfitColor: 'original'|'#rrggbb', accessory: none|glasses|ribbon|hairpin}`, 예전 벡터 부품(`hair`, `outfit` 등)은 성별 기본값으로 바뀜. rAF로 움직이고 페이지가 숨거나 `prefers-reduced-motion`이나 `body.mo-still`이면 멈춤. `create(opts) → {el, set, express, turn, poke, destroy}`.
 - **UI**(`SBOdcsUI`): `store({ws, call})`는 화면 하나와 상관없는 상태(이벤트 `all`, `state`, `react`, `chat`, `busy`, `error`, `llm`, `unread`)이고, 같은 페이지의 모든 보기가 하나를 나눠 씀. `mount(el, store, {mode: 'full' | 'widget' | 'dash' | 'now'})`: 설정 화면, 창, 패널, 프롬프트 필드(위로 밀기·끌기·휠·손잡이·Alt+↑로 메신저, Alt+↓·아래로 밀기로 닫기), 설정(상태, 아바타 꾸미기, LLM, 기록 지우기, 확인 상자가 있는 초기화).
 - **wspc 연결**(`wspc/web/companion.js`): `W.odcs`(store), `W.apps.companion`(창), `WM.hooks.nowCompanionEnd`(now 패널 오른쪽 끝, SD 얼굴 단추 → 작은 팝업), `WM.hooks.dashCompanion`, `WM.hooks.companionWidget`(바탕 화면 위젯 `companion`, 최소 2×3, 기본 3×4). 워크스페이스를 바꾸면 store를 다시 읽음.
 - **설정**: `prefs.modern.companionDash`(`top` | `bottom` | `off`, 기본 `top`), `prefs.modern.companionNow`(기본 `true`) — 모던 설정 패널의 "컴패니언" 절.

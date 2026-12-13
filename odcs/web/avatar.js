@@ -1,14 +1,13 @@
-/* odcs-web: the companion's avatars, drawn as SVG in the browser (no image files).
+/* odcs-web: the companion's avatars, drawn as SVG in the browser.
  *
  *   mascot  the sboard mascot: a blue parallelogram body, a little wider than tall, with two eyes. It bobs, blinks,
  *           squashes when poked and turns (rotates and swings round) when dragged in the window.
- *   human   an anime-style (subculture motif) character built from parts — hair (back and front), face, eyes, brows,
- *           mouth, neck, outfit, arms, accessory — each part a group of its own. The rig: the head turns and tilts on the
- *           neck, the shoulders and elbows are joints (the arms move with the expressions: a wave for joy, a hand to the
- *           chin for thinking), the hair sways, the eyes blink and look where the head turns. The look (hair style and
- *           colour, eyes, skin, outfit, accessory) comes from shared/odcs.js HUMAN_PARTS; the gender picked at setup
- *           sets the face and body shape. Vector art, so it stays sharp at any size; sd: true draws the small
- *           super-deformed (SD) version for narrow places (the now panel, the dash menu, small widgets).
+ *   human   an anime-style (subculture motif) character: the reference illustration of the gender picked at setup
+ *           (odcs/web/img), cut into layers and rigged — the head turns and tilts on the neck, the female art's raised
+ *           hand waves on the wrist, the body breathes, the eyes blink. Faces change with overlays on the painted face;
+ *           hair, eye and outfit colour are recoloured through masks (shared/odcs.js HUMAN_PARTS), accessories are drawn
+ *           on top. sd: true draws the small version for narrow places (the now panel, the dash menu, small widgets):
+ *           the expression busts from the reference sprite sheets.
  *
  * SBOdcsAvatar.create(el, { kind, human, gender, expression, sd, still }) -> { set(opts), express(expr, ms), turn(v),
  *   poke(), destroy() }  — turn(v): -1 (left) … 1 (right); express(expr, ms): show a face for ms, then back.
@@ -88,101 +87,124 @@
   }
   const tear = (x, y, s) => `<path d="M${x} ${y} q${r2(-2.4 * s)} ${r2(5 * s)} 0 ${r2(6.4 * s)} q${r2(2.4 * s)} ${r2(-1.4 * s)} 0 ${r2(-6.4 * s)}" fill="#8fd0ff" opacity=".9"/>`;
 
-  /* ---------------- the humanoid ---------------- */
-  function hairBack(st, c, female, sd) {
-    const d = shade(c, -0.25);
-    if (sd) {
-      const low = st === 'long' ? 104 : st === 'bob' ? 78 : 62;
-      const base = `<path d="M18 52 C14 14 106 14 102 52 L104 ${low} L16 ${low} Z" fill="${d}"/>`;
-      if (st === 'twin') return base + `<path d="M16 50 C-4 62 2 96 12 110 C16 92 22 72 24 56 Z M104 50 C124 62 118 96 108 110 C104 92 98 72 96 56 Z" fill="${d}"/>`;
-      if (st === 'pony') return base + `<path d="M98 30 C124 40 120 80 110 98 C106 80 104 58 94 44 Z" fill="${d}"/>`;
-      return base;
+  /* ---------------- the humanoid: the reference illustration of its gender, cut into layers ----------------
+   * odcs/web/img/<gender>-*.webp were cut from the two reference illustrations (background removed): body, head (it
+   * turns and tilts on the neck; the seams are feathered so the layers blend), and for the female art the raised hand
+   * (it waves on the wrist). <gender>-m-{hair,eye,wear}.webp are masks for recolouring: the layer is drawn again through
+   * a gradient-map filter (its brightness -> the chosen colour's dark … light) inside the mask, so the drawn shading
+   * stays. The faces change with vector overlays on the painted face (eyelids, closed eyes, mouths, blush, tears,
+   * marks); 'smile' is the face as drawn. The small (SD) avatar uses the expression busts from the reference sprite
+   * sheets (<gender>-sd.webp: five 120 x 120 cells, one per drawn expression). Coordinates are the art's own pixels. */
+  const IMG = '/odcs/web/img/';
+  const ART = {
+    female: { w: 406, h: 1052, bust: 534, neck: [220, 205], wrist: [356, 308], eyes: [[192, 131, 16, 12], [248, 140, 16, 12]], mouth: [212, 171, 12, 6], skin: '#fbdece',
+      layers: { body: [8, 8, 390, 1036], hand: [344, 234, 54, 86], head: [122, 8, 165, 189] },
+      masks: { hair: [8, 8, 279, 463], eye: [187, 124, 64, 26], wear: [40, 200, 337, 335] },
+      tone: { hair: [0.433, 0.751, 0.949, 0.3, 0.55], eye: [0.18, 0.408, 0.816, 0.3, 0.55], wear: [0.533, 0.853, 0.964, 0.12, 0.3] },
+      on: { body: ['hair', 'wear'], hand: ['wear'], head: ['hair', 'eye'] }, ribbon: [176, 30, 0.9], pin: [150, 98, 0.9],
+      sd: { tone: { hair: [0.488, 0.746, 0.901, 0.3, 0.55] }, face: { neutral: 0, smile: 0, joy: 1, surprise: 3, sad: 2, shy: 3, pout: 2, sleepy: 0, thinking: 4 } } },
+    male: { w: 384, h: 1073, bust: 505, neck: [175, 182], eyes: [[144, 111, 17, 11], [193, 109, 15, 10]], mouth: [173, 151, 13, 6], skin: '#f7e0c8',
+      layers: { body: [8, 8, 368, 1057], head: [94, 8, 160, 170] },
+      masks: { hair: [96, 8, 155, 159], eye: [129, 103, 73, 18], wear: [99, 194, 183, 377] },
+      tone: { hair: [0.102, 0.267, 0.426, 0.3, 0.55], eye: [0.102, 0.373, 0.86, 0.3, 0.55], wear: [0.2, 0.307, 0.386, 0.12, 0.3] },
+      on: { body: ['hair', 'wear'], head: ['hair', 'eye'] }, ribbon: [228, 28, 0.8], pin: [120, 78, 0.8],
+      sd: { tone: { hair: [0.141, 0.256, 0.347, 0.3, 0.55], wear: [0.181, 0.319, 0.395, 0.12, 0.3] }, face: { neutral: 0, smile: 1, joy: 4, surprise: 3, sad: 0, shy: 1, pout: 2, sleepy: 0, thinking: 2 } } },
+  };
+  const SD_CELL = 120;
+  const PART_OF = { hair: 'hairColor', eye: 'eyeColor', wear: 'outfitColor' };
+  const artOf = gender => ART[gender === 'male' ? 'male' : 'female'];
+  /** the colours that replace the drawn ones: { hair: '#rrggbb', … } ('original' and bad values = as drawn) */
+  const tintsOf = (h, tone) => {
+    const out = {};
+    for (const k of Object.keys(PART_OF)) { const c = h && h[PART_OF[k]]; if (tone[k] && typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) out[k] = c.toLowerCase(); }
+    return out;
+  };
+  /** a gradient map: brightness (0…1, 17 steps) -> the colour, anchored so the art's own darks, mid tones and lights
+   *  (tone = [5th, 50th, 95th percentile, light, top]) land on dark, the colour itself and light */
+  function tintFilter(id, hex, tone) {
+    const n = parseInt(hex.slice(1), 16), t = [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
+    const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), sh = f => t.map(v => f < 0 ? v * (1 + f) : v + (1 - v) * f);
+    const [p5, p50, p95, lf, tf] = tone, dark = sh(-0.55), light = sh(lf), top = sh(tf), rows = [[], [], []];
+    for (let i = 0; i <= 16; i++) {
+      const l = i / 16;
+      const c = l < p5 ? mix(dark.map(v => v * 0.55), dark, l / Math.max(p5, 1e-3)) : l < p50 ? mix(dark, t, (l - p5) / Math.max(p50 - p5, 1e-3))
+        : l < p95 ? mix(t, light, (l - p50) / Math.max(p95 - p50, 1e-3)) : mix(light, top, (l - p95) / Math.max(1 - p95, 1e-3));
+      c.forEach((v, j) => rows[j].push(Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000));
     }
-    switch (st) {
-      case 'long': return `<path d="M52 86 C44 30 156 30 148 86 C156 140 160 196 150 232 C128 214 72 214 50 232 C40 196 44 140 52 86 Z" fill="${d}"/>`;
-      case 'twin': return `<path d="M54 84 C48 40 152 40 146 84 L148 128 L52 128 Z" fill="${d}"/><path d="M52 70 C20 86 18 170 34 222 C44 188 52 140 58 96 Z M148 70 C180 86 182 170 166 222 C156 188 148 140 142 96 Z" fill="${d}"/>`;
-      case 'bob': return `<path d="M52 86 C44 30 156 30 148 86 C152 112 154 140 150 152 C120 160 80 160 50 152 C46 140 48 112 52 86 Z" fill="${d}"/>`;
-      case 'pony': return `<path d="M54 86 C48 36 152 36 146 86 L146 118 L54 118 Z" fill="${d}"/><path d="M140 52 C186 64 182 150 168 196 C160 160 158 110 136 82 Z" fill="${d}"/>`;
-      default: return `<path d="M56 88 C50 38 150 38 144 88 L${female ? 146 : 142} 118 L${female ? 54 : 58} 118 Z" fill="${d}"/>`;
+    const lum = '.2126 .7152 .0722 0 0 ';
+    return `<filter id="${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${lum + lum + lum}0 0 0 1 0"/>` +
+      `<feComponentTransfer>${['R', 'G', 'B'].map((ch, j) => `<feFunc${ch} type="table" tableValues="${rows[j].join(' ')}"/>`).join('')}</feComponentTransfer></filter>`;
+  }
+  const img = (src, x, y, w, h, extra) => `<image href="${IMG}${src}.webp" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"${extra || ''}/>`;
+  /** one layer of the full art, with its recoloured copies on top */
+  function layer(u, g, A, name, tints) {
+    const [x, y, w, h] = A.layers[name], one = extra => img(`${g}-${name}`, x, y, w, h, extra);
+    return one() + A.on[name].filter(k => tints[k]).map(k => `<g mask="url(#${u}m${k})">${one(` filter="url(#${u}t${k})"`)}</g>`).join('');
+  }
+  /** the face over the painted one: eyelids / closed eyes, a mouth, blush, a tear (A = the art; s = its scale vs. the vector faces) */
+  const FACE = { neutral: { lid: 0.12, mouth: 1 }, smile: {}, joy: { shut: 'up', mouth: 1, blush: 1 }, surprise: { mouth: 1 }, sad: { lid: 0.34, mouth: 1 },
+    shy: { lid: 0.14, mouth: 1, blush: 1 }, pout: { lid: 0.24, mouth: 1, blush: 1 }, sleepy: { lid: 0.6, mouth: 1 }, thinking: { lid: 0.2, mouth: 1 } };
+  function artFace(u, A, ex) {
+    const F = FACE[ex] || {}, [L, R] = A.eyes, sk = A.skin, ln = '#3a2630', s = A.mouth[2] / 7;
+    const cover = (e, i, f) => { const [cx, cy, rx, ry] = e; return `<clipPath id="${u}e${i}"><ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/></clipPath><rect clip-path="url(#${u}e${i})" x="${cx - rx}" y="${cy - ry - 1}" width="${rx * 2}" height="${r2(ry * 2 * f + 1)}" fill="${sk}"/>`; };
+    const lash = (e, f) => { const [cx, cy, rx, ry] = e, y = r2(cy - ry + ry * 2 * f); return `<path d="M${r2(cx - rx * 0.92)} ${y} Q${cx} ${r2(y + ry * 0.2)} ${r2(cx + rx * 0.92)} ${y}" fill="none" stroke="${ln}" stroke-width="${r2(2.4 * s / 1.6)}" stroke-linecap="round"/>`; };
+    const arc = (e, up) => { const [cx, cy, rx, ry] = e; return up ? `<path d="M${r2(cx - rx * 0.8)} ${r2(cy + ry * 0.3)} Q${cx} ${r2(cy - ry * 0.8)} ${r2(cx + rx * 0.8)} ${r2(cy + ry * 0.3)}" fill="none" stroke="${ln}" stroke-width="${r2(2.6 * s / 1.6)}" stroke-linecap="round"/>`
+      : `<path d="M${r2(cx - rx * 0.85)} ${cy} Q${cx} ${r2(cy + ry * 0.6)} ${r2(cx + rx * 0.85)} ${cy}" fill="none" stroke="${ln}" stroke-width="${r2(2.4 * s / 1.6)}" stroke-linecap="round"/>`; };
+    const soft = x => `<g filter="url(#${u}soft)">${x}</g>`;
+    let open = '', shut = '';
+    if (F.shut) open = soft(cover(L, 0, 1) + cover(R, 1, 1)) + arc(L, true) + arc(R, true);
+    else {
+      if (F.lid) open = soft(cover(L, 0, F.lid) + cover(R, 1, F.lid)) + lash(L, F.lid) + lash(R, F.lid);
+      shut = soft(cover(L, 2, 1) + cover(R, 3, 1)) + arc(L, false) + arc(R, false); // the blink
     }
+    let out = `<g class="eo">${open}</g>` + (shut ? `<g class="eb" style="display:none">${shut}</g>` : '');
+    const [mx, my, mrx, mry] = A.mouth;
+    if (F.mouth) out += soft(`<ellipse cx="${mx}" cy="${my}" rx="${r2(mrx * 1.2)}" ry="${r2(mry * 1.5)}" fill="${sk}"/>`) + mouth(ex, mx, r2(my - 2 * s), s);
+    if (F.blush) out += cheeks(ex, L[0] + 4 * s, R[0] - 4 * s, r2((L[1] + R[1]) / 2 + L[3] * 1.9), s);
+    if (ex === 'sad') out += tear(r2(L[0] - L[2] * 0.5), r2(L[1] + L[3]), s);
+    return out + extras(ex, r2(R[0] + R[2] * 2.6), r2(R[1] - R[3] * 5), s * 1.3);
   }
-  function hairFront(st, c, sd) {
-    const hl = `<path d="${sd ? 'M34 30 Q60 22 86 30' : 'M70 52 Q100 42 130 52'}" fill="none" stroke="${shade(c, 0.3)}" stroke-width="${sd ? 3 : 4}" stroke-linecap="round" opacity=".7"/>`;
-    if (sd) {
-      const spiky = st === 'spiky' || st === 'messy' || st === 'short';
-      return `<path d="M14 54 C10 12 110 12 106 54 C${spiky ? '98 40 92 46 86 36 C82 48 74 40 66 46 C60 34 52 46 44 38 C38 50 28 40 24 50' : '98 34 82 30 76 44 C70 32 58 30 52 44 C46 30 28 32 22 50'} Z" fill="${c}"/>` + hl;
+  function artAccessory(A, kind) {
+    const [L, R] = A.eyes;
+    if (kind === 'glasses') {
+      const box = e => `<rect x="${r2(e[0] - e[2] * 1.3)}" y="${r2(e[1] - e[3] * 1.35)}" width="${r2(e[2] * 2.6)}" height="${r2(e[3] * 2.5)}" rx="${r2(e[3] * 0.8)}"/>`;
+      return `<g fill="rgba(200,220,255,.16)" stroke="#3a3a48" stroke-width="2.4">${box(L)}${box(R)}</g><path d="M${r2(L[0] + L[2] * 1.3)} ${r2((L[1] + R[1]) / 2 - 2)} L${r2(R[0] - R[2] * 1.3)} ${r2((L[1] + R[1]) / 2 - 2)}" stroke="#3a3a48" stroke-width="2.4"/>`;
     }
-    const P = {
-      spiky: 'M50 96 C40 30 160 30 150 96 C148 80 146 74 140 64 C138 80 132 70 126 84 C122 68 112 72 108 60 C104 76 96 70 90 82 C86 66 76 72 70 62 C66 76 60 74 56 84 C54 76 52 80 50 96 Z',
-      messy: 'M50 100 C40 28 160 28 150 100 C146 84 144 76 138 68 C134 84 126 74 120 90 C116 70 104 76 98 66 C94 84 84 76 78 88 C74 70 62 78 58 72 C58 86 52 88 50 100 Z',
-      short: 'M52 92 C44 30 156 30 148 92 C144 74 132 62 116 60 C112 72 100 70 92 62 C82 72 70 64 62 70 C58 80 54 84 52 92 Z',
-      bob: 'M50 110 C38 28 162 28 150 110 C146 92 144 78 138 70 C128 84 118 82 110 74 C100 88 90 84 82 76 C74 88 64 84 60 74 C56 84 52 96 50 110 Z',
-    };
-    const p = P[st] || 'M50 104 C38 26 162 26 150 104 C146 86 142 76 136 68 C126 86 116 80 108 72 C100 88 88 82 82 74 C74 90 64 84 60 72 C56 84 52 94 50 104 Z';
-    const side = st === 'long' || st === 'twin' || st === 'pony' ? `<path d="M52 84 C46 110 48 140 56 156 C58 132 60 108 62 90 Z M148 84 C154 110 152 140 144 156 C142 132 140 108 138 90 Z" fill="${c}"/>` : '';
-    return `<path d="${p}" fill="${c}"/>${side}${hl}`;
+    const at = (p, cx, cy, body) => `<g transform="translate(${r2(p[0] - cx * p[2])} ${r2(p[1] - cy * p[2])}) scale(${p[2]})">${body}</g>`;
+    if (kind === 'ribbon') return at(A.ribbon, 136, 54, '<path d="M136 54 l22 -14 l-2 26 Z M136 54 l-20 -12 l2 26 Z" fill="#ff5d8f"/><circle cx="136" cy="54" r="5" fill="#e0406f"/>');
+    if (kind === 'hairpin') return at(A.pin, 70, 62, '<g transform="rotate(-24 70 62)"><rect x="60" y="58" width="22" height="4" rx="2" fill="#ffd23f"/><rect x="62" y="66" width="22" height="4" rx="2" fill="#ffb020"/></g>');
+    return '';
   }
-  function accessory(kind, h, sd) {
-    const c = h.outfitColor, dk = shade(c, -0.25);
-    if (sd) return ({
-      ribbon: '<path d="M88 20 l14 -8 l-2 16 Z M88 20 l-6 -12 l14 4 Z" fill="#ff5d8f"/><circle cx="90" cy="19" r="3" fill="#e0406f"/>',
-      hairpin: '<rect x="30" y="26" width="14" height="3" rx="1.5" fill="#ffd23f" transform="rotate(-20 37 27)"/>',
-      glasses: '<g fill="none" stroke="#3a3a48" stroke-width="2"><circle cx="44" cy="64" r="11"/><circle cx="76" cy="64" r="11"/><path d="M55 64 h10"/></g>',
-      headphones: `<path d="M14 58 C10 6 110 6 106 58" fill="none" stroke="#3a3a48" stroke-width="5"/><rect x="6" y="50" width="12" height="20" rx="5" fill="${c}"/><rect x="102" y="50" width="12" height="20" rx="5" fill="${c}"/>`,
-      cap: `<path d="M14 40 C14 6 106 6 106 40 Z" fill="${c}"/><path d="M60 40 L118 44 L106 34 Z" fill="${dk}"/>`,
-    })[kind] || '';
-    return ({
-      ribbon: '<g transform="rotate(14 136 54)"><path d="M136 54 l22 -14 l-2 26 Z M136 54 l-20 -12 l2 26 Z" fill="#ff5d8f"/><circle cx="136" cy="54" r="5" fill="#e0406f"/></g>',
-      hairpin: '<g transform="rotate(-24 70 62)"><rect x="60" y="58" width="22" height="4" rx="2" fill="#ffd23f"/><rect x="62" y="66" width="22" height="4" rx="2" fill="#ffb020"/></g>',
-      glasses: '<g fill="rgba(200,220,255,.18)" stroke="#3a3a48" stroke-width="2.2"><rect x="64" y="88" width="30" height="24" rx="9"/><rect x="106" y="88" width="30" height="24" rx="9"/></g><path d="M94 98 h12" stroke="#3a3a48" stroke-width="2.2"/>',
-      headphones: `<path d="M50 92 C42 18 158 18 150 92" fill="none" stroke="#3a3a48" stroke-width="7"/><rect x="40" y="84" width="16" height="30" rx="7" fill="${c}"/><rect x="144" y="84" width="16" height="30" rx="7" fill="${c}"/>`,
-      cap: `<path d="M50 72 C50 24 150 24 150 72 Z" fill="${c}"/><path d="M98 70 L176 76 L160 62 Z" fill="${dk}"/><circle cx="100" cy="28" r="4" fill="${shade(c, -0.3)}"/>`,
-    })[kind] || '';
-  }
-  function outfit(h, male) {
-    const c = h.outfitColor, d = shade(c, -0.22), l = shade(c, 0.25), w = male ? 6 : 0;
-    const body = `<path d="M${70 - w} 156 Q100 166 ${130 + w} 156 L${158 + w} 184 L${166 + w} 262 L${34 - w} 262 L${42 - w} 184 Z" fill="${c}"/>`;
-    switch (h.outfit) {
-      case 'uniform': return body + `<path d="M${66 - w} 158 L100 204 L${134 + w} 158 L${150 + w} 176 L100 222 L${50 - w} 176 Z" fill="#f4f6fb"/><path d="M${60 - w} 168 L100 212 L${140 + w} 168" fill="none" stroke="${d}" stroke-width="4"/><path d="M100 204 l-12 14 l12 6 l12 -6 Z" fill="#e0406f"/>`;
-      case 'blazer': return body + `<path d="M86 160 L100 200 L114 160 Z" fill="#f4f6fb"/><path d="M98 170 l-4 30 l6 8 l6 -8 l-4 -30 Z" fill="#c0392b"/><path d="M${72 - w} 158 L96 214 L92 262 M${128 + w} 158 L104 214 L108 262" fill="none" stroke="${d}" stroke-width="4"/>`;
-      case 'dress': return `<path d="M${74 - w} 160 Q100 172 ${126 + w} 160 L${150 + w} 196 L${170 + w} 262 L${30 - w} 262 L${50 - w} 196 Z" fill="${c}"/><path d="M80 164 Q100 184 120 164" fill="none" stroke="${l}" stroke-width="3"/><path d="M${78 - w} 158 l-4 -12 M${122 + w} 158 l4 -12" stroke="${d}" stroke-width="3"/>`;
-      case 'jacket': return body + `<path d="M88 160 L100 172 L112 160 L114 262 L86 262 Z" fill="#f4f6fb"/><path d="M${70 - w} 158 L90 206 L88 262 M${130 + w} 158 L110 206 L112 262" fill="none" stroke="${d}" stroke-width="3.5"/><circle cx="92" cy="226" r="2" fill="${d}"/>`;
-      default: return body + `<path d="M${66 - w} 152 Q100 184 ${134 + w} 152 Q100 172 ${66 - w} 152 Z" fill="${d}"/><path d="M92 176 l-2 22 M108 176 l2 22" stroke="#f4f6fb" stroke-width="2.4" stroke-linecap="round"/><path d="M76 236 h48" stroke="${d}" stroke-width="3"/>`; // hoodie
+  const softDef = u => `<filter id="${u}soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".7"/></filter>`;
+  /** the full humanoid: viewBox = the art's pixels; frame 'bust' (head to hips, about the old 200 x 262 shape) or 'full' */
+  function humanSVG(u, h, gender, ex, look, frame) {
+    const g = gender === 'male' ? 'male' : 'female', A = ART[g], tints = tintsOf(h, A.tone), H = frame === 'full' ? A.h : A.bust;
+    let defs = softDef(u);
+    for (const k of Object.keys(tints)) {
+      const [x, y, w, hh] = A.masks[k];
+      defs += tintFilter(`${u}t${k}`, tints[k], A.tone[k]) + `<mask id="${u}m${k}" maskUnits="userSpaceOnUse" x="${x}" y="${y}" width="${w}" height="${hh}">${img(`${g}-m-${k}`, x, y, w, hh)}</mask>`;
     }
+    const [nx, ny] = A.neck;
+    return `<svg xmlns="${NS}" viewBox="0 0 ${A.w} ${H}" class="odcs-av human art ${frame === 'full' ? 'full' : 'bust'}"><defs>${defs}</defs><g class="rb">` +
+      layer(u, g, A, 'body', tints) + (A.layers.hand ? `<g class="ha" data-px="${A.wrist[0]}" data-py="${A.wrist[1]}">${layer(u, g, A, 'hand', tints)}</g>` : '') +
+      `<g class="hd" data-px="${nx}" data-py="${ny}">${layer(u, g, A, 'head', tints)}<g class="fc">${artFace(u, A, ex)}</g>${artAccessory(A, h && h.accessory)}</g></g></svg>`;
   }
-  const irisDefs = (u, col, skin) => `<linearGradient id="${u}iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(col, -0.45)}"/><stop offset=".55" stop-color="${col}"/><stop offset="1" stop-color="${shade(col, 0.55)}"/></linearGradient><linearGradient id="${u}skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${skin}"/><stop offset="1" stop-color="${skin}"/></linearGradient>`;
-  /** the full humanoid: viewBox 0 0 200 262 (a bust: head, shoulders, arms) */
-  function humanSVG(u, h, gender, ex, look) {
-    const male = gender === 'male', female = !male, skin = h.skin, sk2 = shade(skin, -0.12);
-    const face = male ? 'M58 86 C58 54 142 54 142 86 C142 110 132 126 116 136 L100 142 L84 136 C68 126 58 110 58 86 Z'
-      : 'M58 86 C58 54 142 54 142 86 C142 112 128 130 100 144 C72 130 58 112 58 86 Z';
-    const eo = { lx: 80, rx: 120, y: 100, s: 1, col: h.eyeColor, kind: h.eyes, female, look };
-    const arm = side => { // shoulder joint -> elbow joint -> hand
-      const sx = side < 0 ? 58 - (male ? 6 : 0) : 142 + (male ? 6 : 0), ex2 = sx + side * 10, k = side < 0 ? 'l' : 'r';
-      return `<g class="ar-${k}" data-px="${sx}" data-py="170"><path d="M${sx - side * 4} 162 Q${sx + side * 14} 176 ${ex2 + side * 6} 214 L${ex2 - side * 8} 216 Q${sx - side * 2} 184 ${sx - side * 12} 172 Z" fill="${h.outfitColor}"/>` +
-        `<g class="fa-${k}" data-px="${ex2}" data-py="214"><path d="M${ex2 + side * 6} 212 L${ex2 + side * 2} 252 L${ex2 - side * 10} 252 L${ex2 - side * 8} 214 Z" fill="${shade(h.outfitColor, -0.1)}"/><ellipse cx="${ex2 - side * 4}" cy="258" rx="8" ry="9" fill="${skin}"/></g></g>`;
-    };
-    return `<svg xmlns="${NS}" viewBox="0 0 200 262" class="odcs-av human"><defs>${irisDefs(u, h.eyeColor, skin)}</defs><g class="rb">` +
-      `<g class="hb-wrap" data-px="100" data-py="70">${hairBack(h.hair, h.hairColor, female, false)}</g>${arm(-1)}${arm(1)}` +
-      `<path d="M${male ? 88 : 90} 130 L${male ? 88 : 90} 160 Q100 168 ${male ? 112 : 110} 160 L${male ? 112 : 110} 130 Z" fill="${sk2}"/>${outfit(h, male)}` +
-      `<g class="hd" data-px="100" data-py="146"><ellipse cx="57" cy="102" rx="6" ry="9" fill="${sk2}"/><ellipse cx="143" cy="102" rx="6" ry="9" fill="${sk2}"/><path d="${face}" fill="${skin}"/>` +
-      `<g class="fc">${cheeks(ex, 80, 120, 116, 1)}${eyes(u, ex, eo)}${brows(ex, Object.assign({}, eo, { col: h.hairColor }))}` +
-      `<path d="M100 116 l-1.5 4 l2 0.5" fill="none" stroke="${shade(skin, -0.3)}" stroke-width="1.2" stroke-linecap="round"/>${mouth(ex, 100, 128, 1)}${ex === 'sad' ? tear(70, 114, 1) : ''}</g>` +
-      `<g class="hf">${hairFront(h.hair, h.hairColor, false)}</g>${accessory(h.accessory, h, false)}${extras(ex, 150, 60, 1)}</g></g></svg>`;
+  /** what the SD avatar shows over its bust for an expression the busts do not have */
+  function sdExtra(ex) {
+    let out = '';
+    if (ex === 'shy' || ex === 'pout') out += cheeks(ex, 46, 76, 76, 0.6);
+    if (ex === 'sad') out += tear(44, 74, 0.8);
+    return out + extras(ex, 92, 34, 0.8);
   }
-  /** the SD (super-deformed) humanoid: viewBox 0 0 120 132 */
-  function sdSVG(u, h, gender, ex, look) {
-    const skin = h.skin, male = gender === 'male';
-    const eo = { lx: 44, rx: 76, y: 64, s: 0.95, col: h.eyeColor, kind: h.eyes, female: !male, look };
-    return `<svg xmlns="${NS}" viewBox="0 0 120 132" class="odcs-av human sd"><defs>${irisDefs(u, h.eyeColor, skin)}</defs>` +
-      '<ellipse cx="60" cy="128" rx="26" ry="3.5" fill="rgba(0,0,0,.15)"/><g class="rb">' +
-      `<g class="hb-wrap" data-px="60" data-py="40">${hairBack(h.hair, h.hairColor, !male, true)}</g>` +
-      `<path d="M${male ? 42 : 44} 96 Q60 92 ${male ? 78 : 76} 96 L82 124 L38 124 Z" fill="${h.outfitColor}"/>` +
-      `<g class="ar-l" data-px="44" data-py="100"><ellipse cx="38" cy="110" rx="6" ry="9" fill="${h.outfitColor}"/><circle cx="36" cy="118" r="4.5" fill="${skin}"/></g>` +
-      `<g class="ar-r" data-px="76" data-py="100"><ellipse cx="82" cy="110" rx="6" ry="9" fill="${h.outfitColor}"/><circle cx="84" cy="118" r="4.5" fill="${skin}"/></g>` +
-      `<g class="hd" data-px="60" data-py="96"><path d="${male ? 'M16 56 C16 14 104 14 104 56 C104 82 88 96 60 98 C32 96 16 82 16 56 Z' : 'M16 56 C16 14 104 14 104 56 C104 84 86 98 60 98 C34 98 16 84 16 56 Z'}" fill="${skin}"/>` +
-      `<g class="fc">${cheeks(ex, 44, 76, 78, 0.8)}${eyes(u, ex, eo)}${mouth(ex, 60, 84, 0.75)}</g>` +
-      `<g class="hf">${hairFront(h.hair, h.hairColor, true)}</g>${accessory(h.accessory, h, true)}${extras(ex, 96, 30, 0.8)}</g></g></svg>`;
+  /** the SD (small) humanoid: viewBox 0 0 120 132 — the reference sheet's expression bust for the face shown */
+  function sdSVG(u, h, gender, ex) {
+    const g = gender === 'male' ? 'male' : 'female', A = ART[g], tints = tintsOf(h, A.sd.tone), i = A.sd.face[ex] || 0, C = SD_CELL;
+    let defs = '';
+    for (const k of Object.keys(tints)) defs += tintFilter(`${u}t${k}`, tints[k], A.sd.tone[k]) + `<mask id="${u}m${k}" maskUnits="userSpaceOnUse" x="0" y="0" width="${C}" height="${C * 5}">${img(`${g}-sd-m-${k}`, 0, 0, C, C * 5)}</mask>`;
+    const sheet = extra => img(`${g}-sd`, 0, 0, C, C * 5, extra);
+    return `<svg xmlns="${NS}" viewBox="0 0 120 132" class="odcs-av human sd art"><defs>${defs}</defs><g class="rb">` +
+      `<svg class="cell" x="0" y="12" width="120" height="120" viewBox="0 ${i * C} ${C} ${C}">${sheet()}${Object.keys(tints).map(k => `<g mask="url(#${u}m${k})">${sheet(` filter="url(#${u}t${k})"`)}</g>`).join('')}</svg>` +
+      `<g class="fc">${sdExtra(ex)}</g></g></svg>`;
   }
   /** the mascot: viewBox 0 0 160 132 — a blue parallelogram, a little wider than tall, with two eyes */
   function mascotSVG(u, ex, look) {
@@ -211,18 +233,26 @@
   function create(el, opts) {
     const u = 'od' + (++uidN) + 'x';
     const o = Object.assign({ kind: 'mascot', human: null, gender: 'female', expression: 'smile', sd: false, still: false }, opts || {});
-    let base = o.expression, shown = base, tmr = null, raf = 0, turnV = 0, turnT = 0, drawnLook = 0, pokeAt = -1e9, blinkAt = 0, last = 0;
+    let base = o.expression, shown = base, tmr = null, raf = 0, turnV = 0, turnT = 0, drawnLook = 0, pokeAt = -1e9, blinkAt = 0, last = 0, key = '';
     const cur = Object.assign({}, POSES[shown] || POSES.smile);
     const wrap = document.createElement('div'); wrap.className = 'odcs-av-wrap';
     el.append(wrap);
+    const q = s => wrap.querySelector(s);
+    const frameOf = () => (el.clientHeight > el.clientWidth * 1.7 ? 'full' : 'bust'); // a tall, narrow place shows the whole figure
     function draw() {
       drawnLook = Math.round(turnV * 10) / 10;
-      wrap.innerHTML = o.kind === 'human' ? (o.sd ? sdSVG(u, o.human || {}, o.gender, shown, drawnLook) : humanSVG(u, o.human || {}, o.gender, shown, drawnLook)) : mascotSVG(u, shown, drawnLook);
+      if (o.kind === 'human') { // the art: build the layers once, then only the face changes (no image reloads)
+        const frame = o.sd ? 'sd' : frameOf(), k = JSON.stringify([o.gender, frame, o.human]), fc = q('.fc');
+        if (k === key && fc) {
+          if (o.sd) { const A = artOf(o.gender), cell = q('svg.cell'); if (cell) cell.setAttribute('viewBox', `0 ${(A.sd.face[shown] || 0) * SD_CELL} ${SD_CELL} ${SD_CELL}`); fc.innerHTML = sdExtra(shown); }
+          else fc.innerHTML = artFace(u, artOf(o.gender), shown);
+        } else wrap.innerHTML = o.sd ? sdSVG(u, o.human || {}, o.gender, shown) : humanSVG(u, o.human || {}, o.gender, shown, 0, frame);
+        key = k;
+      } else { wrap.innerHTML = mascotSVG(u, shown, drawnLook); key = ''; }
       wrap.dataset.expr = shown;
       pose(performance.now());
     }
-    const q = s => wrap.querySelector(s);
-    const rot = (g, deg) => { if (g) g.setAttribute('transform', `rotate(${r2(deg)} ${g.dataset.px} ${g.dataset.py})`); };
+    const rot = (g, deg, dx) => { if (g) g.setAttribute('transform', `${dx ? `translate(${r2(dx)} 0) ` : ''}rotate(${r2(deg)} ${g.dataset.px} ${g.dataset.py})`); };
     function pose(ts) {
       const t = ts / 1000, P = POSES[shown] || POSES.neutral;
       const poke = Math.max(0, 1 - (ts - pokeAt) / 450), squash = Math.sin(poke * Math.PI) * 0.12;
@@ -233,14 +263,18 @@
         const fc = q('.fc'); if (fc) fc.setAttribute('transform', `translate(${r2(turnV * 10)} 0)`);
         return;
       }
-      if (rb) rb.setAttribute('transform', `translate(0 ${r2(Math.sin(t * Math.PI / 2) * 1.4 + squash * 20)})`);
-      rot(q('.hd'), cur.head + turnV * 7 + Math.sin(t * 0.9) * 1.4);
-      const fc = q('.hd .fc'); if (fc) fc.setAttribute('transform', `translate(${r2(turnV * (o.sd ? 4 : 6))} 0)`);
-      rot(q('.hb-wrap'), -Math.sin(t * 1.3) * 1.4 - turnV * 4);
-      rot(q('.ar-l'), cur.al + Math.sin(t * 1.7) * 2);
-      rot(q('.ar-r'), cur.ar - Math.sin(t * 1.7 + 1) * 2);
-      rot(q('.fa-l'), cur.fl);
-      rot(q('.fa-r'), cur.fr + (P.wave ? Math.sin(t * 9) * 16 : 0));
+      if (o.sd) { // the bust sways on its base, leans the way it turns and squashes when poked
+        const tilt = turnV * 5 + Math.sin(t * 1.1) * 1.2 + cur.head * 0.3, bob = Math.sin(t * 2) * 1.2;
+        if (rb) rb.setAttribute('transform', `translate(${r2(60 + turnV * 4)} ${r2(132 + bob)}) rotate(${r2(tilt)}) scale(${r2(1 + squash * 0.6)} ${r2(1 - squash)}) translate(-60 -132)`);
+        return;
+      }
+      const svg = q('svg'), vb = svg ? svg.viewBox.baseVal : null, k = vb && vb.width ? vb.width / 200 : 2, foot = vb ? vb.height : 534;
+      // breathing, and a squash from the bottom of the frame when poked
+      if (rb) rb.setAttribute('transform', `translate(0 ${r2(foot)}) scale(${r2(1 + squash * 0.3)} ${r2(1 - squash * 0.5)}) translate(0 ${r2(-foot + Math.sin(t * Math.PI / 2) * 1.4 * k)})`);
+      // the head turns and tilts on the neck (small angles: the seams of the cut art stay hidden)
+      rot(q('.hd'), cur.head * 0.22 + turnV * 1.6 + Math.sin(t * 0.9) * 0.4, turnV * 1.5 * k);
+      // the raised hand waves on the wrist for joy, and moves a little otherwise
+      rot(q('.ha'), P.wave ? Math.sin(t * 9) * 13 : Math.sin(t * 1.7) * 1.5 + cur.fr * 0.05);
     }
     function frame(ts) {
       raf = 0;
@@ -249,7 +283,7 @@
       turnV += (turnT - turnV) * Math.min(1, dt * 8);
       const P = POSES[shown] || POSES.neutral, k = Math.min(1, dt * 6);
       for (const n of ['head', 'al', 'ar', 'fl', 'fr']) cur[n] += (P[n] - cur[n]) * k;
-      if (Math.abs(Math.round(turnV * 10) / 10 - drawnLook) >= 0.1) draw(); else pose(ts);
+      if (o.kind !== 'human' && Math.abs(Math.round(turnV * 10) / 10 - drawnLook) >= 0.1) draw(); else pose(ts);
       const eb = q('.eb'), eo = q('.eo'); // a blink every few seconds (eyes that are closed already do not)
       if (eb && eo) { const on = ts < blinkAt + 130; eb.style.display = on ? '' : 'none'; eo.style.display = on ? 'none' : ''; if (ts > blinkAt + 2600 + Math.random() * 3000) blinkAt = ts; }
       schedule();
@@ -267,5 +301,5 @@
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, mascotSVG, POSES };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, mascotSVG, POSES, ART };
 })(typeof self !== 'undefined' ? self : this);
