@@ -146,6 +146,7 @@
       const a = this.area(), n = this.wins.length;
       const w = Math.min(o.width || 640, a.w - 20), h = Math.min(o.height || 440, a.h - 20);
       const win = { id: 'w' + Math.random().toString(36).slice(2, 8), title: o.title || 'window', icon: o.icon || '▢', desk: this.desk, min: false, max: false, onClose: o.onClose, data: o.data || {} };
+      if (o.noRibbon) win.noRibbon = true; // the window has no ribbon at all, not even a framed page's (see hasRibbon)
       const el = win.el = $('div', 'win');
       this.ribbonWatch();
       el.style.left = Math.max(a.x + 8, Math.min(a.w - w - 8, (o.x != null ? o.x : 40 + (n % 8) * 28))) + 'px';
@@ -176,10 +177,12 @@
      * setRibbon hides or shows every ribbon of the window (class no-ribbon on it, see wspc.css), tells the app
      * (win.onRibbon(show), if it set one) and posts { wspc: 'ribbon', show } to the window's frames of this origin.
      * A framed page of this server asks for the state with { wspc: 'ribbon?' } (the sboard pad does: its ribbon is its
-     * menu panel), which also counts as a ribbon of that window. The state lasts as long as the window. */
-    hasRibbon(win) { return !!(win && win.body && (win.onRibbon || win.ribbonFrame || win.body.querySelector('.ribbon'))); },
+     * menu panel), which also counts as a ribbon of that window. The state lasts as long as the window.
+     * A window opened with { noRibbon: true } (the original sboard pad app) opts out: it has no ribbon, its frames'
+     * asks go unanswered and nothing is posted to them, so a framed pad there runs exactly as in a tab of its own. */
+    hasRibbon(win) { return !!(win && !win.noRibbon && win.body && (win.onRibbon || win.ribbonFrame || win.body.querySelector('.ribbon'))); },
     setRibbon(win, show) {
-      if (!win) return;
+      if (!win || win.noRibbon) return;
       show = show === undefined ? !!win.ribbonOff : !!show;
       win.ribbonOff = !show;
       if (win.el) win.el.classList.toggle('no-ribbon', !show);
@@ -190,6 +193,7 @@
     },
     ribbonFrames(win) { return win && win.body && win.body.querySelectorAll ? Array.from(win.body.querySelectorAll('iframe')) : []; },
     ribbonPost(win, to) {
+      if (!win || win.noRibbon) return;
       const targets = to ? [to] : this.ribbonFrames(win).map(f => f.contentWindow);
       for (const t of targets) { try { if (t) t.postMessage({ wspc: 'ribbon', show: !win.ribbonOff }, location.origin); } catch (e) { /* gone */ } }
     },
@@ -317,7 +321,7 @@
       addEventListener('message', e => {
         if (e.origin !== location.origin || !e.data || e.data.wspc !== 'ribbon?') return;
         const win = this.wins.find(w => this.ribbonFrames(w).some(f => f.contentWindow === e.source));
-        if (win) { win.ribbonFrame = true; this.ribbonPost(win, e.source); }
+        if (win && !win.noRibbon) { win.ribbonFrame = true; this.ribbonPost(win, e.source); }
       });
     },
     focus(win) {
