@@ -24,8 +24,9 @@
     const go = id => { f.src = padBase() + (id ? '?canvas=' + encodeURIComponent(id) : ''); };
     const B = (t, fn, title) => { const b = $('button', 'btn', t); b.onclick = fn; if (title) b.title = title; bar.append(b); return b; };
     bar.append($('span', 'muted', 'canvas'), sel);
-    B('⟳', () => go(sel.value), 'reload the pad');
-    B('↗ 새 탭', () => window.open(f.src, '_blank'), 'open this pad in a browser tab');
+    // ribbon groups for the modern dashboard (wm.js rbBuild): data-rg = group, data-rl = the item's label in the menu
+    Object.assign(B('⟳', () => go(sel.value), 'reload the pad').dataset, { rg: '패드', rl: '⟳ 패드 다시 불러오기' });
+    Object.assign(B('↗ 새 탭', () => window.open(f.src, '_blank'), 'open this pad in a browser tab').dataset, { rg: '패드', rl: '↗ 새 탭에서 열기' });
     sel.onchange = () => go(sel.value);
     win.body.append(bar, f);
     (async () => {
@@ -87,8 +88,10 @@
       }
     }
     url.onkeydown = e => { if (e.key === 'Enter') { const u = norm(url.value); if (u) show(u); } };
-    bar.append(back, next, B('⟳', () => { if (f && cur) f.src = cur; }, 'reload'), B('⌂', () => show(null), 'bookmarks'), url,
-      B('→', () => { const u = norm(url.value); if (u) show(u); }, 'go'), B('↗ 새 탭', () => { if (cur) window.open(cur, '_blank', 'noopener'); }, 'open in a browser tab'));
+    const G = (b, rg, rl) => { Object.assign(b.dataset, { rg, rl }); return b; }; // ribbon groups (wm.js rbBuild); the address and → stay in the bar
+    bar.append(G(back, '이동', '◀ 뒤로'), G(next, '이동', '▶ 앞으로'), G(B('⟳', () => { if (f && cur) f.src = cur; }, 'reload'), '이동', '⟳ 다시 불러오기'),
+      G(B('⌂', () => show(null), 'bookmarks'), '이동', '⌂ 북마크 (워크스페이스 링크)'), url,
+      B('→', () => { const u = norm(url.value); if (u) show(u); }, 'go'), G(B('↗ 새 탭', () => { if (cur) window.open(cur, '_blank', 'noopener'); }, 'open in a browser tab'), '페이지', '↗ 새 탭에서 열기'));
     win.body.append(bar, host);
     show(opts.url ? norm(opts.url) : null);
     return win;
@@ -271,9 +274,10 @@
       const hide = $('button', 'btn', '🙈 숨기기 투표'); hide.title = '지금 참가자의 과반수가 동의하면 채널이 숨겨집니다';
       hide.onclick = async () => { try { const r = await W.api('POST', `${CH}/${chan.id}/hide`, { ctx: me.ctx }); W.toast(r.hidden ? '채널이 숨겨졌습니다' : `숨기기 투표 ${r.votes}/${r.participants} (필요 ${r.needed})`); } catch (e) { W.toast(e.message, 5000); } };
       if (M) { back.textContent = '✎ 닉네임'; back.title = 'change the nickname (enters again)'; back.onclick = async () => { const n = await W.ask('닉네임', '이 거울에서 쓸 닉네임', me.nick); if (!n || !n.trim()) return; quit(); await S.save('chat', { nick: n.trim() }); join(chan, n.trim()); }; }
+      back.dataset.rg = '채널'; hide.dataset.rg = '채널'; // ribbon groups (wm.js rbBuild); the channel's name and id stay in the bar
       head.append(back, $('b', '', `${M ? '🪞 ' : chan.password ? '🔒' : '#'}${esc(chan.name)}`), $('span', 'mono', esc(W.chatId(me))), who);
       if (!M) head.append(hide);
-      if (!M && (!W.INST || W.INST === chan.by)) { const set = $('button', 'btn', '⚙'); set.title = '채널 보호: 화이트리스트 / 블랙리스트, 비밀번호 (채널을 연 인스턴스)'; set.onclick = settings; head.append(set); }
+      if (!M && (!W.INST || W.INST === chan.by)) { const set = $('button', 'btn', '⚙'); set.title = '채널 보호: 화이트리스트 / 블랙리스트, 비밀번호 (채널을 연 인스턴스)'; set.onclick = settings; Object.assign(set.dataset, { rg: '채널', rl: '⚙ 채널 보호 설정' }); head.append(set); }
       note = $('div', 'chat-sys'); note.hidden = true;
       list = $('div', 'chat-log');
       const comp = $('div', 'chat-comp');

@@ -685,7 +685,19 @@
     /* ---------- toolbar and status ---------- */
     const doc = () => (active && active.content && active.content.kind === 'doc') ? active.content : (lastDoc && leaves(layout).includes(lastDoc.leaf) ? lastDoc : null);
     const btns = {};
-    const B = (key, label, fn, title) => { const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = e => fn(e); tb.append(b); btns[key] = b; return b; };
+    // the modern dashboard's ribbon menus (wm.js rbBuild): each button's group and its label there
+    const RIBBON = {
+      new: ['파일', '📄 새로 만들기'], open: ['파일', '📂 열기…'], fork: ['파일', '⑂ 포크…'], commit: ['파일', '⬆ 커밋 (Ctrl+S)'], reload: ['파일', '⟳ 다시 불러오기'], diff: ['파일', '⇩ 마지막 변경 diff 받기'],
+      history: ['기록', '🕘 변경 이력'], undo: ['기록', '◀ 커밋 되돌리기'], redo: ['기록', '▶ 커밋 다시 실행'],
+      split: ['창', '◫ 분할…'], embed: ['창', '⚒ 새 칸에 넣기…'],
+      lang: ['보기', '문법 강조…'], theme: ['보기', '🎨 색 테마…'], dark: ['보기'], side: ['보기', '≡ 사이드 패널'],
+      branch: ['편집', '⎇ 줄 분기 (Ctrl+B)'], snippet: ['편집', '✂ 스니펫 오버레이…'], tpl: ['편집', '⟨⟩ 마크업 템플릿 (Ctrl+Shift+M)'], help: ['편집', '? 편집기 단축키'],
+    };
+    const B = (key, label, fn, title) => {
+      const b = $('button', '', esc(label)); if (title) b.title = title; b.onclick = e => fn(e); tb.append(b); btns[key] = b;
+      const r = RIBBON[key]; if (r) { b.dataset.rg = r[0]; if (r[1]) b.dataset.rl = r[1]; }
+      return b;
+    };
     const sep = () => tb.append($('span', 'sep'));
     const menuAt = (e, items, title) => { const r = e.currentTarget.getBoundingClientRect(); WM.menu(r.left, r.bottom + 2, items, title); };
     B('new', '📄 새로 만들기', () => place({ scratch: true }), 'new scratch document');
@@ -734,9 +746,9 @@
       for (const k of ['reload', 'history', 'undo', 'redo', 'diff']) btns[k].disabled = !isEntry;
       for (const k of ['branch', 'snippet', 'tpl', 'lang']) btns[k].disabled = !text;
       btns.commit.disabled = !d || (!!d.meta && !text) ; btns.fork.disabled = !d;
-      btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? 'light mode' : 'dark mode';
+      btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? 'light mode' : 'dark mode'; btns.dark.dataset.rl = prefs.dark ? '☀ 라이트 모드로' : '◐ 다크 모드로';
       btns.side.classList.toggle('on', !!prefs.side);
-      btns.lang.textContent = text ? `${d.lang ? d.lang.name : 'plain text'} ▾` : '문법 ▾';
+      btns.lang.textContent = text ? `${d.lang ? d.lang.name : 'plain text'} ▾` : '문법 ▾'; btns.lang.dataset.rl = text ? `문법 강조: ${d.lang ? d.lang.name : 'plain text'}…` : '문법 강조…';
       WM.setTitle(win, d ? `${bound ? '' : '✎ '}${d.title()}${d.dirty() ? ' ●' : ''}` : 'text editor');
       updateStatus();
     }
@@ -883,11 +895,11 @@
       const d = SBDiff.fromSBML(t);
       view.innerHTML = d.replace != null ? '(binary file replaced)' : d.hunks.map(h => `<span style="color:#888">@@ line ${h.at + 1}</span>\n` + h.del.map(l => `<span style="background:#ffe3e3">- ${esc(l)}</span>`).join('\n') + (h.del.length ? '\n' : '') + h.add.map(l => `<span style="background:#e3ffe8">+ ${esc(l)}</span>`).join('\n')).join('\n') || '(no change)';
     };
-    const B = (l, fn) => { const b = $('button', '', esc(l)); b.onclick = fn; tb.append(b); };
+    const B = (l, fn) => { const b = $('button', '', esc(l)); b.onclick = fn; b.dataset.rg = '버전'; tb.append(b); return b; }; // one ribbon group (wm.js rbBuild)
     B('이 버전 보기', () => { if (picked == null) return W.toast('버전을 고르세요'); if (onPick) onPick(picked); });
     B('head를 여기로 (커밋 단위 undo/redo)', async () => { if (picked == null) return; try { await W.moveHead(eid, data.stamp, picked); await load(); if (onPick) onPick(); W.toast('head → ' + picked); } catch (e) { W.toast(e.message, 5000); } });
     B('⇩ .sbml diff', () => { if (picked == null) return; location.assign(`/wspc/api/ws/${W.ws}/entries/${eid}/diff?from=${Math.max(0, picked - 1)}&to=${picked}`); });
-    B('⟳', load);
+    B('⟳', load).dataset.rl = '⟳ 다시 불러오기';
     await load();
     return win;
   };

@@ -23,7 +23,7 @@ class El {
   constructor(tag) {
     this.tagName = tag.toUpperCase(); this._cls = []; this.classList = new ClassList(this); this.children = []; this.parentNode = null;
     this.attrs = {}; this.listeners = {}; this._text = ''; this.hidden = false; this.title = ''; this.nodeType = 1;
-    this.style = { setProperty() {}, removeProperty() {} };
+    this.style = { setProperty() {}, removeProperty() {} }; this.dataset = {}; this.disabled = false;
   }
   get className() { return this._cls.join(' '); }
   set className(v) { this._cls = String(v).split(/\s+/).filter(Boolean); }
@@ -40,6 +40,14 @@ class El {
   get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
   append(...xs) { for (const x of xs) { if (typeof x === 'string') { this._text += x; continue; } if (x.parentNode) x.remove(); x.parentNode = this; this.children.push(x); } }
   prepend(...xs) { this.append(...xs); }
+  insertBefore(x, ref) { if (x.parentNode) x.remove(); x.parentNode = this; const i = this.children.indexOf(ref); if (i < 0) this.children.push(x); else this.children.splice(i, 0, x); return x; }
+  get firstChild() { return this.children[0] || null; }
+  dispatchEvent(ev) {
+    ev.target = this; ev.currentTarget = this;
+    if (typeof this.onclick === 'function' && ev.type === 'click') this.onclick(ev);
+    for (const l of (this.listeners[ev.type] || [])) l.f.call(this, ev);
+    return true;
+  }
   remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this); this.parentNode = null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
@@ -54,8 +62,8 @@ class El {
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   closest(sel) { for (let x = this; x; x = x.parentNode) if (x.querySelectorAll && sel.replace(/^\./, '').split('.').every(c => x.classList.contains(c))) return x; return null; }
   matches() { return false; }
-  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
-  focus() {}
+  getBoundingClientRect() { return this._rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  focus() { if (El.doc) El.doc.activeElement = this; }
 }
 function makeWindow() {
   const html = new El('html'), body = new El('body'); html.append(body);
@@ -70,6 +78,8 @@ function makeWindow() {
     win.styleReads.push({ el, inline: el.style.transform || '', nowHidden: body.classList.contains('mo-now-hidden'), dockHidden: body.classList.contains('mo-dock-hidden') });
     return { transform: el.style.transform || 'matrix(1, 0, 0, 1, 0, -16)' };
   };
+  win.MouseEvent = function (type, o) { Object.assign(this, o); this.type = type; };
+  El.doc = document;
   win.window = win; win.self = win;
   return win;
 }
@@ -326,6 +336,127 @@ function render(state) {
   assert.strictEqual(count('desk.js', /class="toolbar ribbon"/g), 1, 'GNOME 2 appearance');
   const pad = fs.readFileSync(path.join(__dirname, '..', 'client', 'app.js'), 'utf8');
   assert.ok(/wspc: 'ribbon\?'/.test(pad) && /e\.data\.wspc !== 'ribbon'/.test(pad) && /ribbon-off/.test(pad), 'the sboard pad asks for the state and hides its menu panel');
+}
+
+// the ribbon as dropdown menus (modern hub): the app's buttons declare their groups (data-rg); rbBuild puts a strip of
+// group buttons first in the bar; a group opens as a menu over the page (in the document's body, so no window edge clips
+// it) whose items stand in for the app's buttons; mouse, touch and keys open, move and close it; a press outside closes it
+{
+  const doc = w.document, body = doc.body;
+  body.children = []; body.className = 'hub-modern';
+  const el = new El('div'); el.className = 'win tile'; const wbody = new El('div'); wbody.className = 'body'; el.append(wbody); body.append(el);
+  const bar = new El('div'); bar.className = 'toolbar ribbon'; wbody.append(bar);
+  const got = [];
+  const mk = (text, rg, extra) => { const b = new El('button'); b.textContent = text; if (rg) b.dataset.rg = rg; Object.assign(b, extra || {}); bar.append(b); return b; };
+  const bNew = mk('📄 새로 만들기', '파일', { onclick: e => got.push({ id: 'new', x: e.clientX, y: e.clientY, bottom: e.currentTarget.getBoundingClientRect().bottom }) });
+  const bReload = mk('⟳', '파일', { title: 'reload', onclick: () => got.push({ id: 'reload' }) });
+  const field = new El('input'); bar.append(field); // no group: stays in the bar
+  const bDark = mk('◐', '보기', { onclick: () => got.push({ id: 'dark' }) }); bDark.dataset.rl = '◐ 다크 모드로'; bDark.classList.add('on');
+  const bOff = mk('🕘', '보기', { disabled: true, title: 'history' });
+  mk('숨은 단추', '파일', { hidden: true });
+  const win = { id: 'wr', title: 'Editor', icon: '✎', min: false, el, body: wbody };
+  WM.wins = [win];
+
+  const strip = WM.rbBuild(bar);
+  assert.strictEqual(bar.children[0], strip, 'the group strip comes first in the bar');
+  const groups = strip.children.map(b => b.dataset.g);
+  assert.deepStrictEqual(groups, ['파일', '보기'], 'one dropdown per group, in the order of the bar');
+  assert.ok(strip.children.every(b => b.classList.contains('rb-g') && b.getAttribute('aria-haspopup') === 'menu'), 'group buttons say they open a menu');
+  assert.strictEqual(WM.rbBuild(bar), strip, 'building again with the same groups keeps the strip');
+  assert.ok(bar.children.includes(field) && !field.dataset.rg, 'a field with no group stays in the bar');
+  const [gFile, gView] = strip.children;
+  gFile._rect = { left: 100, top: 50, right: 160, bottom: 80, width: 60, height: 30 };
+
+  // the mouse (or a finger): a click opens the group's menu in the document's body, outside the window
+  dispatch(doc, 'click', gFile, { detail: 1 });
+  let m = WM.rbCur && WM.rbCur.menu;
+  assert.ok(m && m.classList.contains('rb-menu') && m.parentNode === body && !el.contains(m), 'the menu opens over the page, outside the window (no window edge clips it)');
+  assert.strictEqual(gFile.getAttribute('aria-expanded'), 'true', 'the group button says it is open');
+  const labels = m.children.map(i => i.querySelector('.rb-l').textContent);
+  assert.deepStrictEqual(labels, ['📄 새로 만들기', '⟳ reload'], 'the items are the group\'s buttons, a hidden one left out, an icon-only one with its title');
+  dispatch(doc, 'click', m.children[0], { detail: 1 });
+  assert.ok(!WM.rbCur && !m.parentNode && gFile.getAttribute('aria-expanded') === 'false', 'a pick closes the menu');
+  assert.deepStrictEqual(got, [{ id: 'new', x: 108, y: 74, bottom: 80 }], "the pick clicks the app's button, placed at the group button (for the app's own menus)");
+  assert.ok(!Object.prototype.hasOwnProperty.call(bNew, 'getBoundingClientRect'), "the app's button gets its own place back");
+  got.length = 0;
+
+  // a second click on the open group closes it; a press outside closes it; a press in the menu does not
+  dispatch(doc, 'click', gFile, { detail: 1 });
+  dispatch(doc, 'click', gFile, { detail: 1 });
+  assert.ok(!WM.rbCur, 'a second click on the group closes its menu');
+  dispatch(doc, 'click', gFile, { detail: 1 }); m = WM.rbCur.menu;
+  dispatch(doc, 'pointerdown', m.children[1]);
+  assert.ok(WM.rbCur, 'a press in the menu keeps it open');
+  dispatch(doc, 'pointerdown', wbody);
+  assert.ok(!WM.rbCur && !m.parentNode, 'a press outside closes the menu');
+
+  // keys: a keyboard click opens with the first item focused; ↓ moves; → goes to the next group; Escape closes and
+  // gives the focus back to the group button
+  dispatch(doc, 'click', gFile, { detail: 0 }); m = WM.rbCur.menu;
+  assert.strictEqual(doc.activeElement, m.children[0], 'a keyboard click focuses the first item');
+  dispatch(doc, 'keydown', doc.activeElement, { key: 'ArrowDown' });
+  assert.strictEqual(doc.activeElement, m.children[1], '↓ moves to the next item');
+  dispatch(doc, 'keydown', doc.activeElement, { key: 'ArrowDown' });
+  assert.strictEqual(doc.activeElement, m.children[0], '... and wraps around');
+  dispatch(doc, 'keydown', doc.activeElement, { key: 'ArrowRight' });
+  m = WM.rbCur.menu;
+  assert.strictEqual(WM.rbCur.btn, gView, '→ opens the next group');
+  const items = m.children;
+  assert.ok(items[0].classList.contains('on') && items[0].getAttribute('aria-checked') === 'true' && items[0].querySelector('.rb-ck').textContent === '✓', 'a button that is on shows a check');
+  assert.strictEqual(items[0].querySelector('.rb-l').textContent, '◐ 다크 모드로', 'the app\'s menu label (data-rl) is used');
+  assert.ok(items[1].disabled, 'a disabled button is a disabled item');
+  assert.strictEqual(doc.activeElement, items[0], '... with its first usable item focused');
+  dispatch(doc, 'keydown', doc.activeElement, { key: 'ArrowDown' });
+  assert.strictEqual(doc.activeElement, items[0], 'a disabled item is skipped');
+  dispatch(doc, 'keydown', doc.activeElement, { key: 'Escape' });
+  assert.ok(!WM.rbCur && doc.activeElement === gView, 'Escape closes the menu and gives the focus back to its group');
+  dispatch(doc, 'keydown', gView, { key: 'ArrowDown' });
+  assert.ok(WM.rbCur && WM.rbCur.btn === gView && doc.activeElement === WM.rbCur.menu.children[0], '↓ on a group opens it');
+  dispatch(doc, 'keydown', doc.activeElement, { key: 'Enter' }); // the browser turns Enter into a click on the item
+  dispatch(doc, 'click', doc.activeElement, { detail: 0 });
+  assert.deepStrictEqual(got, [{ id: 'dark' }], 'Enter picks the focused item');
+
+  // inside the screen: under its button when it fits, above when there is more room there; never past an edge
+  gView._rect = { left: 1250, top: 700, right: 1300, bottom: 730, width: 50, height: 30 };
+  dispatch(doc, 'click', gView, { detail: 1 });
+  WM.rbCur.menu._rect = { left: 0, top: 0, right: 200, bottom: 300, width: 200, height: 300 };
+  WM.rbPlace();
+  m = WM.rbCur.menu;
+  assert.ok(m.classList.contains('up'), 'near the bottom it opens above its button');
+  assert.strictEqual(m.style.left, (1280 - 200 - 6) + 'px', 'it stays inside the right edge');
+  assert.strictEqual(m.style.top, (700 - 4 - 300) + 'px', 'it ends just above its button');
+  // the dock's ribbon toggle closes it with the rest
+  WM.setRibbon(win, false);
+  assert.ok(!WM.rbCur, "hiding the window's ribbon closes its menu");
+  WM.setRibbon(win, true);
+
+  // new groups (an app redraws its bar): a new strip
+  mk('⚙', '도구');
+  const strip2 = WM.rbBuild(bar);
+  assert.ok(strip2 !== strip && !strip.parentNode && strip2.children.length === 3 && bar.children[0] === strip2, 'a changed set of groups gets a new strip');
+  WM.rbScan(body);
+  assert.strictEqual(bar.children.filter(c => c.classList.contains('rb-strip')).length, 1, 'a scan keeps one strip per bar');
+}
+// the stylesheet: only the modern hub shows the strip and hides the grouped buttons; the menu lies over everything
+{
+  const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
+  assert.ok(/(^|\n)\.rb-strip \{ display: none; \}/.test(css), 'outside the modern hub the strip is not shown');
+  assert.ok(/\.hub-modern \.ribbon > \.rb-strip \{ display: inline-flex/.test(css), 'the modern hub shows it');
+  assert.ok(/\.hub-modern \.ribbon > \[data-rg\][^{]*\{ display: none/.test(css), 'and hides the grouped buttons there');
+  assert.ok(/\.rb-menu \{ position: fixed; z-index: 60000/.test(css), 'the menu is fixed over the page');
+  const wm = fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8');
+  assert.ok(/closest\('\.mo-panel, \.mo-scrim, \.rb-menu'\)/.test(wm), 'a press on a menu over a hidden panel does not bring the panel back');
+}
+// the apps declare their groups
+{
+  const src = f => fs.readFileSync(path.join(WEB, f), 'utf8');
+  const has = (f, ...gs) => { for (const g of gs) assert.ok(src(f).includes(g), `${f} declares the ribbon group ${g}`); };
+  has('editor.js', "['파일'", "['기록'", "['창'", "['보기'", "['편집'", "dataset.rg = '버전'");
+  has('explorer.js', "'이동'", "'새로 만들기'", "'항목'", "'창'", "'워크스페이스'");
+  has('apps.js', "rg: '패드'", "'이동'", "'페이지'", "dataset.rg = '채널'");
+  has('tools.js', 'data-rg="보기"', 'data-rg="설정"', 'data-rg="내보내기"', 'data-rg="텍스트"', 'data-rg="그리기"', 'data-rg="그래프"', 'data-rg="시간"');
+  has('console.js', 'data-rg="보기"');
+  has('desk.js', 'data-rg="보기"');
 }
 
 const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');

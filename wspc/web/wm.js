@@ -54,6 +54,12 @@
       this.launchers = launchers;
       // minimised-window icons (twm, CDE, AfterStep) live on the root window, under every window
       this.icons = $('div', 'icon-layer'); this.desktop.prepend(this.icons);
+      // the apps' ribbons get their group strips (rbBuild) whenever the windows' content changes
+      if (typeof MutationObserver === 'function') {
+        let queued = false;
+        new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; this.rbScan(); }); })
+          .observe(this.desktop, { childList: true, subtree: true });
+      }
       addEventListener('resize', () => { this.renderChrome(); this.fitMax(); });
       this.desktop.addEventListener('mousedown', e => { if (e.target === this.desktop) this.desktopClick(e); });
       this.desktop.addEventListener('contextmenu', e => { if (e.target === this.desktop) { e.preventDefault(); this.rootMenu(e.clientX, e.clientY); } });
@@ -177,6 +183,7 @@
       show = show === undefined ? !!win.ribbonOff : !!show;
       win.ribbonOff = !show;
       if (win.el) win.el.classList.toggle('no-ribbon', !show);
+      if (!show && this.rbCur && win.el && win.el.contains(this.rbCur.bar)) this.rbClose();
       if (win.onRibbon) { try { win.onRibbon(show); } catch (e) { /* the app's own trouble */ } }
       this.ribbonPost(win);
       if (win.onResize) setTimeout(() => win.onResize(), 0); // the body's content area changed
@@ -185,6 +192,125 @@
     ribbonPost(win, to) {
       const targets = to ? [to] : this.ribbonFrames(win).map(f => f.contentWindow);
       for (const t of targets) { try { if (t) t.postMessage({ wspc: 'ribbon', show: !win.ribbonOff }, location.origin); } catch (e) { /* gone */ } }
+    },
+    /* ---------- the ribbon as dropdown menus (modern dashboard hub only; wspc.css shows the strip there) ----------
+     * An app declares its groups on the ribbon's own children: data-rg="group name" on a button puts it in that group
+     * (data-rl: the item's label in the menu, else the button's text, with its title for an icon-only button). Children
+     * with no data-rg (an address field, a slider, a list) stay in the bar as they are. rbBuild puts a strip of group
+     * buttons (.rb-strip > .rb-g, "name ▾") first in the bar; on the modern hub the grouped buttons are hidden and the
+     * strip shows (other hubs keep the bar as it was). A group opens as a menu (.rb-menu) laid over the page in the
+     * document's body, so no window edge clips it; its items stand in for the app's own buttons, read anew each time
+     * it opens (text, on, disabled, hidden), and a pick clicks the app's button (its handler sees the group button's
+     * place as its own, for the menus that apps open under their button). Mouse, touch and keys: a click opens or
+     * closes; ↓ / Enter / Space open with the first item focused; ↑ ↓ Home End move, ← → go to the next group, Escape
+     * and Tab close; a press outside, a scroll, a resize or leaving the page closes. The window's ribbon toggle (the
+     * dock) hides the strip with the rest. */
+    rbItems(bar, g) { return Array.from(bar.children).filter(c => c.dataset && c.dataset.rg && (g == null || c.dataset.rg === g)); },
+    rbGroups(bar) { const out = []; for (const c of this.rbItems(bar)) if (!out.includes(c.dataset.rg)) out.push(c.dataset.rg); return out; },
+    rbScan(root) {
+      root = root || this.desktop || document.body;
+      for (const bar of Array.from(root.querySelectorAll('.ribbon'))) this.rbBuild(bar);
+    },
+    rbBuild(bar) {
+      const groups = this.rbGroups(bar), key = groups.join('\u0001');
+      let strip = Array.from(bar.children).find(c => c.classList.contains('rb-strip'));
+      if (strip && strip.dataset.key === key) return strip;
+      if (strip) strip.remove();
+      if (!groups.length) return null;
+      if (this.rbCur && this.rbCur.bar === bar) this.rbClose();
+      strip = $('span', 'rb-strip'); strip.dataset.key = key; strip.setAttribute('role', 'menubar');
+      for (const g of groups) {
+        const b = $('button', 'rb-g', esc(g) + ' <span class="rb-car">▾</span>'); b.type = 'button'; b.dataset.g = g;
+        b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+        b.addEventListener('click', e => { if (this.rbCur && this.rbCur.btn === b) this.rbClose(); else this.rbOpen(b, bar, e.detail === 0); });
+        b.addEventListener('keydown', e => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); this.rbOpen(b, bar, true); }
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const n = this.rbNext(b, e.key === 'ArrowRight' ? 1 : -1); if (n) n.focus(); }
+        });
+        b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && this.rbCur && this.rbCur.bar === bar && this.rbCur.btn !== b) this.rbOpen(b, bar, false); });
+        strip.append(b);
+      }
+      bar.insertBefore(strip, bar.firstChild);
+      return strip;
+    },
+    rbNext(b, d) { const all = Array.from(b.parentNode.children); return all[(all.indexOf(b) + d + all.length) % all.length]; },
+    rbLabel(o) {
+      if (o.dataset.rl) return o.dataset.rl;
+      const t = (o.textContent || '').trim(), title = o.title || o.getAttribute('aria-label') || '';
+      return t.replace(/\s*▾$/, '') + (title && !/[A-Za-z가-힣]{2}/.test(t) ? ' ' + title : '') || title;
+    },
+    rbOpen(btn, bar, focusFirst) {
+      this.rbClose(); this.rbWatch();
+      const g = btn.dataset.g, m = $('div', 'rb-menu');
+      m.setAttribute('role', 'menu'); m.setAttribute('aria-label', g);
+      for (const o of this.rbItems(bar, g)) {
+        if (o.hidden || o.style.display === 'none') continue;
+        const on = o.classList.contains('on'), it = $('button', 'rb-mi' + (on ? ' on' : ''), `<span class="rb-ck">${on ? '✓' : ''}</span><span class="rb-l">${esc(this.rbLabel(o))}</span>`);
+        it.type = 'button'; it.tabIndex = -1; it.setAttribute('role', on ? 'menuitemcheckbox' : 'menuitem');
+        if (on) it.setAttribute('aria-checked', 'true');
+        if (o.title && this.rbLabel(o).indexOf(o.title) < 0) it.title = o.title;
+        it.disabled = !!o.disabled;
+        it.addEventListener('click', () => this.rbPick(o, btn));
+        m.append(it);
+      }
+      if (!m.children.length) m.append($('div', 'rb-none', '지금은 쓸 수 있는 항목이 없습니다'));
+      m.addEventListener('keydown', e => this.rbKey(e));
+      document.body.append(m);
+      this.rbCur = { menu: m, btn, bar };
+      btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      this.rbPlace();
+      if (focusFirst) this.rbFocus(0);
+      return m;
+    },
+    /** under its group button, inside the screen: above it when there is more room there; scrolls when too tall */
+    rbPlace() {
+      const c = this.rbCur; if (!c) return;
+      const r = c.btn.getBoundingClientRect(), m = c.menu, P = 6, H = innerHeight, W = innerWidth;
+      const below = H - r.bottom - P - 4, above = r.top - P - 4, mr = m.getBoundingClientRect();
+      const up = mr.height > below && above > below;
+      m.style.maxHeight = Math.max(80, up ? above : below) + 'px';
+      const h = Math.min(mr.height, up ? above : below);
+      m.style.left = Math.max(P, Math.min(W - mr.width - P, r.left)) + 'px';
+      m.style.top = (up ? Math.max(P, r.top - 4 - h) : r.bottom + 4) + 'px';
+      m.classList.toggle('up', up);
+    },
+    rbFocus(i) {
+      const c = this.rbCur; if (!c) return;
+      const items = Array.from(c.menu.children).filter(x => x.classList.contains('rb-mi') && !x.disabled);
+      if (!items.length) return;
+      const k = ((i % items.length) + items.length) % items.length;
+      items[k].focus(); c.at = k;
+    },
+    rbKey(e) {
+      const c = this.rbCur; if (!c) return;
+      const items = Array.from(c.menu.children).filter(x => x.classList.contains('rb-mi') && !x.disabled), at = Math.max(0, items.indexOf(document.activeElement));
+      if (e.key === 'ArrowDown') { e.preventDefault(); this.rbFocus(at + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); this.rbFocus(at - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); this.rbFocus(0); }
+      else if (e.key === 'End') { e.preventDefault(); this.rbFocus(items.length - 1); }
+      else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); const b = c.btn; this.rbClose(); b.focus(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const n = this.rbNext(c.btn, e.key === 'ArrowRight' ? 1 : -1); if (n) this.rbOpen(n, c.bar, true); }
+    },
+    rbPick(o, btn) {
+      const r = btn.getBoundingClientRect();
+      this.rbClose();
+      if (o.disabled) return;
+      o.getBoundingClientRect = () => r; // a menu that the app opens under "its" button opens under the group's
+      try { o.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: r.left + 8, clientY: r.bottom - 6 })); }
+      finally { delete o.getBoundingClientRect; }
+    },
+    rbClose() {
+      const c = this.rbCur; if (!c) return;
+      this.rbCur = null; c.menu.remove();
+      c.btn.classList.remove('open'); c.btn.setAttribute('aria-expanded', 'false');
+    },
+    rbWatch() {
+      if (this.rbWatching) return; this.rbWatching = true;
+      const out = t => this.rbCur && !(t && (this.rbCur.menu.contains(t) || this.rbCur.btn.contains(t)));
+      document.addEventListener('pointerdown', e => { if (out(e.target)) this.rbClose(); }, true);
+      document.addEventListener('scroll', e => { if (out(e.target)) this.rbClose(); }, true);
+      addEventListener('resize', () => this.rbClose());
+      addEventListener('blur', () => this.rbClose());
     },
     ribbonWatch() {
       if (this.ribbonWatching) return; this.ribbonWatching = true;
@@ -770,7 +896,7 @@
         if (this.hub !== 'modern') return;
         for (const which of ['now', 'dock']) {
           if (!this.moHid[which] || !this.moIn(this.moBarRect(which, 'both'), e.clientX, e.clientY)) continue;
-          if (e.target && e.target.closest && e.target.closest('.mo-panel, .mo-scrim')) continue; // an open side panel is on top
+          if (e.target && e.target.closest && e.target.closest('.mo-panel, .mo-scrim, .rb-menu')) continue; // an open side panel or ribbon menu is on top
           this.moBarHide(which, false); swallow = true; e.preventDefault(); e.stopPropagation();
         }
       }, true);

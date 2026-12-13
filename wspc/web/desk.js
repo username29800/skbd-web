@@ -207,7 +207,7 @@ api.every(1000, () => {
   }
   function gnomeAppearance(tab) {
     const win = WM.open({ title: '모양새 기본 설정 (GNOME 2)', icon: '🖼', width: 640, height: 540 });
-    win.body.innerHTML = `<div class="toolbar ribbon"><button data-t="wallpaper">🖼 배경</button><button data-t="widgets">⚙ 패널 위젯</button></div><div class="pad" data-b></div>`;
+    win.body.innerHTML = `<div class="toolbar ribbon"><button data-t="wallpaper" data-rg="보기">🖼 배경</button><button data-t="widgets" data-rg="보기">⚙ 패널 위젯</button></div><div class="pad" data-b></div>`;
     const body = win.body.querySelector('[data-b]');
     const show = t => { for (const b of win.body.querySelectorAll('[data-t]')) b.classList.toggle('on', b.dataset.t === t); (t === 'widgets' ? widgetsTab : wallTab)(body); };
     for (const b of win.body.querySelectorAll('[data-t]')) b.onclick = () => show(b.dataset.t);
