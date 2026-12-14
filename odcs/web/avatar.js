@@ -163,8 +163,8 @@
    * at its whole height (feet at the bottom, centred). show maps each expression to a drawing or a group of similar
    * drawings (its own first): 'stand' (the full body, whose own face is the calm one) or a bust (busts names what each
    * bust shows); expressions with no drawing of their own show the nearest. The street female has four busts; the
-   * pastel female has twenty-eight (the first four and two extended sheets of twelve, framed alike with the face at the
-   * same place: the twenty-four stop a little above the bottom and fade out) and the street male twelve (four and eight).
+   * pastel female has forty (the first four and three extended sheets of twelve, framed alike with the face at the
+   * same place: the thirty-six stop a little above the bottom and fade out) and the street male twelve (four and eight).
    * cues: drawings of a group kept for one moment (CUES): when the avatar is told the cue, the expression shows only
    * those (the pastel female: late at night her tired face is sleepy or yawning, after a long quiet spell bored). In
    * small places (sd) the SD drawing is shown for every expression. sdFace is the
@@ -243,10 +243,14 @@
         'thinking (finger to lips)', 'sigh', 'teasing',
         'sleepy (bubbles)', 'yawning (rubbing an eye)', 'bored (chin on hand)', 'hungry (drooling, spoon)', 'curious (finger to chin)',
         'eating (a cookie)', 'cold (shivering in a scarf)', 'hot (sweating, fanning)', 'blank (puzzled)', 'awkward laugh (scratching head)',
-        'cheering (arms up, wink)', 'feverish (cold towel)'],
-      show: { neutral: 'stand', smile: ['stand', 4], gentle: [4, 'stand'], joy: [0, 5, 21], excited: [6, 5, 26, 19], wink: [15, 0, 26],
-        smug: [15], surprise: [1, 7], horrified: [7, 1, 22], shy: [8, 25, 23], serious: [2, 10], confused: [13, 20, 24],
-        tired: [14, 16, 17, 18, 27], sad: [12], crying: [12], pout: [3, 9, 18], angry: [11], irritated: [10, 3], frustrated: [10, 9] },
+        'cheering (arms up, wink)', 'feverish (cold towel)',
+        'content smile (thumbs up, headphones)', 'panicked (pale, shaking)', 'pleading (hands together)', 'wink (tongue out)',
+        'happy blush (hands on chest)', 'disgusted', 'sad (downcast)', 'deadpan', 'scheming grin (steepled fingers)',
+        'dizzy (spiral eyes, flustered)', 'cheering (fist)', 'sipping a drink'],
+      show: { neutral: 'stand', smile: ['stand', 4, 28], gentle: [4, 'stand', 39], joy: [0, 5, 21, 32, 38], excited: [6, 5, 26, 19, 38],
+        wink: [15, 0, 26, 31], smug: [15, 36, 31], surprise: [1, 7, 37], horrified: [7, 1, 22, 29], shy: [8, 25, 23, 32],
+        serious: [2, 10], confused: [13, 20, 24, 35, 37], tired: [14, 16, 17, 18, 27], sad: [12, 34, 30], crying: [12],
+        pout: [3, 9, 18], angry: [11], irritated: [10, 3, 33, 35], frustrated: [10, 9, 33] },
       cues: { night: [16, 17], idle: [18] },
       spots: {
         bust: [
