@@ -10,6 +10,8 @@
  *
  * SBOdcsAvatar.create(el, { kind, human, gender, expression, sd, still }) -> { set(opts), express(expr, ms), turn(v),
  *   poke(), destroy() }  — turn(v): -1 (left) … 1 (right); express(expr, ms): show a face for ms, then back.
+ * SBOdcsAvatar.regionAt(kind, gender, x, y) -> the spot of the avatar at a point of its drawing (viewBox units), or null;
+ * SBOdcsAvatar.regionAtClient(wrapEl, clientX, clientY, kind, gender) -> the same for a press on the page.
  */
 (function (root) {
   'use strict';
@@ -272,4 +274,73 @@
     };
   }
   root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, partsOf, POSES, ART, MASCOT, FADE_MS };
+
+  /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
+   * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
+   * ellipse), box [x0, y0, x1, y1], poly (the point is inside), near [[x, y]…] with d (within d of one of them); all the
+   * tests a shape has must hold. The mascot's shapes are in its viewBox (0 0 160 132); the humanoid's are in the
+   * pixels of one cell of odcs/web/img/<gender>-faces.webp (ART[g].cell; the cell is drawn 120 wide from y 12 of the
+   * viewBox), laid on its drawings (every cell of a sheet frames the head the same way). A point on none of them is off the avatar (null). The spot
+   * ids are shared/odcs.js TOUCH_REGIONS. */
+  const MASCOT_BODY = [[46, 22], [148, 22], [120, 102], [18, 102]];
+  const SPOTS = {
+    mascot: [
+      { r: 'face', e: [66, 60, 13, 13] }, { r: 'face', e: [98, 60, 13, 13] },
+      { r: 'cheek', e: [60, 79, 10, 7] }, { r: 'cheek', e: [104, 79, 10, 7] },
+      { r: 'corner', poly: MASCOT_BODY, near: [[148, 22], [18, 102]], d: 30 },
+      { r: 'head', poly: MASCOT_BODY, box: [0, 0, 160, 40] },
+      { r: 'body', poly: MASCOT_BODY },
+    ],
+    female: [
+      { r: 'cheek', e: [77, 124, 10, 8] }, { r: 'cheek', e: [125, 126, 9, 8] },
+      { r: 'face', e: [98, 112, 38, 42] },
+      { r: 'head', e: [100, 40, 38, 18] },
+      { r: 'torso', box: [55, 172, 150, 207] },
+      { r: 'shoulder', box: [0, 160, 55, 207] }, { r: 'shoulder', box: [150, 165, 168, 207] }, { r: 'shoulder', box: [55, 150, 150, 172] },
+      { r: 'hair', e: [98, 80, 58, 74] }, { r: 'hair', box: [0, 10, 62, 160] },
+    ],
+    male: [
+      { r: 'cheek', e: [70, 127, 9, 8] }, { r: 'cheek', e: [120, 125, 9, 8] },
+      { r: 'face', e: [93, 123, 37, 40] },
+      { r: 'head', e: [84, 34, 40, 18] },
+      { r: 'torso', box: [60, 177, 153, 211] },
+      { r: 'shoulder', box: [0, 158, 60, 211] }, { r: 'shoulder', box: [153, 158, 179, 211] }, { r: 'shoulder', box: [60, 162, 153, 177] },
+      { r: 'hair', e: [90, 75, 76, 66] },
+    ],
+  };
+  const inPoly = (P, x, y) => { let inside = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; } return inside; };
+  function holds(sp, x, y) {
+    if (sp.e && ((x - sp.e[0]) / sp.e[2]) ** 2 + ((y - sp.e[1]) / sp.e[3]) ** 2 > 1) return false;
+    if (sp.box && (x < sp.box[0] || y < sp.box[1] || x > sp.box[2] || y > sp.box[3])) return false;
+    if (sp.poly && !inPoly(sp.poly, x, y)) return false;
+    if (sp.near && !sp.near.some(p => Math.hypot(x - p[0], y - p[1]) <= sp.d)) return false;
+    return true;
+  }
+  /** the spot at (x, y) of the avatar's drawing (viewBox units), or null off the avatar */
+  function regionAt(kind, gender, x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const list = kind === 'human' ? SPOTS[gender === 'male' ? 'male' : 'female'] : SPOTS.mascot;
+    if (kind === 'human') { const k = 120 / artOf(gender).cell[0]; x /= k; y = (y - 12) / k; } // the cell's own pixels
+    for (const sp of list) if (holds(sp, x, y)) return sp.r;
+    return null;
+  }
+  /** a press on the page -> the spot under it: the point is taken into the drawing through the avatar's current
+   *  sway, lean and squash (the .rb group), so the spot follows the moving drawing */
+  function regionAtClient(wrap, cx, cy, kind, gender) {
+    const svg = wrap && wrap.querySelector && wrap.querySelector('svg.odcs-av');
+    if (!svg) return null;
+    const g = svg.querySelector('.rb') || svg;
+    let p = null;
+    try {
+      const m = g.getScreenCTM().inverse();
+      p = { x: m.a * cx + m.c * cy + m.e, y: m.b * cx + m.d * cy + m.f };
+    } catch (e) { // no geometry: the box of the drawing, without the sway
+      const r = svg.getBoundingClientRect(), vb = (svg.getAttribute('viewBox') || '0 0 1 1').split(/\s+/).map(Number), k = Math.min(r.width / vb[2], r.height / vb[3]) || 1;
+      p = { x: vb[0] + (cx - r.left - (r.width - vb[2] * k) / 2) / k, y: vb[1] + (cy - r.top - (r.height - vb[3] * k) / 2) / k };
+    }
+    return regionAt(kind, gender, p.x, p.y);
+  }
+  root.SBOdcsAvatar.regionAt = regionAt;
+  root.SBOdcsAvatar.regionAtClient = regionAtClient;
+  root.SBOdcsAvatar.SPOTS = SPOTS;
 })(typeof self !== 'undefined' ? self : this);

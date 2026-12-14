@@ -57,6 +57,8 @@
 .odcs-m.typing .txt i:nth-child(2) { animation-delay: .15s; } .odcs-m.typing .txt i:nth-child(3) { animation-delay: .3s; }
 @keyframes odcs-dots { 50% { opacity: 1; transform: translateY(-2px); } }
 .odcs-day { align-self: center; font-size: 11px; opacity: .55; margin: 4px 0; }
+.odcs-ev { align-self: center; font-size: 11px; opacity: .7; margin: 2px 0; padding: 1px 8px; border-radius: 10px; background: var(--od-bg); }
+.odcs-ev .tm { opacity: .7; margin-left: 4px; }
 .odcs-empty { margin: auto; opacity: .6; }
 .odcs-older { align-self: center; border: 0; background: transparent; text-decoration: underline; opacity: .7; font-size: 12px; }
 
