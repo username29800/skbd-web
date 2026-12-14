@@ -1,0 +1,185 @@
+/* odcs-web: the companion debug panel (컴패니언 디버그) — a separate app that reads and sets the companion's values
+ * outside the LLM. It shows in its own wspc-web window (the "Companion debug" launcher, wspc/web/companion.js) and on
+ * its own page (/odcs/debug, /<instance>/odcs/debug), and works on the same store as every other view of the
+ * companion (odcs/web/ui.js), so a change here shows at once in the companion's window, widget and panels.
+ *
+ *   SBOdcsDebug.mount(el, store, { toast }) -> { destroy() }
+ *
+ * The parts (all through …/odcs/debug, shared/odcs.js debugView / debugSet):
+ *   상태 값        both sides' six moods, intimacy and affinity: a slider and a number each (a change is sent at once),
+ *                 beside where the value rests; "쉬는 값으로" puts a side's moods at rest
+ *   시간에 따른 감쇄  the four decay rates (the settings' decay editor), their half-lives, the carried decay time, and
+ *                 time passing on demand (+1 h … +7 d: the decay as if that much time had gone by)
+ *   파생 값        what the state leads to: the emote answer's state and bond, how a touch on each spot lands now,
+ *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown)
+ *   표정·표식      the expression shown now, and the marks (last visit, the touch run, the day's messages, …), each
+ *                 one can be set back to 0
+ *   이벤트 실행    the emotes and a touch on each spot, as the panel and the avatar fire them, never through the LLM
+ *   이벤트 기록    the companion document's event log (the last 40), and clearing it
+ * The view reads the server again every 5 s while 자동 새로 고침 is on (and not while a field has focus).
+ */
+(function (root) {
+  'use strict';
+  const O = root.SBOdcs, UI = root.SBOdcsUI;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const btn = (cls, html, label, fn) => { const b = h('button', cls, html); b.type = 'button'; if (label) { b.title = label; b.setAttribute('aria-label', label); } if (fn) b.onclick = fn; return b; };
+  const REFRESH_MS = 5000;
+  const fmtT = t => t ? new Date(t).toLocaleString() : '—';
+  const fmtLag = ms => ms >= 3600000 ? (ms / 3600000).toFixed(1) + ' h' : ms >= 60000 ? (ms / 60000).toFixed(1) + ' min' : Math.round(ms / 1000) + ' s';
+  const TIME_MARKS = ['lastVisit', 'pokeAt', 'touchTalkAt', 'talkAt'];
+
+  function mount(el, S, opts) {
+    opts = Object.assign({ toast: m => console.log(m) }, opts || {});
+    const rootEl = h('div', 'odcs odcs-dbg');
+    el.append(rootEl);
+    let view = null, dead = false, timer = null, auto = true, busy = false;
+    const offs = [];
+
+    let loading = false;
+    async function load() {
+      if (dead || busy || loading) return;
+      loading = true;
+      try { await S.ensure(); if (!S.ready()) { view = null; draw(); return; } const r = await S.debugGet(); view = r.view; draw(); }
+      catch (e) { rootEl.innerHTML = ''; rootEl.append(h('div', 'odcs-msg err', esc(_t('컴패니언을 불러오지 못했어요: {0}', e.message)))); }
+      finally { loading = false; }
+    }
+    /** a change: the answer brings the new state and view */
+    async function send(body) {
+      busy = true;
+      try { const r = await S.debug(body); view = r.view; draw(); return r; }
+      catch (e) { opts.toast(e.message); draw(); return null; }
+      finally { busy = false; }
+    }
+    const editing = () => { const a = document.activeElement; return !!(a && rootEl.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
+    function tick() { clearTimeout(timer); if (dead) return; timer = setTimeout(async () => { if (auto && !editing() && !document.hidden) await load(); tick(); }, REFRESH_MS); }
+
+    function sec(title, parent) { const s = h('section', 'odcs-sec odcs-dbg-sec'); s.append(h('h4', '', esc(title))); (parent || rootEl).append(s); return s; }
+    function kv(rows) { const t = h('table', 'odcs-dbg-kv'); for (const [k, v] of rows) { const tr = h('tr'); tr.append(h('th', '', esc(k)), h('td', '', v)); t.append(tr); } return t; }
+
+    function draw() {
+      if (dead) return;
+      const keep = rootEl.scrollTop;
+      rootEl.innerHTML = '';
+      const c = S.comp();
+      if (!c || !c.setup || !view) { rootEl.append(h('div', 'odcs-msg', esc(_t('먼저 컴패니언을 설정하세요.')))); return; }
+      // the head
+      const head = h('div', 'odcs-head odcs-dbg-head');
+      head.append(h('b', 'odcs-name', esc(c.name)), h('span', 'odcs-hearts', esc(`${c.setup.gender} · ${c.avatar.kind}${c.avatar.kind === 'human' ? ' ' + c.avatar.look : ''} · ${c.expression}`)));
+      const al = h('label', 'odcs-check'), ab = h('input'); ab.type = 'checkbox'; ab.checked = auto;
+      ab.onchange = () => { auto = ab.checked; };
+      al.append(ab, document.createTextNode(' ' + _t('자동 새로 고침')));
+      head.append(al, btn('odcs-ic', '⟳', _t('새로 고침'), () => load()));
+      rootEl.append(head);
+      drawState(c); drawDecay(c); drawDerived(c); drawMarks(c); drawEvents(c); drawLog(c);
+      rootEl.scrollTop = keep;
+    }
+
+    /* 상태 값: both sides */
+    function drawState(c) {
+      const s = sec(_t('상태 값')), M = UI.MOOD_NAMES(), grid = h('div', 'odcs-dbg-sides');
+      for (const who of ['companion', 'user']) {
+        const side = c.state[who], rest = view.rest[who], br = view.bondRest[who], lag = view.decay.lag[who] || {};
+        const box = h('div', 'odcs-dbg-side');
+        box.append(h('div', 'odcs-bars-t', esc(who === 'companion' ? c.name : _t('나'))));
+        const row = (key, label, v, max, restV, step) => {
+          const r = h('div', 'odcs-dbg-val'), rng = h('input'), num = h('input');
+          rng.type = 'range'; rng.min = '0'; rng.max = String(max); rng.step = String(step); rng.value = String(v);
+          num.type = 'number'; num.min = '0'; num.max = String(max); num.step = '0.1'; num.value = String(v);
+          rng.setAttribute('aria-label', label); num.setAttribute('aria-label', label);
+          rng.oninput = () => { num.value = rng.value; };
+          const put = val => {
+            const x = Number(val);
+            if (!Number.isFinite(x)) return;
+            const st = {}; st[who] = key === 'intimacy' || key === 'affinity' ? { [key]: x } : { mood: { [key]: x } };
+            send({ state: st });
+          };
+          rng.onchange = () => put(rng.value); num.onchange = () => put(num.value);
+          r.append(h('span', '', esc(label)), rng, num, h('em', '', esc(`→ ${restV}`) + (lag[key] ? ` <small>(+${esc(fmtLag(lag[key]))})</small>` : '')));
+          box.append(r);
+        };
+        for (const k of O.MOODS) row(k, M[k], side.mood[k], O.MOOD_MAX, rest[k], 1);
+        row('intimacy', _t('친밀도'), side.intimacy, O.INTIMACY_MAX, br.intimacy, 10);
+        row('affinity', _t('호감도'), side.affinity, O.AFFINITY_MAX, br.affinity, 10);
+        const r2 = h('div', 'odcs-row end'); r2.append(btn('odcs-btn', esc(_t('쉬는 값으로')), _t('쉬는 값으로'), () => send({ rest: who })));
+        box.append(r2); grid.append(box);
+      }
+      s.append(grid, h('p', 'odcs-note', esc(_t('→ 뒤의 숫자는 시간이 지나면 돌아가는 값이고, 괄호 안은 아직 값을 움직이지 못하고 쌓인 감쇄 시간이에요.'))));
+    }
+
+    /* 시간에 따른 감쇄: the rates and time passing */
+    function drawDecay(c) {
+      const s = sec(_t('시간에 따른 감쇄')), de = UI.decayEditor(c.settings);
+      s.append(de.el);
+      const r = h('div', 'odcs-row end');
+      r.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => de.set(O.DECAY_DEFAULT)),
+        btn('odcs-btn main', esc(_t('감쇄 속도 저장')), _t('감쇄 속도 저장'), async () => { de.err(''); const x = await send({ settings: { decay: de.get() } }); if (x) opts.toast(_t('저장했어요')); }));
+      s.append(r);
+      const sim = h('div', 'odcs-row odcs-dbg-sim');
+      sim.append(h('span', 'odcs-note', esc(_t('시간 흐름 시뮬레이션'))));
+      for (const [hrs, label] of [[1, _t('+{0}시간', 1)], [6, _t('+{0}시간', 6)], [24, _t('+{0}일', 1)], [168, _t('+{0}일', 7)], [720, _t('+{0}일', 30)]])
+        sim.append(btn('odcs-btn', esc(label), label, () => send({ advance: hrs })));
+      s.append(sim, h('p', 'odcs-note', esc(_t('시뮬레이션은 감쇄만 적용해요. 방문이나 오랜만의 재회 같은 이벤트는 일어나지 않아요.'))));
+    }
+
+    /* 파생 값: what the state leads to */
+    function drawDerived(c) {
+      const s = sec(_t('파생 값')), v = view, SP = UI.SPOT_NAMES();
+      const touch = Object.keys(v.touch).map(r => `${esc(SP[r] || r)} <code>${esc(v.touch[r])}</code>`).join(' · ');
+      const talk = v.talk.intimacy ? (v.talk.cooldownLeft ? _t('대기 {0}초', Math.ceil(v.talk.cooldownLeft / 1000)) : _t('가능')) : _t('친밀도 {0} 미만', v.limits.touchTalk.intimacy);
+      s.append(kv([
+        [_t('감정표현 상태'), `<code>${esc(v.emoteState)}</code> <small>(tense: tension ≥ 55 · calm ≤ 35 / down: happy ≤ 40 · hope ≤ 30 / bright: happy ≥ 70)</small>`],
+        [_t('유대'), `<code>${esc(v.bond || '—')}</code> <small>(fond ≥ ${v.limits.fond} · cool &lt; ${v.limits.cool})</small>`],
+        [_t('건드리기 반응'), touch],
+        [_t('터치 대화 조건'), esc(talk)],
+        [_t('성격 태그'), esc((c.persona.traits || []).map(t => UI.TRAIT_NAMES()[t] || t).join(', ') || '—')],
+      ]));
+    }
+
+    /* 표정·표식 */
+    function drawMarks(c) {
+      const s = sec(_t('표정과 표식'));
+      const sel = h('select'); sel.setAttribute('aria-label', _t('표정'));
+      for (const x of O.EXPRESSIONS) { const o = h('option', '', esc(x)); o.value = x; sel.append(o); }
+      sel.value = c.expression;
+      sel.onchange = () => send({ expression: sel.value });
+      const er = h('label', 'odcs-field'); er.append(h('span', '', esc(_t('표정'))), sel); s.append(er);
+      const rows = O.DEBUG_MARKS.map(k => {
+        const v = c.marks[k] || 0, td = h('span', '', esc(TIME_MARKS.indexOf(k) >= 0 ? `${fmtT(v)}` : String(v)));
+        const b = btn('odcs-btn odcs-dbg-mini', esc(_t('0으로')), _t('0으로'), () => send({ marks: { [k]: 0 } })); b.disabled = !v;
+        const cell = h('span', 'odcs-dbg-mark'); cell.append(td, b);
+        return [k, cell];
+      });
+      const t = h('table', 'odcs-dbg-kv');
+      for (const [k, cell] of rows) { const tr = h('tr'), td = h('td'); td.append(cell); tr.append(h('th', '', esc(k)), td); t.append(tr); }
+      const tr = h('tr'); tr.append(h('th', '', 'lastDecay'), h('td', '', esc(fmtT(c.marks.lastDecay)))); t.append(tr);
+      s.append(t);
+    }
+
+    /* 이벤트 실행: emotes and touches, without the LLM */
+    function drawEvents(c) {
+      const s = sec(_t('이벤트 실행')), E = UI.EMOTE_NAMES(), SP = UI.SPOT_NAMES();
+      const em = h('div', 'odcs-row');
+      for (const id of Object.keys(O.EMOTES)) em.append(btn('odcs-btn odcs-dbg-mini', esc(O.EMOTES[id].icon + ' ' + E[id]), E[id], async () => { const r = await send({ emote: id }); if (r) opts.toast(`${id} → ${r.result.expression}${r.result.reply ? ' · ' + r.result.reply.emote : ''}`); }));
+      const tc = h('div', 'odcs-row');
+      for (const rg of O.TOUCH_REGIONS[view.touchKind]) tc.append(btn('odcs-btn odcs-dbg-mini', esc('👆 ' + (SP[rg] || rg)), SP[rg] || rg, async () => { const r = await send({ touch: rg }); if (r) opts.toast(`${rg} → ${r.result.how} (${r.result.expression})`); }));
+      s.append(em, tc, h('p', 'odcs-note', esc(_t('패널과 아바타가 보내는 것과 같은 이벤트예요. LLM은 부르지 않아요.'))));
+    }
+
+    /* 이벤트 기록 */
+    function drawLog(c) {
+      const s = sec(_t('이벤트 기록')), list = h('ol', 'odcs-dbg-log');
+      for (const l of c.log.slice().reverse()) list.append(h('li', '', `<time>${esc(fmtT(l.t))}</time> <code>${esc(l.ev)}</code> ${esc(l.d)}`));
+      if (!c.log.length) list.append(h('li', 'odcs-note', '—'));
+      const r = h('div', 'odcs-row end'); r.append(btn('odcs-btn', esc(_t('기록 지우기')), _t('기록 지우기'), () => send({ clearLog: true })));
+      s.append(list, r);
+    }
+
+    // another view changed the companion (an emote, a chat): read the view again
+    offs.push(S.on(ev => { if ((ev === 'all') && !busy) load(); }));
+    load(); tick();
+    return { el: rootEl, reload: load, destroy() { if (dead) return; dead = true; clearTimeout(timer); for (const f of offs) f(); rootEl.remove(); } };
+  }
+
+  root.SBOdcsDebug = { mount };
+})(typeof self !== 'undefined' ? self : this);

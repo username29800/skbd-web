@@ -4,7 +4,9 @@
  *   - the modern hub's dash panel, top or bottom (WM.hooks.dashCompanion; prefs.modern.companionDash)
  *   - a grid-desktop widget (WM.hooks.companionWidget; shared/desktop.js WIDGETS.companion)
  *   - its own window (W.apps.companion; the "Companion" launcher) — the setup and the settings live there and on
- *     the page /odcs (/<instance>/odcs) */
+ *     the page /odcs (/<instance>/odcs)
+ * and the companion debug panel (odcs/web/debug.js), a separate app on the same store: W.apps.companionDebug (the
+ * "Companion debug" launcher) and the page /odcs/debug (/<instance>/odcs/debug) */
 (function () {
   'use strict';
   if (!window.SBOdcsUI || !window.WSPC) return;
@@ -20,6 +22,17 @@
     const prev = win.onClose;
     win.onClose = () => { if (prev && prev() === false) return false; v.destroy(); win = null; };
     return win;
+  };
+  let dbg = null;
+  W.apps.companionDebug = function () {
+    if (!window.SBOdcsDebug) return null;
+    if (dbg && WM.wins.includes(dbg)) { WM.focus(dbg); return dbg; }
+    dbg = WM.open({ title: _t('컴패니언 디버그'), icon: '🛠', width: 820, height: 680 });
+    dbg.body.classList.add('odcs-wspc-win');
+    const v = window.SBOdcsDebug.mount(dbg.body, S, { toast: m => W.toast(m, 4000) });
+    const prev = dbg.onClose;
+    dbg.onClose = () => { if (prev && prev() === false) return false; v.destroy(); dbg = null; };
+    return dbg;
   };
   WM.hooks.nowCompanionEnd = el => { UI.mount(el, S, opts('now')); };
   WM.hooks.dashCompanion = el => { UI.mount(el, S, opts('dash')); };

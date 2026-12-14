@@ -34,6 +34,15 @@
  *   POST   …/odcs/persona { identity?, traits?, custom? }   the companion's self (자아, natural language) and
  *                                   personality (성격, keyword tags: traits from shared/odcs.js PERSONALITY, custom ones
  *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
+ *   POST   …/odcs/settings { decay: { mood?, userMood?, intimacy?, affinity? } }   the decay rates (shared/odcs.js
+ *                                   decay: moods in % per hour, 0-50; intimacy and affinity in % per day, 0-10; 0 is
+ *                                   off); rates left out stay; the time up to now decays at the old rates first
+ *   GET    …/odcs/debug             the debug panel (odcs/web/debug.js): { companion, view } — view is what the state
+ *                                   leads to outside the LLM (shared/odcs.js debugView); the time up to now is applied
+ *   POST   …/odcs/debug { settings?, state?, rest?, marks?, expression?, advance?, clearLog? }
+ *                                   set the values by hand (shared/odcs.js debugSet) -> { companion, view, did }
+ *                       | { emote } | { touch: region | true }   fire an emote or a touch as the panel would, but never
+ *                                   through the LLM -> { companion, view, result }
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
  *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
@@ -46,7 +55,7 @@
  *   DELETE …/odcs/chat              clear the chat log
  *   GET    /odcs/api/llm            this instance's settings { provider, model, keySet: { anthropic, openai }, env }
  *   POST   /odcs/api/llm { provider?, model?, key?, clearKey? }
- * Pages: /odcs, /<instance>/odcs (the companion's own page).
+ * Pages: /odcs, /<instance>/odcs (the companion's own page); /odcs/debug, /<instance>/odcs/debug (the debug panel).
  */
 'use strict';
 const fs = require('fs');
@@ -264,6 +273,36 @@ module.exports = function mountOdcs(ctx, wx) {
     if (JSON.stringify(next) !== JSON.stringify(c.persona)) { c.persona = next; O.personaChanged(r.doc); }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
   });
+  odRoute('POST', '\\/settings', (req, res, { a, w, b }) => {
+    const r = loadCompanion(w, a); needSetup(r.doc);
+    const c = r.doc.companion, next = O.checkSettings(b, c.settings);
+    if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
+      O.decay(r.doc); c.settings = next;
+      const d = next.decay; O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/h, user ${d.userMood}/h, intimacy ${d.intimacy}/d, affinity ${d.affinity}/d`);
+    }
+    send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
+  });
+  /* the debug panel: everything outside the LLM, read and set by hand (only this instance's own companion) */
+  odRoute('GET', '\\/debug', (req, res, { a, w }) => {
+    const r = loadCompanion(w, a);
+    if (r.doc.companion.setup) { O.decay(r.doc); saveCompanion(w, a, r); }
+    send(res, 200, { companion: companionOut(r.doc), view: O.debugView(r.doc) });
+  });
+  odRoute('POST', '\\/debug', (req, res, { a, w, b }) => {
+    const r = loadCompanion(w, a); needSetup(r.doc);
+    const out = {};
+    if (b.emote != null || b.touch != null) {
+      if (Object.keys(b).length !== 1) throw bad('a debug emote or touch comes alone');
+      if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out.result = { expression: e.expr, reply: e.reply }; }
+      else {
+        if (b.touch !== true && typeof b.touch !== 'string') throw bad('touch is a spot of the avatar (a string) or true');
+        const p = O.touch(r.doc, b.touch === true ? null : b.touch, { llm: false }); // never through the LLM
+        out.result = { expression: p.expr, how: p.how, region: p.region };
+      }
+    } else out.did = O.debugSet(r.doc, b);
+    saveCompanion(w, a, r);
+    send(res, 200, Object.assign(out, { companion: companionOut(r.doc), view: O.debugView(r.doc) }));
+  });
   odRoute('POST', '\\/act', (req, res, { a, w, b }) => {
     const r = loadCompanion(w, a); needSetup(r.doc);
     let out;
@@ -326,13 +365,15 @@ module.exports = function mountOdcs(ctx, wx) {
 
   /* ---------------- pages and static files ---------------- */
   const WEB = path.join(ROOT, 'odcs', 'web');
-  const page = (req, res, code) => {
+  const page = (req, res, code, file) => {
     if (code && !instances[code]) return ctx.html(res, 404, instancePage(`instance ${code} does not exist or has ended.`));
     if (!mayEnter(req, code)) return ctx.html(res, 401, loginPage(code));
-    send(res, 200, fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+    send(res, 200, fs.readFileSync(path.join(WEB, file || 'index.html'), 'utf8'), 'text/html; charset=utf-8');
   };
   route('GET', /^\/odcs\/?$/, (req, res) => page(req, res, null));
   route('GET', /^\/([a-z]+\d{4})\/odcs\/?$/, (req, res, m) => page(req, res, m[1]));
+  route('GET', /^\/odcs\/debug\/?$/, (req, res) => page(req, res, null, 'debug.html'));
+  route('GET', /^\/([a-z]+\d{4})\/odcs\/debug\/?$/, (req, res, m) => page(req, res, m[1], 'debug.html'));
   const STATIC = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   route('GET', /^\/odcs\/web\/([a-z-]+)\.(js|css)$/, (req, res, m) => {
     const f = path.join(WEB, `${m[1]}.${m[2]}`);
