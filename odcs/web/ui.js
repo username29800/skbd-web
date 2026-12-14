@@ -5,7 +5,7 @@
  *     a desktop widget and a window all show the same companion at once.
  *       ws()                        the workspace id
  *       call(method, path, body)    a JSON request with this instance's header; throws { message, status, code }
- *     Settings (⚙, full mode): the state, the avatar and the name, the self and the personality (personaEditor: 자아 as
+ *     Settings (⚙, full mode): the state, the decay rates (decayEditor), the avatar and the name, the self and the personality (personaEditor: 자아 as
  *     free text, 성격 as keyword tags — the preset ones of shared/odcs.js PERSONALITY and the user's own), the LLM, the
  *     chat log and the reset. The setup offers the same persona editor, folded, as an optional part.
  *   SBOdcsUI.mount(el, store, { mode, openFull, toast }) -> { destroy() }
@@ -75,6 +75,17 @@
     S.avatar = async patch => { take(await call('POST', '/avatar', patch)); S.emit('state'); };
     /** the companion's self and personality: { identity?, traits?, custom? } */
     S.persona = async body => { take(await call('POST', '/persona', body)); S.emit('state'); };
+    /** the decay rates: { decay: { mood?, userMood?, intimacy?, affinity? } } */
+    S.settings = async body => { take(await call('POST', '/settings', body)); S.emit('state'); };
+    /** the debug panel (odcs/web/debug.js): read -> { companion, view }; change (shared/odcs.js debugSet, or { emote } /
+     *  { touch } without the LLM) -> { companion, view, did | result }. Every view of the store follows. */
+    S.debugGet = async () => { const r = take(await call('GET', '/debug')); S.emit('state'); return r; };
+    S.debug = async body => {
+      const r = take(await call('POST', '/debug', body));
+      S.emit('state');
+      if (r.result) S.emit('react', { expr: r.result.expression, how: r.result.how, region: r.result.region, emote: body.emote, answer: r.result.reply || null });
+      return r;
+    };
     S.act = async body => {
       const r = take(await call('POST', '/act', body));
       S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null });
@@ -283,6 +294,36 @@
     return box;
   }
 
+  /* ---------------- the decay editor (settings and the debug panel) ----------------
+   * One number per rate of shared/odcs.js DECAY_DEFAULT (moods in % per hour, intimacy and affinity in % per day),
+   * each with the time it takes to close half the distance to rest. get() -> { mood, userMood, intimacy, affinity } */
+  const DECAY_NAMES = () => ({ mood: _t('컴패니언 기분 (%/시간)'), userMood: _t('내 기분 (%/시간)'), intimacy: _t('친밀도 (%/일)'), affinity: _t('호감도 (%/일)') });
+  const halfText = (k, v) => {
+    const n = O.halfLife(v);
+    if (!Number.isFinite(n)) return _t('꺼짐');
+    const r = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;
+    return O.DECAY_UNIT[k] === 3600000 ? _t('절반까지 약 {0}시간', r) : _t('절반까지 약 {0}일', r);
+  };
+  function decayEditor(settings) {
+    const el = h('div', 'odcs-decay'), N = DECAY_NAMES(), inputs = {}, halves = {};
+    const cur = O.cleanSettings(settings).decay;
+    for (const k of O.DECAY_KEYS) {
+      const row = h('label', 'odcs-field odcs-decay-row'), i = h('input');
+      i.type = 'number'; i.min = '0'; i.max = String(O.DECAY_MAX[k]); i.step = O.DECAY_UNIT[k] === 3600000 ? '0.5' : '0.01'; i.value = String(cur[k]); i.dataset.k = k;
+      const half = h('em', 'odcs-decay-half', esc(halfText(k, cur[k])));
+      i.oninput = () => { half.textContent = halfText(k, Number(i.value)); };
+      row.append(h('span', '', esc(N[k])), i, half); el.append(row);
+      inputs[k] = i; halves[k] = half;
+    }
+    const errEl = h('p', 'odcs-err'); errEl.hidden = true; el.append(errEl);
+    return {
+      el,
+      get() { const out = {}; for (const k of O.DECAY_KEYS) out[k] = Number(inputs[k].value); return out; },
+      set(d) { for (const k of O.DECAY_KEYS) if (d[k] != null) { inputs[k].value = String(d[k]); halves[k].textContent = halfText(k, d[k]); } },
+      err(m) { errEl.textContent = m || ''; errEl.hidden = !m; },
+    };
+  }
+
   /* ---------------- the settings ---------------- */
   function settingsView(host, S, opts) {
     const sh = sheet(host, _t('컴패니언 설정'), () => { if (opts.onClose) opts.onClose(); });
@@ -292,6 +333,16 @@
     const st = sec(_t('상태'));
     const bars = h('div', 'odcs-state'); bars.append(moodBars(c.state.companion, c.name), moodBars(c.state.user, _t('나')));
     st.append(bars, h('p', 'odcs-note', esc(_t('기분은 0–100, 친밀도는 0–5000, 호감도는 0–2000이에요. 대화할 때 이 값이 시스템 프롬프트와 함께 LLM에 전달돼요.'))));
+    // the decay rates (shared/odcs.js decay)
+    const dc = sec(_t('시간에 따른 감쇄')), de = decayEditor(c.settings);
+    dc.append(de.el, h('p', 'odcs-note', esc(_t('시간이 지나면 기분은 쉬는 값으로, 친밀도는 0으로, 호감도는 처음 값(600)으로 조금씩 돌아가요. 0이면 꺼져요.'))));
+    const dsave = btn('odcs-btn main', esc(_t('감쇄 속도 저장')), _t('감쇄 속도 저장'), async () => {
+      dsave.disabled = true;
+      try { await S.settings({ decay: de.get() }); de.err(''); opts.toast(_t('저장했어요')); }
+      catch (e) { de.err(e.message); }
+      dsave.disabled = false;
+    });
+    const r4 = h('div', 'odcs-row end'); r4.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => de.set(O.DECAY_DEFAULT)), dsave); dc.append(r4);
     // the avatar and the name
     const av = sec(_t('아바타'));
     const draft = { kind: c.avatar.kind, look: c.avatar.look || 'classic', name: c.name };
@@ -602,5 +653,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, EMOTE_NAMES, MOOD_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, halfText, EMOTE_NAMES, MOOD_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
 })(typeof self !== 'undefined' ? self : this);

@@ -1,8 +1,10 @@
-/* odcs-web: the companion's own page (/odcs, /<instance>/odcs). It picks a workspace this instance can enter (the
- * last one used, kept per instance) and shows the companion there in full. */
+/* odcs-web: the companion's own page (/odcs, /<instance>/odcs) and the debug panel's page (/odcs/debug,
+ * /<instance>/odcs/debug). It picks a workspace this instance can enter (the last one used, kept per instance) and
+ * shows the companion there in full, or its debug panel (odcs/web/debug.js). */
 (function () {
   'use strict';
-  const INST = (/^\/([a-z]+\d{4})\/odcs\/?$/.exec(location.pathname) || [])[1] || null;
+  const INST = (/^\/([a-z]+\d{4})\/odcs(?:\/debug)?\/?$/.exec(location.pathname) || [])[1] || null;
+  const DEBUG = /\/odcs\/debug\/?$/.test(location.pathname) && !!window.SBOdcsDebug;
   const KEY = 'odcs.ws@' + (INST || 'root');
   let ws = null, view = null;
   async function call(method, p, body) {
@@ -25,7 +27,7 @@
   function show() {
     if (view) view.destroy();
     S.data = null; S.unread = 0;
-    view = SBOdcsUI.mount(document.getElementById('app'), S, { mode: 'full', toast });
+    view = DEBUG ? SBOdcsDebug.mount(document.getElementById('app'), S, { toast }) : SBOdcsUI.mount(document.getElementById('app'), S, { mode: 'full', toast });
   }
   async function boot() {
     document.getElementById('wspc').href = (INST ? '/' + INST : '') + '/wspc';

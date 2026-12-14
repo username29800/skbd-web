@@ -172,6 +172,7 @@
         launch('🌐', _t('Web browser'), 'web', () => W.apps.browser()),
         launch('💬', _t('Workspace chat'), 'chat', () => W.apps.chat()),
         launch('✦', _t('Companion'), 'companion', () => W.apps.companion ? W.apps.companion() : location.assign((INST ? '/' + INST : '') + '/odcs')),
+        launch('🛠', _t('Companion debug'), 'companion debug', () => W.apps.companionDebug ? W.apps.companionDebug() : location.assign((INST ? '/' + INST : '') + '/odcs/debug')),
         launch('⚙', _t('Workspace settings'), 'settings', () => W.apps.settings()),
       ].concat(INST ? [] : [launch('🛡', _t('Instance & permission console'), 'console', () => W.apps.console())])); // root only
       const boot = document.getElementById('boot');

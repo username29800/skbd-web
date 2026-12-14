@@ -56,6 +56,7 @@ function model() {
   emoteReplies();
   touches();
   personas();
+  decays();
   // the day's first visit, then nothing more that day
   const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
   assert.strictEqual(O.visit(v, t0), 'joy');
@@ -165,6 +166,73 @@ function model() {
 /** the persona: the companion's self (자아, natural language) and personality (성격, keyword tags) — kept in the
  *  document, checked strictly when a client sends it, sent to the LLM as marked user data after the fixed rules, and
  *  moving the companion's resting moods a little */
+/** decay (감쇄): the rates, the carried time, the settings; and the debug panel's view and changes */
+function decays() {
+  const H = 3600000, D = 24 * H, t0 = 1700000000000;
+  const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; return d; };
+  // the defaults: moods 4 %/h, intimacy and affinity 0.1 %/day (very slow)
+  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, intimacy: 0.1, affinity: 0.1 } });
+  assert.deepStrictEqual(O.DECAY_DEFAULT, { mood: 4, userMood: 4, intimacy: 0.1, affinity: 0.1 });
+  // moods: toward rest, both ways
+  let d = fresh(); Object.assign(d.companion.state.companion.mood, { happy: 100, tension: 0 });
+  O.decay(d, t0 + 24 * H);
+  const f24 = 1 - Math.pow(0.96, 24), m = d.companion.state.companion.mood;
+  assert.ok(Math.abs(m.happy - (100 - 40 * f24)) <= 0.1 && Math.abs(m.tension - 30 * f24) <= 0.1, 'a day at 4 %/h');
+  // intimacy fades toward 0, affinity drifts back toward 600 from either side, on both sides
+  d = fresh(); Object.assign(d.companion.state.companion, { intimacy: 3000, affinity: 1600 }); Object.assign(d.companion.state.user, { intimacy: 3000, affinity: 200 });
+  O.decay(d, t0 + 30 * D);
+  const k30 = Math.pow(0.999, 30), s = d.companion.state;
+  assert.ok(Math.abs(s.companion.intimacy - 3000 * k30) <= 0.1 && Math.abs(s.user.intimacy - 3000 * k30) <= 0.1, 'intimacy: 0.1 %/day');
+  assert.ok(Math.abs(s.companion.affinity - (600 + 1000 * k30)) <= 0.1 && Math.abs(s.user.affinity - (600 - 400 * k30)) <= 0.1, 'affinity: back toward 600');
+  assert.ok(s.companion.intimacy > 2900, 'very slow: a month keeps most of it');
+  // many small steps land where one big step does (nothing lost to the 0.1 rounding, nothing overshot)
+  const steps = step => { const x = fresh(); Object.assign(x.companion.state.companion, { intimacy: 1000, affinity: 1300 }); Object.assign(x.companion.state.companion.mood, { happy: 90, calm: 61 });
+    for (let t = step; t <= 3 * D; t += step) O.decay(x, t0 + t); return JSON.stringify(x.companion.state); };
+  const once = steps(3 * D);
+  for (const st of [60000, 15 * 60000, H]) assert.strictEqual(steps(st), once, `steps of ${st / 60000} min`);
+  // the time a step could not show is carried (decayLag) and kept in the document; a moved value starts over
+  d = fresh(); d.companion.state.companion.intimacy = 100; O.decay(d, t0 + H);
+  assert.strictEqual(d.companion.state.companion.intimacy, 100); assert.strictEqual(d.companion.decayLag.companion.intimacy, H);
+  assert.strictEqual(O.decode(O.encode(d)).companion.decayLag.companion.intimacy, H, 'saved with the document');
+  O.apply(d, { int: 5 }); assert.strictEqual(d.companion.decayLag.companion.intimacy, undefined, 'an event starts the carry over');
+  // the rates: 0 turns one off; another rate changes the speed
+  d = fresh(); d.companion.settings.decay.mood = 0; d.companion.state.companion.mood.happy = 100; O.decay(d, t0 + 10 * D);
+  assert.strictEqual(d.companion.state.companion.mood.happy, 100, 'off');
+  const slowFast = r => { const x = fresh(); x.companion.settings.decay.mood = r; x.companion.state.companion.mood.happy = 100; O.decay(x, t0 + 6 * H); return x.companion.state.companion.mood.happy; };
+  assert.ok(slowFast(1) > slowFast(4) && slowFast(4) > slowFast(20), 'faster rates come back sooner');
+  d = fresh(); d.companion.settings.decay.userMood = 0; d.companion.state.user.mood.happy = 90; d.companion.state.companion.mood.happy = 90; O.decay(d, t0 + D);
+  assert.ok(d.companion.state.user.mood.happy === 90 && d.companion.state.companion.mood.happy < 90, 'the user\'s side has its own rate');
+  assert.ok(Math.abs(O.halfLife(4) - 16.98) < 0.01 && O.halfLife(0) === Infinity);
+  // the settings: storage falls back, a client's bad rate is an error
+  assert.deepStrictEqual(O.cleanSettings({ decay: { mood: 999, userMood: -1, intimacy: 'x', affinity: 0.5 } }).decay, { mood: 4, userMood: 4, intimacy: 0.1, affinity: 0.5 });
+  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
+  assert.deepStrictEqual(O.checkSettings({ decay: { mood: 10 } }, null).decay, { mood: 10, userMood: 4, intimacy: 0.1, affinity: 0.1 }, 'rates left out stay');
+  for (const b of [null, { decay: 3 }, { decay: { mood: 51 } }, { decay: { intimacy: 11 } }, { decay: { mood: -1 } }, { decay: { mood: '5' } }, { decay: { speed: 1 } }])
+    assert.throws(() => O.checkSettings(b, null), /decay|settings/, JSON.stringify(b));
+  // the debug panel: a view of what the state leads to, and changes by hand
+  d = fresh(); d.companion.avatar.kind = 'human'; Object.assign(d.companion.state.companion, { intimacy: 1200, affinity: 950 });
+  let v = O.debugView(d, t0);
+  assert.deepStrictEqual([v.emoteState, v.bond, v.touchKind, v.touch.head, v.touch.torso, v.talk.intimacy], ['calm', 'fond', 'human', 'welcome', 'boundary', true]);
+  assert.deepStrictEqual([v.decay.rates, v.decay.halfLife.mood, v.rest.companion, v.bondRest.companion], [O.DECAY_DEFAULT, 17, O.REST.companion, { intimacy: 0, affinity: 600 }]);
+  const did = O.debugSet(d, { state: { companion: { mood: { tension: 80 }, affinity: 300 }, user: { intimacy: 40 } }, expression: 'pout', marks: { pokeStreak: 3 } }, t0);
+  assert.deepStrictEqual([d.companion.state.companion.mood.tension, d.companion.state.companion.affinity, d.companion.state.user.intimacy, d.companion.expression, d.companion.marks.pokeStreak], [80, 300, 40, 'pout', 3]);
+  assert.ok(did.length === 3 && d.companion.log.slice(-1)[0].ev === 'debug');
+  v = O.debugView(d, t0);
+  assert.deepStrictEqual([v.emoteState, v.bond, v.touch.head], ['tense', 'cool', 'wary'], 'the view follows the values');
+  O.debugSet(d, { rest: 'companion' }, t0); assert.deepStrictEqual(d.companion.state.companion.mood, O.REST.companion);
+  d.companion.state.companion.mood.happy = 100;
+  O.debugSet(d, { advance: 24 }, t0); assert.ok(Math.abs(d.companion.state.companion.mood.happy - (100 - 40 * f24)) <= 0.1, 'advance: a day of decay');
+  assert.strictEqual(d.companion.marks.lastDecay, t0, 'and the clock stays now');
+  O.debugSet(d, { settings: { decay: { intimacy: 2 } }, clearLog: true }, t0);
+  assert.deepStrictEqual([d.companion.settings.decay.intimacy, d.companion.log.length], [2, 1]);
+  const before = JSON.stringify(d.companion);
+  for (const b of [{ nope: 1 }, { state: { companion: { mood: { happy: 101 } } } }, { state: { both: {} } }, { state: { user: { intimacy: 9000 } } }, { rest: 'all' },
+    { marks: { lastDecay: 0 } }, { expression: 'zzz' }, { advance: -1 }, { state: { companion: { mood: { happy: 50 } } }, advance: 'x' }])
+    assert.throws(() => O.debugSet(d, b, t0), /./, JSON.stringify(b));
+  assert.strictEqual(JSON.stringify(d.companion), before, 'a bad change changes nothing');
+  console.log('ok decay and the debug panel (model)');
+}
+
 function personas() {
   // a new companion and an old document have none
   assert.deepStrictEqual(O.blank().companion.persona, { identity: '', traits: [], custom: [] });
@@ -674,6 +742,29 @@ async function main() {
       assert.strictEqual(r.data.companion.log.length, n, 'no change, no log line'); }
     assert.deepStrictEqual(O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')).companion.persona.custom, ['별 덕후', '야행성'], 'in the .skbd entry');
 
+    // the decay rates (⚙) and the debug panel (…/odcs/debug)
+    assert.strictEqual((await P('POST', base + '/settings', { decay: { mood: 2 } })).status, 409, 'set the companion up first');
+    r = await M('POST', base + '/settings', { decay: { mood: 8, intimacy: 0.5 } });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.decay], [200, { mood: 8, userMood: 4, intimacy: 0.5, affinity: 0.1 }]);
+    assert.strictEqual(r.data.companion.log.slice(-1)[0].ev, 'settings');
+    for (const b of [{ decay: { mood: 60 } }, { decay: { affinity: 'fast' } }, { decay: { nope: 1 } }, { decay: 1 }]) assert.strictEqual((await M('POST', base + '/settings', b)).status, 400, JSON.stringify(b));
+    r = await M('GET', base + '/debug');
+    assert.deepStrictEqual([r.status, r.data.view.decay.rates.mood, r.data.view.touchKind], [200, 8, 'mascot']);
+    assert.strictEqual((await X('GET', base + '/debug')).status, 403, 'members only');
+    r = await M('POST', base + '/debug', { state: { companion: { mood: { happy: 95 }, affinity: 1500 } } });
+    assert.deepStrictEqual([r.status, r.data.companion.state.companion.mood.happy, r.data.companion.state.companion.affinity, r.data.view.bond], [200, 95, 1500, 'fond']);
+    r = await M('POST', base + '/debug', { advance: 12 });
+    assert.ok(r.data.companion.state.companion.mood.happy < 90 && r.data.companion.state.companion.affinity < 1500, 'time passing on demand');
+    r = await M('POST', base + '/debug', { emote: 'love' });
+    assert.deepStrictEqual([r.status, r.data.result.expression], [200, 'shy']);
+    r = await M('POST', base + '/debug', { touch: 'head' });
+    assert.ok(r.data.result.how && r.data.result.region === 'head' && r.data.result.talk === undefined, 'a debug touch never asks the LLM');
+    for (const b of [{ state: { companion: { mood: { happy: 200 } } } }, { emote: 'love', rest: 'both' }, { touch: 'tail' }, { what: 1 }]) assert.ok((await M('POST', base + '/debug', b)).status >= 400, JSON.stringify(b));
+    r = await M('POST', base + '/debug', { rest: 'both', settings: { decay: O.DECAY_DEFAULT } });
+    assert.deepStrictEqual([r.data.companion.state.companion.mood, r.data.companion.settings.decay], [O.restOf({ companion: r.data.companion }, 'companion'), O.DECAY_DEFAULT]);
+    assert.strictEqual((await P('POST', base + '/debug', { rest: 'both' })).status, 409, 'not set up: nothing to debug');
+    for (const p of ['/odcs/debug', `/${member}/odcs/debug`, '/odcs/web/debug.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
+
     // the panel
     const happy0 = r.data.companion.state.user.mood.happy;
     r = await M('POST', base + '/act', { emote: 'laugh' });
@@ -861,6 +952,16 @@ async function main() {
     await S.persona({ identity: '스토어에서 정한 자아', traits: ['curious'], custom: ['산책'] });
     assert.deepStrictEqual([S.comp().persona, seen], [{ identity: '스토어에서 정한 자아', traits: ['curious'], custom: ['산책'] }, ['state']]);
     await assert.rejects(S.persona({ traits: ['nope'] }), e => e.status === 400);
+    // the decay rates and the debug panel through the store: every view follows
+    seen.length = 0;
+    await S.settings({ decay: { mood: 6 } });
+    assert.deepStrictEqual([S.comp().settings.decay.mood, seen], [6, ['state']]);
+    const dv = await S.debugGet();
+    assert.ok(dv.view && dv.view.decay.rates.mood === 6);
+    seen.length = 0;
+    const dr = await S.debug({ emote: 'smile' });
+    assert.ok(dr.result && seen.includes('state') && seen.includes('react'), 'a debug emote shows in every view');
+    await S.debug({ settings: { decay: O.DECAY_DEFAULT } });
     // a touch the server answers in words: the store asks …/talk, the log gets the event and the reply
     const doc2 = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8'));
     Object.assign(doc2.companion.state.companion, { intimacy: 2500, affinity: 1100 }); Object.assign(doc2.companion.marks, { touchTalkAt: 0, pokeAt: 0 });

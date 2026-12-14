@@ -167,3 +167,27 @@ body.odcs-page { margin: 0; height: 100vh; display: flex; flex-direction: column
   .odcs-top a { color: #8fb4ff; }
 }
 @media (prefers-reduced-motion: reduce) { .odcs-bubble, .odcs-chat, .odcs-sheet { animation: none; } .odcs-m.typing .txt i { animation: none; } }
+
+/* the decay editor (settings and the debug panel) */
+.odcs-decay-row { display: grid; grid-template-columns: minmax(9em, 1fr) 6.5em minmax(8em, auto); align-items: center; gap: 8px; margin: 4px 0; }
+.odcs-decay-half { font-style: normal; font-size: 12px; opacity: .7; }
+
+/* the companion debug panel (odcs/web/debug.js) */
+.odcs.odcs-dbg { display: block; overflow: auto; padding: 8px 12px 16px; font-size: 13px; }
+.odcs-dbg-head { position: sticky; top: -8px; z-index: 1; padding: 6px 0; backdrop-filter: blur(8px); }
+.odcs-dbg-head .odcs-check { font-size: 12px; white-space: nowrap; }
+.odcs-dbg-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.odcs-dbg-side { border: 1px solid var(--od-line); border-radius: 10px; padding: 8px 10px; }
+.odcs-dbg-val { display: grid; grid-template-columns: 7.5em 1fr 5.5em 5.5em; align-items: center; gap: 6px; margin: 3px 0; }
+.odcs-dbg-val input[type=number] { font: inherit; width: 100%; padding: 2px 4px; border: 1px solid rgba(0, 0, 0, .2); border-radius: 6px; background: #fff; color: #24243a; }
+.odcs-dbg-val input[type=range] { width: 100%; }
+.odcs-dbg-val em { font-style: normal; font-size: 12px; opacity: .7; white-space: nowrap; }
+.odcs-dbg-kv { border-collapse: collapse; width: 100%; }
+.odcs-dbg-kv th { text-align: left; font-weight: 600; padding: 3px 10px 3px 0; white-space: nowrap; vertical-align: top; width: 1%; }
+.odcs-dbg-kv td { padding: 3px 0; }
+.odcs-dbg-kv code, .odcs-dbg-log code { background: var(--od-bg); border-radius: 4px; padding: 0 4px; }
+.odcs-dbg-mark { display: inline-flex; gap: 8px; align-items: center; }
+.odcs-btn.odcs-dbg-mini { padding: 3px 9px; font-size: 12px; }
+.odcs-dbg-sim { align-items: center; }
+.odcs-dbg-log { margin: 0; padding-left: 1.4em; max-height: 260px; overflow: auto; font-size: 12px; }
+.odcs-dbg-log time { opacity: .6; }

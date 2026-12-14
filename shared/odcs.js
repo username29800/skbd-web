@@ -10,14 +10,18 @@
  *   intimacy  0-5000 (친밀도: how close, built slowly by time spent together)
  *   affinity  0-2000 (호감도: how much they like the other, moved by how they are treated)
  * The companion's values are its own; the user's are what the companion reads of the user (from what the user does).
- * Moods drift back toward a resting point over time (lazy: applied when the state is next read).
+ * Every value decays over time (lazy: applied when the state is next read or changed; see "decay" below): moods drift
+ * back toward a resting point, intimacy fades toward 0 and affinity drifts back toward where it started. The rates are
+ * the companion's settings (settings.decay).
  *
  * The companion document (one per instance and workspace, in the workspace's odcs folder):
  *   { format: 'skbd', version: 1, kind: 'odcs-companion', app: 'sboard', savedAt,
  *     companion: { name, setup: { gender, at } | null, avatar: { kind: 'mascot' | 'human', look: HUMAN_LOOKS[gender] },
  *                  persona: { identity, traits: [PERSONALITY id], custom: [tag] },
  *                  expression, state: { companion: { mood, intimacy, affinity }, user: { ... } },
+ *                  settings: { decay: { mood, userMood, intimacy, affinity } },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt },
+ *                  decayLag: { companion: { <value>: ms }, user: { ... } },
  *                  log: [ { t, ev, d } ] } }
  * setup is null until the companion is first set up; the humanoid avatar's gender is chosen then and changes only
  * with a reset (companion data and chat log start over).
@@ -218,8 +222,9 @@
     const t = Date.now();
     return { format: 'skbd', version: VERSION, kind: KIND, app: 'sboard', savedAt: t,
       companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', look: 'classic' }, persona: blankPersona(), expression: 'smile',
-        state: { companion: side('companion'), user: side('user') },
-        marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0 }, log: [] } };
+        state: { companion: side('companion'), user: side('user') }, settings: { decay: Object.assign({}, DECAY_DEFAULT) },
+        marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0 },
+        decayLag: { companion: {}, user: {} }, log: [] } };
   }
   const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, NAME_MAX);
   /** a document read from storage or sent by a client -> a clean one (unknown values fall back; the numbers are clamped) */
@@ -237,6 +242,8 @@
     o.state = { companion: side('companion', s.companion), user: side('user', s.user) };
     const m = isObj(c.marks) ? c.marks : {};
     for (const k of Object.keys(o.marks)) if (Number.isFinite(Number(m[k]))) o.marks[k] = Number(m[k]);
+    o.settings = cleanSettings(c.settings);
+    o.decayLag = cleanLag(c.decayLag);
     o.log = Array.isArray(c.log) ? c.log.filter(isObj).slice(-EVENT_LOG).map(l => ({ t: Number(l.t) || 0, ev: String(l.ev || '').slice(0, 40), d: String(l.d || '').slice(0, 120) })) : [];
     return out;
   }
@@ -250,25 +257,99 @@
     const st = doc.companion.state;
     for (const who of ['companion', 'user']) {
       const md = d[who] || {};
-      for (const k of MOODS) if (md[k]) st[who].mood[k] = clamp(st[who].mood[k] + md[k], 0, MOOD_MAX);
+      for (const k of MOODS) if (md[k]) { st[who].mood[k] = clamp(st[who].mood[k] + md[k], 0, MOOD_MAX); settled(doc, who, k); }
     }
     const ci = (d.cint != null ? d.cint : d.int) || 0, ui = (d.uint != null ? d.uint : d.int) || 0;
     const ca = (d.caff != null ? d.caff : d.aff) || 0, ua = (d.uaff != null ? d.uaff : d.aff) || 0;
+    if (ci) settled(doc, 'companion', 'intimacy'); if (ui) settled(doc, 'user', 'intimacy');
+    if (ca) settled(doc, 'companion', 'affinity'); if (ua) settled(doc, 'user', 'affinity');
     st.companion.intimacy = clamp(st.companion.intimacy + ci, 0, INTIMACY_MAX); st.user.intimacy = clamp(st.user.intimacy + ui, 0, INTIMACY_MAX);
     st.companion.affinity = clamp(st.companion.affinity + ca, 0, AFFINITY_MAX); st.user.affinity = clamp(st.user.affinity + ua, 0, AFFINITY_MAX);
     if (ev) { doc.companion.log.push({ t: Date.now(), ev, d: note || '' }); doc.companion.log = doc.companion.log.slice(-EVENT_LOG); }
     return doc;
   }
-  /** the time that passed: moods drift 4 % of the way back to rest per hour; after 7 days apart the closeness fades
-   *  (intimacy −10 a day, at most down to half of what it was) */
-  function decay(doc, t) {
-    t = t || Date.now();
-    const mk = doc.companion.marks, st = doc.companion.state, h = (t - (mk.lastDecay == null ? t : mk.lastDecay)) / HOUR;
-    if (h >= 0.25) {
-      const f = 1 - Math.pow(0.96, Math.min(h, 24 * 30));
-      for (const who of ['companion', 'user']) { const R = restOf(doc, who); for (const k of MOODS) st[who].mood[k] = clamp(st[who].mood[k] + (R[k] - st[who].mood[k]) * f, 0, MOOD_MAX); }
-      mk.lastDecay = t;
+  /* ---------------- decay (감쇄) ----------------
+   * Time moves every value back toward where it rests, at the rates of the companion's settings (settings.decay):
+   *   mood      the companion's moods: this many % of the way back to their resting points (restOf: REST and the
+   *             persona's traits) per hour                                                       default 4 %/h
+   *   userMood  the user's side (what the companion read of the user) the same way, toward REST.user  default 4 %/h
+   *   intimacy  both sides' intimacy fades toward 0, this many % of what is left per day      default 0.1 %/day
+   *   affinity  both sides' affinity drifts back toward where it started (START, 600), per day default 0.1 %/day
+   * 0 turns one off. The values are kept to 0.1, so a step too small to show is not lost: each value carries the
+   * time that has not moved it yet (decayLag, in ms) into the next step. A value moved some other way (an event, the
+   * debug panel) starts its carry over. After 7 days apart the return also costs intimacy (visit), as before. */
+  const DECAY_DEFAULT = Object.freeze({ mood: 4, userMood: 4, intimacy: 0.1, affinity: 0.1 });
+  /** what each rate is per (ms) and its largest value */
+  const DECAY_UNIT = Object.freeze({ mood: HOUR, userMood: HOUR, intimacy: DAY, affinity: DAY });
+  const DECAY_MAX = Object.freeze({ mood: 50, userMood: 50, intimacy: 10, affinity: 10 });
+  const DECAY_KEYS = Object.keys(DECAY_DEFAULT);
+  /** the longest stretch one step reads (a long absence decays as if this long) */
+  const DECAY_CAP = Object.freeze({ mood: 30 * DAY, userMood: 30 * DAY, intimacy: 365 * DAY, affinity: 365 * DAY });
+  const LAG_KEYS = MOODS.concat(['intimacy', 'affinity']);
+  const rateOf = v => Math.round(Number(v) * 100) / 100;
+  /** settings read from storage: unknown or out-of-range rates fall back to the defaults (never fails) */
+  function cleanSettings(x) {
+    const d = isObj(x) && isObj(x.decay) ? x.decay : {}, out = {};
+    for (const k of DECAY_KEYS) { const v = Number(d[k]); out[k] = d[k] != null && d[k] !== '' && Number.isFinite(v) && v >= 0 && v <= DECAY_MAX[k] ? rateOf(v) : DECAY_DEFAULT[k]; }
+    return { decay: out };
+  }
+  /** settings sent by a client ({ decay: { mood?, userMood?, intimacy?, affinity? } }): a rate out of range is an
+   *  error; the rates left out keep the current ones (cur) */
+  function checkSettings(b, cur) {
+    if (!isObj(b)) throw fail('settings is { decay: { mood?, userMood?, intimacy?, affinity? } }');
+    const out = cleanSettings(cur);
+    if (b.decay != null) {
+      if (!isObj(b.decay)) throw fail('decay is { mood?, userMood?, intimacy?, affinity? }');
+      for (const k of Object.keys(b.decay)) {
+        if (DECAY_KEYS.indexOf(k) < 0) throw fail('unknown decay rate: ' + String(k).slice(0, 40));
+        const v = b.decay[k];
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > DECAY_MAX[k]) throw fail(`the ${k} decay rate is a number from 0 to ${DECAY_MAX[k]}`);
+        out.decay[k] = rateOf(v);
+      }
     }
+    return out;
+  }
+  function cleanLag(x) {
+    const out = { companion: {}, user: {} };
+    for (const who of ['companion', 'user']) {
+      const s = isObj(x) && isObj(x[who]) ? x[who] : {};
+      for (const k of LAG_KEYS) { const v = Number(s[k]); if (Number.isFinite(v) && v > 0) out[who][k] = Math.min(v, 365 * DAY); }
+    }
+    return out;
+  }
+  /** the rates in force: { mood, userMood, intimacy, affinity } */
+  const decayRates = doc => cleanSettings(doc && doc.companion && doc.companion.settings).decay;
+  /** how long a rate takes to close half the distance to rest, in its own unit (hours or days); Infinity when off */
+  const halfLife = rate => rate > 0 ? Math.log(0.5) / Math.log(1 - rate / 100) : Infinity;
+  /** where intimacy and affinity rest */
+  const bondRest = who => ({ intimacy: 0, affinity: START[who].affinity });
+  /** a value was set some other way than by time: its carried time starts over */
+  function settled(doc, who, key) { const L = doc.companion.decayLag; if (L && L[who]) delete L[who][key]; }
+  /** the time that passed since the last decay (lastDecay), up to t: every value moves back toward its rest */
+  function decay(doc, t) {
+    t = t == null ? Date.now() : t;
+    const c = doc.companion, mk = c.marks, st = c.state, last = mk.lastDecay == null ? t : mk.lastDecay, dt = t - last;
+    if (!(dt > 0)) return doc;
+    const rates = decayRates(doc);
+    if (!isObj(c.decayLag)) c.decayLag = { companion: {}, user: {} };
+    for (const who of ['companion', 'user']) {
+      const L = c.decayLag[who] || (c.decayLag[who] = {}), R = restOf(doc, who), B = bondRest(who), s = st[who];
+      const step = (key, rk, v, target, hi) => {
+        const rate = rates[rk], el = dt + (L[key] || 0);
+        if (!(rate > 0) || v === target) { delete L[key]; return v; }
+        const span = Math.min(el, DECAY_CAP[rk]), keep = Math.log(1 - rate / 100), f = 1 - Math.exp(keep * span / DECAY_UNIT[rk]);
+        // the step is rounded toward the value (never past where time would take it); the time it did not use is carried
+        const raw = (v + (target - v) * f) * 10, nv = Math.max(0, Math.min(hi, (target > v ? Math.floor(raw + 1e-9) : Math.ceil(raw - 1e-9)) / 10));
+        if ((nv - v) * (target - v) <= 0) { L[key] = span; return v; }
+        const done = (nv - v) / (target - v), used = done >= 1 ? span : Math.log(1 - done) / keep * DECAY_UNIT[rk];
+        if (span - used >= 1) L[key] = Math.round(span - used); else delete L[key];
+        return nv;
+      };
+      for (const k of MOODS) s.mood[k] = step(k, who === 'companion' ? 'mood' : 'userMood', s.mood[k], R[k], MOOD_MAX);
+      s.intimacy = step('intimacy', 'intimacy', s.intimacy, B.intimacy, INTIMACY_MAX);
+      s.affinity = step('affinity', 'affinity', s.affinity, B.affinity, AFFINITY_MAX);
+    }
+    mk.lastDecay = t;
     return doc;
   }
   /** the first visit of a day (and the return after a long absence) */
@@ -414,6 +495,12 @@
   const ALL_REGIONS = Object.keys(TOUCH);
   const touchFace = face => { const x = TOUCH_FACE[face]; return EXPRESSIONS.indexOf(x) >= 0 ? x : 'smile'; };
   const touchKind = doc => doc.companion.avatar.kind === 'human' ? 'human' : 'mascot';
+  /** how a touch on this spot lands with the companion's side st (its intimacy and affinity) as the streak'th touch
+   *  in a quick run */
+  function touchHow(st, region, streak) {
+    const R = TOUCH[region], meets = n => !!n && st.intimacy >= n[0] && st.affinity >= n[1];
+    return streak >= 4 ? 'too many' : st.affinity < 400 ? 'wary' : meets(R.need.welcome) ? 'welcome' : meets(R.need.ok) ? 'ok' : R.boundary ? 'boundary' : 'startled';
+  }
   /** a touch on a spot of the avatar (null: the plain spot). o: { t, llm (an LLM is ready), rnd } ->
    *  { expr, how, region, talk } */
   function touch(doc, region, o) {
@@ -424,8 +511,7 @@
     if (region == null || region === '' || region === true) region = TOUCH_DEFAULT[kind];
     if (TOUCH_REGIONS[kind].indexOf(region) < 0) throw fail(`unknown spot on the ${kind} avatar: ${String(region).slice(0, 40)}`);
     mk.pokeStreak = t - (mk.pokeAt || 0) < 10000 ? (mk.pokeStreak || 0) + 1 : 1; mk.pokeAt = t;
-    const R = TOUCH[region], meets = n => !!n && st.intimacy >= n[0] && st.affinity >= n[1];
-    const how = mk.pokeStreak >= 4 ? 'too many' : st.affinity < 400 ? 'wary' : meets(R.need.welcome) ? 'welcome' : meets(R.need.ok) ? 'ok' : R.boundary ? 'boundary' : 'startled';
+    const R = TOUCH[region], how = touchHow(st, region, mk.pokeStreak);
     const e = R[how] || TOUCH_ANY[how];
     const d = { companion: e.c, int: e.int || 0 };
     if (e.aff != null) d.aff = e.aff; if (e.caff != null) { d.caff = e.caff; d.uaff = 0; }
@@ -462,6 +548,94 @@
   /** the chat log was cleared (the setup and the closeness stay) */
   function chatCleared(doc) { apply(doc, { companion: { tension: 3, hope: -1 }, int: -10 }, 'chat-cleared'); return doc; }
 
+  /* ---------------- the debug panel (odcs/web/debug.js): the values outside the LLM, read and set by hand ----------------
+   * debugView(doc, t) reads what the state leads to (no change): the resting points, the emote answer's state and
+   * bond, how a touch on each spot would land now, the decay rates and their half-lives, the carried decay time and
+   * the touch-talk gate. debugSet(doc, b, t) changes the document by hand (POST …/odcs/debug); b may hold
+   *   settings  { decay: { mood?, userMood?, intimacy?, affinity? } }   as the companion settings
+   *   state     { companion|user: { mood?: { <area>: 0-100 }, intimacy?: 0-5000, affinity?: 0-2000 } }  values to set
+   *   rest      'companion' | 'user' | 'both'      moods straight to their resting points
+   *   marks     { lastVisit?, pokeAt?, pokeStreak?, msgDay?, msgCount?, touchTalkAt?, talkAt? }  (numbers >= 0)
+   *   expression  an expression name
+   *   advance   hours (0-8760): decay as if that much time had passed (moods, intimacy and affinity; no visit)
+   *   clearLog  true: the event log starts over
+   * The time up to now is applied first. A value out of range or of the wrong kind is an error and changes nothing.
+   * Every change leaves a 'debug' line in the event log. */
+  const DEBUG_MARKS = ['lastVisit', 'pokeAt', 'pokeStreak', 'msgDay', 'msgCount', 'touchTalkAt', 'talkAt'];
+  const ADVANCE_MAX = 24 * 365;
+  function debugView(doc, t) {
+    t = t == null ? Date.now() : t;
+    const c = doc.companion, st = c.state.companion, mk = c.marks, kind = touchKind(doc), rates = decayRates(doc), hl = {};
+    for (const k of DECAY_KEYS) { const v = halfLife(rates[k]); hl[k] = Number.isFinite(v) ? Math.round(v * 10) / 10 : null; }
+    const touch = {};
+    for (const r of TOUCH_REGIONS[kind]) touch[r] = touchHow(st, r, 1);
+    return {
+      now: t,
+      rest: { companion: restOf(doc, 'companion'), user: Object.assign({}, REST.user) },
+      bondRest: { companion: bondRest('companion'), user: bondRest('user') },
+      emoteState: emoteState(st.mood), bond: st.affinity >= EMOTE_FOND ? 'fond' : st.affinity < EMOTE_COOL ? 'cool' : null,
+      touchKind: kind, touchDefault: TOUCH_DEFAULT[kind], touch,
+      talk: { intimacy: st.intimacy >= TOUCH_TALK.intimacy, cooldownLeft: Math.max(0, (mk.touchTalkAt || 0) + TOUCH_TALK.cooldown - t) },
+      decay: { rates, defaults: DECAY_DEFAULT, max: DECAY_MAX, units: { mood: 'hour', userMood: 'hour', intimacy: 'day', affinity: 'day' }, halfLife: hl, lag: cleanLag(c.decayLag) },
+      limits: { mood: MOOD_MAX, intimacy: INTIMACY_MAX, affinity: AFFINITY_MAX, fond: EMOTE_FOND, cool: EMOTE_COOL, touchTalk: TOUCH_TALK },
+    };
+  }
+  function debugSet(doc, b, t) {
+    t = t == null ? Date.now() : t;
+    if (!isObj(b)) throw fail('debug is an object');
+    const known = ['settings', 'state', 'rest', 'marks', 'expression', 'advance', 'clearLog'];
+    for (const k of Object.keys(b)) if (known.indexOf(k) < 0) throw fail('unknown debug field: ' + String(k).slice(0, 40));
+    const num = (v, lo, hi, what) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw fail(`${what} is a number from ${lo} to ${hi}`); return v; };
+    // check everything first: a bad field changes nothing
+    const settings = b.settings != null ? checkSettings(b.settings, doc.companion.settings) : null;
+    const sets = [];
+    if (b.state != null) {
+      if (!isObj(b.state)) throw fail('state is { companion?, user? }');
+      for (const who of Object.keys(b.state)) {
+        if (who !== 'companion' && who !== 'user') throw fail('state is { companion?, user? }');
+        const x = b.state[who];
+        if (!isObj(x)) throw fail(`state.${who} is { mood?, intimacy?, affinity? }`);
+        for (const k of Object.keys(x)) {
+          if (k === 'mood') {
+            if (!isObj(x.mood)) throw fail(`state.${who}.mood is { <area>: 0-${MOOD_MAX} }`);
+            for (const m of Object.keys(x.mood)) { if (MOODS.indexOf(m) < 0) throw fail('unknown mood area: ' + String(m).slice(0, 40)); sets.push([who, m, num(x.mood[m], 0, MOOD_MAX, `${who} ${m}`)]); }
+          } else if (k === 'intimacy') sets.push([who, k, num(x[k], 0, INTIMACY_MAX, `${who} intimacy`)]);
+          else if (k === 'affinity') sets.push([who, k, num(x[k], 0, AFFINITY_MAX, `${who} affinity`)]);
+          else throw fail(`state.${who} is { mood?, intimacy?, affinity? }`);
+        }
+      }
+    }
+    if (b.rest != null && ['companion', 'user', 'both'].indexOf(b.rest) < 0) throw fail('rest is companion / user / both');
+    const marks = [];
+    if (b.marks != null) {
+      if (!isObj(b.marks)) throw fail('marks is { <mark>: number }');
+      for (const k of Object.keys(b.marks)) { if (DEBUG_MARKS.indexOf(k) < 0) throw fail('unknown mark: ' + String(k).slice(0, 40)); marks.push([k, num(b.marks[k], 0, 1e15, k)]); }
+    }
+    const expr = b.expression != null ? exprOf(b.expression) : null;
+    if (b.expression != null && !expr) throw fail('unknown expression: ' + String(b.expression).slice(0, 40));
+    const adv = b.advance != null ? num(b.advance, 0, ADVANCE_MAX, 'advance (hours)') : 0;
+    // then change
+    decay(doc, t);
+    const c = doc.companion, st = c.state, did = [];
+    if (settings) { c.settings = settings; did.push('settings'); }
+    for (const [who, k, v] of sets) {
+      if (k === 'intimacy' || k === 'affinity') st[who][k] = clamp(v, 0, k === 'intimacy' ? INTIMACY_MAX : AFFINITY_MAX);
+      else st[who].mood[k] = clamp(v, 0, MOOD_MAX);
+      settled(doc, who, k);
+    }
+    if (sets.length) did.push('state ' + sets.map(x => x[0][0] + '.' + x[1]).join(','));
+    if (b.rest != null) {
+      for (const who of b.rest === 'both' ? ['companion', 'user'] : [b.rest]) { const R = restOf(doc, who); for (const k of MOODS) { st[who].mood[k] = R[k]; settled(doc, who, k); } }
+      did.push('rest ' + b.rest);
+    }
+    for (const [k, v] of marks) c.marks[k] = v;
+    if (marks.length) did.push('marks ' + marks.map(x => x[0]).join(','));
+    if (expr) { c.expression = expr; did.push('expression ' + expr); }
+    if (adv > 0) { c.marks.lastDecay = t - adv * HOUR; decay(doc, t); did.push(`advance ${adv}h`); }
+    if (b.clearLog) { c.log = []; did.push('log cleared'); }
+    if (did.length) apply(doc, {}, 'debug', did.join('; ').slice(0, 120));
+    return did;
+  }
   /* ---------------- the LLM: the built-in system prompt and its interpretation rules ----------------
    * Fixed: users cannot change it (the companion's name, look and state are data, sent after it, and so is the persona
    * the user wrote: a separate, clearly marked block of user-provided data that the rules say can never override them). */
@@ -560,6 +734,8 @@
   return { KIND, CHAT_KIND, VERSION, MOODS, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS, EXPR_OLD,
     REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, HUMAN_LOOKS, SYSTEM_PROMPT, RULES,
     PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
+    DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
+    DEBUG_MARKS, debugView, debugSet, touchHow,
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,
     TOUCH, TOUCH_ANY, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
     exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, emoteAct, emoteReply, emoteState,
