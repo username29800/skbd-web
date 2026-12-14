@@ -142,7 +142,13 @@
   }
   /** the cell shown for an expression (its own: the first of its group) */
   const faceOf = (gender, ex) => cellsOf(gender, ex)[0];
-  const img = (src, x, y, w, h, extra) => `<image href="${IMG}${src}.webp" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"${extra || ''}/>`;
+  /** the art's version: raise it when a drawing is redrawn at the same size */
+  const IMG_V = 2;
+  /** an image of the art at the size it is drawn in (w x h: the file's own pixels). The address carries the version and
+   *  that size, so a browser never shows a cached older file (the server lets it keep one for an hour) stretched to
+   *  the new layout: a sheet that gained drawings is a new address. */
+  const imgHref = (src, w, h) => `${IMG}${src}.webp?v=${IMG_V}-${w}x${h}`;
+  const img = (src, x, y, w, h, extra) => `<image href="${imgHref(src, w, h)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"${extra || ''}/>`;
   /** one portrait of the sheet (cell i), as drawn */
   function cellSVG(g, i) {
     const A = ART[g], [w, h] = A.cell;
@@ -396,7 +402,7 @@
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, ART, LOOKS, MASCOT, FADE_MS };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, cellFor, ART, LOOKS, MASCOT, FADE_MS, IMG_V };
 
   /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
    * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
