@@ -189,14 +189,62 @@
     doc.companion.expression = away >= 7 ? 'sad' : away >= 2 ? 'excited' : isLate(t) ? 'tired' : 'joy';
     return doc.companion.expression;
   }
-  function emote(doc, id) {
+  /* ---------------- the companion's own emote (humanoid avatar) ----------------
+   * When the companion is a humanoid, it answers the user's emote with an emote of its own: its face (an expression)
+   * and one of the panel's emotes, shown in its bubble. The answer combines the user's emote with how the companion
+   * is right after taking it (its moods once the emote moved them, and its affinity):
+   *   tense   tension >= 55 or calm <= 35         (on edge)
+   *   down    happy <= 40 or hope <= 30           (low)
+   *   bright  happy >= 70                         (in high spirits)
+   *   calm    anything else                       (at ease)
+   * tried in that order. EMOTE_REPLY[user emote][state] = [expression, emote, another emote]: the face, and the emote
+   * it sends back (the other one, when given, instead half of the time: rnd() >= 0.5). Some emotes depend on the
+   * companion's affinity first (EMOTE_REPLY_AFF: fond >= 900, cool < 400). The user's emote moves the moods as
+   * before (EMOTES); the answer moves nothing. The mascot keeps answering with the emote's own face (EMOTES[…].expr). */
+  const EMOTE_STATES = ['tense', 'down', 'bright', 'calm'];
+  const emoteState = m => m.tension >= 55 || m.calm <= 35 ? 'tense' : m.happy <= 40 || m.hope <= 30 ? 'down' : m.happy >= 70 ? 'bright' : 'calm';
+  const EMOTE_REPLY = {
+    smile: { bright: ['joy', 'smile', 'laugh'], calm: ['smile', 'smile'], tense: ['shy', 'smile'], down: ['gentle', 'thanks'] },
+    laugh: { bright: ['joy', 'laugh'], calm: ['smile', 'laugh', 'smile'], tense: ['shy', 'smile'], down: ['gentle', 'smile'] },
+    love: { bright: ['shy', 'love'], calm: ['shy', 'love', 'smile'], tense: ['shy', 'surprised'], down: ['gentle', 'thanks'] },
+    good: { bright: ['smug', 'good'], calm: ['smile', 'good', 'thanks'], tense: ['shy', 'thanks'], down: ['gentle', 'thanks'] },
+    thanks: { bright: ['joy', 'smile'], calm: ['gentle', 'smile', 'love'], tense: ['shy', 'smile'], down: ['gentle', 'thanks'] },
+    sad: { bright: ['gentle', 'love'], calm: ['gentle', 'love', 'thanks'], tense: ['sad', 'sad'], down: ['crying', 'sad'] },
+    angry: { bright: ['surprise', 'surprised'], calm: ['confused', 'thinking'], tense: ['pout', 'angry'], down: ['sad', 'sad'] },
+    surprised: { bright: ['excited', 'surprised'], calm: ['surprise', 'surprised', 'thinking'], tense: ['horrified', 'surprised'], down: ['confused', 'thinking'] },
+    tired: { bright: ['gentle', 'smile', 'thanks'], calm: ['tired', 'tired'], tense: ['tired', 'tired'], down: ['tired', 'sad'] },
+    thinking: { bright: ['smug', 'thinking', 'good'], calm: ['confused', 'thinking'], tense: ['confused', 'thinking'], down: ['serious', 'thinking'] },
+  };
+  /** affinity first: fond (>= 900) or cool (< 400) -> [expression, emote] whatever the moods */
+  const EMOTE_REPLY_AFF = {
+    angry: { fond: ['sad', 'sad'], cool: ['irritated', 'angry'] },
+    love: { cool: ['confused', 'thinking'] },
+    sad: { fond: ['crying', 'sad'], cool: ['serious', 'thinking'] },
+  };
+  const EMOTE_FOND = 900, EMOTE_COOL = 400;
+  /** the companion's answer to the user's emote id: { state, bond, expr, emote, icon } (bond: fond | cool | null) */
+  function emoteReply(doc, id, rnd) {
+    const st = doc.companion.state.companion, state = emoteState(st.mood);
+    const bond = st.affinity >= EMOTE_FOND ? 'fond' : st.affinity < EMOTE_COOL ? 'cool' : null;
+    const row = EMOTE_REPLY[id], byAff = bond && EMOTE_REPLY_AFF[id] && EMOTE_REPLY_AFF[id][bond];
+    const cell = byAff || row[state];
+    let em = cell[1];
+    if (cell[2]) { const r = Number((typeof rnd === 'function' ? rnd : Math.random)()); if (Number.isFinite(r) && r >= 0.5) em = cell[2]; }
+    return { state, bond: byAff ? bond : null, expr: cell[0], emote: em, icon: EMOTES[em].icon };
+  }
+  /** the user's emote: the moods move (EMOTES); a humanoid companion answers with its own emote (emoteReply), the
+   *  mascot with the emote's face. -> { expr, reply } (reply: null for the mascot) */
+  function emoteAct(doc, id, rnd) {
     const e = EMOTES[id];
     if (!e) throw fail('unknown emote: ' + id);
     decay(doc);
     apply(doc, { user: e.user, companion: e.companion, aff: e.aff, int: e.int }, 'emote', id);
-    doc.companion.expression = e.expr;
-    return e.expr;
+    const reply = doc.companion.avatar.kind === 'human' ? emoteReply(doc, id, rnd) : null;
+    if (reply) { const l = doc.companion.log[doc.companion.log.length - 1]; l.d = `${id} -> ${reply.emote} (${reply.expr})`; }
+    doc.companion.expression = reply ? reply.expr : e.expr;
+    return { expr: doc.companion.expression, reply };
   }
+  const emote = (doc, id, rnd) => emoteAct(doc, id, rnd).expr;
   /* ---------------- touch (건드리기) ----------------
    * A press on the avatar touches the spot under it (odcs/web/avatar.js regionAt finds it); the panel's button touches
    * the avatar's plain spot (TOUCH_DEFAULT). How a touch lands depends on the spot and on how close (intimacy) and how
@@ -400,6 +448,7 @@
   return { KIND, CHAT_KIND, VERSION, MOODS, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS, EXPR_OLD,
     REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, HUMAN_LOOKS, SYSTEM_PROMPT, RULES,
     TOUCH, TOUCH_ANY, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
-    exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
+    exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, emoteAct, emoteReply, emoteState,
+    EMOTE_REPLY, EMOTE_REPLY_AFF, EMOTE_STATES, EMOTE_FOND, EMOTE_COOL, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
     stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf, isLate, LATE_HOUR };
 });

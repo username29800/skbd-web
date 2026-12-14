@@ -31,6 +31,7 @@
  *   POST   …/odcs/reset { confirm: 'reset' }         companion data and chat log start over (setup again after)
  *   POST   …/odcs/avatar { kind?, look?, name? }    change the avatar (look: any humanoid look drawn for the gender) (the gender stays: reset to change it; no customization, an old client's human is ignored)
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
+ *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
  *                                   the LLM (shared/odcs.js touch: a chance per spot and reaction, only when this
  *                                   instance's LLM is ready, with a cooldown): then the touch is written to the chat log
@@ -254,7 +255,7 @@ module.exports = function mountOdcs(ctx, wx) {
   odRoute('POST', '\\/act', (req, res, { a, w, b }) => {
     const r = loadCompanion(w, a); needSetup(r.doc);
     let out;
-    if (b.emote != null) out = { expression: O.emote(r.doc, String(b.emote)) };
+    if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out = { expression: e.expr, reply: e.reply }; }
     else if (b.touch != null || b.poke) {
       if (b.touch != null && b.touch !== true && typeof b.touch !== 'string') throw bad('touch is a spot of the avatar (a string) or true');
       const key = w.id + ' ' + who(a), llm = !busy.has(key) && llmPublic(a).ready;
