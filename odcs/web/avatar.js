@@ -1,15 +1,15 @@
 /* odcs-web: the companion's avatars, drawn as SVG in the browser.
  *
- *   mascot  the sboard mascot: a blue parallelogram body, a little wider than tall, with two eyes. It bobs, blinks,
- *           squashes when poked and turns (rotates and swings round) when dragged in the window.
+ *   mascot  the sboard mascot: a blue parallelogram body, a little wider than tall, with two eyes that make its faces.
+ *           It blinks now and then; it is not rigged (it does not bob, lean, turn or squash).
  *   human   an anime-style (subculture motif) character: the 16 portraits of the expression sheet of the gender picked
  *           at setup (odcs/web/img), shown as drawn — each expression is one of the sheet's drawings, and a change of
- *           expression cross-fades to the other drawing. Nothing is drawn over the face or warped; the whole portrait
- *           breathes, leans and squashes. Hair, eye and (male) outfit colour are recoloured through masks
+ *           expression cross-fades to the other drawing. Nothing is drawn over the face, warped or moved: there is no
+ *           rigging (no lean, breathing, turning or squash), only whole drawings. Hair, eye and (male) outfit colour are recoloured through masks
  *           (shared/odcs.js HUMAN_PARTS), accessories sit on top. sd: true marks the small use (now panel, dash menu).
  *
- * SBOdcsAvatar.create(el, { kind, human, gender, expression, sd, still }) -> { set(opts), express(expr, ms), turn(v),
- *   poke(), destroy() }  — turn(v): -1 (left) … 1 (right); express(expr, ms): show a face for ms, then back.
+ * SBOdcsAvatar.create(el, { kind, human, gender, expression, sd, still }) -> { set(opts), express(expr, ms), destroy() }
+ *   — express(expr, ms): show a face for ms, then back.
  * SBOdcsAvatar.regionAt(kind, gender, x, y) -> the spot of the avatar at a point of its drawing (viewBox units), or null;
  * SBOdcsAvatar.regionAtClient(wrapEl, clientX, clientY, kind, gender) -> the same for a press on the page.
  */
@@ -27,13 +27,13 @@
 
   /* ---------------- the face parts (shared by the three drawings; lx, rx, y = the eye centres, s = scale) ---------------- */
   function eyes(u, ex, o) {
-    const { lx, rx, y, s, col, kind, female, look } = o;
+    const { lx, rx, y, s, col, kind, female } = o;
     const w = 11 * s, h = (kind === 'sharp' ? 9.5 : kind === 'gentle' ? 11 : 13) * s;
     const arc = (x, up) => `<path d="M${r2(x - w)} ${r2(y + (up ? 2 : -2) * s)} Q${x} ${r2(y + (up ? -9 : 7) * s)} ${r2(x + w)} ${r2(y + (up ? 2 : -2) * s)}" fill="none" stroke="${LINE}" stroke-width="${r2(2.6 * s)}" stroke-linecap="round"/>`;
     if (ex === 'joy') return `<g class="eo">${arc(lx, true)}${arc(rx, true)}</g>`;
     const one = (x, side) => {
       const wide = ex === 'surprise' ? 1.12 : 1, hh = h * wide, ww = w * wide;
-      const dx = look * 3 * s + (ex === 'shy' ? 3.5 * s : ex === 'thinking' ? 2.5 * s : 0), dy = ex === 'thinking' ? -3 * s : ex === 'sad' ? 1.5 * s : 0;
+      const dx = (ex === 'shy' ? 3.5 * s : ex === 'thinking' ? 2.5 * s : 0), dy = ex === 'thinking' ? -3 * s : ex === 'sad' ? 1.5 * s : 0;
       const outer = side < 0 ? x - ww : x + ww, inner = side < 0 ? x + ww : x - ww;
       const tilt = ex === 'sad' ? 3 * s : ex === 'pout' ? -3 * s : kind === 'sharp' ? -2 * s : 0; // the outer end of the upper lid
       const top = y - hh, white = `M${r2(inner)} ${y} C${r2(inner)} ${r2(top + 2 * s)} ${r2(outer)} ${r2(top + tilt)} ${r2(outer)} ${r2(y + tilt / 2)} C${r2(outer)} ${r2(y + hh * 0.9)} ${r2(inner)} ${r2(y + hh * 0.9)} ${r2(inner)} ${y} Z`;
@@ -112,7 +112,7 @@
       alt: { pout: 'irritated', crying: 'sad', excited: 'joy' },
       eyes: [[65, 105], [105, 101]], lens: [28, 19], ribbon: [128, 44, 0.4], pin: [56, 74, 0.4] },
   };
-  const VIEW = 120, TOP = 12; // a cell as the portrait shows it: 120 units wide, below 12 units of room for the lean
+  const VIEW = 120; // a cell as the portrait shows it: 120 units wide
   const viewH = A => r2(VIEW * A.cell[1] / A.cell[0]);
   const PART_OF = { hair: 'hairColor', eye: 'eyeColor', wear: 'outfitColor' };
   const artOf = gender => ART[gender === 'male' ? 'male' : 'female'];
@@ -161,25 +161,24 @@
     if (kind === 'hairpin') return wrapK(at(A.pin, 70, 62, '<g transform="rotate(-24 70 62)"><rect x="60" y="58" width="22" height="4" rx="2" fill="#ffd23f"/><rect x="62" y="66" width="22" height="4" rx="2" fill="#ffb020"/></g>'));
     return '';
   }
-  /** the humanoid: viewBox 0 0 120 (12 + the cell's height at 120 wide) — the sheet's portrait for the face shown,
-   *  with room above it for the lean.
-   *  sd: true is the small one (no difference in the drawing, only the class); look and frame are kept for callers. */
+  /** the humanoid: viewBox 0 0 120 (the cell's height at 120 wide) — the sheet's portrait for the face shown.
+   *  sd: true is the small one (no difference in the drawing, only the class). */
   function portraitSVG(u, h, gender, ex, sd) {
     const g = gender === 'male' ? 'male' : 'female', A = ART[g], tints = tintsOf(h, A.tone);
     let defs = '';
     const [C, H] = [A.cell[0], A.cell[1] * A.faces.length];
     for (const k of Object.keys(tints)) defs += tintFilter(`${u}t${k}`, tints[k], A.tone[k]) + `<mask id="${u}m${k}" maskUnits="userSpaceOnUse" x="0" y="0" width="${C}" height="${H}">${img(`${g}-faces-m-${k}`, 0, 0, C, H)}</mask>`;
-    return `<svg xmlns="${NS}" viewBox="0 0 ${VIEW} ${r2(TOP + viewH(A))}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}">${defs ? `<defs>${defs}</defs>` : ''}<g class="rb"><g transform="translate(0 ${TOP})">` +
-      `<g class="pf">${cellSVG(u, g, faceOf(g, ex), tints)}</g><g class="ac">${artAccessory(A, h && h.accessory)}</g></g></g></svg>`;
+    return `<svg xmlns="${NS}" viewBox="0 0 ${VIEW} ${viewH(A)}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}">${defs ? `<defs>${defs}</defs>` : ''}<g class="rb">` +
+      `<g class="pf">${cellSVG(u, g, faceOf(g, ex), tints)}</g><g class="ac">${artAccessory(A, h && h.accessory)}</g></g></svg>`;
   }
   const humanSVG = (u, h, gender, ex) => portraitSVG(u, h, gender, ex, false);
   const sdSVG = (u, h, gender, ex) => portraitSVG(u, h, gender, ex, true);
   /** the mascot: viewBox 0 0 160 132 — a blue parallelogram, a little wider than tall, with two eyes */
   const MASCOT = { smug: 'smile', serious: 'neutral', angry: 'pout', irritated: 'pout', frustrated: 'pout', confused: 'thinking', tired: 'sleepy',
     wink: 'joy', crying: 'sad', excited: 'joy', horrified: 'surprise', gentle: 'shy' };
-  function mascotSVG(u, ex, look) {
+  function mascotSVG(u, ex) {
     ex = MASCOT[ex] || ex;
-    const eo = { lx: 66, rx: 98, y: 60, s: 0.95, col: '#24305a', kind: 'round', female: false, look };
+    const eo = { lx: 66, rx: 98, y: 60, s: 0.95, col: '#24305a', kind: 'round', female: false };
     const face = ex === 'joy' || ex === 'smile' || ex === 'shy' || ex === 'pout' ? cheeks(ex, 64, 100, 78, 0.8) : '';
     const mth = ex === 'joy' || ex === 'surprise' || ex === 'sad' || ex === 'pout' || ex === 'sleepy' ? mouth(ex, 82, 82, 0.8) : '';
     return `<svg xmlns="${NS}" viewBox="0 0 160 132" class="odcs-av mascot"><defs>` +
@@ -193,17 +192,13 @@
   }
 
   /* ---------------- the live avatar ---------------- */
-  /** the head tilt per expression (degrees): the mascot tilts its face, the humanoid leans its whole portrait a little */
-  const POSES = { neutral: { head: 0 }, smile: { head: 3 }, joy: { head: -4 }, smug: { head: -3 }, serious: { head: 0 }, pout: { head: -5 },
-    angry: { head: -5 }, irritated: { head: -3 }, frustrated: { head: -4 }, surprise: { head: -6 }, shy: { head: 9 }, confused: { head: 6 },
-    tired: { head: 10 }, wink: { head: 5 }, sad: { head: 7 }, crying: { head: 8 }, excited: { head: -5 }, horrified: { head: -7 }, gentle: { head: 4 },
-    sleepy: { head: 10 }, thinking: { head: 6 } };
   const FADE_MS = 220; // the cross-fade between two drawn faces
+  /** the live avatar: no rigging — a change of expression shows another whole drawing (the humanoid's sheet cell, the
+   *  mascot's drawn face); only the mascot blinks now and then */
   function create(el, opts) {
     const u = 'od' + (++uidN) + 'x';
     const o = Object.assign({ kind: 'mascot', human: null, gender: 'female', expression: 'smile', sd: false, still: false }, opts || {});
-    let base = o.expression, shown = base, tmr = null, raf = 0, turnV = 0, turnT = 0, drawnLook = 0, pokeAt = -1e9, blinkAt = 0, last = 0, key = '';
-    const cur = { head: (POSES[shown] || POSES.smile).head };
+    let base = o.expression, shown = base, tmr = null, raf = 0, blinkAt = 0, key = '';
     const wrap = document.createElement('div'); wrap.className = 'odcs-av-wrap';
     el.append(wrap);
     const q = s => wrap.querySelector(s);
@@ -223,44 +218,22 @@
       an.onfinish = an.oncancel = drop;
     }
     function draw() {
-      drawnLook = Math.round(turnV * 10) / 10;
       if (o.kind === 'human') { // the portrait: built once, then only the drawing for the face changes (no rebuild)
         const k = JSON.stringify([o.gender, !!o.sd, o.human]);
         if (k === key && q('.pf')) face();
         else wrap.innerHTML = portraitSVG(u, o.human || {}, o.gender, shown, o.sd);
         key = k;
-      } else { wrap.innerHTML = mascotSVG(u, shown, drawnLook); key = ''; }
+      } else { wrap.innerHTML = mascotSVG(u, shown); key = ''; }
       wrap.dataset.expr = shown;
-      pose(performance.now());
     }
-    function pose(ts) {
-      const t = ts / 1000;
-      const poke = Math.max(0, 1 - (ts - pokeAt) / 450), squash = Math.sin(poke * Math.PI) * 0.12;
-      const rb = q('.rb');
-      if (!rb) return;
-      if (o.kind === 'mascot') {
-        const bob = Math.sin(t * 2.2) * 3, yaw = Math.cos(turnV * 1.2), tilt = turnV * 14 + Math.sin(t * 1.1) * 2;
-        rb.setAttribute('transform', `translate(80 ${r2(104 + bob)}) rotate(${r2(tilt)}) scale(${r2(yaw * (1 + squash))} ${r2(1 - squash)}) translate(-80 -104)`);
-        const fc = q('.fc'); if (fc) fc.setAttribute('transform', `translate(${r2(turnV * 10)} 0)`);
-        return;
-      }
-      // the humanoid: the whole portrait breathes, leans the way it turns and squashes when poked (the face is not moved apart)
-      const tilt = turnV * 4 + Math.sin(t * 1.1) * 0.8 + cur.head * 0.25, bob = Math.sin(t * Math.PI / 2) * 1;
-      const bot = r2(TOP + viewH(artOf(o.gender))); // the pivot: the bottom of the portrait
-      rb.setAttribute('transform', `translate(${r2(60 + turnV * 4)} ${r2(bot + bob)}) rotate(${r2(tilt)}) scale(${r2(1 + squash * 0.5)} ${r2(1 - squash * 0.8)}) translate(-60 -${bot})`);
-    }
-    function frame(ts) {
+    function frame(ts) { // the mascot's blink
       raf = 0;
       if (!wrap.isConnected) return;
-      const dt = Math.min(0.1, (ts - (last || ts)) / 1000); last = ts;
-      turnV += (turnT - turnV) * Math.min(1, dt * 8);
-      cur.head += ((POSES[shown] || POSES.neutral).head - cur.head) * Math.min(1, dt * 6);
-      if (o.kind !== 'human' && Math.abs(Math.round(turnV * 10) / 10 - drawnLook) >= 0.1) draw(); else pose(ts);
-      const eb = q('.eb'), eo = q('.eo'); // the mascot blinks every few seconds (the humanoid's drawings are shown as they are)
+      const eb = q('.eb'), eo = q('.eo');
       if (eb && eo) { const on = ts < blinkAt + 130; eb.style.display = on ? '' : 'none'; eo.style.display = on ? 'none' : ''; if (ts > blinkAt + 2600 + Math.random() * 3000) blinkAt = ts; }
       schedule();
     }
-    function schedule() { if (!raf && !calm() && !document.hidden && wrap.isConnected) raf = requestAnimationFrame(frame); }
+    function schedule() { if (!raf && o.kind !== 'human' && !calm() && !document.hidden && wrap.isConnected) raf = requestAnimationFrame(frame); }
     const onVis = () => schedule();
     document.addEventListener('visibilitychange', onVis);
     draw(); schedule();
@@ -268,18 +241,16 @@
       el: wrap,
       set(n) { Object.assign(o, n || {}); if (n && n.expression) { base = n.expression; if (!tmr) shown = base; } draw(); schedule(); },
       express(ex, ms) { shown = ex; clearTimeout(tmr); tmr = null; if (ms) tmr = setTimeout(() => { tmr = null; shown = base; draw(); }, ms); else base = ex; draw(); schedule(); },
-      turn(v) { turnT = Math.max(-1, Math.min(1, v)); if (calm()) { turnV = turnT; draw(); } schedule(); },
-      poke() { pokeAt = performance.now(); schedule(); },
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, partsOf, POSES, ART, MASCOT, FADE_MS };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, partsOf, ART, MASCOT, FADE_MS };
 
   /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
    * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
    * ellipse), box [x0, y0, x1, y1], poly (the point is inside), near [[x, y]…] with d (within d of one of them); all the
    * tests a shape has must hold. The mascot's shapes are in its viewBox (0 0 160 132); the humanoid's are in the
-   * pixels of one cell of odcs/web/img/<gender>-faces.webp (ART[g].cell; the cell is drawn 120 wide from y 12 of the
+   * pixels of one cell of odcs/web/img/<gender>-faces.webp (ART[g].cell; the cell is drawn 120 wide at the top of the
    * viewBox), laid on its drawings (every cell of a sheet frames the head the same way). A point on none of them is off the avatar (null). The spot
    * ids are shared/odcs.js TOUCH_REGIONS. */
   const MASCOT_BODY = [[46, 22], [148, 22], [120, 102], [18, 102]];
@@ -320,12 +291,11 @@
   function regionAt(kind, gender, x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
     const list = kind === 'human' ? SPOTS[gender === 'male' ? 'male' : 'female'] : SPOTS.mascot;
-    if (kind === 'human') { const k = 120 / artOf(gender).cell[0]; x /= k; y = (y - 12) / k; } // the cell's own pixels
+    if (kind === 'human') { const k = VIEW / artOf(gender).cell[0]; x /= k; y /= k; } // the cell's own pixels
     for (const sp of list) if (holds(sp, x, y)) return sp.r;
     return null;
   }
-  /** a press on the page -> the spot under it: the point is taken into the drawing through the avatar's current
-   *  sway, lean and squash (the .rb group), so the spot follows the moving drawing */
+  /** a press on the page -> the spot under it: the point is taken into the drawing's own units (the .rb group) */
   function regionAtClient(wrap, cx, cy, kind, gender) {
     const svg = wrap && wrap.querySelector && wrap.querySelector('svg.odcs-av');
     if (!svg) return null;
@@ -334,7 +304,7 @@
     try {
       const m = g.getScreenCTM().inverse();
       p = { x: m.a * cx + m.c * cy + m.e, y: m.b * cx + m.d * cy + m.f };
-    } catch (e) { // no geometry: the box of the drawing, without the sway
+    } catch (e) { // no geometry: the box of the drawing
       const r = svg.getBoundingClientRect(), vb = (svg.getAttribute('viewBox') || '0 0 1 1').split(/\s+/).map(Number), k = Math.min(r.width / vb[2], r.height / vb[3]) || 1;
       p = { x: vb[0] + (cx - r.left - (r.width - vb[2] * k) / 2) / k, y: vb[1] + (cy - r.top - (r.height - vb[3] * k) / 2) / k };
     }

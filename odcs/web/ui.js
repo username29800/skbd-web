@@ -14,9 +14,8 @@
  *       openFull()    opens the full view (the setup and the settings live there)
  *
  * The parts (the spec's words):
- *   창문 (window)        the avatar. Dragging it sideways turns the companion (the mascot rotates and swings round,
- *                        the humanoid turns its head); a tap touches the spot under it (head, hair, cheek, …:
- *                        SBOdcsAvatar.regionAtClient); a tap beside the avatar touches nothing.
+ *   창문 (window)        the avatar (not rigged: it shows whole drawings). A tap touches the spot under it (head,
+ *                        hair, cheek, …: SBOdcsAvatar.regionAtClient); a tap beside the avatar or a drag touches nothing.
  *   패널 (panel)         emotes and 건드리기 (touch, on the avatar's plain spot). They move the state the system
  *                        prompt reads (shared/odcs.js emote / touch). Emotes never call the LLM; a touch sometimes
  *                        gets an answer in words (the server decides; the store then asks …/odcs/talk) that shows in
@@ -186,7 +185,7 @@
         const card = btn('odcs-card' + (st.avatar === k ? ' on' : ''), '', label, () => { st.avatar = k; draw(); });
         card.setAttribute('aria-pressed', st.avatar === k ? 'true' : 'false');
         const pv = h('div', 'odcs-pv'); card.append(pv, h('span', '', esc(label)));
-        pv.innerHTML = k === 'mascot' ? AV.mascotSVG('setm' + g, 'smile', 0) : AV.humanSVG('seth' + g, hm, g, 'smile');
+        pv.innerHTML = k === 'mascot' ? AV.mascotSVG('setm' + g, 'smile') : AV.humanSVG('seth' + g, hm, g, 'smile');
         pick.append(card);
       }
     }
@@ -218,7 +217,7 @@
     const P = PART_NAMES(), PL = PART_LABELS();
     function draw() {
       for (const b of q('[data-kind]').children) b.classList.toggle('on', b.dataset.v === draft.kind);
-      q('[data-pv]').innerHTML = draft.kind === 'mascot' ? AV.mascotSVG('cfgm', 'smile', 0) : AV.humanSVG('cfgh', O.human(draft.human, g), g, 'smile');
+      q('[data-pv]').innerHTML = draft.kind === 'mascot' ? AV.mascotSVG('cfgm', 'smile') : AV.humanSVG('cfgh', O.human(draft.human, g), g, 'smile');
       const parts = q('[data-parts]'); parts.innerHTML = ''; parts.hidden = draft.kind !== 'human';
       const shown = AV.partsOf(g); // the drawings of this gender can change only these (the rest stay as drawn)
       for (const k of Object.keys(O.HUMAN_PARTS).filter(k => shown.indexOf(k) >= 0)) {
@@ -365,11 +364,11 @@
     function windowGestures(win) {
       let sx = 0, id = null, moved = false;
       win.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; e.stopPropagation(); id = e.pointerId; sx = e.clientX; moved = false; try { win.setPointerCapture(id); } catch (err) { /* gone */ } });
-      win.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const dx = e.clientX - sx; if (Math.abs(dx) > 6) moved = true; if (moved && av) av.turn(dx / Math.max(80, win.clientWidth / 2)); });
+      win.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (Math.abs(e.clientX - sx) > 6) moved = true; });
       const up = e => {
         if (e.pointerId !== id) return; id = null;
         if (e.type === 'pointercancel') moved = true;
-        if (!moved) touchAt(e.clientX, e.clientY); else if (av) setTimeout(() => av && av.turn(0), 1600); // looks back after a moment
+        if (!moved) touchAt(e.clientX, e.clientY); // a drag is not a touch
       };
       win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
       win.addEventListener('click', e => e.stopPropagation());
@@ -380,7 +379,7 @@
       clearTimeout(bubbleT); bubbleT = setTimeout(() => { b.hidden = true; }, ms || 2600);
     }
     /** a touch: region = a spot of the avatar, true = its plain spot (the panel's button) */
-    async function touch(region) { if (av) av.poke(); try { await S.act({ touch: region }); } catch (e) { opts.toast(e.message); } }
+    async function touch(region) { try { await S.act({ touch: region }); } catch (e) { opts.toast(e.message); } }
     const poke = () => touch(true);
     /** a tap on the window: the spot under the pointer (a tap beside the avatar touches nothing) */
     function touchAt(x, y) {
