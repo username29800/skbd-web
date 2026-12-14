@@ -5,6 +5,9 @@
  *     a desktop widget and a window all show the same companion at once.
  *       ws()                        the workspace id
  *       call(method, path, body)    a JSON request with this instance's header; throws { message, status, code }
+ *     Settings (⚙, full mode): the state, the avatar and the name, the self and the personality (personaEditor: 자아 as
+ *     free text, 성격 as keyword tags — the preset ones of shared/odcs.js PERSONALITY and the user's own), the LLM, the
+ *     chat log and the reset. The setup offers the same persona editor, folded, as an optional part.
  *   SBOdcsUI.mount(el, store, { mode, openFull, toast }) -> { destroy() }
  *       mode  full    the dedicated page and the workspace window: the window (창문), the panel, the prompt field,
  *                     the messenger and the settings
@@ -45,6 +48,10 @@
     welcome: _t('헤헤, 같이 있어서 좋아요.'), ok: _t('불렀어요?'),
     'welcome head': _t('헤헤, 쓰다듬어 주는 거예요?'), 'welcome cheek': _t('볼은… 조금 부끄러워요.'), 'welcome hair': _t('머리 만지는 거 좋아해요.') });
   const touchLine = (how, region) => { const L = TOUCH_LINES(); return L[how + ' ' + region] || L[how] || ''; };
+  /** the personality keywords' names (shared/odcs.js PERSONALITY) */
+  const TRAIT_NAMES = () => ({ warm: _t('다정함'), playful: _t('장난기'), calm: _t('차분함'), shy: _t('수줍음'), frank: _t('솔직함'), curious: _t('호기심'),
+    cheerful: _t('밝음'), energetic: _t('활발함'), cool: _t('시크함'), polite: _t('예의 바름'), witty: _t('재치'), sensitive: _t('섬세함'),
+    confident: _t('자신감'), stubborn: _t('고집'), laidback: _t('느긋함'), clumsy: _t('덤벙댐'), thoughtful: _t('지적임'), tsundere: _t('츤데레') });
   /** the spots' names (the log's touch rows) */
   const SPOT_NAMES = () => ({ head: _t('머리 위'), hair: _t('머리카락'), face: _t('얼굴'), cheek: _t('볼'), shoulder: _t('어깨'), torso: _t('몸통'), body: _t('몸'), corner: _t('모서리') });
 
@@ -66,6 +73,8 @@
     S.setup = async body => { const r = await call('POST', '/setup', body); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('all'); };
     S.reset = async () => { const r = await call('POST', '/reset', { confirm: 'reset' }); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('all'); };
     S.avatar = async patch => { take(await call('POST', '/avatar', patch)); S.emit('state'); };
+    /** the companion's self and personality: { identity?, traits?, custom? } */
+    S.persona = async body => { take(await call('POST', '/persona', body)); S.emit('state'); };
     S.act = async body => {
       const r = take(await call('POST', '/act', body));
       S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null });
@@ -162,6 +171,71 @@
     });
   }
 
+  /* ---------------- the persona editor (setup and settings) ----------------
+   * 자아: a text area (natural language, O.IDENTITY_MAX characters). 성격: the preset keywords as toggles and the
+   * user's own keywords as removable chips with a field to add one; at most O.TAGS_MAX in all, O.CUSTOM_MAX own ones.
+   * -> { el, get() -> { identity, traits, custom }, empty() } */
+  function personaEditor(init) {
+    const p = O.cleanPersona(init), st = { traits: p.traits.slice(), custom: p.custom.slice() }, N = TRAIT_NAMES();
+    const el = h('div', 'odcs-persona');
+    el.innerHTML = `<label class="odcs-field">${esc(_t('자아'))}
+        <textarea data-id rows="4" maxlength="${O.IDENTITY_MAX}" placeholder="${esc(_t('컴패니언이 어떤 존재인지 자유롭게 적어 주세요. 예: 밤하늘을 좋아하는 작은 별의 정령. 말끝을 조금 늘이는 버릇이 있어요.'))}"></textarea>
+        <span class="odcs-count" data-idn></span></label>
+      <fieldset class="odcs-field"><legend>${esc(_t('성격'))}</legend>
+        <p class="odcs-note">${esc(_t('키워드를 골라 주세요. 직접 만든 태그도 더할 수 있어요.'))}</p>
+        <div class="odcs-tags" data-pre></div>
+        <div class="odcs-tags mine" data-mine></div>
+        <div class="odcs-tagadd"><input data-new maxlength="${O.TAG_MAX}" placeholder="${esc(_t('새 태그 (최대 {0}자)', O.TAG_MAX))}"><button type="button" class="odcs-btn" data-add>${esc(_t('태그 추가'))}</button></div>
+        <span class="odcs-count" data-tn></span></fieldset>
+      <p class="odcs-err" data-err hidden></p>`;
+    const q = x => el.querySelector(x), ta = q('[data-id]'), inp = q('[data-new]');
+    ta.value = p.identity;
+    const total = () => st.traits.length + st.custom.length;
+    const err = m => { const e = q('[data-err]'); e.hidden = !m; e.textContent = m || ''; };
+    function draw() {
+      q('[data-idn]').textContent = `${ta.value.length} / ${O.IDENTITY_MAX}`;
+      const full = total() >= O.TAGS_MAX, pre = q('[data-pre]'), mine = q('[data-mine]');
+      pre.innerHTML = '';
+      for (const t of O.TRAITS) {
+        const on = st.traits.indexOf(t) >= 0;
+        const b = btn('odcs-tag' + (on ? ' on' : ''), esc(N[t] || t), N[t] || t, () => {
+          const i = st.traits.indexOf(t);
+          if (i >= 0) st.traits.splice(i, 1);
+          else if (total() >= O.TAGS_MAX) { err(_t('성격 태그는 모두 {0}개까지예요', O.TAGS_MAX)); return; }
+          else st.traits.push(t);
+          err(''); draw();
+        });
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (full && !on) b.classList.add('off');
+        pre.append(b);
+      }
+      mine.innerHTML = '';
+      st.custom.forEach((t, i) => {
+        const chip = h('span', 'odcs-tag on mine', `<span>#${esc(t)}</span>`);
+        chip.append(btn('odcs-tagx', '×', _t('{0} 태그 지우기', t), () => { st.custom.splice(i, 1); err(''); draw(); }));
+        mine.append(chip);
+      });
+      mine.hidden = !st.custom.length;
+      q('[data-add]').disabled = full || st.custom.length >= O.CUSTOM_MAX;
+      inp.disabled = q('[data-add]').disabled;
+      q('[data-tn]').textContent = _t('태그 {0}개 / 최대 {1}개', total(), O.TAGS_MAX);
+    }
+    function add() {
+      const t = O.cleanTag(inp.value);
+      if (!t) return;
+      if (st.custom.length >= O.CUSTOM_MAX) { err(_t('직접 만든 태그는 {0}개까지예요', O.CUSTOM_MAX)); return; }
+      if (total() >= O.TAGS_MAX) { err(_t('성격 태그는 모두 {0}개까지예요', O.TAGS_MAX)); return; }
+      if (!st.custom.some(x => x.toLowerCase() === t.toLowerCase())) st.custom.push(t);
+      inp.value = ''; err(''); draw(); inp.focus();
+    }
+    q('[data-add]').onclick = add;
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } });
+    ta.addEventListener('input', () => { q('[data-idn]').textContent = `${ta.value.length} / ${O.IDENTITY_MAX}`; });
+    draw();
+    const get = () => ({ identity: ta.value, traits: st.traits.slice(), custom: st.custom.slice() });
+    return { el, get, empty: () => !ta.value.trim() && !total(), err };
+  }
+
   /* ---------------- the setup (the first use) ---------------- */
   function setupView(host, S, onDone) {
     const box = h('div', 'odcs-setup');
@@ -172,15 +246,20 @@
       <fieldset class="odcs-field"><legend>${esc(_t('아바타의 성별'))}</legend><div class="odcs-seg" data-g></div>
         <p class="odcs-note">${esc(_t('성별은 처음 한 번만 정해요. 나중에 바꾸려면 컴패니언 데이터와 메시지 기록을 초기화해야 해요.'))}</p></fieldset>
       <fieldset class="odcs-field"><legend>${esc(_t('아바타'))}</legend><div class="odcs-pick" data-a></div></fieldset>
+      <details class="odcs-more" data-p><summary>${esc(_t('자아와 성격 (선택)'))}</summary>
+        <p class="odcs-note">${esc(_t('나중에 설정(⚙)에서 바꿀 수 있어요.'))}</p></details>
       <p class="odcs-err" data-err hidden></p>`;
     const q = s => box.querySelector(s);
+    const pe = personaEditor(null); q('[data-p]').append(pe.el);
     const G = GENDER_NAMES();
     for (const g of O.GENDERS) { const b = btn('', esc(G[g]), G[g], () => { st.gender = g; draw(); }); b.dataset.v = g; q('[data-g]').append(b); }
     const go = btn('odcs-btn main', esc(_t('시작하기')), _t('시작하기'), async () => {
       if (!st.gender) { err(_t('아바타의 성별을 골라 주세요')); return; }
       go.disabled = true;
       const ch = AVATAR_CHOICES(st.gender).find(c => c[0] === st.avatar) || AVATAR_CHOICES(st.gender)[0];
-      try { await S.setup({ name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: ch[1], look: ch[2] || 'classic' }); if (onDone) onDone(); }
+      const body = { name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: ch[1], look: ch[2] || 'classic' };
+      if (!pe.empty()) body.persona = pe.get();
+      try { await S.setup(body); if (onDone) onDone(); }
       catch (e) { err(e.message); go.disabled = false; }
     });
     const err = m => { const p = q('[data-err]'); p.hidden = false; p.textContent = m; };
@@ -237,6 +316,17 @@
       save.disabled = false;
     });
     const r1 = h('div', 'odcs-row end'); r1.append(save); av.append(r1);
+    // the self (자아) and the personality (성격)
+    const ps = sec(_t('자아와 성격')), pe = personaEditor(c.persona);
+    ps.append(pe.el, h('p', 'odcs-note', esc(_t('자아와 성격은 내장된 시스템 프롬프트 뒤에 사용자가 쓴 설명으로 LLM에 전달돼요. 내장된 규칙은 바꿀 수 없어요.'))),
+      h('p', 'odcs-note', esc(_t('고른 성격 태그는 컴패니언의 기분이 돌아가는 자리를 조금 옮겨서, 감정표현과 건드리기 반응에도 살짝 묻어나요.'))));
+    const psave = btn('odcs-btn main', esc(_t('자아·성격 저장')), _t('자아·성격 저장'), async () => {
+      psave.disabled = true;
+      try { await S.persona(pe.get()); pe.err(''); opts.toast(_t('저장했어요')); }
+      catch (e) { pe.err(e.message); }
+      psave.disabled = false;
+    });
+    const r3 = h('div', 'odcs-row end'); r3.append(psave); ps.append(r3);
     // the LLM
     const lm = sec(_t('LLM 연결'));
     const drawLLM = () => {
@@ -272,7 +362,7 @@
       try { await S.clearChat(); opts.toast(_t('메시지 기록을 지웠어요')); } catch (e) { opts.toast(e.message); }
     }), btn('odcs-btn danger', esc(_t('컴패니언 초기화') + '…'), _t('컴패니언 초기화'), async () => {
       const ok = await confirmSheet(host, _t('컴패니언 초기화'),
-        _t('컴패니언의 이름, 아바타, 성별, 기분·친밀도·호감도와 메시지 기록이 모두 지워지고 처음 설정부터 다시 시작해요. 되돌릴 수 없어요.'),
+        _t('컴패니언의 이름, 아바타, 성별, 자아와 성격, 기분·친밀도·호감도와 메시지 기록이 모두 지워지고 처음 설정부터 다시 시작해요. 되돌릴 수 없어요.'),
         _t('초기화'), _t('컴패니언 데이터와 메시지 기록이 모두 지워진다는 걸 이해했어요'));
       if (!ok) return;
       try { await S.reset(); sh.close(); opts.toast(_t('컴패니언을 초기화했어요')); } catch (e) { opts.toast(e.message); }

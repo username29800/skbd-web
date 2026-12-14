@@ -104,6 +104,20 @@
 .odcs-bar em { font-style: normal; text-align: right; opacity: .7; }
 .odcs-pvs { position: relative; width: 150px; height: 200px; flex: none; margin-top: 8px; border-radius: 12px; background: radial-gradient(circle at 50% 100%, rgba(106, 168, 255, .3), #f4f6fb 70%); display: flex; justify-content: center; }
 .odcs-pvs > svg { height: 100%; width: auto; }
+/* the self (자아) and the personality tags (성격) */
+.odcs-field textarea { font: inherit; padding: 6px 8px; border: 1px solid rgba(0, 0, 0, .2); border-radius: 8px; background: #fff; color: inherit; resize: vertical; min-height: 4.5em; line-height: 1.45; }
+.odcs-count { align-self: flex-end; font-size: 11px; opacity: .6; }
+.odcs-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.odcs-tags.mine { margin-top: 8px; }
+.odcs-tag { border: 1px solid rgba(0, 0, 0, .18); background: #f3f4f8; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+.odcs-tag.on { background: var(--od-acc); border-color: var(--od-acc); color: #fff !important; }
+.odcs-tag.off { opacity: .45; }
+.odcs-tag.mine { display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; }
+.odcs-tagx { border: 0; background: transparent; color: inherit !important; font-size: 14px; line-height: 1; padding: 0 4px; }
+.odcs-tagadd { display: flex; gap: 6px; margin-top: 8px; }
+.odcs-tagadd input { flex: 1; min-width: 0; }
+.odcs-more { margin: 8px 0; font-size: 13px; }
+.odcs-more summary { cursor: pointer; }
 
 /* the modes */
 .odcs-full { padding: 8px; }
