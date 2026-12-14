@@ -182,6 +182,7 @@ function touches() {
   // the expression goes through TOUCH_FACE
   const d1 = mk('human', 3000, 1300), r1 = O.touch(d1, 'cheek', { t: T });
   assert.deepStrictEqual([r1.expr, d1.companion.expression], [O.TOUCH_FACE.flustered, O.TOUCH_FACE.flustered]);
+  assert.strictEqual(O.touch(mk('human', 3000, 1300), 'face', { t: T }).expr, 'smug', 'a friendly poke on the face is teased back');
   // each spot moves its own mood areas: a welcome pat calms, welcome hair touches the sense of self
   const moved = (r) => { const d = mk('human', 4000, 1500), before = Object.assign({}, d.companion.state.companion.mood); O.touch(d, r, { t: T }); return Object.fromEntries(O.MOODS.map(k => [k, Math.round(d.companion.state.companion.mood[k] - before[k])])); };
   assert.ok(moved('head').calm > 0 && moved('hair').self > 0 && moved('head').self === 0 && moved('hair').calm < moved('head').calm, 'different spots, different areas');
@@ -230,16 +231,17 @@ function looks() {
   assert.deepStrictEqual(Object.keys(AV.LOOKS).sort(), sets.map(([g, l]) => g + ' ' + l).sort(), 'one table per look drawn');
   for (const [g, l] of sets) {
     const L = AV.lookArt(g, l), tag = `${g} ${l}`;
-    assert.ok(L && L.busts.length === 4, tag + ': four busts');
-    // every expression shows one of the five drawings, and all five are used
+    const NB = { 'female street': 4, 'female pastel': 16, 'male street': 12 }[tag];
+    assert.ok(L && L.busts.length === NB, `${tag}: ${NB} busts`);
+    // every expression shows a group of the drawings (its own first, no repeats), and every drawing is used
     const used = new Set();
     for (const ex of O.EXPRESSIONS) {
-      const d = AV.drawingOf(g, l, ex);
-      assert.ok(d === 'stand' || (Number.isInteger(d) && d >= 0 && d < 4), `${tag} ${ex} -> ${d}`);
-      used.add(d);
+      const grp = AV.drawingsOf(g, l, ex);
+      assert.ok(grp.length >= 1 && new Set(grp.map(String)).size === grp.length, `${tag} ${ex}: a group without repeats`);
+      assert.strictEqual(AV.drawingOf(g, l, ex), grp[0], `${tag} ${ex}: its own drawing first`);
+      for (const d of grp) { assert.ok(d === 'stand' || (Number.isInteger(d) && d >= 0 && d < NB), `${tag} ${ex} -> ${d}`); used.add(d); }
     }
-    assert.strictEqual(used.size, 5, tag + ': the full body and the four busts are all used');
-    L.busts.forEach((ex, i) => assert.strictEqual(AV.drawingOf(g, l, ex), i, `${tag}: ${ex} shows its own bust`));
+    assert.strictEqual(used.size, NB + 1, tag + ': the full body and every bust are used');
     assert.deepStrictEqual([AV.drawingOf(g, l, 'neutral'), AV.drawingOf(g, l, 'smile'), AV.drawingOf(g, l, 'nope')], ['stand', 'stand', 'stand'], tag + ': calm -> the full body');
     for (const ex of O.EXPRESSIONS) assert.strictEqual(AV.drawingOf(g, l, ex, true), 'sd', tag + ': small -> the SD drawing');
     // the SVG: well formed, its files exist, one drawing, the look named on it
@@ -256,13 +258,15 @@ function looks() {
     // the portrait box is the same for the full body and the busts (120 wide); the full body stands in it, centred
     const vb = svg => svg.match(/viewBox="([^"]+)"/)[1];
     assert.strictEqual(vb(AV.humanSVG(g, 'smile', l)), vb(AV.humanSVG(g, 'angry', l)), tag + ': one box for every expression');
-    assert.ok(/data-i="stand"/.test(AV.humanSVG(g, 'smile', l)) && /data-i="3"/.test(AV.humanSVG(g, 'frustrated', l)));
+    assert.ok(/data-i="stand"/.test(AV.humanSVG(g, 'smile', l)) && Number.isInteger(AV.drawingOf(g, l, 'frustrated')) &&
+      AV.humanSVG(g, 'frustrated', l).includes(`data-i="${AV.drawingOf(g, l, 'frustrated')}"`));
     assert.strictEqual(vb(AV.sdSVG(g, 'joy', l, 'face')), L.sdFace.join(' '), tag + ': the round button shows the SD head');
     assert.strictEqual(vb(AV.sdSVG(g, 'joy', l)), `0 0 ${L.sd[0]} ${L.sd[1]}`, tag + ': the SD drawing whole');
     assert.strictEqual(AV.sdSVG(g, 'joy', l), AV.sdSVG(g, 'crying', l), tag + ': the SD drawing does not change with the expression');
     // the drawing sizes are the files' own
     for (const [f, wh] of [['stand', L.stand], ['sd', L.sd]]) assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-${f}.webp`)), wh, `${tag} ${f} size`);
-    assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-faces.webp`)), [L.bust[0], L.bust[1] * 4], tag + ' faces: four busts in a column');
+    assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-faces.webp`)), [L.bust[0], L.bust[1] * NB], tag + ' faces: the busts in a column');
+    assert.strictEqual(L.busts.length, NB);
     // touch: every spot of the humanoid can be reached on each drawing, and only those
     for (const d of ['stand', 0, 'sd']) {
       const found = new Set(), size = d === 'sd' ? L.sd : [120, 120 * L.bust[1] / L.bust[0]];
@@ -283,6 +287,57 @@ function looks() {
     return AV.regionAtClient({ querySelector: s => s === 'svg.odcs-av' ? svg : null }, 83 * k, 104 * k, 'human', 'female');
   };
   assert.deepStrictEqual([press('street', '1'), press('street', 'sd'), press(null, '0')], ['face', 'hair', AV.regionAt('human', 'female', 83 * k, 104 * k)]);
+  groups(AV);
+}
+
+/** expression groups: an expression may show one of several similar drawings, picked at random (never the one on
+ *  screen when the group has another); a group of one is always the same drawing */
+function groups(AV) {
+  // the classic sheets: groups only of drawn cells, its own (or borrowed) cell first
+  for (const g of ['female', 'male']) {
+    const A = AV.ART[g];
+    for (const [ex, names] of Object.entries(A.groups)) {
+      assert.ok(O.EXPRESSIONS.indexOf(ex) >= 0, `${g} group ${ex} is an expression`);
+      for (const n of names) assert.ok(A.faces.indexOf(n) >= 0, `${g} ${ex}: ${n} is drawn`);
+      assert.strictEqual(names[0], A.faces.indexOf(ex) >= 0 ? ex : A.alt[ex], `${g} ${ex}: its own face first`);
+    }
+    for (const ex of O.EXPRESSIONS) {
+      const grp = AV.drawingsOf(g, 'classic', ex);
+      assert.strictEqual(grp[0], AV.faceOf(g, ex), `${g} ${ex}: the still drawing is the group's first`);
+      assert.ok(new Set(grp).size === grp.length && grp.every(i => Number.isInteger(i) && i >= 0 && i < 16), `${g} ${ex} group`);
+    }
+  }
+  assert.deepStrictEqual(AV.drawingsOf('female', 'classic', 'smile'), [1, 2, 12], 'her smile: smile, laughter, wink');
+  assert.deepStrictEqual(AV.drawingsOf('female', 'classic', 'angry'), [6, 7, 5], 'her anger: fierce, irritated, pout');
+  assert.deepStrictEqual(AV.drawingsOf('female', 'classic', 'sad'), [13, 14], 'her sadness: sad, crying');
+  assert.deepStrictEqual(AV.drawingsOf('male', 'classic', 'angry'), [5, 6, 7], 'his anger: grit, irritated, frustrated');
+  assert.deepStrictEqual(AV.drawingsOf('male', 'classic', 'tired'), [11], 'one cell fits: no choice');
+  // the new faces: the pastel and street male looks show their own drawings for these
+  const own = (g, l, ex) => AV.drawingsOf(g, l, ex)[0];
+  assert.deepStrictEqual(['sad', 'crying', 'confused', 'tired', 'shy', 'smug', 'excited', 'gentle'].map(ex => own('female', 'pastel', ex)), [12, 12, 13, 14, 8, 15, 6, 4]);
+  assert.deepStrictEqual(['sad', 'shy', 'smug', 'gentle', 'excited', 'horrified'].map(ex => own('male', 'street', ex)), [10, 6, 11, 4, 5, 9]);
+  // the street female has four busts: every expression shows one drawing, always the same
+  for (const ex of O.EXPRESSIONS) assert.strictEqual(AV.drawingsOf('female', 'street', ex).length, 1, 'street female ' + ex);
+  assert.deepStrictEqual(AV.drawingsOf('female', 'pastel', 'joy', true), ['sd'], 'small places: the SD drawing only');
+  // the pick: within the group, never the drawing on screen when there is another, the whole group reachable
+  const seq = vals => { let n = 0; return () => vals[n++ % vals.length]; };
+  for (const [g, l, ex] of [['female', 'classic', 'smile'], ['male', 'classic', 'angry'], ['female', 'pastel', 'joy'], ['male', 'street', 'surprise']]) {
+    const grp = AV.drawingsOf(g, l, ex), seen = new Set();
+    for (const prev of [null, ...grp]) for (let k = 0; k < 10; k++) {
+      const d = AV.pickDrawing(g, l, ex, false, prev, () => k / 10);
+      assert.ok(grp.indexOf(d) >= 0, `${g} ${l} ${ex}: ${d} is in the group`);
+      if (prev != null) assert.notStrictEqual(d, prev, `${g} ${l} ${ex}: not ${prev} twice in a row`);
+      seen.add(d);
+    }
+    assert.strictEqual(seen.size, grp.length, `${g} ${l} ${ex}: every drawing of the group can come up`);
+  }
+  assert.strictEqual(AV.pickDrawing('male', 'classic', 'tired', false, 11, seq([0.7])), 11, 'a group of one repeats');
+  assert.strictEqual(AV.pickDrawing('female', 'classic', 'smile', false, null, () => NaN), 1, 'a bad random number: the first');
+  assert.strictEqual(AV.pickDrawing('female', 'classic', 'smile', false, null, () => 0.999), 12);
+  // the still SVG (previews) is the expression's own drawing; a chosen one may be asked for, a foreign one is ignored
+  assert.ok(AV.humanSVG('female', 'smile').includes('data-i="1"'));
+  assert.ok(AV.portraitSVG('female', 'smile', false, 'classic', 12).includes('data-i="12"'));
+  assert.ok(AV.portraitSVG('female', 'smile', false, 'classic', 9).includes('data-i="1"'), 'not of the group: its own');
 }
 
 /** a lossy/lossless/extended webp file's width and height */
@@ -627,7 +682,7 @@ function avatarLive() {
   ctx.self = ctx;
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'odcs/web/avatar.js'), 'utf8'), ctx);
   const AVc = ctx.SBOdcsAvatar;
-  const av = AVc.create(host, { kind: 'human', gender: 'female', expression: 'smile' });
+  const av = AVc.create(host, { kind: 'human', gender: 'female', expression: 'smile', rand: () => 0 });
   const wrap = av.el, cells = () => wrap.querySelectorAll('svg.cell').map(c => +c.dataset.i);
   assert.deepStrictEqual(cells(), [1], 'starts on the drawing for smile');
   av.express('surprise');
@@ -638,24 +693,25 @@ function avatarLive() {
   av.express('tired'); av.express('crying');
   assert.deepStrictEqual(cells(), [11, 14], 'a second change mid-fade ends the first fade at once');
   anims[anims.length - 1].finish();
-  av.express('irritated'); anims[anims.length - 1].finish(); const n = anims.length;
-  av.express('frustrated');
-  assert.deepStrictEqual([cells(), anims.length], [[7], n], 'same drawing (frustrated borrows irritated for her): no fade');
+  av.express('surprise'); anims[anims.length - 1].finish(); const n = anims.length;
+  av.express('horrified');
+  assert.deepStrictEqual([cells(), anims.length], [[8], n], 'same drawing (horrified borrows surprise for her): no fade');
   // no rigging: nothing moves the drawing, and the humanoid runs no frame loop
   assert.strictEqual(frames, 0, 'the humanoid asks for no animation frames');
   assert.ok(!('turn' in av) && !('poke' in av) && !('POSES' in AVc), 'no turning, squash or lean');
   for (const g of ['female', 'male']) assert.ok(!/transform/.test(AVc.humanSVG(g, 'smile')), g + ': no transform on the portrait');
   av.destroy();
   // a look: the full body for calm faces, a bust for the others, faded the same way; the SD drawing never fades
-  const lk = AVc.create(host, { kind: 'human', gender: 'female', look: 'pastel', expression: 'smile' });
+  const lk = AVc.create(host, { kind: 'human', gender: 'female', look: 'pastel', expression: 'neutral', rand: () => 0 });
   const lcells = () => lk.el.querySelectorAll('svg.cell').map(c => c.dataset.i);
   assert.deepStrictEqual(lcells(), ['stand'], 'the pastel look starts on the full body');
   lk.express('pout');
   assert.deepStrictEqual(lcells(), ['stand', '3'], 'a pout brings in the bust over it');
   anims[anims.length - 1].finish();
   assert.deepStrictEqual(lcells(), ['3']);
-  const na = anims.length; lk.express('angry');
-  assert.deepStrictEqual([lcells(), anims.length], [['3'], na], 'the same bust: no fade');
+  lk.express('sad'); anims[anims.length - 1].finish();
+  const na = anims.length; lk.express('crying');
+  assert.deepStrictEqual([lcells(), anims.length], [['12'], na], 'the same bust (sad and crying share the tearful one): no fade');
   lk.destroy();
   const small = AVc.create(host, { kind: 'human', gender: 'male', look: 'street', expression: 'smile', sd: true });
   const sa = anims.length; small.express('angry');
@@ -664,4 +720,25 @@ function avatarLive() {
   const still = AVc.create(host, { kind: 'human', gender: 'male', expression: 'smile', still: true });
   const m = anims.length; still.express('surprise');
   assert.deepStrictEqual([still.el.querySelectorAll('svg.cell').map(c => +c.dataset.i), anims.length], [[8], m], 'a still avatar swaps at once');
+  // the groups live: a seeded random source picks within the group, never the same drawing twice in a row, and the
+  // state's quiet re-syncs (set with the same expression) keep the drawing
+  let seed = 7;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const gv = AVc.create(host, { kind: 'human', gender: 'female', expression: 'smile', still: true, rand });
+  const top = () => { const c = gv.el.querySelectorAll('svg.cell'); return +c[c.length - 1].dataset.i; };
+  const shownSmiles = [top()];
+  for (let k = 0; k < 30; k++) { gv.express('smile'); shownSmiles.push(top()); }
+  assert.ok(shownSmiles.every(i => [1, 2, 12].indexOf(i) >= 0), 'smile shows its group');
+  assert.ok(shownSmiles.every((i, k) => k === 0 || i !== shownSmiles[k - 1]), 'never the same drawing twice in a row');
+  assert.strictEqual(new Set(shownSmiles).size, 3, 'and every drawing of the group comes up');
+  const before = top();
+  for (let k = 0; k < 5; k++) gv.set({ expression: 'smile', gender: 'female', look: 'classic', sd: false });
+  assert.strictEqual(top(), before, 'a re-sync of the same expression keeps the drawing');
+  gv.express('tired'); gv.express('tired');
+  assert.strictEqual(top(), 11, 'a group of one: always its drawing');
+  gv.destroy();
+  // without a random source given, Math.random is used and the pick stays in the group
+  const mr = AVc.create(host, { kind: 'human', gender: 'male', look: 'street', expression: 'joy', still: true });
+  for (let k = 0; k < 10; k++) { mr.express('joy'); const c = mr.el.querySelectorAll('svg.cell'); assert.ok(['0', '5'].indexOf(c[c.length - 1].dataset.i) >= 0); }
+  mr.destroy();
 }
