@@ -60,6 +60,11 @@ function model() {
   assert.strictEqual(O.visit(v, t0 + 60000), null);
   v.companion.state.companion.intimacy = 300;
   assert.strictEqual(O.visit(v, t0 + 20 * 86400000), 'sad', 'a long absence');
+  // late at night (before 5 on the day lines' clock: 16:30 UTC is 01:30 there) the day's first visit finds it tired
+  const vn = O.blank(), tn = Date.UTC(2026, 0, 5, 16, 30);
+  assert.deepStrictEqual([O.isLate(tn), O.isLate(t0), O.isLate(Date.UTC(2026, 0, 5, 20))], [true, false, false], '01:30 is late; 12:00 and 05:00 are not');
+  assert.strictEqual(O.visit(vn, tn), 'tired', 'a late-night visit');
+  assert.strictEqual(O.visit(vn, tn + 3 * 86400000), 'excited', 'a return after days apart stays glad, even at night');
   assert.ok(v.companion.state.companion.intimacy < 300 && v.companion.state.companion.intimacy >= 150, 'closeness fades, at most by half');
   // moods drift back to rest
   const r = O.blank(); r.companion.state.companion.mood.tension = 100; r.companion.marks.lastDecay = 0;
@@ -231,7 +236,7 @@ function looks() {
   assert.deepStrictEqual(Object.keys(AV.LOOKS).sort(), sets.map(([g, l]) => g + ' ' + l).sort(), 'one table per look drawn');
   for (const [g, l] of sets) {
     const L = AV.lookArt(g, l), tag = `${g} ${l}`;
-    const NB = { 'female street': 4, 'female pastel': 16, 'male street': 12 }[tag];
+    const NB = { 'female street': 4, 'female pastel': 28, 'male street': 12 }[tag];
     assert.ok(L && L.busts.length === NB, `${tag}: ${NB} busts`);
     // every expression shows a group of the drawings (its own first, no repeats), and every drawing is used
     const used = new Set();
@@ -289,6 +294,32 @@ function looks() {
   assert.deepStrictEqual([press('street', '1'), press('street', 'sd'), press(null, '0')], ['face', 'hair', AV.regionAt('human', 'female', 83 * k, 104 * k)]);
   groups(AV);
   crops(AV);
+  cues(AV);
+}
+
+/** cues (avatar.js CUES): a moment for which a look keeps some drawings of an expression's group */
+function cues(AV) {
+  assert.deepStrictEqual(AV.CUES, { night: 'tired', idle: 'tired' });
+  for (const [k, L] of Object.entries(AV.LOOKS)) {
+    const [g, l] = k.split(' ');
+    for (const [cue, ds] of Object.entries(L.cues || {})) {
+      const ex = AV.CUES[cue], grp = AV.drawingsOf(g, l, ex);
+      assert.ok(ex, `${k}: ${cue} is a cue`);
+      assert.ok(ds.length && ds.every(d => grp.indexOf(d) >= 0), `${k} ${cue}: drawings of the ${ex} group`);
+      assert.deepStrictEqual(AV.drawingsOf(g, l, ex, false, cue), ds, `${k} ${cue}: only those`);
+      assert.deepStrictEqual(AV.drawingsOf(g, l, 'joy', false, cue), AV.drawingsOf(g, l, 'joy'), `${k} ${cue}: another expression ignores it`);
+      assert.deepStrictEqual(AV.drawingsOf(g, l, ex, true, cue), ['sd'], `${k} ${cue}: small places show the SD drawing`);
+      for (let n = 0; n < 10; n++) assert.ok(ds.indexOf(AV.pickDrawing(g, l, ex, false, null, () => n / 10, cue)) >= 0, `${k} ${cue}: the pick`);
+    }
+  }
+  // the pastel female: sleepy or yawning late at night, bored after a quiet spell; the others show their tired group
+  assert.deepStrictEqual([AV.drawingsOf('female', 'pastel', 'tired', false, 'night'), AV.drawingsOf('female', 'pastel', 'tired', false, 'idle')], [[16, 17], [18]]);
+  assert.deepStrictEqual(AV.drawingsOf('male', 'street', 'tired', false, 'night'), AV.drawingsOf('male', 'street', 'tired'), 'a look without cues');
+  assert.deepStrictEqual(AV.drawingsOf('female', 'classic', 'tired', false, 'idle'), AV.drawingsOf('female', 'classic', 'tired'), 'the classic look');
+  // the second extended sheet's faces join these groups
+  const P = ex => AV.drawingsOf('female', 'pastel', ex);
+  assert.deepStrictEqual(['joy', 'excited', 'wink', 'shy', 'confused', 'tired', 'pout', 'horrified'].map(P),
+    [[0, 5, 21], [6, 5, 26, 19], [15, 0, 26], [8, 25, 23], [13, 20, 24], [14, 16, 17, 18, 27], [3, 9, 18], [7, 1, 22]]);
 }
 
 /** every drawing an expression can show is cut from inside its file: the image is placed at the file's own size, the
@@ -782,4 +813,16 @@ function avatarLive() {
   const mr = AVc.create(host, { kind: 'human', gender: 'male', look: 'street', expression: 'joy', still: true });
   for (let k = 0; k < 10; k++) { mr.express('joy'); const c = mr.el.querySelectorAll('svg.cell'); assert.ok(['0', '5'].indexOf(c[c.length - 1].dataset.i) >= 0); }
   mr.destroy();
+  // a cue: the face at rest late at night, and the quiet spell; a set without it brings the group back
+  const cv = AVc.create(host, { kind: 'human', gender: 'female', look: 'pastel', expression: 'tired', cue: 'night', still: true, rand });
+  const ctop = () => { const c = cv.el.querySelectorAll('svg.cell'); return c[c.length - 1].dataset.i; };
+  for (let k = 0; k < 8; k++) { cv.express('tired', 0, 'night'); assert.ok(['16', '17'].indexOf(ctop()) >= 0, 'sleepy or yawning'); }
+  cv.express('tired', 0, 'idle');
+  assert.strictEqual(ctop(), '18', 'bored');
+  cv.express('joy', 2600);
+  assert.ok(['0', '5', '21'].indexOf(ctop()) >= 0, 'a reaction shows its own group');
+  cv.set({ expression: 'tired', cue: null });
+  cv.express('tired', 0, null);
+  assert.ok(['14', '16', '17', '18', '27'].indexOf(ctop()) >= 0, 'no cue: the whole tired group');
+  cv.destroy();
 }

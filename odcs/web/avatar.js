@@ -17,10 +17,12 @@
  *   expression), and never the drawing already on screen when the group has another; a group of one always shows
  *   that drawing. The string functions (humanSVG, sdSVG, portraitSVG without a drawing) show the group's first
  *   drawing, the expression's own.
- * SBOdcsAvatar.create(el, { kind, gender, look, expression, sd, still, rand }) -> { set(opts), express(expr, ms), destroy() }
- *   — express(expr, ms): show a face for ms, then back. rand: the random source (() -> [0, 1), Math.random by default).
- * SBOdcsAvatar.drawingsOf(gender, look, ex, sd) -> the group (first = the expression's own drawing);
- *   pickDrawing(gender, look, ex, sd, prev, rand) -> one of it, not prev when the group has another.
+ * SBOdcsAvatar.create(el, { kind, gender, look, expression, cue, sd, still, rand }) -> { set(opts), express(expr, ms, cue), destroy() }
+ *   — express(expr, ms, cue): show a face for ms, then back (no ms: it stays). cue: a moment (CUES: night, idle) for
+ *   which the look may keep some drawings of the expression's group; set({ cue }) gives the cue of the face at rest.
+ *   rand: the random source (() -> [0, 1), Math.random by default).
+ * SBOdcsAvatar.drawingsOf(gender, look, ex, sd, cue) -> the group (first = the expression's own drawing), or the cue's;
+ *   pickDrawing(gender, look, ex, sd, prev, rand, cue) -> one of it, not prev when the group has another.
  * SBOdcsAvatar.regionAt(kind, gender, x, y, look, drawing) -> the spot of the avatar at a point of its drawing (viewBox
  *   units), or null; drawing = the drawing shown (drawingOf) for the street / pastel looks;
  * SBOdcsAvatar.regionAtClient(wrapEl, clientX, clientY, kind, gender) -> the same for a press on the page (the look and
@@ -161,8 +163,10 @@
    * at its whole height (feet at the bottom, centred). show maps each expression to a drawing or a group of similar
    * drawings (its own first): 'stand' (the full body, whose own face is the calm one) or a bust (busts names what each
    * bust shows); expressions with no drawing of their own show the nearest. The street female has four busts; the
-   * pastel female has sixteen (the first four and an extended sheet of twelve, framed alike with the face at the same
-   * place: the twelve stop a little above the bottom and fade out) and the street male twelve (four and eight). In
+   * pastel female has twenty-eight (the first four and two extended sheets of twelve, framed alike with the face at the
+   * same place: the twenty-four stop a little above the bottom and fade out) and the street male twelve (four and eight).
+   * cues: drawings of a group kept for one moment (CUES): when the avatar is told the cue, the expression shows only
+   * those (the pastel female: late at night her tired face is sleepy or yawning, after a long quiet spell bored). In
    * small places (sd) the SD drawing is shown for every expression. sdFace is the
    * square [x, y, w, h] of the SD drawing that holds its head (the now panel's round button).
    * spots: the touch spots of each drawing, in that drawing's own pixels (stand, bust: every bust alike, sd). */
@@ -236,10 +240,14 @@
     'female pastel': { stand: [420, 699], bust: [177, 220], sd: [300, 380], sdFace: [50, 0, 210, 210],
       busts: ['laugh (eyes shut)', 'surprised (blush)', 'determined (fist)', 'pout (blush)', 'gentle smile (headphones)', 'laugh (eyes shut)',
         'excited (fists)', 'flustered (sweat)', 'shy (fidgeting)', 'pout (puffed cheeks)', 'displeased', 'shouting', 'tearful',
-        'thinking (finger to lips)', 'sigh', 'teasing'],
-      show: { neutral: 'stand', smile: ['stand', 4], gentle: [4, 'stand'], joy: [0, 5], excited: [6, 5], wink: [15, 0], smug: [15],
-        surprise: [1, 7], horrified: [7, 1], shy: [8], serious: [2, 10], confused: [13], tired: [14], sad: [12], crying: [12],
-        pout: [3, 9], angry: [11], irritated: [10, 3], frustrated: [10, 9] },
+        'thinking (finger to lips)', 'sigh', 'teasing',
+        'sleepy (bubbles)', 'yawning (rubbing an eye)', 'bored (chin on hand)', 'hungry (drooling, spoon)', 'curious (finger to chin)',
+        'eating (a cookie)', 'cold (shivering in a scarf)', 'hot (sweating, fanning)', 'blank (puzzled)', 'awkward laugh (scratching head)',
+        'cheering (arms up, wink)', 'feverish (cold towel)'],
+      show: { neutral: 'stand', smile: ['stand', 4], gentle: [4, 'stand'], joy: [0, 5, 21], excited: [6, 5, 26, 19], wink: [15, 0, 26],
+        smug: [15], surprise: [1, 7], horrified: [7, 1, 22], shy: [8, 25, 23], serious: [2, 10], confused: [13, 20, 24],
+        tired: [14, 16, 17, 18, 27], sad: [12], crying: [12], pout: [3, 9, 18], angry: [11], irritated: [10, 3], frustrated: [10, 9] },
+      cues: { night: [16, 17], idle: [18] },
       spots: {
         bust: [
           { r: 'cheek', e: [62, 108, 8, 7] }, { r: 'cheek', e: [117, 108, 8, 7] },
@@ -270,15 +278,21 @@
         ],
       } },
   };
+  /** the moments a cue names, and the expression each belongs to: night (a tired face late at night), idle (a tired
+   *  face after a long quiet spell: bored). A look's cues name drawings of that expression's group; a look without
+   *  them, or another expression, shows the group as usual. */
+  const CUES = { night: 'tired', idle: 'tired' };
   /** the drawings of a look of this gender, or null for the classic look */
   const lookArt = (gender, look) => LOOKS[(gender === 'male' ? 'male' : 'female') + ' ' + look] || null;
   /** the drawings an expression may show (its group, its own first): cells of the classic sheet (0-15), or for the other
-   *  looks 'stand' and busts (0…), or ['sd'] in small places */
-  function drawingsOf(gender, look, ex, sd) {
+   *  looks 'stand' and busts (0…), or ['sd'] in small places. cue: a moment (CUES) the look keeps drawings for: only
+   *  those, when ex is the cue's expression */
+  function drawingsOf(gender, look, ex, sd, cue) {
     const L = lookArt(gender, look);
     if (!L) return cellsOf(gender, ex);
     if (sd) return ['sd'];
     ex = OLD[ex] || ex;
+    if (cue && CUES[cue] === ex && L.cues && L.cues[cue]) return L.cues[cue].slice();
     const v = L.show[ex];
     return v == null ? ['stand'] : Array.isArray(v) ? v.slice() : [v];
   }
@@ -286,8 +300,8 @@
   const drawingOf = (gender, look, ex, sd) => drawingsOf(gender, look, ex, sd)[0];
   /** one drawing of the expression's group at random (rand() in [0, 1), Math.random by default); when the group has
    *  more than one, never prev (the drawing on screen), so the same reaction looks different the next time */
-  function pickDrawing(gender, look, ex, sd, prev, rand) {
-    const all = drawingsOf(gender, look, ex, sd);
+  function pickDrawing(gender, look, ex, sd, prev, rand, cue) {
+    const all = drawingsOf(gender, look, ex, sd, cue);
     const pool = all.length > 1 && prev != null ? all.filter(d => String(d) !== String(prev)) : all;
     if (pool.length === 1) return pool[0];
     const r = Number((typeof rand === 'function' ? rand : Math.random)());
@@ -345,15 +359,15 @@
    *  mascot's drawn face); only the mascot blinks now and then */
   function create(el, opts) {
     const u = 'od' + (++uidN) + 'x';
-    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', sd: false, still: false, rand: null }, opts || {});
-    let base = o.expression, shown = base, tmr = null, raf = 0, blinkAt = 0, key = '';
+    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', cue: null, sd: false, still: false, rand: null }, opts || {});
+    let base = o.expression, shown = base, cue = o.cue, tmr = null, raf = 0, blinkAt = 0, key = '';
     let pick = null, pickKey = '', pickAt = ''; // the drawing chosen for what is shown, and for which expression / look
     /** choose the drawing of the expression shown: again when asked (fresh), or when the expression or the look changed */
     function choose(fresh) {
       if (o.kind !== 'human') { pick = null; pickKey = pickAt = ''; return; }
-      const g = o.gender === 'male' ? 'male' : 'female', at = JSON.stringify([g, o.look, o.sd || false]), k = at + '|' + shown;
+      const g = o.gender === 'male' ? 'male' : 'female', at = JSON.stringify([g, o.look, o.sd || false]), k = at + '|' + shown + '|' + (cue || '');
       if (!fresh && k === pickKey) return;
-      pick = pickDrawing(g, o.look, shown, o.sd, at === pickAt ? pick : null, o.rand);
+      pick = pickDrawing(g, o.look, shown, o.sd, at === pickAt ? pick : null, o.rand, cue);
       pickKey = k; pickAt = at;
     }
     const wrap = document.createElement('div'); wrap.className = 'odcs-av-wrap';
@@ -397,12 +411,16 @@
     draw(); schedule();
     return {
       el: wrap,
-      set(n) { Object.assign(o, n || {}); if (n && n.expression) { base = n.expression; if (!tmr) shown = base; } draw(); schedule(); },
-      express(ex, ms) { shown = ex; clearTimeout(tmr); tmr = null; if (ms) tmr = setTimeout(() => { tmr = null; shown = base; draw(); }, ms); else base = ex; draw(true); schedule(); },
+      set(n) { Object.assign(o, n || {}); if (n && n.expression) { base = n.expression; if (!tmr) { shown = base; cue = o.cue; } } draw(); schedule(); },
+      express(ex, ms, c) {
+        shown = ex; cue = c || null; clearTimeout(tmr); tmr = null;
+        if (ms) tmr = setTimeout(() => { tmr = null; shown = base; cue = o.cue; draw(); }, ms); else { base = ex; o.cue = cue; }
+        draw(true); schedule();
+      },
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, cellFor, ART, LOOKS, MASCOT, FADE_MS, IMG_V };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, cellFor, ART, LOOKS, CUES, MASCOT, FADE_MS, IMG_V };
 
   /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
    * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
