@@ -83,6 +83,8 @@
   const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
   const fail = msg => { const e = new Error(msg); e.code = 'invalid'; return e; };
   const DAY = 86400000, HOUR = 3600000;
+  const LATE_HOUR = 5; // a visit before this hour (the day lines' clock) is a late-night one
+  const isLate = t => Math.floor(((t + 9 * HOUR) % DAY) / HOUR) < LATE_HOUR;
   const dayOf = t => Math.floor((t + 9 * HOUR) / DAY); // days counted in a fixed zone (the server's day lines do not move)
 
   function side(who, s) {
@@ -183,7 +185,8 @@
     } else if (away >= 2) apply(doc, { companion: { hope: 5, happy: 2 }, int: 3 }, 'return', `${away} days apart`);
     else apply(doc, { companion: { happy: 4, hope: 3 }, user: { hope: 1 }, int: 5, aff: 1 }, 'visit', 'first visit of the day');
     mk.lastVisit = t;
-    doc.companion.expression = away >= 7 ? 'sad' : away >= 2 ? 'excited' : 'joy';
+    // late at night (midnight to 5, on the same clock as the day lines) the day's first visit finds the companion tired
+    doc.companion.expression = away >= 7 ? 'sad' : away >= 2 ? 'excited' : isLate(t) ? 'tired' : 'joy';
     return doc.companion.expression;
   }
   /* ---------------- the companion's own emote (humanoid avatar) ----------------
@@ -447,5 +450,5 @@
     TOUCH, TOUCH_ANY, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
     exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, emoteAct, emoteReply, emoteState,
     EMOTE_REPLY, EMOTE_REPLY_AFF, EMOTE_STATES, EMOTE_FOND, EMOTE_COOL, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
-    stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf };
+    stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf, isLate, LATE_HOUR };
 });

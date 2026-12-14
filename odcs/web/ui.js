@@ -117,10 +117,15 @@
   /** a live avatar for the companion (follows the store's state) */
   function avatarFor(el, S, sd) {
     const c = S.comp(), a = c.avatar, g = c.setup ? c.setup.gender : 'female';
-    return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', sd: sd || false, still: document.body.classList.contains('mo-still') });
+    return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false, still: document.body.classList.contains('mo-still') });
   }
+  /** the moment of the face at rest: a tired face late at night (the day lines' clock) is a sleepy one */
+  const restCue = c => (c.expression === 'tired' && O.isLate(Date.now()) ? 'night' : null);
   /** sd: false (the full window), true (a small place: the SD drawing) or 'face' (the now panel's button: its head) */
-  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', sd: sd || false }); };
+  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false }); };
+  /** a long quiet spell: no press, key or wheel on the page for this long while it is shown -> the companion looks
+   *  bored (the tired face, with the look's idle drawings); the next input brings back the state's face */
+  const IDLE_MS = 10 * 60000;
   function moodBars(side, title) {
     const M = MOOD_NAMES(), box = h('div', 'odcs-bars');
     box.append(h('div', 'odcs-bars-t', esc(title)));
@@ -284,6 +289,23 @@
     let av = null, offs = [], bubbleT = null, chatOpen = mode === 'full' && innerWidth > 720, pop = null, dead = false;
     const small = () => mode === 'dash' || mode === 'now' || (mode === 'widget' && (el.clientHeight || 200) < 240);
     const sdOf = () => mode === 'now' ? 'face' : small(); // the now panel's round button shows the SD drawing's head
+    // the quiet spell (IDLE_MS): only the window's avatar (not the now panel's button) looks bored; nothing is saved
+    let idleT = null, idle = false;
+    const wake = () => {
+      if (dead) return;
+      if (idle) { idle = false; if (av) syncAvatar(av, S, sdOf()); }
+      clearTimeout(idleT); idleT = setTimeout(bored, IDLE_MS);
+    };
+    function bored() {
+      idleT = null;
+      if (dead || !av || document.hidden || S.busy || !S.ready()) return wake();
+      idle = true; av.express('tired', 0, 'idle');
+    }
+    if (mode !== 'now') {
+      for (const t of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(t, wake, true);
+      offs.push(() => { clearTimeout(idleT); for (const t of ['pointerdown', 'keydown', 'wheel']) document.removeEventListener(t, wake, true); });
+      wake();
+    }
     function draw() {
       if (dead) return;
       if (av) { av.destroy(); av = null; }
@@ -462,7 +484,7 @@
         if (x.emote) bubble(x.answer ? x.answer.icon : (S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', x.answer ? 2400 : 1600);
         else if (x.how) bubble(touchLine(x.how, x.region), 2400);
         else if (x.touch && x.reply) bubble(x.reply.text, 6000); // the answer to a touch shows where the touch happened
-        av.express(x.expr, x.reply ? 0 : 2600);
+        idle = false; av.express(x.expr, x.reply ? 0 : 2600);
         return;
       }
       if (ev === 'state' && av) { const st = S.comp(); if (st) { syncAvatar(av, S, sdOf()); const hh = root.querySelector('.odcs-hearts'); if (hh) hh.textContent = `♥ ${Math.round(st.state.companion.affinity)} · ✦ ${Math.round(st.state.companion.intimacy)}`; } return; }
