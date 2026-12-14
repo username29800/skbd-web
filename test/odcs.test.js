@@ -285,6 +285,27 @@ function lifes() {
   assert.ok(['ateAt', 'actAt', 'wokeAt'].every(k => O.DEBUG_MARKS.indexOf(k) >= 0));
   // the LLM's answer that lands while it sleeps keeps the sleeping face
   assert.strictEqual(O.replied(d, 'joy'), 'tired');
+  assert.throws(() => O.call(d, { t: t0 + M }), asleep, 'no call reaches a sleeping companion');
+  // 말 걸기: the answer to an empty emote, by the state; nothing moves; with an LLM it talks
+  d = fresh(); const cs = d.companion.state.companion;
+  const before = JSON.stringify(d.companion.state);
+  let cl = O.call(d, { t: t0, rnd: seq([0.9, 0.9]) });
+  assert.deepStrictEqual([cl.kind, cl.icon, cl.reply.state, cl.reply.expr, cl.reply.emote, cl.expr, cl.emoteIcon, cl.talk], ['call', '👋', 'calm', 'smile', 'thanks', 'smile', O.EMOTES.thanks.icon, false]);
+  assert.strictEqual(JSON.stringify(d.companion.state), before, 'a call moves no value');
+  assert.deepStrictEqual([d.companion.expression, d.companion.log.slice(-1)[0].ev, d.companion.marks.userAt], ['smile', 'call', t0], 'logged, the user\'s act');
+  const callAs = (set, rnd) => { const x = fresh(); set(x.companion.state.companion); return O.life(x, 'call', { t: t0, rnd: seq(rnd || [0.1, 0.1]), llm: true }); };
+  assert.deepStrictEqual([['bright', s0 => { s0.mood.happy = 160; }], ['tense', s0 => { s0.mood.tension = 130; }], ['down', s0 => { s0.mood.hope = 40; }]].map(([w, f]) => { const r = callAs(f); return [w, r.reply.state, r.reply.expr, r.reply.emote, r.talk]; }),
+    [['bright', 'bright', 'joy', 'smile', true], ['tense', 'tense', 'confused', 'thinking', true], ['down', 'down', 'sad', 'sad', true]]);
+  assert.deepStrictEqual(['expr', 'emote', 'bond'].map(k => callAs(s0 => { s0.affinity = 300; }).reply[k]), ['serious', 'thinking', 'cool'], 'a cool companion keeps its distance');
+  assert.deepStrictEqual(['expr', 'over'].map(k => callAs(s0 => { s0.status.consciousness = 40; }).reply[k]), ['tired', 'drowsy'], 'a drowsy smile');
+  assert.deepStrictEqual(['expr', 'over'].map(k => callAs(s0 => { s0.emotion.embarrassment = 150; }).reply[k]), ['shy', 'flustered']);
+  // its app event: stored in the chat log, read back, and the LLM reads a note (never the user's words)
+  cl = O.call(fresh(), { t: t0, llm: true });
+  const ev = O.callEvent(cl, t0 + 5);
+  assert.deepStrictEqual(ev, { sender: 'event', t: t0 + 5, ev: 'call', how: 'calm', text: '' });
+  assert.deepStrictEqual(O.decodeChat(O.encodeChat([ev, { sender: 'event', t: 9, ev: 'call', how: '"><x', text: '' }])), [ev, { sender: 'event', t: 9, ev: 'call', how: 'calm', text: '' }]);
+  assert.deepStrictEqual(O.history([ev], 'Mo'), [{ sender: 'event', event: 'call', note: O.CALL_NOTE }]);
+  assert.ok(/event "call"/.test(O.RULES) && O.LIFE_KINDS.indexOf('call') >= 0);
 }
 /** decay (감쇄): the rates, the carried time, the settings; and the debug panel's view and changes */
 function decays() {
@@ -1098,6 +1119,11 @@ async function main() {
     r = await M('POST', base + '/act', { life: 'daily' });
     assert.ok(r.status === 200 && O.DAILY[r.data.life.act] && r.data.life.icon === O.DAILY[r.data.life.act].icon && r.data.companion.life.act === r.data.life.act);
     for (const b of [{ life: 'nap' }, { life: 'stumble' }, { life: 1 }]) assert.strictEqual((await M('POST', base + '/act', b)).status, 400, JSON.stringify(b));
+    // 말 걸기 without an LLM: the empty emote's answer, no words
+    r = await M('POST', base + '/act', { life: 'call' });
+    assert.deepStrictEqual([r.status, r.data.life.kind, r.data.life.icon, r.data.talk, r.data.event, r.data.reply.expr, r.data.expression, r.data.life.emoteIcon],
+      [200, 'call', '👋', false, undefined, r.data.expression, r.data.companion.expression, r.data.reply.icon]);
+    assert.strictEqual(r.data.companion.log.slice(-1)[0].ev, 'call');
     r = await M('POST', base + '/settings', { sleep: { max: 10 } });
     assert.deepStrictEqual([r.status, r.data.companion.settings.sleep], [200, { max: 10 }]);
     assert.ok(/sleep 10 min/.test(r.data.companion.log.slice(-1)[0].d));
@@ -1106,7 +1132,7 @@ async function main() {
     assert.deepStrictEqual([r.status, r.data.life.kind, r.data.expression], [200, 'sleep', 'tired']);
     assert.ok(r.data.life.until - r.data.companion.life.sleep.at === 10 * 60000 && r.data.life.wakeAt <= r.data.life.until);
     { const chatN = (await M('GET', base + '/chat')).data.chat.length;
-      for (const b of [{ emote: 'smile' }, { poke: true }, { touch: 'corner' }, { life: 'eat' }, { life: 'daily' }, { life: 'sleep' }]) {
+      for (const b of [{ emote: 'smile' }, { poke: true }, { touch: 'corner' }, { life: 'eat' }, { life: 'daily' }, { life: 'sleep' }, { life: 'call' }]) {
         r = await M('POST', base + '/act', b);
         assert.deepStrictEqual([r.status, r.data.code], [409, 'asleep'], JSON.stringify(b));
       }
@@ -1133,6 +1159,8 @@ async function main() {
     assert.ok(r.data.view.life.weights && r.data.view.life.recent.length >= 1);
     r = await M('POST', base + '/debug', { life: 'sleep' }); assert.strictEqual(r.data.result.life.kind, 'sleep');
     r = await M('POST', base + '/debug', { life: 'wake' }); assert.strictEqual(r.data.result.life.how, 'user');
+    r = await M('POST', base + '/debug', { life: 'call' });
+    assert.deepStrictEqual([r.status, r.data.result.life.kind, r.data.result.reply.expr, r.data.result.expression], [200, 'call', r.data.result.expression, r.data.companion.expression]);
     for (const b of [{ life: 'nap' }, { life: 'eat', emote: 'smile' }]) assert.strictEqual((await M('POST', base + '/debug', b)).status, 400, JSON.stringify(b));
     await M('POST', base + '/settings', { sleep: O.SLEEP_DEFAULT });
 
@@ -1241,6 +1269,19 @@ async function main() {
       assert.deepStrictEqual(log.slice(-1), [{ sender: 'event', event: 'reach-out', mood: r.data.event.how, note: O.REACH_NOTES[r.data.event.how] }], 'the reach-out is an app event, not user text'); }
     r = await M('GET', base + '/chat');
     assert.deepStrictEqual(r.data.chat.slice(-2).map(m => [m.sender, m.ev || m.text]), [['event', 'reach'], ['companion', '반가워요!']]);
+    // 말 걸기 with the LLM ready: the call goes to the chat as an app event, …/talk asks for a line on how it is
+    { const seenC = llm.seen.length;
+      r = await M('POST', base + '/act', { life: 'call' });
+      assert.deepStrictEqual([r.status, r.data.talk, r.data.event.ev, r.data.event.how, r.data.companion.marks.talkAt], [200, true, 'call', r.data.reply.state, r.data.event.t]);
+      assert.strictEqual(llm.seen.length, seenC, '/act itself does not wait for the LLM');
+      r = await M('POST', base + '/talk', {});
+      assert.deepStrictEqual([r.status, r.data.reply && r.data.reply.text, r.data.event.ev], [200, '반가워요!', 'call'], JSON.stringify(r.data));
+      const log = JSON.parse(llm.seen[llm.seen.length - 1].body.messages[0].content).log;
+      assert.deepStrictEqual(log.slice(-1), [{ sender: 'event', event: 'call', note: O.CALL_NOTE }], 'the call is an app event, not user text');
+      r = await M('GET', base + '/chat');
+      assert.deepStrictEqual(r.data.chat.slice(-2).map(m => [m.sender, m.ev || m.text]), [['event', 'call'], ['companion', '반가워요!']]);
+      r = await M('POST', base + '/debug', { life: 'call' });
+      assert.ok(r.status === 200 && !r.data.result.event && (await M('POST', base + '/talk', {})).status === 409, 'the debug panel never calls the LLM'); }
 
     // an OpenAI-compatible server
     r = await M('POST', '/odcs/api/llm', { provider: 'openai', key: 'sk-openai-member-1' });
@@ -1366,6 +1407,11 @@ async function main() {
     reacts.length = 0;
     await S.wakeCheck();
     assert.deepStrictEqual([S.asleep(), reacts.length, reacts[0].life.kind, reacts[0].life.how], [null, 1, 'wake', 'early'], 'woke on its own: the views show it');
+    // 말 걸기 with the LLM: the views show the empty emote's answer, then the store asks …/talk for its line
+    reacts.length = 0;
+    lr = await S.life('call');
+    assert.deepStrictEqual([lr.life.kind, lr.talk, S.data.chat.slice(-2).map(m => m.ev || m.sender), reacts.map(x => x.life ? x.life.kind : !!x.touch)], ['call', true, ['call', 'companion'], ['call', true]]);
+    assert.strictEqual(global.SBOdcsUI.lifeLine(reacts[0].life), lr.reply.icon);
   } finally {
     srv.kill(); llm.srv.close();
     fs.rmSync(data, { recursive: true, force: true });
