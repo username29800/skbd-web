@@ -79,7 +79,7 @@ function model() {
   }
   for (const g of ['female', 'male']) {
     const hm = O.human({ v: 2, hairColor: '#6aa8ff', eyeColor: '#2fb38a', outfitColor: '#e0577a', accessory: 'glasses' }, g);
-    for (const svg of [AV.humanSVG('t', hm, g, 'joy'), AV.humanSVG('t', O.human(null, g), g, 'sad'), AV.sdSVG('t', hm, g, 'shy'), AV.mascotSVG('t', 'pout', 0)]) {
+    for (const svg of [AV.humanSVG('t', hm, g, 'joy'), AV.humanSVG('t', O.human(null, g), g, 'sad'), AV.sdSVG('t', hm, g, 'shy'), AV.mascotSVG('t', 'pout')]) {
       assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), g);
       assert.strictEqual((svg.match(/<svg\b/g) || []).length, (svg.match(/<\/svg>/g) || []).length, g + ' nesting');
       for (const u of svg.match(/\/odcs\/web\/img\/[a-z0-9-]+\.webp/g) || []) assert.ok(fs.existsSync(path.join(__dirname, '..', u.slice(1))), u);
@@ -216,8 +216,8 @@ function touches() {
 function spots() {
   const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
   const at = (k, g, x, y) => AV.regionAt(k, g, x, y);
-  // the humanoid: points in a cell's own pixels, taken to the viewBox (the cell is drawn 120 wide from y 12)
-  const cellAt = (g, px, py) => { const k = 120 / AV.ART[g].cell[0]; return at('human', g, px * k, 12 + py * k); };
+  // the humanoid: points in a cell's own pixels, taken to the viewBox (the cell is drawn 120 wide from the top)
+  const cellAt = (g, px, py) => { const k = 120 / AV.ART[g].cell[0]; return at('human', g, px * k, py * k); };
   assert.deepStrictEqual(['female', 'male'].map(g => [cellAt(g, 95, 36), cellAt(g, 95, 112), cellAt(g, 100, 195), cellAt(g, 8, 200), cellAt(g, 166, 2)]),
     [['head', 'face', 'torso', 'shoulder', null], ['head', 'face', 'torso', 'shoulder', null]]);
   assert.deepStrictEqual([cellAt('female', 77, 124), cellAt('female', 20, 90), cellAt('male', 70, 127), cellAt('male', 30, 80)], ['cheek', 'hair', 'cheek', 'hair']);
@@ -501,6 +501,7 @@ main().catch(e => { console.error(e); process.exit(1); });
 /** the live humanoid in a small stand-in DOM: a change of face adds the new drawing over the old one, fades it in and
  *  then drops the old one; still avatars swap at once */
 function avatarLive() {
+  let frames = 0;
   const anims = [];
   const cellOf = html => { const m = html.match(/data-i="(\d+)"/); return m ? +m[1] : -1; };
   class N {
@@ -527,7 +528,7 @@ function avatarLive() {
   }
   const host = new N('host');
   const g0 = { document: { createElement: () => new N('wrap'), addEventListener() {}, removeEventListener() {}, hidden: false },
-    performance: { now: () => 0 }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout };
+    performance: { now: () => 0 }, requestAnimationFrame: () => { frames++; return 1; }, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout };
   const ctx = vm.createContext(Object.assign({}, g0));
   ctx.self = ctx;
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'odcs/web/avatar.js'), 'utf8'), ctx);
@@ -546,6 +547,10 @@ function avatarLive() {
   av.express('irritated'); anims[anims.length - 1].finish(); const n = anims.length;
   av.express('frustrated');
   assert.deepStrictEqual([cells(), anims.length], [[7], n], 'same drawing (frustrated borrows irritated for her): no fade');
+  // no rigging: nothing moves the drawing, and the humanoid runs no frame loop
+  assert.strictEqual(frames, 0, 'the humanoid asks for no animation frames');
+  assert.ok(!('turn' in av) && !('poke' in av) && !('POSES' in AVc), 'no turning, squash or lean');
+  assert.ok(!/transform/.test(AVc.humanSVG('t', { v: 2 }, 'female', 'smile').replace(/rotate\(-24 70 62\)/, '')), 'no transform on the portrait');
   av.destroy();
   const still = AVc.create(host, { kind: 'human', gender: 'male', expression: 'smile', still: true });
   const m = anims.length; still.express('surprise');
