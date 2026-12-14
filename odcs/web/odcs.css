@@ -101,6 +101,8 @@
 .odcs-bar i { height: 6px; border-radius: 3px; background: rgba(0, 0, 0, .08); overflow: hidden; }
 .odcs-bar b { display: block; height: 100%; background: var(--od-acc); border-radius: 3px; }
 .odcs-bar.int b { background: #8f62d9; } .odcs-bar.aff b { background: #e0406f; }
+.odcs-bars-g { font-size: 10px; opacity: .6; margin: 6px 0 1px; text-transform: uppercase; letter-spacing: .04em; }
+.odcs-bar.status b { background: #2a9d8f; } .odcs-bar.emotion b { background: #e09a2c; }
 .odcs-bar em { font-style: normal; text-align: right; opacity: .7; }
 .odcs-pvs { position: relative; width: 150px; height: 200px; flex: none; margin-top: 8px; border-radius: 12px; background: radial-gradient(circle at 50% 100%, rgba(106, 168, 255, .3), #f4f6fb 70%); display: flex; justify-content: center; }
 .odcs-pvs > svg { height: 100%; width: auto; }

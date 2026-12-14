@@ -34,9 +34,10 @@
  *   POST   …/odcs/persona { identity?, traits?, custom? }   the companion's self (자아, natural language) and
  *                                   personality (성격, keyword tags: traits from shared/odcs.js PERSONALITY, custom ones
  *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
- *   POST   …/odcs/settings { decay: { mood?, userMood?, intimacy?, affinity? } }   the decay rates (shared/odcs.js
- *                                   decay: moods in % per hour, 0-50; intimacy and affinity in % per day, 0-10; 0 is
- *                                   off); rates left out stay; the time up to now decays at the old rates first
+ *   POST   …/odcs/settings { decay: { mood?, userMood?, status?, userStatus?, emotion?, userEmotion?, intimacy?,
+ *                                   affinity? } }   the decay rates (shared/odcs.js decay: mood, status and emotion
+ *                                   in % per hour, 0-50; intimacy and affinity in % per day, 0-10; 0 is off); rates
+ *                                   left out stay; the time up to now decays at the old rates first
  *   GET    …/odcs/debug             the debug panel (odcs/web/debug.js): { companion, view } — view is what the state
  *                                   leads to outside the LLM (shared/odcs.js debugView); the time up to now is applied
  *   POST   …/odcs/debug { settings?, state?, rest?, marks?, expression?, advance?, clearLog? }
@@ -278,7 +279,7 @@ module.exports = function mountOdcs(ctx, wx) {
     const c = r.doc.companion, next = O.checkSettings(b, c.settings);
     if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
       O.decay(r.doc); c.settings = next;
-      const d = next.decay; O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/h, user ${d.userMood}/h, intimacy ${d.intimacy}/d, affinity ${d.affinity}/d`);
+      const d = next.decay; O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d`);
     }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
   });

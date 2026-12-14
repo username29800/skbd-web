@@ -6,11 +6,13 @@
  *   SBOdcsDebug.mount(el, store, { toast }) -> { destroy() }
  *
  * The parts (all through …/odcs/debug, shared/odcs.js debugView / debugSet):
- *   상태 값        both sides' six moods, intimacy and affinity: a slider and a number each (a change is sent at once),
- *                 beside where the value rests; "쉬는 값으로" puts a side's moods at rest
- *   시간에 따른 감쇄  the four decay rates (the settings' decay editor), their half-lives, the carried decay time, and
+ *   상태 값        both sides' levels (6 moods, 3 status areas, 4 emotion areas, 0-200 each), intimacy and affinity:
+ *                 a slider and a number each (a change is sent at once), beside where the value rests; "쉬는 값으로"
+ *                 puts a side's levels at rest
+ *   시간에 따른 감쇄  the eight decay rates (the settings' decay editor), their half-lives, the carried decay time, and
  *                 time passing on demand (+1 h … +7 d: the decay as if that much time had gone by)
- *   파생 값        what the state leads to: the emote answer's state and bond, how a touch on each spot lands now,
+ *   파생 값        what the state leads to: the emote answer's state, its face overlay (flustered / drowsy) and bond,
+ *                 how a touch on each spot lands now,
  *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown)
  *   표정·표식      the expression shown now, and the marks (last visit, the touch run, the day's messages, …), each
  *                 one can be set back to 0
@@ -77,7 +79,7 @@
 
     /* 상태 값: both sides */
     function drawState(c) {
-      const s = sec(_t('상태 값')), M = UI.MOOD_NAMES(), grid = h('div', 'odcs-dbg-sides');
+      const s = sec(_t('상태 값')), M = UI.LEVEL_NAMES(), G = UI.GROUP_NAMES(), grid = h('div', 'odcs-dbg-sides');
       for (const who of ['companion', 'user']) {
         const side = c.state[who], rest = view.rest[who], br = view.bondRest[who], lag = view.decay.lag[who] || {};
         const box = h('div', 'odcs-dbg-side');
@@ -91,14 +93,18 @@
           const put = val => {
             const x = Number(val);
             if (!Number.isFinite(x)) return;
-            const st = {}; st[who] = key === 'intimacy' || key === 'affinity' ? { [key]: x } : { mood: { [key]: x } };
+            const st = {}; st[who] = key === 'intimacy' || key === 'affinity' ? { [key]: x } : { [O.GROUP_OF[key]]: { [key]: x } };
             send({ state: st });
           };
           rng.onchange = () => put(rng.value); num.onchange = () => put(num.value);
           r.append(h('span', '', esc(label)), rng, num, h('em', '', esc(`→ ${restV}`) + (lag[key] ? ` <small>(+${esc(fmtLag(lag[key]))})</small>` : '')));
           box.append(r);
         };
-        for (const k of O.MOODS) row(k, M[k], side.mood[k], O.MOOD_MAX, rest[k], 1);
+        for (const g of O.GROUP_KEYS) {
+          box.append(h('div', 'odcs-bars-g', esc(G[g])));
+          for (const k of O.GROUPS[g]) row(k, M[k], side[g][k], O.LEVEL_MAX, rest[k], 1);
+        }
+        box.append(h('div', 'odcs-bars-g', esc(_t('관계'))));
         row('intimacy', _t('친밀도'), side.intimacy, O.INTIMACY_MAX, br.intimacy, 10);
         row('affinity', _t('호감도'), side.affinity, O.AFFINITY_MAX, br.affinity, 10);
         const r2 = h('div', 'odcs-row end'); r2.append(btn('odcs-btn', esc(_t('쉬는 값으로')), _t('쉬는 값으로'), () => send({ rest: who })));
@@ -128,7 +134,8 @@
       const touch = Object.keys(v.touch).map(r => `${esc(SP[r] || r)} <code>${esc(v.touch[r])}</code>`).join(' · ');
       const talk = v.talk.intimacy ? (v.talk.cooldownLeft ? _t('대기 {0}초', Math.ceil(v.talk.cooldownLeft / 1000)) : _t('가능')) : _t('친밀도 {0} 미만', v.limits.touchTalk.intimacy);
       s.append(kv([
-        [_t('감정표현 상태'), `<code>${esc(v.emoteState)}</code> <small>(tense: tension ≥ 55 · calm ≤ 35 / down: happy ≤ 40 · hope ≤ 30 / bright: happy ≥ 70)</small>`],
+        [_t('감정표현 상태'), `<code>${esc(v.emoteState)}</code> <small>(tense: tension ≥ 110 · calm ≤ 70 / down: happy ≤ 80 · hope ≤ 60 / bright: happy ≥ 140)</small>`],
+        [_t('감정표현 표정 덧씌움'), `<code>${esc(v.emoteOver || '—')}</code> <small>(flustered: embarrassment ≥ 120 / drowsy: consciousness ≤ 60)</small>`],
         [_t('유대'), `<code>${esc(v.bond || '—')}</code> <small>(fond ≥ ${v.limits.fond} · cool &lt; ${v.limits.cool})</small>`],
         [_t('건드리기 반응'), touch],
         [_t('터치 대화 조건'), esc(talk)],

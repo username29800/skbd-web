@@ -37,6 +37,11 @@
   /* ---------------- names (feature text) ---------------- */
   const EMOTE_NAMES = () => ({ smile: _t('미소'), laugh: _t('웃음'), love: _t('하트'), good: _t('최고'), thanks: _t('고마워요'), sad: _t('슬퍼요'), angry: _t('화나요'), surprised: _t('놀람'), tired: _t('피곤해요'), thinking: _t('고민 중') });
   const MOOD_NAMES = () => ({ happy: _t('행복'), calm: _t('안정'), tension: _t('긴장'), hope: _t('기대'), esteem: _t('자존감'), self: _t('자아(개성)') });
+  const STATUS_NAMES = () => ({ consciousness: _t('의식'), hunger: _t('허기'), condition: _t('컨디션') });
+  const EMOTION_NAMES = () => ({ embarrassment: _t('당황'), friendliness: _t('친근'), empathy: _t('공감'), responsibility: _t('책임') });
+  /** every level's name (shared/odcs.js LEVELS), and the groups' names */
+  const LEVEL_NAMES = () => Object.assign(MOOD_NAMES(), STATUS_NAMES(), EMOTION_NAMES());
+  const GROUP_NAMES = () => ({ mood: _t('기분'), status: _t('상태'), emotion: _t('정서') });
   const GENDER_NAMES = () => ({ female: _t('여성'), male: _t('남성') });
   /** the avatars to pick from for a gender: the mascot, then each humanoid look drawn for that gender ([id, kind, look, label]) */
   const LOOK_NAMES = () => ({ classic: _t('인간형 아바타'), street: _t('인간형 · 스트리트'), pastel: _t('인간형 · 파스텔') });
@@ -146,10 +151,15 @@
   /** a long quiet spell: no press, key or wheel on the page for this long while it is shown -> the companion looks
    *  bored (the tired face, with the look's idle drawings); the next input brings back the state's face */
   const IDLE_MS = 10 * 60000;
+  /** one side's values as bars: mood, status and emotion (0-200 each), then intimacy and affinity */
   function moodBars(side, title) {
-    const M = MOOD_NAMES(), box = h('div', 'odcs-bars');
+    const M = LEVEL_NAMES(), G = GROUP_NAMES(), box = h('div', 'odcs-bars');
     box.append(h('div', 'odcs-bars-t', esc(title)));
-    for (const k of O.MOODS) box.append(h('div', 'odcs-bar', `<span>${esc(M[k])}</span><i><b style="width:${side.mood[k]}%"></b></i><em>${Math.round(side.mood[k])}</em>`));
+    for (const g of O.GROUP_KEYS) {
+      box.append(h('div', 'odcs-bars-g', esc(G[g])));
+      for (const k of O.GROUPS[g]) { const v = side[g][k]; box.append(h('div', 'odcs-bar ' + g, `<span>${esc(M[k])}</span><i><b style="width:${v / O.LEVEL_MAX * 100}%"></b></i><em>${Math.round(v)}</em>`)); }
+    }
+    box.append(h('div', 'odcs-bars-g', esc(_t('관계'))));
     box.append(h('div', 'odcs-bar int', `<span>${esc(_t('친밀도'))}</span><i><b style="width:${side.intimacy / O.INTIMACY_MAX * 100}%"></b></i><em>${Math.round(side.intimacy)}</em>`));
     box.append(h('div', 'odcs-bar aff', `<span>${esc(_t('호감도'))}</span><i><b style="width:${side.affinity / O.AFFINITY_MAX * 100}%"></b></i><em>${Math.round(side.affinity)}</em>`));
     return box;
@@ -295,9 +305,10 @@
   }
 
   /* ---------------- the decay editor (settings and the debug panel) ----------------
-   * One number per rate of shared/odcs.js DECAY_DEFAULT (moods in % per hour, intimacy and affinity in % per day),
-   * each with the time it takes to close half the distance to rest. get() -> { mood, userMood, intimacy, affinity } */
-  const DECAY_NAMES = () => ({ mood: _t('컴패니언 기분 (%/시간)'), userMood: _t('내 기분 (%/시간)'), intimacy: _t('친밀도 (%/일)'), affinity: _t('호감도 (%/일)') });
+   * One number per rate of shared/odcs.js DECAY_DEFAULT (mood, status and emotion in % per hour, intimacy and
+   * affinity in % per day), each with the time it takes to close half the distance to rest. get() -> { <DECAY_KEYS> } */
+  const DECAY_NAMES = () => ({ mood: _t('컴패니언 기분 (%/시간)'), userMood: _t('내 기분 (%/시간)'), status: _t('컴패니언 상태 (%/시간)'), userStatus: _t('내 상태 (%/시간)'),
+    emotion: _t('컴패니언 정서 (%/시간)'), userEmotion: _t('내 정서 (%/시간)'), intimacy: _t('친밀도 (%/일)'), affinity: _t('호감도 (%/일)') });
   const halfText = (k, v) => {
     const n = O.halfLife(v);
     if (!Number.isFinite(n)) return _t('꺼짐');
@@ -330,12 +341,12 @@
     const B = sh.body, c = S.comp();
     const sec = t => { const s = h('section', 'odcs-sec'); s.append(h('h4', '', esc(t))); B.append(s); return s; };
     // the state
-    const st = sec(_t('상태'));
+    const st = sec(_t('상태 값'));
     const bars = h('div', 'odcs-state'); bars.append(moodBars(c.state.companion, c.name), moodBars(c.state.user, _t('나')));
-    st.append(bars, h('p', 'odcs-note', esc(_t('기분은 0–100, 친밀도는 0–5000, 호감도는 0–2000이에요. 대화할 때 이 값이 시스템 프롬프트와 함께 LLM에 전달돼요.'))));
+    st.append(bars, h('p', 'odcs-note', esc(_t('기분·상태·정서는 영역마다 0–200, 친밀도는 0–5000, 호감도는 0–2000이에요. 대화할 때 이 값이 시스템 프롬프트, 해석 규칙과 함께 LLM에 전달돼요.'))));
     // the decay rates (shared/odcs.js decay)
     const dc = sec(_t('시간에 따른 감쇄')), de = decayEditor(c.settings);
-    dc.append(de.el, h('p', 'odcs-note', esc(_t('시간이 지나면 기분은 쉬는 값으로, 친밀도는 0으로, 호감도는 처음 값(600)으로 조금씩 돌아가요. 0이면 꺼져요.'))));
+    dc.append(de.el, h('p', 'odcs-note', esc(_t('시간이 지나면 기분·상태·정서는 쉬는 값으로(허기는 쉬는 값까지 차올라요), 친밀도는 0으로, 호감도는 처음 값(600)으로 조금씩 돌아가요. 0이면 꺼져요.'))));
     const dsave = btn('odcs-btn main', esc(_t('감쇄 속도 저장')), _t('감쇄 속도 저장'), async () => {
       dsave.disabled = true;
       try { await S.settings({ decay: de.get() }); de.err(''); opts.toast(_t('저장했어요')); }
@@ -653,5 +664,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, halfText, EMOTE_NAMES, MOOD_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
 })(typeof self !== 'undefined' ? self : this);
