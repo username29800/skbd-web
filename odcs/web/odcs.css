@@ -193,3 +193,17 @@ body.odcs-page { margin: 0; height: 100vh; display: flex; flex-direction: column
 .odcs-dbg-sim { align-items: center; }
 .odcs-dbg-log { margin: 0; padding-left: 1.4em; max-height: 260px; overflow: auto; font-size: 12px; }
 .odcs-dbg-log time { opacity: .6; }
+
+/* 일상 인터랙션 (the panel's daily-life row: 재우기 / 깨우기, 식사하기, 일상) */
+.odcs-panel { flex-wrap: wrap; }
+.odcs-life { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.odcs-life-b { flex: none; border: 1px solid var(--od-line); background: var(--od-bg); border-radius: 16px; padding: 4px 10px; font: inherit; color: inherit; cursor: pointer; }
+.odcs-life-b:hover, .odcs-life-b:focus-visible { filter: brightness(.96); }
+.odcs-zz { font-size: 12px; opacity: .75; }
+.odcs-emote:disabled, .odcs-poke:disabled { opacity: .35; cursor: default; }
+.odcs-dash .odcs-life-b span, .odcs-widget .odcs-life-b span { display: none; }
+.odcs-dash .odcs-zz, .odcs-widget .odcs-zz { display: none; }
+.odcs.asleep .odcs-win { filter: brightness(.82) saturate(.85); transition: filter .6s; }
+.odcs-dbg-weights { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.odcs-full .odcs-life, .odcs-widget .odcs-life { flex-basis: 100%; }
+.odcs-dash .odcs-panel { flex-wrap: nowrap; }

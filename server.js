@@ -1569,7 +1569,7 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'too-large' ? 413 : e.code === 'encoding' ? 415 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' || e.code === 'asleep' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'too-large' ? 413 : e.code === 'encoding' ? 415 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
       if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
     }

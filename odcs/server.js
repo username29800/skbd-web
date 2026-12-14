@@ -35,19 +35,24 @@
  *                                   personality (성격, keyword tags: traits from shared/odcs.js PERSONALITY, custom ones
  *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
  *   POST   …/odcs/settings { decay?: { mood?, userMood?, status?, userStatus?, emotion?, userEmotion?, intimacy?,
- *                                   affinity? }, reach?: { on?, min?, max? } }   the decay rates (shared/odcs.js decay:
+ *                                   affinity? }, reach?: { on?, min?, max? }, sleep?: { max? } }   the decay rates (shared/odcs.js decay:
  *                                   mood, status and emotion in % per hour, 0-50; intimacy and affinity in % per day,
  *                                   0-10; 0 is off) and the reach-out (먼저 말 걸기: on, and the range of its random
- *                                   interval in whole minutes, 1-1440, min <= max); fields left out stay; the time up
- *                                   to now decays at the old rates first
+ *                                   interval in whole minutes, 1-1440, min <= max) and the longest sleep (재우기: whole
+ *                                   minutes, 5-1440, default 90); fields left out stay; the time up to now decays at
+ *                                   the old rates first
  *   GET    …/odcs/debug             the debug panel (odcs/web/debug.js): { companion, view } — view is what the state
  *                                   leads to outside the LLM (shared/odcs.js debugView); the time up to now is applied
  *   POST   …/odcs/debug { settings?, state?, rest?, marks?, expression?, advance?, clearLog? }
  *                                   set the values by hand (shared/odcs.js debugSet) -> { companion, view, did }
- *                       | { emote } | { touch: region | true } | { reach: true }   fire an emote, a touch or a reach-out
- *                                   (now, whatever the time) as the panel would, but never through the LLM
+ *                       | { emote } | { touch: region | true } | { reach: true } | { life: sleep | wake | eat | daily | <activity> }
+ *                                   fire an emote, a touch, a reach-out or a daily-life interaction (an activity id
+ *                                   does that one: shared/odcs.js DAILY) (now, whatever the time) as the panel would,
+ *                                   but never through the LLM
  *                                   -> { companion, view, result }
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
+ *                       | { life: 'sleep' | 'wake' | 'eat' | 'daily' }   the daily-life interactions (일상 인터랙션,
+ *                                   shared/odcs.js "daily life": 재우기 / 깨우기 / 식사하기 / 일상) -> { expression, life }
  *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
  *                                   the LLM (shared/odcs.js touch: a chance per spot and reaction, only when this
@@ -218,6 +223,15 @@ module.exports = function mountOdcs(ctx, wx) {
     const a = actorOf(req, b), w = wx.access(Object.assign({}, a, { caps: a.caps.slice(), scope: a.scope.slice() }), m[1]);
     try { return await fn(req, res, { a, w, b, m }); } catch (e) { throw e instanceof SBError || e.code !== 'invalid' ? e : bad(e.message); } // shared/odcs.js checks
   });
+  /** what the panel shows of a daily-life interaction (shared/odcs.js sleep / wake / eat / daily) */
+  const lifeOut = p => {
+    const o = { kind: p.kind, icon: p.icon };
+    if (p.kind === 'sleep') Object.assign(o, { until: p.until, wakeAt: p.wakeAt });
+    if (p.kind === 'wake') Object.assign(o, { how: p.how, slept: p.slept });
+    if (p.kind === 'eat') o.full = p.full;
+    if (p.kind === 'daily') Object.assign(o, { act: p.act, emote: p.emote, emoteIcon: p.emoteIcon, over: p.over });
+    return o;
+  };
   const needSetup = doc => { if (!doc.companion.setup) throw bad('set the companion up first (POST …/odcs/setup)', 'conflict'); };
   const busy = new Set(); // one message at a time per instance and workspace
   // the dice of a touch's LLM answer: Math.random, or a fixed number from SB_ODCS_TOUCH_DICE (0 = every chance wins,
@@ -288,8 +302,8 @@ module.exports = function mountOdcs(ctx, wx) {
     if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
       O.decay(r.doc); c.settings = next;
       const d = next.decay, rc = next.reach;
-      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}`);
-      O.noteUser(r.doc, now()); // the next reach-out is drawn from the new range
+      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min`);
+      if (!O.isAsleep(r.doc)) O.noteUser(r.doc, now()); // the next reach-out is drawn from the new range (asleep: from the wake-up)
     }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
   });
@@ -302,9 +316,13 @@ module.exports = function mountOdcs(ctx, wx) {
   odRoute('POST', '\\/debug', (req, res, { a, w, b }) => {
     const r = loadCompanion(w, a); needSetup(r.doc);
     const out = {};
-    if (b.emote != null || b.touch != null || b.reach != null) {
-      if (Object.keys(b).length !== 1) throw bad('a debug emote, touch or reach-out comes alone');
-      if (b.reach != null) {
+    if (b.emote != null || b.touch != null || b.reach != null || b.life != null) {
+      if (Object.keys(b).length !== 1) throw bad('a debug emote, touch, reach-out or daily-life interaction comes alone');
+      if (b.life != null) {
+        const kind = String(b.life), act = O.DAILY_IDS.indexOf(kind) >= 0 ? kind : null;
+        const p = act ? O.daily(r.doc, { act }) : O.life(r.doc, kind, { rnd: dice });
+        out.result = { expression: p.expr, life: lifeOut(p) };
+      } else if (b.reach != null) {
         if (b.reach !== true) throw bad('reach is true');
         const p = O.reach(r.doc, { force: true, llm: false }); // now, and never through the LLM
         out.result = { expression: p.expr, reach: { kind: p.kind, why: p.why, emote: p.emote, icon: p.icon } };
@@ -333,7 +351,11 @@ module.exports = function mountOdcs(ctx, wx) {
         chat.msgs.push(out.event); saveChat(w, a, chat);
         r.doc.companion.marks.talkAt = t;
       }
-    } else throw bad('act is { emote }, { touch } or { poke: true }');
+    } else if (b.life != null) {
+      if (O.LIFE_KINDS.indexOf(b.life) < 0) throw bad('life is ' + O.LIFE_KINDS.join(' / '));
+      const p = O.life(r.doc, b.life, { rnd: dice });
+      out = { expression: p.expr, life: lifeOut(p) };
+    } else throw bad('act is { emote }, { touch }, { poke: true } or { life }');
     send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
   });
   /** the companion may speak first (the open page calls this when marks.reachAt comes) */
@@ -368,6 +390,7 @@ module.exports = function mountOdcs(ctx, wx) {
     const key = w.id + ' ' + who(a);
     if (busy.has(key)) throw bad('the companion is still answering the last message', 'conflict');
     const r0 = loadCompanion(w, a); needSetup(r0.doc);
+    O.decay(r0.doc); O.awake(r0.doc); // asleep: the message is not sent (409, code asleep)
     busy.add(key);
     try {
       const chat = loadChat(w, a), sent = { sender: 'user', t: Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0), text };
@@ -382,6 +405,7 @@ module.exports = function mountOdcs(ctx, wx) {
     const key = w.id + ' ' + who(a);
     if (busy.has(key)) throw bad('the companion is still answering the last message', 'conflict');
     const r0 = loadCompanion(w, a); needSetup(r0.doc);
+    O.decay(r0.doc); O.awake(r0.doc); // put to sleep before it answered: no answer
     const mk = r0.doc.companion.marks, at = mk.talkAt || 0;
     if (!at || now() - at > O.TOUCH_TALK.pending) throw bad('there is no touch to answer', 'conflict');
     const chat = loadChat(w, a), i = chat.msgs.findIndex(m => m.sender === 'event' && m.t === at);

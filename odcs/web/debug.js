@@ -17,6 +17,10 @@
  *                 the reach-out (먼저 말 걸기: on or off, time left, drive, why, its emote, the LLM's chance)
  *   표정·표식      the expression shown now, and the marks (last visit, the touch run, the day's messages, …), each
  *                 one can be set back to 0
+ *   생활          the daily-life interactions (shared/odcs.js "daily life"): asleep or awake, when it fell asleep and
+ *                 wakes (early or at the longest sleep), how it last woke, the last meal and activity, the
+ *                 activities' weights now, what the LLM reads of it (recent), the longest sleep (the settings' sleep
+ *                 editor), and the interactions themselves (재우기, 깨우기, 식사하기, 일상, or one activity)
  *   이벤트 실행    the emotes, a touch on each spot and a reach-out now (as an emote), as the panel, the avatar and the
  *                 page's timer fire them, never through the LLM
  *   이벤트 기록    the companion document's event log (the last 40), and clearing it
@@ -31,7 +35,7 @@
   const REFRESH_MS = 5000;
   const fmtT = t => t ? new Date(t).toLocaleString() : '—';
   const fmtLag = ms => ms >= 3600000 ? (ms / 3600000).toFixed(1) + ' h' : ms >= 60000 ? (ms / 60000).toFixed(1) + ' min' : Math.round(ms / 1000) + ' s';
-  const TIME_MARKS = ['lastVisit', 'pokeAt', 'touchTalkAt', 'talkAt', 'userAt', 'reachAt'];
+  const TIME_MARKS = ['lastVisit', 'pokeAt', 'touchTalkAt', 'talkAt', 'userAt', 'reachAt', 'ateAt', 'actAt', 'wokeAt'];
 
   function mount(el, S, opts) {
     opts = Object.assign({ toast: m => console.log(m) }, opts || {});
@@ -52,7 +56,7 @@
     async function send(body) {
       busy = true;
       try { const r = await S.debug(body); view = r.view; draw(); return r; }
-      catch (e) { opts.toast(e.message); draw(); return null; }
+      catch (e) { opts.toast(UI.errText(e)); draw(); return null; }
       finally { busy = false; }
     }
     const editing = () => { const a = document.activeElement; return !!(a && rootEl.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); };
@@ -75,7 +79,7 @@
       al.append(ab, document.createTextNode(' ' + _t('자동 새로 고침')));
       head.append(al, btn('odcs-ic', '⟳', _t('새로 고침'), () => load()));
       rootEl.append(head);
-      drawState(c); drawDecay(c); drawDerived(c); drawMarks(c); drawEvents(c); drawLog(c);
+      drawState(c); drawDecay(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
       rootEl.scrollTop = keep;
     }
 
@@ -153,6 +157,39 @@
       const talk = r.mayTalk ? `${Math.round(r.talkChance * 100)}%` : _t('친밀도 {0}·호감도 {1} 미만', 500, 400);
       return `${esc(when)} · ${esc(r.settings.min)}-${esc(r.settings.max)} min · drive <code>${esc(r.drive)}</code> · <code>${esc(r.why)}</code> → ${esc(O.EMOTES[r.emote].icon + ' ' + (E[r.emote] || r.emote))}`
         + ` · LLM ${esc(talk)}${r.asleep ? ' · <code>asleep</code>' : ''} <small>(asleep: consciousness ≤ ${v.limits.reach.sleep} / ${_t('응답 없이 {0}번이면 쉼', v.limits.reach.run)})</small>`;
+    }
+
+    /* 생활: sleep, meals and everyday activities */
+    function drawLife(c) {
+      const s = sec(_t('생활')), l = view.life, D = UI.DAILY_NAMES(), L = UI.LIFE_NAMES();
+      const sl = l.sleep, WOKE = { time: _t('최대 취침 시간을 채움'), early: _t('스스로 일찍 깸'), user: _t('사용자가 깨움') };
+      const sleepRow = sl ? `<code>asleep</code> · ${esc(fmtT(sl.at))} → ${esc(fmtT(sl.wakeAt))} ${sl.early ? `<small>(${esc(_t('일찍 깸'))})</small>` : ''} · ${esc(_t('최대 {0}', fmtT(sl.until)))} · ${esc(_t('{0} 남음', fmtLag(sl.left)))}`
+        : `<code>awake</code>`;
+      const total = Object.keys(l.weights).reduce((a, k) => a + l.weights[k], 0) || 1;
+      const w = h('span', 'odcs-dbg-weights');
+      for (const k of O.DAILY_IDS) w.append(h('span', '', `${esc(O.DAILY[k].icon + ' ' + (D[k] || k))} <code>${esc(l.weights[k])}</code> <small>${Math.round(l.weights[k] / total * 100)}%</small>`));
+      s.append(kv([
+        [_t('잠'), sleepRow],
+        [_t('최근에 깬 방식'), l.woke ? `<code>${esc(l.woke)}</code> ${esc(WOKE[l.woke] || '')} · ${esc(fmtT(l.wokeAt))}` : '—'],
+        [_t('마지막 식사'), esc(fmtT(l.ateAt))],
+        [_t('마지막 일상 동작'), l.act ? `${esc(O.DAILY[l.act].icon + ' ' + (D[l.act] || l.act))} · ${esc(fmtT(l.actAt))}` : '—'],
+        [_t('일상 동작 가중치'), w],
+        [_t('LLM에 전하는 최근 일'), esc(l.recent.join(' / ') || '—')],
+        [_t('규칙'), `<small>${esc(_t('잠든 뒤 의식 ≤ {0}, 일찍 깰 확률 {1}% (최대 취침 시간의 {2}% 이후), 허기 < {3}이면 배부름', l.limits.doze, Math.round(l.limits.early * 100), Math.round(l.limits.earlyFrom * 100), l.limits.full))}</small>`],
+      ]));
+      const fire = async body => { const r = await send(body); if (r) opts.toast(UI.lifeLine(r.result.life) + ` (${r.result.expression})`); };
+      const row = h('div', 'odcs-row');
+      for (const [k, icon] of [['sleep', '💤'], ['wake', '☀️'], ['eat', '🍚'], ['daily', '🎲']]) {
+        const b = btn('odcs-btn odcs-dbg-mini', esc(icon + ' ' + L[k]), L[k], () => fire({ life: k }));
+        b.disabled = k === 'wake' ? !sl : !!sl;
+        row.append(b);
+      }
+      const acts = h('div', 'odcs-row');
+      for (const k of O.DAILY_IDS) { const b = btn('odcs-btn odcs-dbg-mini', esc(O.DAILY[k].icon + ' ' + (D[k] || k)), D[k] || k, () => fire({ life: k })); b.disabled = !!sl; acts.append(b); }
+      const se = UI.sleepEditor(c.settings), r2 = h('div', 'odcs-row end');
+      r2.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => se.set(O.SLEEP_DEFAULT)),
+        btn('odcs-btn main', esc(_t('잠 설정 저장')), _t('잠 설정 저장'), async () => { se.err(''); const x = await send({ settings: { sleep: se.get() } }); if (x) opts.toast(_t('저장했어요')); }));
+      s.append(row, acts, se.el, r2, h('p', 'odcs-note', esc(_t('패널의 일상 인터랙션과 같은 동작이에요. 동작 버튼은 그 일상 동작을 골라서 해요.'))));
     }
 
     /* 표정·표식 */

@@ -82,6 +82,7 @@ function model() {
   personas();
   decays();
   reaches();
+  lifes();
   // the day's first visit, then nothing more that day
   const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
   assert.strictEqual(O.visit(v, t0), 'joy');
@@ -191,12 +192,106 @@ function model() {
 /** the persona: the companion's self (자아, natural language) and personality (성격, keyword tags) — kept in the
  *  document, checked strictly when a client sends it, sent to the LLM as marked user data after the fixed rules, and
  *  moving the companion's resting moods a little */
+/** 일상 인터랙션: sleep (재우기 / 깨우기), meals (식사하기) and everyday activities (일상) */
+function lifes() {
+  const M = 60000, H = 60 * M, t0 = 1700000000000;
+  const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; d.companion.setup = { gender: 'female', at: t0 }; return d; };
+  const seq = xs => () => (xs.length ? xs.shift() : 0.5);
+  // the settings: the longest sleep, 90 minutes by default, whole minutes from 5 to 1440
+  assert.deepStrictEqual(O.blank().companion.life, { sleep: null, act: '', woke: '' });
+  assert.deepStrictEqual(O.cleanSettings({ sleep: { max: 30 } }).sleep, { max: 30 });
+  for (const x of [{ max: 4 }, { max: 1441 }, { max: 2.5 }, { max: '30' }, 3]) assert.deepStrictEqual(O.cleanSettings({ sleep: x }).sleep, { max: 90 }, JSON.stringify(x));
+  assert.deepStrictEqual(O.checkSettings({ sleep: { max: 1440 } }, { reach: { min: 5, max: 6 } }).sleep, { max: 1440 });
+  assert.deepStrictEqual(O.checkSettings({ reach: { on: false } }, { sleep: { max: 15 } }).sleep, { max: 15 }, 'the rest stays');
+  for (const b of [{ sleep: 5 }, { sleep: { max: 4 } }, { sleep: { max: 30.5 } }, { sleep: { min: 5 } }]) assert.throws(() => O.checkSettings(b, null), e => e.code === 'invalid', JSON.stringify(b));
+  // 재우기: at the longest sleep unless the dice say early; drowsy; nothing reaches it until it wakes
+  let d = fresh(); const st = d.companion.state.companion;
+  Object.assign(st.status, { consciousness: 150, condition: 50, hunger: 100 }); st.emotion.embarrassment = 180;
+  const sl = O.sleep(d, { t: t0, rnd: seq([0.9]) });
+  assert.deepStrictEqual([sl.kind, sl.expr, sl.icon, sl.wakeAt, sl.until], ['sleep', 'tired', '💤', t0 + 90 * M, t0 + 90 * M], 'no early wake');
+  assert.deepStrictEqual(d.companion.life.sleep, { at: t0, wakeAt: t0 + 90 * M, until: t0 + 90 * M });
+  assert.strictEqual(st.status.consciousness, O.SLEEP_DOZE);
+  assert.ok(O.isAsleep(d) && d.companion.marks.reachAt > t0 + 90 * M, 'the next reach-out is drawn from the wake-up');
+  const asleep = e => e.code === 'asleep';
+  assert.throws(() => O.sleep(d, { t: t0 + M }), asleep);
+  { const n = fresh(); n.companion.marks.lastDecay = Date.now(); O.sleep(n, { rnd: seq([0.9]) }); assert.throws(() => O.emoteAct(n, 'smile', () => 0.5), asleep); } // emotes run on the clock
+  assert.throws(() => O.touch(d, null, { t: t0 + M }), asleep);
+  assert.throws(() => O.message(d, t0 + M), asleep);
+  assert.throws(() => O.eat(d, { t: t0 + M }), asleep);
+  assert.throws(() => O.daily(d, { t: t0 + M }), asleep);
+  assert.deepStrictEqual(O.reach(d, { t: t0 + 2 * M, force: true }).kind, 'asleep', 'it does not speak first, not even forced');
+  const lv = d.companion.marks.lastVisit;
+  assert.strictEqual(O.visit(d, t0 + 3 * M), null); assert.strictEqual(d.companion.marks.lastVisit, lv, 'the visit waits for it to wake');
+  // while it sleeps consciousness and condition hold; hunger still grows
+  O.decay(d, t0 + 60 * M);
+  assert.deepStrictEqual([st.status.consciousness, st.status.condition], [O.SLEEP_DOZE, 50]);
+  assert.ok(st.status.hunger > 100, 'hunger grows');
+  assert.ok(O.debugView(d, t0 + 60 * M).life.asleep && O.debugView(d, t0 + 60 * M).life.sleep.left === 30 * M);
+  // the wake-up time passes: decay wakes it (as of wakeAt): condition up, drowsiness gone, emotion mostly back to rest
+  O.decay(d, t0 + 100 * M);
+  assert.deepStrictEqual([d.companion.life.sleep, d.companion.life.woke, d.companion.marks.wokeAt, d.companion.expression], [null, 'time', t0 + 90 * M, 'smile']);
+  assert.ok(Math.abs(st.status.condition - (50 + 24 * 1.5)) <= 1, 'condition + 24 per hour slept: ' + st.status.condition);
+  assert.ok(st.status.consciousness >= 115 && st.status.consciousness <= 125, 'awake again: ' + st.status.consciousness);
+  const R = O.restOf(d, 'companion');
+  assert.ok(st.emotion.embarrassment - R.embarrassment <= (180 - R.embarrassment) * 0.2, 'emotion mostly back to rest: ' + st.emotion.embarrassment);
+  assert.deepStrictEqual(d.companion.log.slice(-2).map(l => [l.ev, l.t]), [['sleep', t0], ['wake', t0 + 90 * M]]);
+  // early: somewhere after 40 % of the longest sleep; the user's own wake-up is groggy
+  d = fresh(); d.companion.settings.sleep = { max: 100 };
+  O.sleep(d, { t: t0, rnd: seq([0.1, 0.5]) });
+  assert.strictEqual(d.companion.life.sleep.wakeAt, t0 + 70 * M, 'early: 40 % + 60 % x 0.5');
+  O.decay(d, t0 + 80 * M); assert.strictEqual(d.companion.life.woke, 'early');
+  d = fresh(); O.sleep(d, { t: t0, rnd: seq([0.9]) });
+  const c0 = d.companion.state.companion.status.consciousness;
+  const w = O.wake(d, { t: t0 + 30 * M });
+  assert.deepStrictEqual([w.kind, w.how, w.slept, w.expr, d.companion.life.sleep], ['wake', 'user', 30 * M, 'tired', null]);
+  assert.ok(d.companion.state.companion.status.consciousness > c0 && d.companion.state.companion.status.consciousness < 80, 'groggy');
+  assert.throws(() => O.wake(d, { t: t0 + 31 * M }), e => e.code === 'conflict', 'already awake');
+  // 식사하기: both sides' hunger down and happiness up; a full side moves only a little
+  d = fresh(); Object.assign(d.companion.state.companion.status, { hunger: 150 }); d.companion.state.user.status.hunger = 20;
+  const h0 = d.companion.state.companion.mood.happy, u0 = d.companion.state.user.mood.happy;
+  const e = O.eat(d, { t: t0 });
+  assert.deepStrictEqual([e.kind, e.full, e.expr, e.icon], ['eat', { companion: false, user: true }, 'joy', '🍚']);
+  assert.deepStrictEqual([d.companion.state.companion.status.hunger, d.companion.state.user.status.hunger], [80, 10]);
+  assert.ok(d.companion.state.companion.mood.happy === h0 + 10 && d.companion.state.user.mood.happy === u0 + 2);
+  assert.deepStrictEqual([d.companion.marks.ateAt, d.companion.log.slice(-1)[0].ev], [t0, 'eat']);
+  // 일상: an activity picked by weight (state and personality), its levels and its face
+  d = fresh();
+  assert.strictEqual(O.dailyPick(O.dailyWeights(d), 0), 'stretch');
+  assert.strictEqual(O.dailyPick(O.dailyWeights(d), 0.9999), 'stumble');
+  d.companion.persona = O.cleanPersona({ traits: ['clumsy'] });
+  assert.strictEqual(O.dailyWeights(d).stumble, 1.5, 'clumsy: three times as likely to trip');
+  d.companion.state.companion.status.consciousness = 50;
+  assert.deepStrictEqual([O.dailyWeights(d).stretch, O.dailyWeights(d).exercise], [2, 0.5], 'drowsy');
+  d = fresh(); const m0 = Object.assign({}, d.companion.state.companion.mood);
+  const a = O.daily(d, { t: t0, act: 'music' });
+  assert.deepStrictEqual([a.kind, a.act, a.icon, a.emote, a.emoteIcon, a.expr, a.over], ['daily', 'music', '🎧', 'smile', O.EMOTES.smile.icon, 'joy', null]);
+  assert.ok(d.companion.state.companion.mood.happy === m0.happy + 8 && d.companion.state.companion.mood.tension === m0.tension - 6);
+  assert.deepStrictEqual([d.companion.life.act, d.companion.marks.actAt], ['music', t0]);
+  d.companion.state.companion.emotion.embarrassment = 150;
+  assert.deepStrictEqual([O.daily(d, { t: t0 + M, act: 'doodle' }).over, d.companion.expression], ['flustered', 'shy'], 'a flustered companion blushes');
+  assert.ok(O.DAILY_IDS.indexOf(O.daily(d, { t: t0 + 2 * M, rnd: () => 0.42 }).act) >= 0);
+  assert.throws(() => O.daily(d, { act: 'flying' }), e2 => e2.code === 'invalid');
+  assert.throws(() => O.life(d, 'nap'), e2 => e2.code === 'invalid');
+  // what the LLM reads: the recent meal, wake-up and activity, newest first, in fixed English
+  d = fresh(); O.sleep(d, { t: t0, rnd: seq([0.9]) }); O.decay(d, t0 + 90 * M);
+  O.eat(d, { t: t0 + 95 * M }); O.daily(d, { t: t0 + 100 * M, act: 'read' });
+  assert.deepStrictEqual(O.lifeRecent(d, t0 + 101 * M), ['you read a book, 1 minute ago', 'you had a meal with the user, 6 minutes ago', 'you woke up after a full sleep, 11 minutes ago']);
+  assert.deepStrictEqual(O.lifeRecent(d, t0 + 6 * H), [], 'three hours later it is old news');
+  assert.ok(/companion\.recent/.test(O.RULES) && !/you have no real meals/.test(O.RULES));
+  // stored: a broken sleep is dropped, the rest round-trips
+  assert.deepStrictEqual(O.cleanLife({ sleep: { at: 5, wakeAt: 4, until: 6 }, act: 'zzz', woke: 'nope' }), { sleep: null, act: '', woke: '' });
+  d = fresh(); O.sleep(d, { t: t0, rnd: seq([0.9]) });
+  assert.deepStrictEqual(O.decode(O.encode(d)).companion.life, d.companion.life);
+  assert.ok(['ateAt', 'actAt', 'wokeAt'].every(k => O.DEBUG_MARKS.indexOf(k) >= 0));
+  // the LLM's answer that lands while it sleeps keeps the sleeping face
+  assert.strictEqual(O.replied(d, 'joy'), 'tired');
+}
 /** decay (감쇄): the rates, the carried time, the settings; and the debug panel's view and changes */
 function decays() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000;
   const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; return d; };
   // the defaults: moods 4 %/h, status 3 %/h, emotion 8 %/h (each side its own), intimacy and affinity 0.1 %/day (very slow)
-  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 } });
+  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 } });
   assert.deepStrictEqual(O.DECAY_DEFAULT, { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 });
   // moods: toward rest, both ways
   let d = fresh(); Object.assign(d.companion.state.companion.mood, { happy: 200, tension: 0 });
@@ -241,7 +336,7 @@ function decays() {
   assert.ok(Math.abs(O.halfLife(4) - 16.98) < 0.01 && O.halfLife(0) === Infinity);
   // the settings: storage falls back, a client's bad rate is an error
   assert.deepStrictEqual(O.cleanSettings({ decay: { mood: 999, userMood: -1, status: 'x', emotion: 20, intimacy: 'x', affinity: 0.5 } }).decay, Object.assign({}, O.DECAY_DEFAULT, { emotion: 20, affinity: 0.5 }));
-  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
+  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 10, userStatus: 1 } }, null).decay, Object.assign({}, O.DECAY_DEFAULT, { mood: 10, userStatus: 1 }), 'rates left out stay');
   for (const b of [null, { decay: 3 }, { decay: { mood: 51 } }, { decay: { status: 51 } }, { decay: { userEmotion: -1 } }, { decay: { intimacy: 11 } }, { decay: { mood: -1 } }, { decay: { mood: '5' } }, { decay: { speed: 1 } }])
     assert.throws(() => O.checkSettings(b, null), /decay|settings/, JSON.stringify(b));
@@ -282,7 +377,7 @@ function reaches() {
   assert.deepStrictEqual(O.REACH_DEFAULT, { on: true, min: 30, max: 120 });
   assert.deepStrictEqual(O.cleanSettings({ reach: { on: false, min: 5, max: 10 } }).reach, { on: false, min: 5, max: 10 });
   for (const r of [{ min: 0, max: 10 }, { min: 20, max: 10 }, { min: 5, max: 2000 }, { on: 'yes' }, 3]) assert.deepStrictEqual(O.cleanSettings({ reach: r }).reach, O.REACH_DEFAULT, JSON.stringify(r));
-  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 } });
+  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 } });
   assert.deepStrictEqual(O.checkSettings({ reach: { on: false } }, { decay: { mood: 9 }, reach: { min: 5, max: 6 } }).reach, { on: false, min: 5, max: 6 }, 'the rest stays');
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 9 } }, { reach: { min: 5, max: 6 } }).reach, { on: true, min: 5, max: 6 }, 'a decay change keeps the range');
   for (const b of [{ reach: 1 }, { reach: { min: 0 } }, { reach: { max: 1441 } }, { reach: { min: 2.5 } }, { reach: { min: 60, max: 30 } }, { reach: { on: 1 } }, { reach: { every: 5 } }, { nope: {} }])
@@ -996,6 +1091,50 @@ async function main() {
     assert.strictEqual((await M('POST', base + '/act', { touch: { region: 'head' } })).status, 400);
     assert.strictEqual((await M('POST', base + '/talk', {})).status, 409, 'no touch to answer');
     assert.strictEqual((await M('POST', base + '/act', { emote: 'nope' })).status, 400);
+    // 일상 인터랙션: a meal, an everyday activity, then sleep (nothing reaches it) and waking it
+    r = await M('POST', base + '/act', { life: 'eat' });
+    assert.deepStrictEqual([r.status, r.data.life.kind, r.data.life.icon, r.data.expression], [200, 'eat', '🍚', r.data.companion.expression]);
+    assert.ok(r.data.companion.marks.ateAt > 0 && r.data.companion.log.slice(-1)[0].ev === 'eat');
+    r = await M('POST', base + '/act', { life: 'daily' });
+    assert.ok(r.status === 200 && O.DAILY[r.data.life.act] && r.data.life.icon === O.DAILY[r.data.life.act].icon && r.data.companion.life.act === r.data.life.act);
+    for (const b of [{ life: 'nap' }, { life: 'stumble' }, { life: 1 }]) assert.strictEqual((await M('POST', base + '/act', b)).status, 400, JSON.stringify(b));
+    r = await M('POST', base + '/settings', { sleep: { max: 10 } });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.sleep], [200, { max: 10 }]);
+    assert.ok(/sleep 10 min/.test(r.data.companion.log.slice(-1)[0].d));
+    for (const b of [{ sleep: { max: 4 } }, { sleep: { max: 1441 } }, { sleep: 10 }]) assert.strictEqual((await M('POST', base + '/settings', b)).status, 400, JSON.stringify(b));
+    r = await M('POST', base + '/act', { life: 'sleep' });
+    assert.deepStrictEqual([r.status, r.data.life.kind, r.data.expression], [200, 'sleep', 'tired']);
+    assert.ok(r.data.life.until - r.data.companion.life.sleep.at === 10 * 60000 && r.data.life.wakeAt <= r.data.life.until);
+    { const chatN = (await M('GET', base + '/chat')).data.chat.length;
+      for (const b of [{ emote: 'smile' }, { poke: true }, { touch: 'corner' }, { life: 'eat' }, { life: 'daily' }, { life: 'sleep' }]) {
+        r = await M('POST', base + '/act', b);
+        assert.deepStrictEqual([r.status, r.data.code], [409, 'asleep'], JSON.stringify(b));
+      }
+      r = await M('POST', base + '/chat', { text: '자니?' });
+      assert.deepStrictEqual([r.status, r.data.code], [409, 'asleep']);
+      assert.strictEqual((await M('GET', base + '/chat')).data.chat.length, chatN, 'the message to a sleeping companion is not kept'); }
+    assert.strictEqual((await M('POST', base + '/reach', {})).data.kind, 'asleep');
+    r = await M('GET', base);
+    assert.ok(r.data.companion.life.sleep, 'still asleep');
+    r = await M('GET', base + '/debug');
+    assert.deepStrictEqual([r.data.view.life.asleep, r.data.view.life.settings], [true, { max: 10 }]);
+    r = await M('POST', base + '/act', { life: 'wake' });
+    assert.deepStrictEqual([r.status, r.data.life.kind, r.data.life.how, r.data.companion.life.sleep, r.data.companion.life.woke], [200, 'wake', 'user', null, 'user']);
+    assert.strictEqual((await M('POST', base + '/act', { life: 'wake' })).status, 409, 'already awake');
+    // it wakes on its own when the drawn time has passed (the next read wakes it)
+    await M('POST', base + '/act', { life: 'sleep' });
+    { const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')), n = Date.now();
+      d.companion.life.sleep = { at: n - 8 * 60000, wakeAt: n - 1000, until: n + 2 * 60000 }; fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d)); }
+    r = await M('GET', base);
+    assert.deepStrictEqual([r.data.companion.life.sleep, r.data.companion.life.woke], [null, 'early']);
+    // the debug panel fires them too (an activity by name), alone
+    r = await M('POST', base + '/debug', { life: 'stumble' });
+    assert.deepStrictEqual([r.status, r.data.result.life.act, r.data.result.expression], [200, 'stumble', r.data.companion.expression]);
+    assert.ok(r.data.view.life.weights && r.data.view.life.recent.length >= 1);
+    r = await M('POST', base + '/debug', { life: 'sleep' }); assert.strictEqual(r.data.result.life.kind, 'sleep');
+    r = await M('POST', base + '/debug', { life: 'wake' }); assert.strictEqual(r.data.result.life.how, 'user');
+    for (const b of [{ life: 'nap' }, { life: 'eat', emote: 'smile' }]) assert.strictEqual((await M('POST', base + '/debug', b)).status, 400, JSON.stringify(b));
+    await M('POST', base + '/settings', { sleep: O.SLEEP_DEFAULT });
 
     // chat without an LLM: the message is kept, the error says why
     r = await M('POST', base + '/chat', { text: '안녕?' });
@@ -1211,6 +1350,22 @@ async function main() {
     assert.deepStrictEqual([rr.kind, reacts.length, reacts[0].emote, reacts[0].answer.icon], ['emote', 1, rr.emote, rr.icon]);
     rr = await S.reach();
     assert.strictEqual(rr.kind, 'wait', 'then it waits for the next time');
+    // 일상 인터랙션 through the store: the views get the result; asleep, the store refuses and its timer wakes the views
+    reacts.length = 0;
+    let lr = await S.life('eat');
+    assert.deepStrictEqual([lr.life.kind, reacts.length, reacts[0].life.kind], ['eat', 1, 'eat']);
+    assert.ok(global.SBOdcsUI.lifeLine(reacts[0].life).startsWith('🍚'));
+    lr = await S.life('sleep');
+    assert.ok(S.asleep() && S.asleep().wakeAt === lr.life.wakeAt);
+    await assert.rejects(S.act({ emote: 'smile' }), e => e.code === 'asleep' && e.status === 409);
+    { const n = S.data.chat.length, errs = []; const off = S.on((ev, x) => { if (ev === 'error') errs.push(x.code); });
+      await S.send('일어나!'); off();
+      assert.deepStrictEqual([S.data.chat.length, errs], [n, ['asleep']], 'the message to a sleeping companion leaves the log as it was'); }
+    { const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')), n = Date.now();
+      d.companion.life.sleep = { at: n - 60000, wakeAt: n - 1000, until: n + 60000 }; fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d)); }
+    reacts.length = 0;
+    await S.wakeCheck();
+    assert.deepStrictEqual([S.asleep(), reacts.length, reacts[0].life.kind, reacts[0].life.how], [null, 1, 'wake', 'early'], 'woke on its own: the views show it');
   } finally {
     srv.kill(); llm.srv.close();
     fs.rmSync(data, { recursive: true, force: true });
