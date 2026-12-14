@@ -81,6 +81,7 @@ function model() {
   touches();
   personas();
   decays();
+  reaches();
   // the day's first visit, then nothing more that day
   const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
   assert.strictEqual(O.visit(v, t0), 'joy');
@@ -195,7 +196,7 @@ function decays() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000;
   const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; return d; };
   // the defaults: moods 4 %/h, status 3 %/h, emotion 8 %/h (each side its own), intimacy and affinity 0.1 %/day (very slow)
-  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 } });
+  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 } });
   assert.deepStrictEqual(O.DECAY_DEFAULT, { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 });
   // moods: toward rest, both ways
   let d = fresh(); Object.assign(d.companion.state.companion.mood, { happy: 200, tension: 0 });
@@ -240,7 +241,7 @@ function decays() {
   assert.ok(Math.abs(O.halfLife(4) - 16.98) < 0.01 && O.halfLife(0) === Infinity);
   // the settings: storage falls back, a client's bad rate is an error
   assert.deepStrictEqual(O.cleanSettings({ decay: { mood: 999, userMood: -1, status: 'x', emotion: 20, intimacy: 'x', affinity: 0.5 } }).decay, Object.assign({}, O.DECAY_DEFAULT, { emotion: 20, affinity: 0.5 }));
-  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
+  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 10, userStatus: 1 } }, null).decay, Object.assign({}, O.DECAY_DEFAULT, { mood: 10, userStatus: 1 }), 'rates left out stay');
   for (const b of [null, { decay: 3 }, { decay: { mood: 51 } }, { decay: { status: 51 } }, { decay: { userEmotion: -1 } }, { decay: { intimacy: 11 } }, { decay: { mood: -1 } }, { decay: { mood: '5' } }, { decay: { speed: 1 } }])
     assert.throws(() => O.checkSettings(b, null), /decay|settings/, JSON.stringify(b));
@@ -270,6 +271,99 @@ function decays() {
     assert.throws(() => O.debugSet(d, b, t0), /./, JSON.stringify(b));
   assert.strictEqual(JSON.stringify(d.companion), before, 'a bad change changes nothing');
   console.log('ok decay and the debug panel (model)');
+}
+
+/** 먼저 말 걸기 (reach-out): the companion speaks first at a random time inside the range set in the settings */
+function reaches() {
+  const M = 60000, t0 = 1700000000000;
+  const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; d.companion.setup = { gender: 'female' }; return d; };
+  const at = u => () => u;
+  // the settings: on, 30-120 minutes by default; storage falls back, a client's bad range is an error
+  assert.deepStrictEqual(O.REACH_DEFAULT, { on: true, min: 30, max: 120 });
+  assert.deepStrictEqual(O.cleanSettings({ reach: { on: false, min: 5, max: 10 } }).reach, { on: false, min: 5, max: 10 });
+  for (const r of [{ min: 0, max: 10 }, { min: 20, max: 10 }, { min: 5, max: 2000 }, { on: 'yes' }, 3]) assert.deepStrictEqual(O.cleanSettings({ reach: r }).reach, O.REACH_DEFAULT, JSON.stringify(r));
+  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 } });
+  assert.deepStrictEqual(O.checkSettings({ reach: { on: false } }, { decay: { mood: 9 }, reach: { min: 5, max: 6 } }).reach, { on: false, min: 5, max: 6 }, 'the rest stays');
+  assert.deepStrictEqual(O.checkSettings({ decay: { mood: 9 } }, { reach: { min: 5, max: 6 } }).reach, { on: true, min: 5, max: 6 }, 'a decay change keeps the range');
+  for (const b of [{ reach: 1 }, { reach: { min: 0 } }, { reach: { max: 1441 } }, { reach: { min: 2.5 } }, { reach: { min: 60, max: 30 } }, { reach: { on: 1 } }, { reach: { every: 5 } }, { nope: {} }])
+    assert.throws(() => O.checkSettings(b, null), /reach|setting/, JSON.stringify(b));
+  // the drive: about a quarter at rest; friendlier and lonelier is more eager, flustered or sleepy less
+  let d = fresh(), st = d.companion.state.companion;
+  const rest = O.reachDrive(st);
+  assert.ok(rest > 0.15 && rest < 0.4, 'at rest: ' + rest);
+  Object.assign(st.emotion, { friendliness: 190 }); Object.assign(st.status, { hunger: 190 });
+  const eager = O.reachDrive(st);
+  assert.ok(eager > rest + 0.25, 'friendly and lonely: ' + eager);
+  st.emotion.embarrassment = 200; assert.ok(O.reachDrive(st) < eager - 0.25, 'flustered holds it back');
+  d = fresh(); st = d.companion.state.companion; st.status.consciousness = 40; assert.ok(O.reachDrive(st) < 0.1, 'half asleep');
+  // why, first that fits
+  const why = f => { const x = fresh(); f(x.companion.state.companion); return O.reachWhy(x.companion.state.companion); };
+  assert.deepStrictEqual([why(s => { s.status.consciousness = 60; }), why(s => { s.emotion.embarrassment = 150; }), why(s => { s.status.hunger = 170; }), why(s => { s.affinity = 200; }),
+    why(s => { s.affinity = 1000; s.emotion.friendliness = 150; }), why(s => { s.mood.happy = 160; }), why(s => { s.mood.happy = 60; s.mood.hope = 50; }), why(s => { s.mood.tension = 150; }), why(() => {})],
+  ['sleepy', 'flustered', 'lonely', 'distant', 'fond', 'bright', 'down', 'tense', 'calm']);
+  for (const w of O.REACH_WHY) assert.ok(O.EMOTES[O.REACH_EMOTE[w]] && O.REACH_NOTES[w], w);
+  // the delay: always inside the range, shorter for an eager companion
+  d = fresh();
+  assert.strictEqual(O.reachDelay(d, at(0)), 30 * M, 'the shortest');
+  const calmLong = O.reachDelay(d, at(1));
+  assert.ok(calmLong <= 120 * M && calmLong > 90 * M, 'the longest a calm companion waits: ' + calmLong / M);
+  Object.assign(d.companion.state.companion.emotion, { friendliness: 200 }); d.companion.state.companion.status.hunger = 200;
+  assert.ok(O.reachDelay(d, at(1)) < calmLong && O.reachDelay(d, at(1)) >= 30 * M, 'eager: sooner, never below the shortest');
+  d.companion.settings.reach = { on: true, min: 5, max: 5 }; assert.strictEqual(O.reachDelay(d, at(0.7)), 5 * M, 'a fixed interval');
+  // the timer: the user's act draws the next time; nothing happens before it
+  d = fresh();
+  assert.strictEqual(O.reachNext(d), 0, 'not drawn yet');
+  O.noteUser(d, t0, at(0));
+  assert.deepStrictEqual([d.companion.marks.userAt, d.companion.marks.reachAt, d.companion.marks.reachRun, O.reachNext(d)], [t0, t0 + 30 * M, 0, t0 + 30 * M]);
+  const log0 = d.companion.log.length;
+  assert.deepStrictEqual(O.reach(d, { t: t0 + 29 * M, rnd: at(0) }), { kind: 'wait', next: t0 + 30 * M });
+  assert.strictEqual(d.companion.log.length, log0, 'waiting changes nothing');
+  // its time: an emote (no LLM), the state answered, logged, and the next time drawn
+  const h0 = d.companion.state.companion.status.hunger;
+  let r = O.reach(d, { t: t0 + 30 * M, rnd: at(0) });
+  assert.deepStrictEqual(r, { kind: 'emote', why: 'calm', emote: 'smile', icon: O.EMOTES.smile.icon, expr: O.EMOTES.smile.expr, next: t0 + 60 * M });
+  assert.deepStrictEqual([d.companion.expression, d.companion.marks.reachRun, d.companion.log.slice(-1)[0].ev, d.companion.log.slice(-1)[0].d], [O.EMOTES.smile.expr, 1, 'reach', 'smile (calm)']);
+  assert.ok(d.companion.state.companion.status.hunger < h0, 'reaching out eases its hunger');
+  // after three with nothing from the user it waits for the user; the user's act starts the count over
+  O.reach(d, { t: t0 + 60 * M, rnd: at(0) }); r = O.reach(d, { t: t0 + 90 * M, rnd: at(0) });
+  assert.deepStrictEqual([r.kind, r.next, O.reachNext(d)], ['emote', 0, 0]);
+  assert.deepStrictEqual(O.reach(d, { t: t0 + 999 * M }), { kind: 'quiet', next: 0 });
+  O.message(d, t0 + 1000 * M);
+  assert.deepStrictEqual([d.companion.marks.reachRun, O.reachNext(d) > t0 + 1000 * M], [0, true], 'a message: the count starts over');
+  for (const act of [x => O.visit(x, t0 + 5), x => O.touch(x, 'corner', { t: t0 + 5, rnd: at(0) }), x => O.emoteAct(x, 'smile', at(0))]) {
+    const x = fresh(); x.companion.marks.reachRun = 3; act(x); assert.strictEqual(x.companion.marks.reachRun, 0, String(act));
+  }
+  // off: nothing; sleepy (consciousness <= 40): not now, the time drawn again
+  d = fresh(); O.noteUser(d, t0, at(0)); d.companion.settings.reach = { on: false, min: 30, max: 120 };
+  assert.deepStrictEqual([O.reach(d, { t: t0 + 99 * M }), O.reachNext(d)], [{ kind: 'off', next: 0 }, 0]);
+  d = fresh(); O.noteUser(d, t0, at(0)); d.companion.state.companion.status.consciousness = 20; d.companion.marks.lastDecay = t0 + 30 * M;
+  r = O.reach(d, { t: t0 + 30 * M, rnd: at(0) });
+  assert.deepStrictEqual([r.kind, r.next, d.companion.marks.reachRun], ['asleep', t0 + 60 * M, 0]);
+  // through the LLM: a close companion, the LLM ready, the dice under the chance; otherwise an emote
+  const close = () => { const x = fresh(); Object.assign(x.companion.state.companion, { intimacy: 1200, affinity: 950 }); O.noteUser(x, t0, at(0)); return x; };
+  d = close(); assert.ok(O.reachMayTalk(d.companion.state.companion) && O.reachTalkChance(d.companion.state.companion) >= 0.25);
+  r = O.reach(d, { t: t0 + 30 * M, llm: true, rnd: at(0) });
+  assert.deepStrictEqual([r.kind, r.why, d.companion.log.slice(-1)[0].d], ['talk', 'calm', 'talk (calm)']);
+  assert.strictEqual(O.reach(close(), { t: t0 + 30 * M, llm: false, rnd: at(0) }).kind, 'emote', 'no LLM');
+  assert.strictEqual(O.reach(close(), { t: t0 + 30 * M, llm: true, rnd: at(0.99) }).kind, 'emote', 'the dice said no');
+  d = close(); d.companion.state.companion.intimacy = 100;
+  assert.strictEqual(O.reach(d, { t: t0 + 30 * M, llm: true, rnd: at(0) }).kind, 'emote', 'not close enough');
+  // force (the debug panel): now, whatever the time, the count or the setting
+  d = fresh(); d.companion.settings.reach = { on: false, min: 30, max: 120 }; d.companion.marks.reachRun = 3;
+  assert.strictEqual(O.reach(d, { t: t0, force: true, rnd: at(0) }).kind, 'emote');
+  // the app event: in the chat log and to the LLM, nobody's words
+  const ev = O.reachEvent({ why: 'lonely' }, t0);
+  const back = O.decodeChat(O.encodeChat([ev]));
+  assert.deepStrictEqual([back[0].sender, back[0].ev, back[0].how, back[0].t], ['event', 'reach', 'lonely', t0]);
+  assert.deepStrictEqual(O.history([ev]).slice(-1), [{ sender: 'event', event: 'reach-out', mood: 'lonely', note: O.REACH_NOTES.lonely }]);
+  assert.ok(O.RULES.includes('reach-out'), 'the rules tell the LLM what it is');
+  // the debug view
+  d = close(); const v = O.debugView(d, t0 + 10 * M);
+  assert.deepStrictEqual([v.reach.settings, v.reach.why, v.reach.emote, v.reach.mayTalk, v.reach.run, v.reach.quiet, v.reach.next, v.reach.left, v.limits.reach],
+    [O.REACH_DEFAULT, 'calm', 'smile', true, 0, false, t0 + 30 * M, 20 * M, { min: 1, max: 1440, sleep: 40, run: 3 }]);
+  O.debugSet(d, { settings: { reach: { on: false } }, marks: { reachRun: 2 } }, t0);
+  assert.deepStrictEqual([d.companion.settings.reach.on, d.companion.marks.reachRun, O.debugView(d, t0).reach.next], [false, 2, 0]);
+  console.log('ok reaching out (먼저 말 걸기, model)');
 }
 
 function personas() {
@@ -856,6 +950,30 @@ async function main() {
     { const rest = O.restOf({ companion: r.data.companion }, 'companion'), cs = r.data.companion.state.companion;
       assert.deepStrictEqual([O.LEVELS.map(k => cs[O.GROUP_OF[k]][k]), r.data.companion.settings.decay], [O.LEVELS.map(k => rest[k]), O.DECAY_DEFAULT]); }
     assert.strictEqual((await P('POST', base + '/debug', { rest: 'both' })).status, 409, 'not set up: nothing to debug');
+    // the reach-out (먼저 말 걸기): its range in the settings, the open page's call when the time comes, the debug button
+    r = await M('POST', base + '/settings', { reach: { min: 5, max: 10 } });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.reach, r.data.companion.settings.decay], [200, { on: true, min: 5, max: 10 }, O.DECAY_DEFAULT]);
+    { const at = r.data.companion.marks.reachAt, t = Date.now(); assert.ok(at > t + 4 * 60000 && at <= t + 10 * 60000, 'the next time is drawn from the new range'); }
+    assert.ok(/reach 5-10 min/.test(r.data.companion.log.slice(-1)[0].d));
+    for (const b of [{ reach: { min: 0 } }, { reach: { min: 20, max: 10 } }, { reach: { on: 'no' } }, { reach: 5 }, { every: 5 }]) assert.strictEqual((await M('POST', base + '/settings', b)).status, 400, JSON.stringify(b));
+    assert.strictEqual((await P('POST', base + '/reach', {})).status, 409, 'set the companion up first');
+    r = await M('POST', base + '/reach', {});
+    assert.deepStrictEqual([r.status, r.data.kind, r.data.next], [200, 'wait', r.data.companion.marks.reachAt]);
+    assert.ok(r.data.in > 0 && r.data.in <= 10 * 60000);
+    await M('POST', base + '/debug', { marks: { reachAt: 1 } });
+    { const chatN = (await M('GET', base + '/chat')).data.chat.length;
+      r = await M('POST', base + '/reach', {});
+      assert.deepStrictEqual([r.status, r.data.kind, r.data.companion.marks.reachRun, r.data.companion.log.slice(-1)[0].ev], [200, 'emote', 1, 'reach'], 'its time: not close enough to talk, so an emote');
+      assert.ok(O.EMOTES[r.data.emote] && r.data.icon === O.EMOTES[r.data.emote].icon && r.data.expression === r.data.companion.expression);
+      assert.ok(r.data.next > Date.now() && r.data.event === undefined);
+      assert.strictEqual((await M('GET', base + '/chat')).data.chat.length, chatN, 'an emote writes nothing to the chat'); }
+    r = await M('POST', base + '/debug', { reach: true });
+    assert.deepStrictEqual([r.status, r.data.result.reach.kind], [200, 'emote'], 'the debug button: now, never through the LLM');
+    assert.ok(r.data.view.reach && r.data.view.reach.settings.min === 5);
+    for (const b of [{ reach: 1 }, { reach: true, emote: 'love' }]) assert.strictEqual((await M('POST', base + '/debug', b)).status, 400, JSON.stringify(b));
+    r = await M('POST', base + '/settings', { reach: { on: false } });
+    assert.deepStrictEqual([(await M('POST', base + '/reach', {})).data.kind, r.data.companion.settings.reach.on], ['off', false]);
+    await M('POST', base + '/settings', { reach: O.REACH_DEFAULT });
     for (const p of ['/odcs/debug', `/${member}/odcs/debug`, '/odcs/web/debug.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
 
     // the panel
@@ -970,6 +1088,20 @@ async function main() {
     assert.deepStrictEqual([r.status, r.data.reply, r.data.error.code], [200, null, 'upstream'], 'a failed answer: the event stays, no reply');
     llm.set('ok');
     await M('POST', base + '/avatar', { kind: 'mascot' });
+    // a reach-out through the LLM: close, the LLM ready, the dice set to win; the event goes to the chat, …/talk answers it
+    { const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8'));
+      Object.assign(d.companion.state.companion, { intimacy: 3000, affinity: 1300 }); Object.assign(d.companion.marks, { reachAt: 1, reachRun: 0, talkAt: 0 });
+      fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d)); }
+    const seenR = llm.seen.length;
+    r = await M('POST', base + '/reach', {});
+    assert.deepStrictEqual([r.status, r.data.kind, r.data.event.ev, r.data.event.how, r.data.companion.marks.talkAt], [200, 'talk', 'reach', r.data.why, r.data.event.t]);
+    assert.strictEqual(llm.seen.length, seenR, '/reach itself does not wait for the LLM');
+    r = await M('POST', base + '/talk', {});
+    assert.deepStrictEqual([r.status, r.data.reply && r.data.reply.text, r.data.event.ev], [200, '반가워요!', 'reach'], JSON.stringify(r.data));
+    { const log = JSON.parse(llm.seen[llm.seen.length - 1].body.messages[0].content).log;
+      assert.deepStrictEqual(log.slice(-1), [{ sender: 'event', event: 'reach-out', mood: r.data.event.how, note: O.REACH_NOTES[r.data.event.how] }], 'the reach-out is an app event, not user text'); }
+    r = await M('GET', base + '/chat');
+    assert.deepStrictEqual(r.data.chat.slice(-2).map(m => [m.sender, m.ev || m.text]), [['event', 'reach'], ['companion', '반가워요!']]);
 
     // an OpenAI-compatible server
     r = await M('POST', '/odcs/api/llm', { provider: 'openai', key: 'sk-openai-member-1' });
@@ -1065,6 +1197,20 @@ async function main() {
     assert.deepStrictEqual(S.data.chat.slice(-2).map(m => m.sender), ['event', 'companion']);
     assert.deepStrictEqual(reacts.map(x => [x.how || null, !!x.touch]), [['welcome', false], [null, true]], 'the touch, then its answer');
     assert.ok(!S.busy);
+    // 먼저 말 걸기 through the store: the timer is set for marks.reachAt; when it comes the store asks …/reach and, told
+    // to talk, asks …/talk as for a touch; told to emote, the views show it
+    assert.ok(O.reachNext({ companion: S.comp() }) > Date.now(), 'the store knows the next time');
+    const setReach = (m, st) => { const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')); Object.assign(d.companion.marks, m); Object.assign(d.companion.state.companion, st || {}); fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d)); };
+    setReach({ reachAt: 1, reachRun: 0, talkAt: 0 });
+    reacts.length = 0;
+    let rr = await S.reach();
+    assert.deepStrictEqual([rr.kind, S.data.chat.slice(-2).map(m => m.sender), reacts.map(x => !!x.touch)], ['talk', ['event', 'companion'], [true]]);
+    setReach({ reachAt: 1, reachRun: 0 }, { intimacy: 0 });
+    reacts.length = 0;
+    rr = await S.reach();
+    assert.deepStrictEqual([rr.kind, reacts.length, reacts[0].emote, reacts[0].answer.icon], ['emote', 1, rr.emote, rr.icon]);
+    rr = await S.reach();
+    assert.strictEqual(rr.kind, 'wait', 'then it waits for the next time');
   } finally {
     srv.kill(); llm.srv.close();
     fs.rmSync(data, { recursive: true, force: true });

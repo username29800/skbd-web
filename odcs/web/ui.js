@@ -5,7 +5,7 @@
  *     a desktop widget and a window all show the same companion at once.
  *       ws()                        the workspace id
  *       call(method, path, body)    a JSON request with this instance's header; throws { message, status, code }
- *     Settings (⚙, full mode): the state, the decay rates (decayEditor), the avatar and the name, the self and the personality (personaEditor: 자아 as
+ *     Settings (⚙, full mode): the state, the decay rates (decayEditor), the reach-out (reachEditor: 먼저 말 걸기), the avatar and the name, the self and the personality (personaEditor: 자아 as
  *     free text, 성격 as keyword tags — the preset ones of shared/odcs.js PERSONALITY and the user's own), the LLM, the
  *     chat log and the reset. The setup offers the same persona editor, folded, as an optional part.
  *   SBOdcsUI.mount(el, store, { mode, openFull, toast }) -> { destroy() }
@@ -23,6 +23,9 @@
  *                        prompt reads (shared/odcs.js emote / touch). Emotes never call the LLM; a touch sometimes
  *                        gets an answer in words (the server decides; the store then asks …/odcs/talk) that shows in
  *                        the bubble and the log.
+ *   먼저 말 걸기         while a view of the store is open, the companion may speak first at a random time inside the
+ *                        range set in the settings (S.arm / S.reach): its own emote in the bubble, or a line through
+ *                        the LLM (an app event in the log, then the answer, as for a touch).
  *   프롬프트 필드         a text field that sends to the LLM. On its own it shows no answers (a dot counts the unread
  *                        ones); swiping or dragging the field up (or its ︿ handle, or the mouse wheel up over it)
  *                        turns it into a messenger with the whole log, which is the odcs folder's .sbml entry.
@@ -67,20 +70,46 @@
     const call = (m, sub, b) => cfg.call(m, path(sub), b);
     S.on = fn => { S.subs.add(fn); return () => S.subs.delete(fn); };
     S.emit = (ev, x) => { for (const fn of Array.from(S.subs)) { try { fn(ev, x); } catch (e) { console.error(e); } } };
-    const take = r => { if (r && r.companion && S.data) S.data.companion = r.companion; return r; };
+    const take = r => { if (r && r.companion && S.data) { S.data.companion = r.companion; S.arm(); } return r; };
     S.load = async () => {
       try { S.data = await call('GET', ''); S.error = null; S.ws = cfg.ws(); } catch (e) { S.error = e; }
-      S.emit('all'); return S.data;
+      S.arm(); S.emit('all'); return S.data;
+    };
+    /* 먼저 말 걸기 (reach-out): one timer per store, set for the companion's next reach-out time (marks.reachAt,
+     * shared/odcs.js reachNext); when it comes the server decides (…/odcs/reach): an emote of its own shows in the
+     * bubble, a line through the LLM goes the way a touch's answer does (S.talk). Nothing is asked while the page is
+     * hidden or the companion is answering; then it tries again a minute later. */
+    let reachT = null;
+    const REACH_RETRY = 60000, REACH_LONG = 6 * 3600000;
+    // (unref: under Node, as in the tests, the timer does not keep the process alive)
+    const later = (ms) => { reachT = setTimeout(S.reach, ms); if (reachT && typeof reachT.unref === 'function') reachT.unref(); };
+    S.arm = () => {
+      clearTimeout(reachT); reachT = null;
+      const c = S.comp();
+      if (!c || !c.setup || !O || !O.reachNext) return;
+      const next = O.reachNext({ companion: c });
+      if (next) later(Math.min(REACH_LONG, Math.max(1000, next - Date.now())));
+    };
+    S.reach = async () => {
+      reachT = null;
+      if (!S.ready() || S.ws !== cfg.ws()) return;
+      if (S.busy || (typeof document !== 'undefined' && document.hidden)) { later(REACH_RETRY); return; }
+      let r;
+      try { r = take(await call('POST', '/reach', {})); } catch (e) { clearTimeout(reachT); later(REACH_RETRY); return; }
+      S.emit('state');
+      if (r.kind === 'emote') S.emit('react', { expr: r.expression, emote: r.emote, answer: { icon: r.icon, emote: r.emote, expr: r.expression }, reach: true });
+      else if (r.kind === 'talk' && r.event) await S.talk(r.event);
+      return r;
     };
     S.ensure = () => (S.data && S.ws === cfg.ws()) ? Promise.resolve(S.data) : (S.loading || (S.loading = S.load().finally(() => { S.loading = null; })));
     S.comp = () => S.data && S.data.companion;
     S.ready = () => !!(S.comp() && S.comp().setup);
-    S.setup = async body => { const r = await call('POST', '/setup', body); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('all'); };
-    S.reset = async () => { const r = await call('POST', '/reset', { confirm: 'reset' }); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.emit('all'); };
+    S.setup = async body => { const r = await call('POST', '/setup', body); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.arm(); S.emit('all'); };
+    S.reset = async () => { const r = await call('POST', '/reset', { confirm: 'reset' }); S.data.companion = r.companion; S.data.chat = []; S.data.more = false; S.unread = 0; S.arm(); S.emit('all'); };
     S.avatar = async patch => { take(await call('POST', '/avatar', patch)); S.emit('state'); };
     /** the companion's self and personality: { identity?, traits?, custom? } */
     S.persona = async body => { take(await call('POST', '/persona', body)); S.emit('state'); };
-    /** the decay rates: { decay: { mood?, userMood?, intimacy?, affinity? } } */
+    /** the settings: { decay?: { <DECAY_KEYS>? }, reach?: { on?, min?, max? } } */
     S.settings = async body => { take(await call('POST', '/settings', body)); S.emit('state'); };
     /** the debug panel (odcs/web/debug.js): read -> { companion, view }; change (shared/odcs.js debugSet, or { emote } /
      *  { touch } without the LLM) -> { companion, view, did | result }. Every view of the store follows. */
@@ -97,7 +126,7 @@
       if (r.talk && r.event) await S.talk(r.event);
       return r;
     };
-    /** the companion answers a touch in words (the server chose to: …/odcs/act said talk) */
+    /** the companion answers a touch, or speaks first, in words (the server chose to: …/odcs/act or …/odcs/reach said talk) */
     S.talk = async ev => {
       if (S.busy) return;
       S.busy = true; S.data.chat.push(ev); S.emit('chat'); S.emit('busy');
@@ -335,6 +364,27 @@
     };
   }
 
+  /* ---------------- the reach-out editor (settings and the debug panel) ----------------
+   * 먼저 말 걸기: on or off, and the range of the random interval in whole minutes (shared/odcs.js REACH_MIN-REACH_MAX).
+   * get() -> { on, min, max } */
+  function reachEditor(settings) {
+    const el = h('div', 'odcs-decay odcs-reach'), cur = O.cleanSettings(settings).reach;
+    const on = h('input'); on.type = 'checkbox'; on.checked = cur.on;
+    const onRow = h('label', 'odcs-field odcs-check'); onRow.append(on, h('span', '', esc(_t('컴패니언이 먼저 말 걸기'))));
+    const num = (label, v) => { const row = h('label', 'odcs-field odcs-decay-row'), i = h('input'); i.type = 'number'; i.min = String(O.REACH_MIN); i.max = String(O.REACH_MAX); i.step = '1'; i.value = String(v); row.append(h('span', '', esc(label)), i, h('em', 'odcs-decay-half', esc(_t('분')))); el.append(row); return i; };
+    el.append(onRow);
+    const mn = num(_t('가장 짧은 간격'), cur.min), mx = num(_t('가장 긴 간격'), cur.max);
+    const sync = () => { mn.disabled = mx.disabled = !on.checked; };
+    on.onchange = sync; sync();
+    const errEl = h('p', 'odcs-err'); errEl.hidden = true; el.append(errEl);
+    return {
+      el,
+      get() { return { on: on.checked, min: Number(mn.value), max: Number(mx.value) }; },
+      set(r) { if (r.on != null) on.checked = r.on; if (r.min != null) mn.value = String(r.min); if (r.max != null) mx.value = String(r.max); sync(); },
+      err(m) { errEl.textContent = m || ''; errEl.hidden = !m; },
+    };
+  }
+
   /* ---------------- the settings ---------------- */
   function settingsView(host, S, opts) {
     const sh = sheet(host, _t('컴패니언 설정'), () => { if (opts.onClose) opts.onClose(); });
@@ -354,6 +404,16 @@
       dsave.disabled = false;
     });
     const r4 = h('div', 'odcs-row end'); r4.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => de.set(O.DECAY_DEFAULT)), dsave); dc.append(r4);
+    // the reach-out (shared/odcs.js reach)
+    const rc = sec(_t('먼저 말 걸기')), re = reachEditor(c.settings);
+    rc.append(re.el, h('p', 'odcs-note', esc(_t('컴패니언 화면이 열려 있으면, 정한 범위 안에서 무작위 간격으로 컴패니언이 감정표현이나 LLM 대답으로 먼저 말을 걸어요. 친근하고 허기질수록 더 일찍, 졸리면 쉬고, 내가 아무것도 하지 않으면 세 번까지만 걸어요.'))));
+    const rsave = btn('odcs-btn main', esc(_t('먼저 말 걸기 저장')), _t('먼저 말 걸기 저장'), async () => {
+      rsave.disabled = true;
+      try { await S.settings({ reach: re.get() }); re.err(''); opts.toast(_t('저장했어요')); }
+      catch (e) { re.err(e.message); }
+      rsave.disabled = false;
+    });
+    const r5 = h('div', 'odcs-row end'); r5.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => re.set(O.REACH_DEFAULT)), rsave); rc.append(r5);
     // the avatar and the name
     const av = sec(_t('아바타'));
     const draft = { kind: c.avatar.kind, look: c.avatar.look || 'classic', name: c.name };
@@ -578,7 +638,7 @@
       for (const m of msgs) {
         const d = new Date(m.t).toDateString();
         if (d !== day) { day = d; list.append(h('div', 'odcs-day', esc(new Date(m.t).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })))); }
-        if (m.sender === 'event') { list.append(h('div', 'odcs-ev', esc('☝ ' + _t('건드리기: {0}', SP[m.region] || m.region)) + ` <span class="tm">${esc(fmtTime(m.t))}</span>`)); continue; }
+        if (m.sender === 'event') { list.append(h('div', 'odcs-ev', esc(m.ev === 'reach' ? '💬 ' + _t('먼저 말 걸기') : '☝ ' + _t('건드리기: {0}', SP[m.region] || m.region)) + ` <span class="tm">${esc(fmtTime(m.t))}</span>`)); continue; }
         const me = m.sender === 'user', row = h('div', 'odcs-m ' + (me ? 'me' : 'it') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : ''));
         row.innerHTML = `${me ? '' : `<span class="who">${esc(c.name)}</span>`}<div class="txt"></div><span class="tm">${esc(m.pending ? _t('보내는 중') + '…' : fmtTime(m.t))}</span>${m.failed ? `<span class="fail">${esc(_t('답장을 받지 못했어요: {0}', m.failed))}</span>` : ''}`;
         row.querySelector('.txt').textContent = m.text;
@@ -664,5 +724,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
 })(typeof self !== 'undefined' ? self : this);
