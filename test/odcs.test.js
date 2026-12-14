@@ -65,12 +65,12 @@ function model() {
   const r = O.blank(); r.companion.state.companion.mood.tension = 100; r.companion.marks.lastDecay = 0;
   O.decay(r, 48 * 3600000);
   assert.ok(r.companion.state.companion.mood.tension < 50 && r.companion.state.companion.mood.tension > O.REST.companion.tension);
-  // the humanoid parts: unknown values fall back to the gender's look
-  assert.strictEqual(O.human({ v: 2, hairColor: 'red', accessory: 'cap' }, 'male').hairColor, 'original');
-  assert.strictEqual(O.human({ v: 2, accessory: 'cap' }, 'male').accessory, O.HUMAN_DEFAULT.male.accessory);
-  assert.strictEqual(O.human({ hairColor: '#ABCDEF' }, 'female').hairColor, '#abcdef');
-  // parts saved by the older vector avatar (hair/outfit styles) start over from the drawn look
-  assert.deepStrictEqual(O.human({ hair: 'twin', hairColor: '#ff0000', outfit: 'dress' }, 'female'), Object.assign({ v: O.HUMAN_V }, O.HUMAN_DEFAULT.female));
+  // no customization: the avatar is only its kind; parts saved before (avatar.human) are dropped when read
+  assert.deepStrictEqual(O.blank().companion.avatar, { kind: 'mascot' });
+  const old = O.blank(); old.companion.setup = { gender: 'male', at: 1 };
+  old.companion.avatar = { kind: 'human', human: { v: 2, hairColor: '#e0533f', accessory: 'glasses' } };
+  assert.deepStrictEqual(O.normalize(old).companion.avatar, { kind: 'human' }, 'old parts are dropped');
+  assert.ok(!('human' in O) && !('HUMAN_PARTS' in O) && !('HUMAN_DEFAULT' in O), 'no parts to pick');
   // the browser avatar draws well-formed SVG (no DOM needed for the strings)
   const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
   for (const g of ['female', 'male']) for (const x of O.EXPRESSIONS) {
@@ -78,8 +78,7 @@ function model() {
     assert.ok(A.faces.includes(x) || A.faces.includes(A.alt[x]), `${g} has a drawing for ${x}`);
   }
   for (const g of ['female', 'male']) {
-    const hm = O.human({ v: 2, hairColor: '#6aa8ff', eyeColor: '#2fb38a', outfitColor: '#e0577a', accessory: 'glasses' }, g);
-    for (const svg of [AV.humanSVG('t', hm, g, 'joy'), AV.humanSVG('t', O.human(null, g), g, 'sad'), AV.sdSVG('t', hm, g, 'shy'), AV.mascotSVG('t', 'pout')]) {
+    for (const svg of [AV.humanSVG(g, 'joy'), AV.humanSVG(g, 'sad'), AV.sdSVG(g, 'shy'), AV.mascotSVG('t', 'pout')]) {
       assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), g);
       assert.strictEqual((svg.match(/<svg\b/g) || []).length, (svg.match(/<\/svg>/g) || []).length, g + ' nesting');
       for (const u of svg.match(/\/odcs\/web\/img\/[a-z0-9-]+\.webp/g) || []) assert.ok(fs.existsSync(path.join(__dirname, '..', u.slice(1))), u);
@@ -89,14 +88,15 @@ function model() {
     const C = AV.ART[g].cell;
     assert.strictEqual(AV.ART[g].faces.length, 16, g + ' 16 drawings');
     for (const ex of O.EXPRESSIONS) {
-      const i = AV.faceOf(g, ex), svg = AV.humanSVG('t', O.human(null, g), g, ex);
+      const i = AV.faceOf(g, ex), svg = AV.humanSVG(g, ex);
       assert.ok(Number.isInteger(i) && i >= 0 && i < 16, `${g} ${ex} -> a cell`);
-      const pf = svg.match(/<g class="pf">(.*?)<\/g><g class="ac">/);
+      const pf = svg.match(/<g class="pf">(.*?)<\/g><\/g><\/svg>$/);
       assert.ok(pf, `${g} ${ex} has the face group`);
       assert.strictEqual((pf[1].match(/<svg class="cell"/g) || []).length, 1, `${g} ${ex}: one drawing`);
       assert.ok(pf[1].includes(`width="120" height="${Math.round(120 * C[1] / C[0] * 100) / 100}" viewBox="0 ${i * C[1]} ${C[0]} ${C[1]}"`), `${g} ${ex}: cell ${i}`);
       assert.ok(!/<(path|ellipse|rect|circle|text)\b/.test(pf[1]), `${g} ${ex}: nothing drawn over the face`);
-      assert.strictEqual(svg, AV.sdSVG('t', O.human(null, g), g, ex).replace(' sd">', ' portrait">'), `${g} ${ex}: the small one shows the same`);
+      assert.ok(!/<(defs|mask|filter|image)\b/.test(svg.replace(pf[1], '')), `${g} ${ex}: nothing but the drawing (no recolouring masks, no accessories)`);
+      assert.strictEqual(svg, AV.sdSVG(g, ex).replace(' sd">', ' portrait">'), `${g} ${ex}: the small one shows the same`);
     }
     // all 16 drawings are used, each expression drawn for this gender has its own, the others show a near one
     assert.strictEqual(new Set(O.EXPRESSIONS.map(ex => AV.faceOf(g, ex))).size, 16, g + ' uses all 16 drawings');
@@ -107,14 +107,9 @@ function model() {
     assert.strictEqual(AV.faceOf(g, 'neutral'), 0, g + ' neutral');
     assert.strictEqual(AV.faceOf(g, 'sleepy'), AV.faceOf(g, 'tired'), g + ' an old name shows its new face');
     assert.strictEqual(AV.faceOf(g, 'nope'), 0, g + ' unknown -> the first drawing');
-    // only the parts the drawings can change are offered; recolouring goes through the masks
-    const parts = AV.partsOf(g);
-    assert.ok(parts.indexOf('hairColor') >= 0 && parts.indexOf('eyeColor') >= 0 && parts.indexOf('accessory') >= 0, g + ' parts');
-    for (const k of ['hair', 'eye']) assert.ok(AV.humanSVG('t', hm, g, 'smile').includes(`/odcs/web/img/${g}-faces-m-${k}.webp`), g + ' ' + k + ' tint');
-    assert.ok(!AV.humanSVG('t', O.human(null, g), g, 'smile').includes('-faces-m-'), g + ' as drawn: no masks');
   }
-  assert.deepStrictEqual(AV.partsOf('male'), ['hairColor', 'eyeColor', 'outfitColor', 'accessory']);
-  assert.deepStrictEqual(AV.partsOf('female'), ['hairColor', 'eyeColor', 'accessory']);
+  assert.ok(!('partsOf' in AV), 'no customization');
+  assert.deepStrictEqual(fs.readdirSync(path.join(__dirname, '..', 'odcs/web/img')).sort(), ['female-faces.webp', 'male-faces.webp'], 'only the two sheets (no recolouring masks)');
   // the mascot draws its nine faces: the newer names land on one of them
   for (const ex of O.EXPRESSIONS) assert.ok(['neutral', 'smile', 'joy', 'surprise', 'sad', 'shy', 'pout', 'sleepy', 'thinking'].indexOf(AV.MASCOT[ex] || ex) >= 0, 'mascot ' + ex);
   // expressions: old names map to new ones everywhere they come in
@@ -270,8 +265,9 @@ async function main() {
     let r;
     for (const p of ['/odcs', '/odcs/', '/odcs/web/avatar.js', '/odcs/web/ui.js', '/odcs/web/page.js', '/odcs/web/odcs.css', '/shared/odcs.js', '/shared/i18n-odcs.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
     assert.strictEqual((await root('GET', '/zzzz9999/odcs')).status, 404);
-    for (const p of ['female-faces', 'female-faces-m-hair', 'female-faces-m-eye', 'male-faces', 'male-faces-m-hair', 'male-faces-m-eye', 'male-faces-m-wear']) assert.strictEqual((await root('GET', `/odcs/web/img/${p}.webp`)).status, 200, p);
+    for (const p of ['female-faces', 'male-faces']) assert.strictEqual((await root('GET', `/odcs/web/img/${p}.webp`)).status, 200, p);
     assert.strictEqual((await root('GET', '/odcs/web/img/nobody.webp')).status, 404);
+    assert.strictEqual((await root('GET', '/odcs/web/img/female-faces-m-hair.webp')).status, 404, 'the recolouring masks are gone');
     assert.strictEqual((await root('GET', '/odcs/web/img/..%2fui.js')).status, 404);
 
     const ws = (await root('POST', '/wspc/api/ws', { name: '작업실' })).data.id;
@@ -294,7 +290,7 @@ async function main() {
     // the setup: gender, name, avatar
     r = await M('POST', base + '/setup', { gender: 'male', name: '레오', avatar: 'human' });
     assert.strictEqual(r.status, 201);
-    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar.kind, r.data.companion.avatar.human.hairColor], ['male', '레오', 'human', O.HUMAN_DEFAULT.male.hairColor]);
+    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar], ['male', '레오', { kind: 'human' }]);
     assert.strictEqual((await M('POST', base + '/setup', { gender: 'female' })).status, 409, 'once');
     // stored as entries of the odcs folder
     r = await root('GET', `/wspc/api/ws/${ws}`);
@@ -306,9 +302,9 @@ async function main() {
     assert.deepStrictEqual([comp.ext, comp.type, comp.odcsBy, comp.name], ['skbd', 'data', member, 'companion-' + member]);
     assert.ok(O.isCompanionDoc(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')));
 
-    // the avatar: parts change, the gender does not
+    // the avatar: no customization (an old client's parts are ignored), the gender does not change
     r = await M('POST', base + '/avatar', { human: { v: 2, hairColor: '#e0533f', accessory: 'glasses' } });
-    assert.deepStrictEqual([r.data.companion.avatar.human.hairColor, r.data.companion.avatar.human.accessory, r.data.companion.expression], ['#e0533f', 'glasses', 'surprise']);
+    assert.deepStrictEqual([r.status, r.data.companion.avatar], [200, { kind: 'human' }], 'parts are ignored');
     assert.strictEqual((await M('POST', base + '/avatar', { gender: 'female' })).status, 409, 'reset to change the gender');
     r = await M('POST', base + '/avatar', { kind: 'mascot' });
     assert.strictEqual(r.data.companion.avatar.kind, 'mascot');
@@ -456,7 +452,7 @@ async function main() {
     r = await M('GET', base);
     assert.deepStrictEqual([r.data.companion.setup, r.data.chat.length, r.data.companion.state.companion.intimacy], [null, 0, 0]);
     r = await M('POST', base + '/setup', { gender: 'female', avatar: 'human' });
-    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar.human.hairColor], [201, 'female', O.HUMAN_DEFAULT.female.hairColor], 'a new gender after the reset');
+    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar], [201, 'female', { kind: 'human' }], 'a new gender after the reset');
 
     // the browser views' data layer (odcs/web/ui.js store) against this server: one store, every view
     global.self = global; global.SBOdcs = O; global._t = s => s;
@@ -533,7 +529,7 @@ function avatarLive() {
   ctx.self = ctx;
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'odcs/web/avatar.js'), 'utf8'), ctx);
   const AVc = ctx.SBOdcsAvatar;
-  const av = AVc.create(host, { kind: 'human', gender: 'female', human: { v: 2, hairColor: 'original', accessory: 'none' }, expression: 'smile' });
+  const av = AVc.create(host, { kind: 'human', gender: 'female', expression: 'smile' });
   const wrap = av.el, cells = () => wrap.querySelectorAll('svg.cell').map(c => +c.dataset.i);
   assert.deepStrictEqual(cells(), [1], 'starts on the drawing for smile');
   av.express('surprise');
@@ -550,7 +546,7 @@ function avatarLive() {
   // no rigging: nothing moves the drawing, and the humanoid runs no frame loop
   assert.strictEqual(frames, 0, 'the humanoid asks for no animation frames');
   assert.ok(!('turn' in av) && !('poke' in av) && !('POSES' in AVc), 'no turning, squash or lean');
-  assert.ok(!/transform/.test(AVc.humanSVG('t', { v: 2 }, 'female', 'smile').replace(/rotate\(-24 70 62\)/, '')), 'no transform on the portrait');
+  for (const g of ['female', 'male']) assert.ok(!/transform/.test(AVc.humanSVG(g, 'smile')), g + ': no transform on the portrait');
   av.destroy();
   const still = AVc.create(host, { kind: 'human', gender: 'male', expression: 'smile', still: true });
   const m = anims.length; still.express('surprise');
