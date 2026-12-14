@@ -73,6 +73,8 @@
   '아바타': ['アバター', 'Avatar', 'Avatar', 'Avatar', 'Avatar', 'Avatar'],
   'sboard 마스코트': ['sboard マスコット', 'sboard mascot', 'Mascota de sboard', 'Mascotte sboard', 'sboard-Maskottchen', 'Mascote do sboard'],
   '인간형 아바타': ['人型アバター', 'Humanoid avatar', 'Avatar humanoide', 'Avatar humanoïde', 'Menschlicher Avatar', 'Avatar humanoide'],
+  '인간형 · 스트리트': ['人型 · ストリート', 'Humanoid · street', 'Humanoide · urbano', 'Humanoïde · street', 'Menschlich · Street', 'Humanoide · urbano'],
+  '인간형 · 파스텔': ['人型 · パステル', 'Humanoid · pastel', 'Humanoide · pastel', 'Humanoïde · pastel', 'Menschlich · Pastell', 'Humanoide · pastel'],
   '시작하기': ['はじめる', 'Start', 'Empezar', 'Commencer', 'Loslegen', 'Começar'],
   '아바타의 성별을 골라 주세요': ['アバターの性別を選んでください', 'Choose the avatar’s gender', 'Elige el género del avatar', 'Choisissez le genre de l’avatar', 'Wähle das Geschlecht des Avatars', 'Escolha o gênero do avatar'],
   '컴패니언 설정': ['コンパニオンの設定', 'Companion settings', 'Ajustes del compañero', 'Réglages du compagnon', 'Begleiter-Einstellungen', 'Configurações do companheiro'],

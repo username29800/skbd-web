@@ -35,6 +35,11 @@
   const EMOTE_NAMES = () => ({ smile: _t('미소'), laugh: _t('웃음'), love: _t('하트'), good: _t('최고'), thanks: _t('고마워요'), sad: _t('슬퍼요'), angry: _t('화나요'), surprised: _t('놀람'), tired: _t('피곤해요'), thinking: _t('고민 중') });
   const MOOD_NAMES = () => ({ happy: _t('행복'), calm: _t('안정'), tension: _t('긴장'), hope: _t('기대'), esteem: _t('자존감'), self: _t('자아(개성)') });
   const GENDER_NAMES = () => ({ female: _t('여성'), male: _t('남성') });
+  /** the avatars to pick from for a gender: the mascot, then each humanoid look drawn for that gender ([id, kind, look, label]) */
+  const LOOK_NAMES = () => ({ classic: _t('인간형 아바타'), street: _t('인간형 · 스트리트'), pastel: _t('인간형 · 파스텔') });
+  const AVATAR_CHOICES = g => { const N = LOOK_NAMES(); return [['mascot', 'mascot', null, _t('sboard 마스코트')]].concat(O.HUMAN_LOOKS[g === 'male' ? 'male' : 'female'].map(l => ['human:' + l, 'human', l, N[l]])); };
+  /** a preview of a choice (the humanoid in its look, as the window shows it at rest) */
+  const choicePreview = (c, g, u) => c[1] === 'mascot' ? AV.mascotSVG(u, 'smile') : AV.humanSVG(g, 'smile', c[2]);
   /** what the companion "says" right after a touch: canned lines by how it landed ('<how> <spot>' first), no LLM */
   const TOUCH_LINES = () => ({ 'too many': _t('이제 그만 건드려요!'), wary: _t('…왜요?'), startled: _t('앗, 깜짝이야!'), boundary: _t('거긴 좀… 안 돼요.'),
     welcome: _t('헤헤, 같이 있어서 좋아요.'), ok: _t('불렀어요?'),
@@ -112,9 +117,10 @@
   /** a live avatar for the companion (follows the store's state) */
   function avatarFor(el, S, sd) {
     const c = S.comp(), a = c.avatar, g = c.setup ? c.setup.gender : 'female';
-    return AV.create(el, { kind: a.kind, gender: g, expression: c.expression || 'smile', sd: !!sd, still: document.body.classList.contains('mo-still') });
+    return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', sd: sd || false, still: document.body.classList.contains('mo-still') });
   }
-  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', expression: c.expression || 'smile', sd: !!sd }); };
+  /** sd: false (the full window), true (a small place: the SD drawing) or 'face' (the now panel's button: its head) */
+  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', sd: sd || false }); };
   function moodBars(side, title) {
     const M = MOOD_NAMES(), box = h('div', 'odcs-bars');
     box.append(h('div', 'odcs-bars-t', esc(title)));
@@ -154,7 +160,7 @@
   /* ---------------- the setup (the first use) ---------------- */
   function setupView(host, S, onDone) {
     const box = h('div', 'odcs-setup');
-    const st = { gender: null, avatar: 'mascot', name: '' };
+    const st = { gender: null, avatar: 'mascot', name: '' }; // avatar: a choice id (AVATAR_CHOICES)
     box.innerHTML = `<h3>${esc(_t('처음 만나는 컴패니언'))}</h3>
       <p class="odcs-p">${esc(_t('컴패니언은 이 워크스페이스의 odcs 폴더에 살면서 이야기를 나누고, 패널로 감정을 주고받을 수 있어요.'))}</p>
       <label class="odcs-field">${esc(_t('이름'))} <input data-name maxlength="${O.NAME_MAX}" placeholder="sbo"></label>
@@ -165,23 +171,25 @@
     const q = s => box.querySelector(s);
     const G = GENDER_NAMES();
     for (const g of O.GENDERS) { const b = btn('', esc(G[g]), G[g], () => { st.gender = g; draw(); }); b.dataset.v = g; q('[data-g]').append(b); }
-    const kinds = [['mascot', _t('sboard 마스코트')], ['human', _t('인간형 아바타')]];
     const go = btn('odcs-btn main', esc(_t('시작하기')), _t('시작하기'), async () => {
       if (!st.gender) { err(_t('아바타의 성별을 골라 주세요')); return; }
       go.disabled = true;
-      try { await S.setup({ name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: st.avatar }); if (onDone) onDone(); }
+      const ch = AVATAR_CHOICES(st.gender).find(c => c[0] === st.avatar) || AVATAR_CHOICES(st.gender)[0];
+      try { await S.setup({ name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: ch[1], look: ch[2] || 'classic' }); if (onDone) onDone(); }
       catch (e) { err(e.message); go.disabled = false; }
     });
     const err = m => { const p = q('[data-err]'); p.hidden = false; p.textContent = m; };
     function draw() {
       for (const b of q('[data-g]').children) { b.classList.toggle('on', b.dataset.v === st.gender); b.setAttribute('aria-pressed', b.dataset.v === st.gender ? 'true' : 'false'); }
       const pick = q('[data-a]'); pick.innerHTML = '';
-      const g = st.gender || 'female';
-      for (const [k, label] of kinds) {
+      const g = st.gender || 'female', list = AVATAR_CHOICES(g);
+      if (!list.some(c => c[0] === st.avatar)) st.avatar = 'mascot'; // a look the other gender has
+      for (const ch of list) {
+        const k = ch[0], label = ch[3];
         const card = btn('odcs-card' + (st.avatar === k ? ' on' : ''), '', label, () => { st.avatar = k; draw(); });
         card.setAttribute('aria-pressed', st.avatar === k ? 'true' : 'false');
         const pv = h('div', 'odcs-pv'); card.append(pv, h('span', '', esc(label)));
-        pv.innerHTML = k === 'mascot' ? AV.mascotSVG('setm' + g, 'smile') : AV.humanSVG(g, 'smile');
+        pv.innerHTML = choicePreview(ch, g, 'setm' + g);
         pick.append(card);
       }
     }
@@ -202,22 +210,24 @@
     st.append(bars, h('p', 'odcs-note', esc(_t('기분은 0–100, 친밀도는 0–5000, 호감도는 0–2000이에요. 대화할 때 이 값이 시스템 프롬프트와 함께 LLM에 전달돼요.'))));
     // the avatar and the name
     const av = sec(_t('아바타'));
-    const draft = { kind: c.avatar.kind, name: c.name };
+    const draft = { kind: c.avatar.kind, look: c.avatar.look || 'classic', name: c.name };
     const g = c.setup.gender, G = GENDER_NAMES();
     av.innerHTML += `<label class="odcs-field">${esc(_t('이름'))} <input data-name maxlength="${O.NAME_MAX}"></label>
       <div class="odcs-seg" data-kind></div><div class="odcs-pvs" data-pv></div>
       <p class="odcs-note">${esc(_t('성별: {0} — 처음 설정할 때 정했어요. 바꾸려면 아래에서 컴패니언을 초기화하세요.', G[g]))}</p>`;
     const q = s => av.querySelector(s);
     q('[data-name]').value = draft.name;
-    for (const [k, l] of [['mascot', _t('sboard 마스코트')], ['human', _t('인간형 아바타')]]) { const b = btn('', esc(l), l, () => { draft.kind = k; draw(); }); b.dataset.v = k; q('[data-kind]').append(b); }
+    const choice = () => draft.kind === 'mascot' ? 'mascot' : 'human:' + draft.look;
+    for (const ch of AVATAR_CHOICES(g)) { const b = btn('', esc(ch[3]), ch[3], () => { draft.kind = ch[1]; if (ch[2]) draft.look = ch[2]; draw(); }); b.dataset.v = ch[0]; q('[data-kind]').append(b); }
     function draw() {
-      for (const b of q('[data-kind]').children) b.classList.toggle('on', b.dataset.v === draft.kind);
-      q('[data-pv]').innerHTML = draft.kind === 'mascot' ? AV.mascotSVG('cfgm', 'smile') : AV.humanSVG(g, 'smile'); // shown as drawn: nothing to customize
+      for (const b of q('[data-kind]').children) b.classList.toggle('on', b.dataset.v === choice());
+      const ch = AVATAR_CHOICES(g).find(x => x[0] === choice()) || AVATAR_CHOICES(g)[0];
+      q('[data-pv]').innerHTML = choicePreview(ch, g, 'cfgm'); // shown as drawn: nothing to customize
     }
     draw();
     const save = btn('odcs-btn main', esc(_t('아바타 저장')), _t('아바타 저장'), async () => {
       save.disabled = true;
-      try { await S.avatar({ kind: draft.kind, name: q('[data-name]').value.trim() || c.name }); opts.toast(_t('저장했어요')); }
+      try { await S.avatar({ kind: draft.kind, look: draft.look, name: q('[data-name]').value.trim() || c.name }); opts.toast(_t('저장했어요')); }
       catch (e) { opts.toast(e.message); }
       save.disabled = false;
     });
@@ -273,6 +283,7 @@
     el.append(root);
     let av = null, offs = [], bubbleT = null, chatOpen = mode === 'full' && innerWidth > 720, pop = null, dead = false;
     const small = () => mode === 'dash' || mode === 'now' || (mode === 'widget' && (el.clientHeight || 200) < 240);
+    const sdOf = () => mode === 'now' ? 'face' : small(); // the now panel's round button shows the SD drawing's head
     function draw() {
       if (dead) return;
       if (av) { av.destroy(); av = null; }
@@ -297,7 +308,7 @@
       b.addEventListener('pointerdown', e => e.stopPropagation());
       root.append(b);
       if (!S.ready()) { b.innerHTML = '<span class="odcs-nowq">✦</span>'; return; }
-      av = avatarFor(b, S, true);
+      av = avatarFor(b, S, 'face');
       if (S.unread) b.append(h('i', 'odcs-dot', String(Math.min(S.unread, 9))));
     }
     function togglePop() {
@@ -453,7 +464,7 @@
         av.express(x.expr, x.reply ? 0 : 2600);
         return;
       }
-      if (ev === 'state' && av) { const st = S.comp(); if (st) { syncAvatar(av, S, small()); const hh = root.querySelector('.odcs-hearts'); if (hh) hh.textContent = `♥ ${Math.round(st.state.companion.affinity)} · ✦ ${Math.round(st.state.companion.intimacy)}`; } return; }
+      if (ev === 'state' && av) { const st = S.comp(); if (st) { syncAvatar(av, S, sdOf()); const hh = root.querySelector('.odcs-hearts'); if (hh) hh.textContent = `♥ ${Math.round(st.state.companion.affinity)} · ✦ ${Math.round(st.state.companion.intimacy)}`; } return; }
       if (ev === 'error' && x && x.code === 'no-llm') { opts.toast(_t('LLM 연결이 아직 없어요. 컴패니언 설정에서 API 키를 넣어 주세요.')); }
       if (ev === 'error' && x && x.code === 'refused') { opts.toast(_t('LLM이 이 메시지에는 답하지 않았어요.')); }
       if (ev === 'state' || ev === 'llm') return;

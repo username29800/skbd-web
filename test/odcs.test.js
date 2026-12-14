@@ -65,11 +65,22 @@ function model() {
   const r = O.blank(); r.companion.state.companion.mood.tension = 100; r.companion.marks.lastDecay = 0;
   O.decay(r, 48 * 3600000);
   assert.ok(r.companion.state.companion.mood.tension < 50 && r.companion.state.companion.mood.tension > O.REST.companion.tension);
-  // no customization: the avatar is only its kind; parts saved before (avatar.human) are dropped when read
-  assert.deepStrictEqual(O.blank().companion.avatar, { kind: 'mascot' });
+  // no customization: the avatar is its kind and one of the drawn looks; parts saved before (avatar.human) are dropped when read
+  assert.deepStrictEqual(O.blank().companion.avatar, { kind: 'mascot', look: 'classic' });
   const old = O.blank(); old.companion.setup = { gender: 'male', at: 1 };
   old.companion.avatar = { kind: 'human', human: { v: 2, hairColor: '#e0533f', accessory: 'glasses' } };
-  assert.deepStrictEqual(O.normalize(old).companion.avatar, { kind: 'human' }, 'old parts are dropped');
+  assert.deepStrictEqual(O.normalize(old).companion.avatar, { kind: 'human', look: 'classic' }, 'old parts are dropped');
+  // the looks: three drawn for her, two for him; anything else (or pastel for him) is the classic look
+  assert.deepStrictEqual(O.HUMAN_LOOKS, { female: ['classic', 'street', 'pastel'], male: ['classic', 'street'] });
+  assert.deepStrictEqual([O.lookOf('female', 'pastel'), O.lookOf('male', 'pastel'), O.lookOf('male', 'street'), O.lookOf('female', 'nope'), O.lookOf('male')], ['pastel', 'classic', 'street', 'classic', 'classic']);
+  old.companion.avatar = { kind: 'human', look: 'street' };
+  assert.deepStrictEqual(O.normalize(old).companion.avatar, { kind: 'human', look: 'street' }, 'a look is kept');
+  old.companion.avatar = { kind: 'human', look: 'pastel' };
+  assert.deepStrictEqual(O.normalize(old).companion.avatar, { kind: 'human', look: 'classic' }, 'a look not drawn for him is dropped');
+  for (const g of ['female', 'male']) for (const l of O.HUMAN_LOOKS[g]) assert.ok(/anime-style/.test(O.lookText(g, l)), `${g} ${l} has a description`);
+  assert.notStrictEqual(O.lookText('female', 'street'), O.lookText('female', 'classic'));
+  { const d2 = O.blank(); d2.companion.setup = { gender: 'female', at: 1 }; d2.companion.avatar = { kind: 'human', look: 'pastel' };
+    assert.ok(O.system(d2).includes(O.lookText('female', 'pastel')), 'the prompt describes the look shown'); }
   assert.ok(!('human' in O) && !('HUMAN_PARTS' in O) && !('HUMAN_DEFAULT' in O), 'no parts to pick');
   // the browser avatar draws well-formed SVG (no DOM needed for the strings)
   const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
@@ -109,7 +120,10 @@ function model() {
     assert.strictEqual(AV.faceOf(g, 'nope'), 0, g + ' unknown -> the first drawing');
   }
   assert.ok(!('partsOf' in AV), 'no customization');
-  assert.deepStrictEqual(fs.readdirSync(path.join(__dirname, '..', 'odcs/web/img')).sort(), ['female-faces.webp', 'male-faces.webp'], 'only the two sheets (no recolouring masks)');
+  assert.deepStrictEqual(fs.readdirSync(path.join(__dirname, '..', 'odcs/web/img')).sort(), ['female-faces.webp', 'female-pastel-faces.webp', 'female-pastel-sd.webp', 'female-pastel-stand.webp',
+    'female-street-faces.webp', 'female-street-sd.webp', 'female-street-stand.webp', 'male-faces.webp', 'male-street-faces.webp', 'male-street-sd.webp', 'male-street-stand.webp'],
+  'the two classic sheets and each new look\'s faces, full body and SD drawing (no recolouring masks)');
+  looks();
   // the mascot draws its nine faces: the newer names land on one of them
   for (const ex of O.EXPRESSIONS) assert.ok(['neutral', 'smile', 'joy', 'surprise', 'sad', 'shy', 'pout', 'sleepy', 'thinking'].indexOf(AV.MASCOT[ex] || ex) >= 0, 'mascot ' + ex);
   // expressions: old names map to new ones everywhere they come in
@@ -207,6 +221,78 @@ function touches() {
   assert.ok(/A touch event/.test(O.RULES) && /Never romantic or sexual/.test(O.RULES));
 }
 
+/** the street and pastel looks (odcs/web/avatar.js LOOKS): a full body for calm expressions, four busts for the rest,
+ *  one SD drawing for small places; touch spots on each drawing */
+function looks() {
+  const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
+  const img = u => path.join(__dirname, '..', u.slice(1));
+  const sets = [['female', 'street'], ['female', 'pastel'], ['male', 'street']];
+  assert.deepStrictEqual(Object.keys(AV.LOOKS).sort(), sets.map(([g, l]) => g + ' ' + l).sort(), 'one table per look drawn');
+  for (const [g, l] of sets) {
+    const L = AV.lookArt(g, l), tag = `${g} ${l}`;
+    assert.ok(L && L.busts.length === 4, tag + ': four busts');
+    // every expression shows one of the five drawings, and all five are used
+    const used = new Set();
+    for (const ex of O.EXPRESSIONS) {
+      const d = AV.drawingOf(g, l, ex);
+      assert.ok(d === 'stand' || (Number.isInteger(d) && d >= 0 && d < 4), `${tag} ${ex} -> ${d}`);
+      used.add(d);
+    }
+    assert.strictEqual(used.size, 5, tag + ': the full body and the four busts are all used');
+    L.busts.forEach((ex, i) => assert.strictEqual(AV.drawingOf(g, l, ex), i, `${tag}: ${ex} shows its own bust`));
+    assert.deepStrictEqual([AV.drawingOf(g, l, 'neutral'), AV.drawingOf(g, l, 'smile'), AV.drawingOf(g, l, 'nope')], ['stand', 'stand', 'stand'], tag + ': calm -> the full body');
+    for (const ex of O.EXPRESSIONS) assert.strictEqual(AV.drawingOf(g, l, ex, true), 'sd', tag + ': small -> the SD drawing');
+    // the SVG: well formed, its files exist, one drawing, the look named on it
+    for (const svg of [AV.humanSVG(g, 'smile', l), AV.humanSVG(g, 'angry', l), AV.sdSVG(g, 'joy', l), AV.sdSVG(g, 'sad', l, 'face')]) {
+      assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), tag);
+      assert.strictEqual((svg.match(/<svg\b/g) || []).length, (svg.match(/<\/svg>/g) || []).length, tag + ' nesting');
+      assert.ok(svg.includes(`data-look="${l}"`), tag + ' data-look');
+      assert.strictEqual((svg.match(/<svg class="cell"/g) || []).length, 1, tag + ': one drawing');
+      assert.ok(!/undefined|NaN|transform/.test(svg), tag + ' no holes, no transform');
+      const urls = svg.match(/\/odcs\/web\/img\/[a-z0-9-]+\.webp/g) || [];
+      assert.strictEqual(urls.length, 1, tag + ' one image');
+      for (const u of urls) assert.ok(fs.existsSync(img(u)) && u.includes(`/${g}-${l}-`), u);
+    }
+    // the portrait box is the same for the full body and the busts (120 wide); the full body stands in it, centred
+    const vb = svg => svg.match(/viewBox="([^"]+)"/)[1];
+    assert.strictEqual(vb(AV.humanSVG(g, 'smile', l)), vb(AV.humanSVG(g, 'angry', l)), tag + ': one box for every expression');
+    assert.ok(/data-i="stand"/.test(AV.humanSVG(g, 'smile', l)) && /data-i="3"/.test(AV.humanSVG(g, 'frustrated', l)));
+    assert.strictEqual(vb(AV.sdSVG(g, 'joy', l, 'face')), L.sdFace.join(' '), tag + ': the round button shows the SD head');
+    assert.strictEqual(vb(AV.sdSVG(g, 'joy', l)), `0 0 ${L.sd[0]} ${L.sd[1]}`, tag + ': the SD drawing whole');
+    assert.strictEqual(AV.sdSVG(g, 'joy', l), AV.sdSVG(g, 'crying', l), tag + ': the SD drawing does not change with the expression');
+    // the drawing sizes are the files' own
+    for (const [f, wh] of [['stand', L.stand], ['sd', L.sd]]) assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-${f}.webp`)), wh, `${tag} ${f} size`);
+    assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-faces.webp`)), [L.bust[0], L.bust[1] * 4], tag + ' faces: four busts in a column');
+    // touch: every spot of the humanoid can be reached on each drawing, and only those
+    for (const d of ['stand', 0, 'sd']) {
+      const found = new Set(), size = d === 'sd' ? L.sd : [120, 120 * L.bust[1] / L.bust[0]];
+      for (let x = 0; x <= size[0]; x += 1) for (let y = 0; y <= size[1]; y += 1) { const r = AV.regionAt('human', g, x, y, l, d); if (r) found.add(r); }
+      assert.deepStrictEqual([...found].sort(), O.TOUCH_REGIONS.human.slice().sort(), `${tag} ${d}: every spot can be reached`);
+      assert.strictEqual(AV.regionAt('human', g, -5, -5, l, d), null, `${tag} ${d}: off the drawing`);
+    }
+  }
+  // a male look that is not drawn falls back to the classic sheet
+  assert.strictEqual(AV.lookArt('male', 'pastel'), null);
+  assert.strictEqual(AV.humanSVG('male', 'joy', 'pastel'), AV.humanSVG('male', 'joy'));
+  // a press: the look and the drawing on top choose the spots (the face of the bust, the hair of the full body)
+  const L = AV.lookArt('female', 'street'), k = 120 / L.bust[0];
+  const press = (look, i) => {
+    const cell = { dataset: { i } };
+    const svg = { getAttribute: a => a === 'data-look' ? look : null, querySelectorAll: s => s === 'svg.cell' ? [cell] : [],
+      querySelector: s => s === '.rb' ? { getScreenCTM: () => ({ inverse: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) }) } : null };
+    return AV.regionAtClient({ querySelector: s => s === 'svg.odcs-av' ? svg : null }, 83 * k, 104 * k, 'human', 'female');
+  };
+  assert.deepStrictEqual([press('street', '1'), press('street', 'sd'), press(null, '0')], ['face', 'hair', AV.regionAt('human', 'female', 83 * k, 104 * k)]);
+}
+
+/** a lossy/lossless/extended webp file's width and height */
+function webpSize(file) {
+  const b = fs.readFileSync(file), t = b.toString('ascii', 12, 16);
+  if (t === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  if (t === 'VP8L') { const n = b.readUInt32LE(21); return [(n & 0x3fff) + 1, ((n >> 14) & 0x3fff) + 1]; }
+  return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+}
+
 /** the touch spots on the drawings (odcs/web/avatar.js) */
 function spots() {
   const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
@@ -290,7 +376,7 @@ async function main() {
     // the setup: gender, name, avatar
     r = await M('POST', base + '/setup', { gender: 'male', name: '레오', avatar: 'human' });
     assert.strictEqual(r.status, 201);
-    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar], ['male', '레오', { kind: 'human' }]);
+    assert.deepStrictEqual([r.data.companion.setup.gender, r.data.companion.name, r.data.companion.avatar], ['male', '레오', { kind: 'human', look: 'classic' }]);
     assert.strictEqual((await M('POST', base + '/setup', { gender: 'female' })).status, 409, 'once');
     // stored as entries of the odcs folder
     r = await root('GET', `/wspc/api/ws/${ws}`);
@@ -304,7 +390,18 @@ async function main() {
 
     // the avatar: no customization (an old client's parts are ignored), the gender does not change
     r = await M('POST', base + '/avatar', { human: { v: 2, hairColor: '#e0533f', accessory: 'glasses' } });
-    assert.deepStrictEqual([r.status, r.data.companion.avatar], [200, { kind: 'human' }], 'parts are ignored');
+    assert.deepStrictEqual([r.status, r.data.companion.avatar], [200, { kind: 'human', look: 'classic' }], 'parts are ignored');
+    // the look: one drawn for his gender, kept when only the kind changes
+    r = await M('POST', base + '/avatar', { look: 'street' });
+    assert.deepStrictEqual([r.status, r.data.companion.avatar], [200, { kind: 'human', look: 'street' }]);
+    assert.strictEqual((await M('POST', base + '/avatar', { look: 'pastel' })).status, 400, 'pastel is drawn only for her');
+    assert.strictEqual((await M('POST', base + '/avatar', { look: 'nope' })).status, 400);
+    r = await M('POST', base + '/avatar', { kind: 'mascot' });
+    assert.deepStrictEqual(r.data.companion.avatar, { kind: 'mascot', look: 'street' }, 'the look waits for the humanoid');
+    r = await M('POST', base + '/avatar', { kind: 'human' });
+    assert.deepStrictEqual(r.data.companion.avatar, { kind: 'human', look: 'street' });
+    r = await M('POST', base + '/avatar', { look: 'classic' });
+    assert.strictEqual(r.data.companion.avatar.look, 'classic');
     assert.strictEqual((await M('POST', base + '/avatar', { gender: 'female' })).status, 409, 'reset to change the gender');
     r = await M('POST', base + '/avatar', { kind: 'mascot' });
     assert.strictEqual(r.data.companion.avatar.kind, 'mascot');
@@ -451,8 +548,9 @@ async function main() {
     assert.deepStrictEqual([r.status, r.data.companion.setup, r.data.chat.length], [200, null, 0]);
     r = await M('GET', base);
     assert.deepStrictEqual([r.data.companion.setup, r.data.chat.length, r.data.companion.state.companion.intimacy], [null, 0, 0]);
-    r = await M('POST', base + '/setup', { gender: 'female', avatar: 'human' });
-    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar], [201, 'female', { kind: 'human' }], 'a new gender after the reset');
+    assert.strictEqual((await M('POST', base + '/setup', { gender: 'male', avatar: 'human', look: 'pastel' })).status, 400, 'a look not drawn for him');
+    r = await M('POST', base + '/setup', { gender: 'female', avatar: 'human', look: 'pastel' });
+    assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar], [201, 'female', { kind: 'human', look: 'pastel' }], 'a new gender after the reset, with her look');
 
     // the browser views' data layer (odcs/web/ui.js store) against this server: one store, every view
     global.self = global; global.SBOdcs = O; global._t = s => s;
@@ -499,9 +597,9 @@ main().catch(e => { console.error(e); process.exit(1); });
 function avatarLive() {
   let frames = 0;
   const anims = [];
-  const cellOf = html => { const m = html.match(/data-i="(\d+)"/); return m ? +m[1] : -1; };
+  const cellOf = html => { const m = html.match(/data-i="([a-z0-9]+)"/); return m ? (/^\d+$/.test(m[1]) ? +m[1] : m[1]) : -1; };
   class N {
-    constructor(cls, i) { this.cls = cls; this.kids = []; this.parentNode = null; this.dataset = {}; this.style = {}; this.html = ''; if (i >= 0) this.dataset.i = String(i); }
+    constructor(cls, i) { this.cls = cls; this.kids = []; this.parentNode = null; this.dataset = {}; this.style = {}; this.html = ''; if (i != null && i !== -1) this.dataset.i = String(i); }
     get lastElementChild() { return this.kids[this.kids.length - 1] || null; }
     get isConnected() { return true; }
     append(c) { c.parentNode = this; this.kids.push(c); }
@@ -548,6 +646,21 @@ function avatarLive() {
   assert.ok(!('turn' in av) && !('poke' in av) && !('POSES' in AVc), 'no turning, squash or lean');
   for (const g of ['female', 'male']) assert.ok(!/transform/.test(AVc.humanSVG(g, 'smile')), g + ': no transform on the portrait');
   av.destroy();
+  // a look: the full body for calm faces, a bust for the others, faded the same way; the SD drawing never fades
+  const lk = AVc.create(host, { kind: 'human', gender: 'female', look: 'pastel', expression: 'smile' });
+  const lcells = () => lk.el.querySelectorAll('svg.cell').map(c => c.dataset.i);
+  assert.deepStrictEqual(lcells(), ['stand'], 'the pastel look starts on the full body');
+  lk.express('pout');
+  assert.deepStrictEqual(lcells(), ['stand', '3'], 'a pout brings in the bust over it');
+  anims[anims.length - 1].finish();
+  assert.deepStrictEqual(lcells(), ['3']);
+  const na = anims.length; lk.express('angry');
+  assert.deepStrictEqual([lcells(), anims.length], [['3'], na], 'the same bust: no fade');
+  lk.destroy();
+  const small = AVc.create(host, { kind: 'human', gender: 'male', look: 'street', expression: 'smile', sd: true });
+  const sa = anims.length; small.express('angry');
+  assert.deepStrictEqual([small.el.querySelectorAll('svg.cell').map(c => c.dataset.i), anims.length], [['sd'], sa], 'the SD drawing stays');
+  small.destroy();
   const still = AVc.create(host, { kind: 'human', gender: 'male', expression: 'smile', still: true });
   const m = anims.length; still.express('surprise');
   assert.deepStrictEqual([still.el.querySelectorAll('svg.cell').map(c => +c.dataset.i), anims.length], [[8], m], 'a still avatar swaps at once');
