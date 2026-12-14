@@ -23,6 +23,10 @@
  *                        prompt reads (shared/odcs.js emote / touch). Emotes never call the LLM; a touch sometimes
  *                        gets an answer in words (the server decides; the store then asks …/odcs/talk) that shows in
  *                        the bubble and the log.
+ *   일상 인터랙션        the panel's second row (shared/odcs.js "daily life"): 💤 재우기 (while it sleeps: ☀️ 깨우기 and
+ *                        the time it wakes by), 🍚 식사하기 and 🎲 일상 (a random everyday activity). While the
+ *                        companion sleeps the emotes, the touches and the prompt field rest; the store wakes the view
+ *                        when the drawn wake-up time comes (S.arm).
  *   먼저 말 걸기         while a view of the store is open, the companion may speak first at a random time inside the
  *                        range set in the settings (S.arm / S.reach): its own emote in the bubble, or a line through
  *                        the LLM (an app event in the log, then the answer, as for a touch).
@@ -63,6 +67,26 @@
   /** the spots' names (the log's touch rows) */
   const SPOT_NAMES = () => ({ head: _t('머리 위'), hair: _t('머리카락'), face: _t('얼굴'), cheek: _t('볼'), shoulder: _t('어깨'), torso: _t('몸통'), body: _t('몸'), corner: _t('모서리') });
 
+  /** the everyday activities' names (shared/odcs.js DAILY) */
+  const DAILY_NAMES = () => ({ stretch: _t('기지개 켜기'), read: _t('책 읽기'), music: _t('음악 듣기'), tidy: _t('정리 정돈'), daydream: _t('멍때리기'),
+    doodle: _t('낙서하기'), exercise: _t('가벼운 운동'), window: _t('창밖 구경'), game: _t('게임하기'), stumble: _t('발이 걸려 휘청') });
+  /** the daily-life buttons' names (shared/odcs.js LIFE_KINDS) */
+  const LIFE_NAMES = () => ({ sleep: _t('재우기'), wake: _t('깨우기'), eat: _t('식사하기'), daily: _t('일상') });
+  /** what the bubble says after a daily-life interaction (no LLM) */
+  function lifeLine(l) {
+    if (!l) return '';
+    if (l.kind === 'sleep') return '💤 ' + _t('잘 자요…');
+    if (l.kind === 'wake') return '☀️ ' + (l.how === 'user' ? _t('으음… 벌써 일어나요?') : l.how === 'early' ? _t('먼저 깼어요!') : _t('잘 잤다!'));
+    if (l.kind === 'eat') return '🍚 ' + (l.full && l.full.companion ? _t('배불러요… 조금만 먹을게요.') : _t('잘 먹겠습니다!'));
+    if (l.kind === 'daily') return `${l.icon} ${DAILY_NAMES()[l.act] || l.act} ${l.emoteIcon || ''}`.trim();
+    return '';
+  }
+  /** a sleeping companion (shared/odcs.js asleep): its sleep, or null (also once the wake-up time has passed) */
+  const sleepOf = c => (c && c.life && c.life.sleep && c.life.sleep.wakeAt > Date.now() ? c.life.sleep : null);
+  /** an error's words for the user (a sleeping companion's 409 in the user's language) */
+  const errText = e => (e && e.code === 'asleep' ? _t('컴패니언이 자고 있어요. 깨우거나 일어날 때까지 기다려 주세요.') : (e && e.message) || String(e));
+  const hhmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
   /* ---------------- the store ---------------- */
   function store(cfg) {
     const S = { data: null, error: null, busy: false, unread: 0, subs: new Set() };
@@ -83,10 +107,18 @@
     const REACH_RETRY = 60000, REACH_LONG = 6 * 3600000;
     // (unref: under Node, as in the tests, the timer does not keep the process alive)
     const later = (ms) => { reachT = setTimeout(S.reach, ms); if (reachT && typeof reachT.unref === 'function') reachT.unref(); };
+    // 재우기: a second timer wakes the view when the drawn wake-up time comes (the server wakes the companion when it
+    // reads the state again: S.wakeCheck loads it and shows how it woke)
+    let wakeT = null;
     S.arm = () => {
-      clearTimeout(reachT); reachT = null;
+      clearTimeout(reachT); reachT = null; clearTimeout(wakeT); wakeT = null;
       const c = S.comp();
       if (!c || !c.setup || !O || !O.reachNext) return;
+      const sl = c.life && c.life.sleep;
+      if (sl) {
+        wakeT = setTimeout(S.wakeCheck, Math.min(REACH_LONG, Math.max(500, sl.wakeAt - Date.now() + 500)));
+        if (wakeT && typeof wakeT.unref === 'function') wakeT.unref();
+      }
       const next = O.reachNext({ companion: c });
       if (next) later(Math.min(REACH_LONG, Math.max(1000, next - Date.now())));
     };
@@ -101,6 +133,16 @@
       else if (r.kind === 'talk' && r.event) await S.talk(r.event);
       return r;
     };
+    S.wakeCheck = async () => {
+      wakeT = null;
+      const was = S.comp() && S.comp().life && S.comp().life.sleep;
+      if (!was || S.ws !== cfg.ws()) return;
+      if (typeof document !== 'undefined' && document.hidden) { wakeT = setTimeout(S.wakeCheck, REACH_RETRY); if (wakeT && wakeT.unref) wakeT.unref(); return; }
+      await S.load();
+      const c = S.comp();
+      if (c && c.life && !c.life.sleep && c.life.woke) S.emit('react', { expr: c.expression, life: { kind: 'wake', how: c.life.woke, icon: '☀️' } });
+    };
+    S.asleep = () => sleepOf(S.comp());
     S.ensure = () => (S.data && S.ws === cfg.ws()) ? Promise.resolve(S.data) : (S.loading || (S.loading = S.load().finally(() => { S.loading = null; })));
     S.comp = () => S.data && S.data.companion;
     S.ready = () => !!(S.comp() && S.comp().setup);
@@ -117,15 +159,17 @@
     S.debug = async body => {
       const r = take(await call('POST', '/debug', body));
       S.emit('state');
-      if (r.result) S.emit('react', { expr: r.result.expression, how: r.result.how, region: r.result.region, emote: body.emote, answer: r.result.reply || null });
+      if (r.result) S.emit('react', { expr: r.result.expression, how: r.result.how, region: r.result.region, emote: body.emote, answer: r.result.reply || null, life: r.result.life || null });
       return r;
     };
     S.act = async body => {
       const r = take(await call('POST', '/act', body));
-      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null });
+      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null, life: r.life || null });
       if (r.talk && r.event) await S.talk(r.event);
       return r;
     };
+    /** a daily-life interaction: 'sleep' | 'wake' | 'eat' | 'daily' (shared/odcs.js life) */
+    S.life = kind => S.act({ life: kind });
     /** the companion answers a touch, or speaks first, in words (the server chose to: …/odcs/act or …/odcs/reach said talk) */
     S.talk = async ev => {
       if (S.busy) return;
@@ -152,7 +196,7 @@
         if (r.reply) S.emit('react', { expr: r.reply.x, reply: r.reply });
       } catch (e) {
         mine.pending = false; mine.failed = e.message;
-        if (e.status !== 409) S.data.chat.splice(S.data.chat.indexOf(mine), 1); // not stored: the server refused it
+        if (e.status !== 409 || e.code === 'asleep') S.data.chat.splice(S.data.chat.indexOf(mine), 1); // not stored: the server refused it
         S.emit('error', { message: e.message, code: e.code });
       } finally { S.busy = false; S.emit('chat'); S.emit('busy'); }
     };
@@ -174,7 +218,7 @@
     return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false, still: document.body.classList.contains('mo-still') });
   }
   /** the moment of the face at rest: a tired face late at night (the day lines' clock) is a sleepy one */
-  const restCue = c => (c.expression === 'tired' && O.isLate(Date.now()) ? 'night' : null);
+  const restCue = c => (sleepOf(c) || (c.expression === 'tired' && O.isLate(Date.now())) ? 'night' : null);
   /** sd: false (the full window), true (a small place: the SD drawing) or 'face' (the now panel's button: its head) */
   const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false }); };
   /** a long quiet spell: no press, key or wheel on the page for this long while it is shown -> the companion looks
@@ -385,6 +429,23 @@
     };
   }
 
+  /* ---------------- the sleep editor (settings and the debug panel) ----------------
+   * 재우기: the longest sleep in whole minutes (shared/odcs.js SLEEP_MIN-SLEEP_MAX). get() -> { max } */
+  function sleepEditor(settings) {
+    const el = h('div', 'odcs-decay odcs-sleep'), cur = O.cleanSettings(settings).sleep;
+    const row = h('label', 'odcs-field odcs-decay-row'), i = h('input');
+    i.type = 'number'; i.min = String(O.SLEEP_MIN); i.max = String(O.SLEEP_MAX); i.step = '1'; i.value = String(cur.max);
+    row.append(h('span', '', esc(_t('최대 취침 시간'))), i, h('em', 'odcs-decay-half', esc(_t('분'))));
+    el.append(row);
+    const errEl = h('p', 'odcs-err'); errEl.hidden = true; el.append(errEl);
+    return {
+      el,
+      get() { return { max: Number(i.value) }; },
+      set(x) { if (x.max != null) i.value = String(x.max); },
+      err(m) { errEl.textContent = m || ''; errEl.hidden = !m; },
+    };
+  }
+
   /* ---------------- the settings ---------------- */
   function settingsView(host, S, opts) {
     const sh = sheet(host, _t('컴패니언 설정'), () => { if (opts.onClose) opts.onClose(); });
@@ -414,6 +475,16 @@
       rsave.disabled = false;
     });
     const r5 = h('div', 'odcs-row end'); r5.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => re.set(O.REACH_DEFAULT)), rsave); rc.append(r5);
+    // the longest sleep (shared/odcs.js sleep)
+    const sc = sec(_t('잠')), se = sleepEditor(c.settings);
+    sc.append(se.el, h('p', 'odcs-note', esc(_t('재우면 이 시간이 지나거나 깨울 때까지 컴패니언과 상호작용할 수 없어요. 이보다 일찍 스스로 깰 때도 있어요. 자고 나면 컨디션이 좋아지고 졸음이 가시며, 정서 값은 쉬는 값 쪽으로 크게 돌아가요.'))));
+    const ssave = btn('odcs-btn main', esc(_t('잠 설정 저장')), _t('잠 설정 저장'), async () => {
+      ssave.disabled = true;
+      try { await S.settings({ sleep: se.get() }); se.err(''); opts.toast(_t('저장했어요')); }
+      catch (e) { se.err(e.message); }
+      ssave.disabled = false;
+    });
+    const r6 = h('div', 'odcs-row end'); r6.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => se.set(O.SLEEP_DEFAULT)), ssave); sc.append(r6);
     // the avatar and the name
     const av = sec(_t('아바타'));
     const draft = { kind: c.avatar.kind, look: c.avatar.look || 'classic', name: c.name };
@@ -522,6 +593,7 @@
       if (dead) return;
       if (av) { av.destroy(); av = null; }
       root.innerHTML = '';
+      drawnAsleep = !!(S.data && S.asleep());
       if (S.error && !S.data) { root.append(h('div', 'odcs-msg err', esc(_t('컴패니언을 불러오지 못했어요: {0}', S.error.message)))); return; }
       if (!S.data) { root.append(h('div', 'odcs-msg', esc(_t('불러오는 중') + '…'))); return; }
       if (mode === 'now') return drawNow();
@@ -564,6 +636,7 @@
     function drawMain(host) {
       const sd = small(), c = S.comp();
       host.classList.toggle('chat-open', chatOpen);
+      host.classList.toggle('asleep', drawnAsleep);
       // the head (full mode): the name and the settings
       if (mode === 'full' || mode === 'widget') {
         const head = h('div', 'odcs-head');
@@ -605,11 +678,12 @@
       clearTimeout(bubbleT); bubbleT = setTimeout(() => { b.hidden = true; }, ms || 2600);
     }
     /** a touch: region = a spot of the avatar, true = its plain spot (the panel's button) */
-    async function touch(region) { try { await S.act({ touch: region }); } catch (e) { opts.toast(e.message); } }
+    async function touch(region) { try { await S.act({ touch: region }); } catch (e) { opts.toast(errText(e)); } }
     const poke = () => touch(true);
     /** a tap on the window: the spot under the pointer (a tap beside the avatar touches nothing) */
     function touchAt(x, y) {
       const c = S.comp(); if (!av || !c) return;
+      if (S.asleep()) { bubble('💤', 1600); return; } // a sleeping companion is not touched
       const region = AV.regionAtClient(av.el, x, y, c.avatar.kind, c.setup ? c.setup.gender : 'female');
       if (region) touch(region);
     }
@@ -618,10 +692,24 @@
       const p = h('div', 'odcs-panel'), N = EMOTE_NAMES();
       p.setAttribute('role', 'toolbar'); p.setAttribute('aria-label', _t('패널'));
       const em = h('div', 'odcs-emotes');
-      for (const e of S.data.emotes || []) em.append(btn('odcs-emote', esc(e.icon), N[e.id] || e.id, async () => { try { await S.act({ emote: e.id }); } catch (err) { opts.toast(err.message); } }));
-      p.append(em, btn('odcs-poke', `☝ <span>${esc(_t('건드리기'))}</span>`, _t('건드리기'), poke));
+      const sl = S.asleep();
+      for (const e of S.data.emotes || []) { const b = btn('odcs-emote', esc(e.icon), N[e.id] || e.id, async () => { try { await S.act({ emote: e.id }); } catch (err) { opts.toast(errText(err)); } }); b.disabled = !!sl; em.append(b); }
+      const pk = btn('odcs-poke', `☝ <span>${esc(_t('건드리기'))}</span>`, _t('건드리기'), poke); pk.disabled = !!sl;
+      p.append(em, pk, lifeRow(sl));
       p.addEventListener('click', e => e.stopPropagation());
       return p;
+    }
+
+    /** 일상 인터랙션: 재우기 (or, asleep, the time it wakes by and 깨우기), 식사하기, 일상 */
+    function lifeRow(sl) {
+      const L = LIFE_NAMES(), row = h('div', 'odcs-life');
+      row.setAttribute('aria-label', _t('일상 인터랙션'));
+      const go = kind => async () => { try { await S.life(kind); } catch (e) { opts.toast(errText(e)); } };
+      const b = (kind, icon) => btn('odcs-life-b', `${icon} <span>${esc(L[kind])}</span>`, L[kind], go(kind));
+      if (sl) {
+        row.append(h('span', 'odcs-zz', esc('💤 ' + _t('자는 중 · 늦어도 {0}에 일어나요', hhmm(sl.until)))), b('wake', '☀️'));
+      } else row.append(b('sleep', '💤'), b('eat', '🍚'), b('daily', '🎲'));
+      return row;
     }
 
     function chatView() {
@@ -657,7 +745,9 @@
       if (S.unread && !chatOpen) handle.append(h('i', 'odcs-dot', String(Math.min(S.unread, 9))));
       const input = h('textarea', 'odcs-in'), send = btn('odcs-send', '➤', _t('보내기'));
       send.type = 'submit'; input.rows = 1; input.maxLength = O.MSG_MAX;
-      input.placeholder = S.busy ? _t('답장을 기다리는 중') + '…' : _t('{0}에게 메시지 보내기', S.comp().name);
+      const zz = !!S.asleep();
+      input.placeholder = zz ? _t('자는 중이에요. 깨우면 이야기할 수 있어요.') : S.busy ? _t('답장을 기다리는 중') + '…' : _t('{0}에게 메시지 보내기', S.comp().name);
+      input.disabled = zz; send.disabled = zz;
       input.setAttribute('aria-label', _t('컴패니언에게 보낼 메시지'));
       if (pendingText) input.value = pendingText;
       input.oninput = () => { pendingText = input.value; input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
@@ -668,7 +758,7 @@
       });
       p.onsubmit = async e => {
         e.preventDefault();
-        const text = input.value.trim(); if (!text || S.busy) return;
+        const text = input.value.trim(); if (!text || S.busy || S.asleep()) return;
         pendingText = ''; input.value = '';
         if (!chatOpen) bubble(_t('보냈어요 ✓'), 1400);
         await S.send(text);
@@ -679,7 +769,7 @@
       p.append(handle, input, send);
       return p;
     }
-    let pendingText = '';
+    let pendingText = '', drawnAsleep = false;
     /** a vertical swipe or drag on el: fn(dy) once the pointer is let go (negative: up) */
     function swipe(el, fn) {
       let sy = 0, sx = 0, id = null;
@@ -693,14 +783,17 @@
       if (dead) return;
       if (ev === 'react' && av) {
         // an emote: the humanoid answers with its own emote in its bubble; the mascot shows the user's back
+        if (x.life) { bubble(lifeLine(x.life), 2800); idle = false; av.express(x.expr, x.life.kind === 'sleep' ? 0 : 2600); return; }
         if (x.emote) bubble(x.answer ? x.answer.icon : (S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', x.answer ? 2400 : 1600);
         else if (x.how) bubble(touchLine(x.how, x.region), 2400);
         else if (x.touch && x.reply) bubble(x.reply.text, 6000); // the answer to a touch shows where the touch happened
         idle = false; av.express(x.expr, x.reply ? 0 : 2600);
         return;
       }
+      if (ev === 'state' && av && !!S.asleep() !== drawnAsleep && !root.querySelector('.odcs-sheet-back')) { draw(); return; } // fell asleep or woke: the panel changes
       if (ev === 'state' && av) { const st = S.comp(); if (st) { syncAvatar(av, S, sdOf()); const hh = root.querySelector('.odcs-hearts'); if (hh) hh.textContent = `♥ ${Math.round(st.state.companion.affinity)} · ✦ ${Math.round(st.state.companion.intimacy)}`; } return; }
       if (ev === 'error' && x && x.code === 'no-llm') { opts.toast(_t('LLM 연결이 아직 없어요. 컴패니언 설정에서 API 키를 넣어 주세요.')); }
+      if (ev === 'error' && x && x.code === 'asleep') { opts.toast(errText(x)); }
       if (ev === 'error' && x && x.code === 'refused') { opts.toast(_t('LLM이 이 메시지에는 답하지 않았어요.')); }
       if (ev === 'state' || ev === 'llm') return;
       if (root.querySelector('.odcs-sheet-back') && ev !== 'all') return; // keep an open sheet
@@ -724,5 +817,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
 })(typeof self !== 'undefined' ? self : this);
