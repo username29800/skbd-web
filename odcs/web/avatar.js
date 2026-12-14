@@ -12,8 +12,15 @@
  *           street / pastel: a full body, four expression busts and an SD drawing (LOOKS below): the full body for the
  *           calm faces, a bust for the others; sd: true shows the SD drawing whole, sd: 'face' its head (the now
  *           panel's round button). The SD drawing is one drawing: it does not change with the expression.
- * SBOdcsAvatar.create(el, { kind, gender, look, expression, sd, still }) -> { set(opts), express(expr, ms), destroy() }
- *   — express(expr, ms): show a face for ms, then back.
+ * Expression groups: an expression names a group of one or more similar drawings (ART[g].groups, LOOKS[…].show).
+ *   The live avatar picks one of the group at random each time the expression is shown (express, or a new
+ *   expression), and never the drawing already on screen when the group has another; a group of one always shows
+ *   that drawing. The string functions (humanSVG, sdSVG, portraitSVG without a drawing) show the group's first
+ *   drawing, the expression's own.
+ * SBOdcsAvatar.create(el, { kind, gender, look, expression, sd, still, rand }) -> { set(opts), express(expr, ms), destroy() }
+ *   — express(expr, ms): show a face for ms, then back. rand: the random source (() -> [0, 1), Math.random by default).
+ * SBOdcsAvatar.drawingsOf(gender, look, ex, sd) -> the group (first = the expression's own drawing);
+ *   pickDrawing(gender, look, ex, sd, prev, rand) -> one of it, not prev when the group has another.
  * SBOdcsAvatar.regionAt(kind, gender, x, y, look, drawing) -> the spot of the avatar at a point of its drawing (viewBox
  *   units), or null; drawing = the drawing shown (drawingOf) for the street / pastel looks;
  * SBOdcsAvatar.regionAtClient(wrapEl, clientX, clientY, kind, gender) -> the same for a press on the page (the look and
@@ -104,22 +111,37 @@
    * Female cells (the sheet's numbers 01-16): neutral, smile, joy (laughter), smug, serious (determined), pout (annoyed),
    * angry (fierce), irritated, surprise, shy (blushing), confused, tired, wink, sad, crying, excited (sparkle).
    * Male: neutral, smile, joy (laughter), smug, serious (determined), angry (grit), irritated, frustrated, surprise,
-   * shy (embarrassed), confused, tired, wink, sad, horrified, gentle (compassionate). */
+   * shy (embarrassed), confused, tired, wink, sad, horrified, gentle (compassionate).
+   * groups: the similar drawings an expression may show (its own first; an expression with no group shows only its own
+   * cell, or the alt one). */
   const IMG = '/odcs/web/img/';
   const OLD = { sleepy: 'tired', thinking: 'confused' }; // names stored before the expression sheets
   const ART = {
     female: { cell: [168, 207],
       faces: ['neutral', 'smile', 'joy', 'smug', 'serious', 'pout', 'angry', 'irritated', 'surprise', 'shy', 'confused', 'tired', 'wink', 'sad', 'crying', 'excited'],
-      alt: { frustrated: 'irritated', horrified: 'surprise', gentle: 'smile' } },
+      alt: { frustrated: 'irritated', horrified: 'surprise', gentle: 'smile' },
+      groups: { smile: ['smile', 'joy', 'wink'], joy: ['joy', 'excited'], excited: ['excited', 'joy'], smug: ['smug', 'wink'],
+        angry: ['angry', 'irritated', 'pout'], irritated: ['irritated', 'pout'], pout: ['pout', 'irritated'], frustrated: ['irritated', 'pout'],
+        sad: ['sad', 'crying'] } },
     male: { cell: [179, 211],
       faces: ['neutral', 'smile', 'joy', 'smug', 'serious', 'angry', 'irritated', 'frustrated', 'surprise', 'shy', 'confused', 'tired', 'wink', 'sad', 'horrified', 'gentle'],
-      alt: { pout: 'irritated', crying: 'sad', excited: 'joy' } },
+      alt: { pout: 'irritated', crying: 'sad', excited: 'joy' },
+      groups: { smile: ['smile', 'joy', 'wink'], joy: ['joy', 'smile'], smug: ['smug', 'wink'], gentle: ['gentle', 'smile'],
+        angry: ['angry', 'irritated', 'frustrated'], irritated: ['irritated', 'frustrated'], frustrated: ['frustrated', 'irritated'],
+        pout: ['irritated', 'frustrated'] } },
   };
   const VIEW = 120; // a cell as the portrait shows it: 120 units wide
   const viewH = A => r2(VIEW * A.cell[1] / A.cell[0]);
   const artOf = gender => ART[gender === 'male' ? 'male' : 'female'];
-  /** the cell shown for an expression */
-  const faceOf = (gender, ex) => { const A = artOf(gender); ex = OLD[ex] || ex; const f = A.faces.indexOf(A.alt[ex] || ex); return f >= 0 ? f : 0; };
+  /** the cells of an expression's group (its own first) */
+  function cellsOf(gender, ex) {
+    const A = artOf(gender), out = [];
+    ex = OLD[ex] || ex;
+    for (const n of A.groups[ex] || [A.alt[ex] || ex]) { const f = A.faces.indexOf(n); if (f >= 0 && out.indexOf(f) < 0) out.push(f); }
+    return out.length ? out : [0];
+  }
+  /** the cell shown for an expression (its own: the first of its group) */
+  const faceOf = (gender, ex) => cellsOf(gender, ex)[0];
   const img = (src, x, y, w, h, extra) => `<image href="${IMG}${src}.webp" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"${extra || ''}/>`;
   /** one portrait of the sheet (cell i), as drawn */
   function cellSVG(g, i) {
@@ -130,16 +152,21 @@
    * odcs/web/img/<gender>-<look>-stand.webp (the full body), -faces.webp (the four busts stacked top to bottom, every
    * bust framed alike) and -sd.webp (the SD drawing), cut from the reference sheets with the background removed. The
    * portrait is a box 120 units wide and as tall as a bust at that width; a bust fills it, the full body stands in it
-   * at its whole height (feet at the bottom, centred). show maps each expression to a drawing: 'stand' (the full body,
-   * whose own face is the calm one) or a bust (0-3, busts names what each bust shows); expressions with no drawing of
-   * their own show the nearest. In small places (sd) the SD drawing is shown for every expression. sdFace is the
+   * at its whole height (feet at the bottom, centred). show maps each expression to a drawing or a group of similar
+   * drawings (its own first): 'stand' (the full body, whose own face is the calm one) or a bust (busts names what each
+   * bust shows); expressions with no drawing of their own show the nearest. The street female has four busts; the
+   * pastel female has sixteen (the first four and an extended sheet of twelve, framed alike with the face at the same
+   * place: the twelve stop a little above the bottom and fade out) and the street male twelve (four and eight). In
+   * small places (sd) the SD drawing is shown for every expression. sdFace is the
    * square [x, y, w, h] of the SD drawing that holds its head (the now panel's round button).
    * spots: the touch spots of each drawing, in that drawing's own pixels (stand, bust: every bust alike, sd). */
   const LOOKS = {
     'male street': { stand: [231, 702], bust: [186, 253], sd: [199, 384], sdFace: [12, 5, 170, 170],
-      busts: ['joy', 'surprise', 'serious', 'angry'], // grin; surprised and blushing; serious; angry (teeth showing)
-      show: { neutral: 'stand', smile: 'stand', gentle: 'stand', joy: 0, excited: 0, wink: 0, smug: 0, surprise: 1, horrified: 1, shy: 1,
-        serious: 2, confused: 2, tired: 2, sad: 2, crying: 2, angry: 3, irritated: 3, pout: 3, frustrated: 3 },
+      busts: ['grin', 'surprised (blush)', 'serious', 'angry (teeth)', 'gentle smile', 'laugh (eyes shut)', 'embarrassed (hand behind head)',
+        'stern', 'shouting', 'surprised (blush, open mouth)', 'worried', 'smirk'],
+      show: { neutral: 'stand', smile: ['stand', 4], gentle: [4, 'stand'], joy: [0, 5], excited: [5, 0], wink: [11, 0], smug: [11],
+        surprise: [1, 9], horrified: [9, 1], shy: [6], serious: [2, 7], confused: [10, 2], tired: [10, 2], sad: [10], crying: [10],
+        angry: [3, 8], irritated: [7, 3], pout: [7, 3], frustrated: [8, 3] },
       spots: {
         bust: [
           { r: 'cheek', e: [66, 145, 9, 8] }, { r: 'cheek', e: [119, 145, 9, 8] },
@@ -169,7 +196,7 @@
         ],
       } },
     'female street': { stand: [258, 698], bust: [170, 221], sd: [249, 379], sdFace: [27, 0, 190, 190],
-      busts: ['joy', 'surprise', 'serious', 'pout'], // open-mouthed smile; surprised; serious; pouting and blushing
+      busts: ['open-mouthed smile', 'surprised', 'serious', 'pout (blush)'],
       show: { neutral: 'stand', smile: 'stand', gentle: 'stand', joy: 0, excited: 0, wink: 0, smug: 0, surprise: 1, horrified: 1,
         serious: 2, confused: 2, tired: 2, sad: 2, crying: 2, pout: 3, shy: 3, angry: 3, irritated: 3, frustrated: 3 },
       spots: {
@@ -201,9 +228,12 @@
         ],
       } },
     'female pastel': { stand: [420, 699], bust: [177, 220], sd: [300, 380], sdFace: [50, 0, 210, 210],
-      busts: ['joy', 'surprise', 'serious', 'pout'], // laughing with closed eyes; surprised and blushing; determined with a fist; pouting and blushing
-      show: { neutral: 'stand', smile: 'stand', gentle: 'stand', excited: 'stand', joy: 0, wink: 0, smug: 0, surprise: 1, horrified: 1, shy: 1,
-        serious: 2, confused: 2, tired: 2, sad: 2, crying: 2, pout: 3, angry: 3, irritated: 3, frustrated: 3 },
+      busts: ['laugh (eyes shut)', 'surprised (blush)', 'determined (fist)', 'pout (blush)', 'gentle smile (headphones)', 'laugh (eyes shut)',
+        'excited (fists)', 'flustered (sweat)', 'shy (fidgeting)', 'pout (puffed cheeks)', 'displeased', 'shouting', 'tearful',
+        'thinking (finger to lips)', 'sigh', 'teasing'],
+      show: { neutral: 'stand', smile: ['stand', 4], gentle: [4, 'stand'], joy: [0, 5], excited: [6, 5], wink: [15, 0], smug: [15],
+        surprise: [1, 7], horrified: [7, 1], shy: [8], serious: [2, 10], confused: [13], tired: [14], sad: [12], crying: [12],
+        pout: [3, 9], angry: [11], irritated: [10, 3], frustrated: [10, 9] },
       spots: {
         bust: [
           { r: 'cheek', e: [62, 108, 8, 7] }, { r: 'cheek', e: [117, 108, 8, 7] },
@@ -236,13 +266,26 @@
   };
   /** the drawings of a look of this gender, or null for the classic look */
   const lookArt = (gender, look) => LOOKS[(gender === 'male' ? 'male' : 'female') + ' ' + look] || null;
-  /** the drawing shown: a cell of the classic sheet (0-15), or for the other looks 'stand', a bust (0-3) or 'sd' */
-  function drawingOf(gender, look, ex, sd) {
+  /** the drawings an expression may show (its group, its own first): cells of the classic sheet (0-15), or for the other
+   *  looks 'stand' and busts (0…), or ['sd'] in small places */
+  function drawingsOf(gender, look, ex, sd) {
     const L = lookArt(gender, look);
-    if (!L) return faceOf(gender, ex);
-    if (sd) return 'sd';
+    if (!L) return cellsOf(gender, ex);
+    if (sd) return ['sd'];
     ex = OLD[ex] || ex;
-    return L.show[ex] != null ? L.show[ex] : 'stand';
+    const v = L.show[ex];
+    return v == null ? ['stand'] : Array.isArray(v) ? v.slice() : [v];
+  }
+  /** the drawing shown when no choice is made: the expression's own (the first of its group) */
+  const drawingOf = (gender, look, ex, sd) => drawingsOf(gender, look, ex, sd)[0];
+  /** one drawing of the expression's group at random (rand() in [0, 1), Math.random by default); when the group has
+   *  more than one, never prev (the drawing on screen), so the same reaction looks different the next time */
+  function pickDrawing(gender, look, ex, sd, prev, rand) {
+    const all = drawingsOf(gender, look, ex, sd);
+    const pool = all.length > 1 && prev != null ? all.filter(d => String(d) !== String(prev)) : all;
+    if (pool.length === 1) return pool[0];
+    const r = Number((typeof rand === 'function' ? rand : Math.random)());
+    return pool[Math.min(pool.length - 1, Math.max(0, Math.floor((Number.isFinite(r) ? r : 0) * pool.length)))];
   }
   const lookH = L => r2(VIEW * L.bust[1] / L.bust[0]); // the portrait's height (a bust at 120 wide)
   /** one drawing of a look, placed in the portrait (or the SD drawing in its own pixels) */
@@ -260,9 +303,10 @@
   const cellFor = (g, look, i) => { const L = lookArt(g, look); return L ? lookCell(g, look, L, i) : cellSVG(g, i); };
   /** the humanoid: the drawing for the face shown. classic: viewBox 0 0 120 (the cell's height at 120 wide), the sheet's
    *  portrait (sd: true only changes the class). Other looks: the portrait box (lookH), or with sd the SD drawing in its
-   *  own pixels (sd: 'face' frames its head). */
-  function portraitSVG(gender, ex, sd, look) {
-    const g = gender === 'male' ? 'male' : 'female', L = lookArt(g, look), i = drawingOf(g, look, ex, sd);
+   *  own pixels (sd: 'face' frames its head). drawing: one of the expression's group to show (default: its own). */
+  function portraitSVG(gender, ex, sd, look, drawing) {
+    const g = gender === 'male' ? 'male' : 'female', L = lookArt(g, look), group = drawingsOf(g, look, ex, sd);
+    const i = drawing != null && group.some(d => String(d) === String(drawing)) ? group.find(d => String(d) === String(drawing)) : group[0];
     if (!L) return `<svg xmlns="${NS}" viewBox="0 0 ${VIEW} ${viewH(ART[g])}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}"><g class="rb">` +
       `<g class="pf">${cellSVG(g, i)}</g></g></svg>`;
     const vb = sd === 'face' ? L.sdFace.join(' ') : sd ? `0 0 ${L.sd[0]} ${L.sd[1]}` : `0 0 ${VIEW} ${lookH(L)}`;
@@ -295,15 +339,24 @@
    *  mascot's drawn face); only the mascot blinks now and then */
   function create(el, opts) {
     const u = 'od' + (++uidN) + 'x';
-    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', sd: false, still: false }, opts || {});
+    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', sd: false, still: false, rand: null }, opts || {});
     let base = o.expression, shown = base, tmr = null, raf = 0, blinkAt = 0, key = '';
+    let pick = null, pickKey = '', pickAt = ''; // the drawing chosen for what is shown, and for which expression / look
+    /** choose the drawing of the expression shown: again when asked (fresh), or when the expression or the look changed */
+    function choose(fresh) {
+      if (o.kind !== 'human') { pick = null; pickKey = pickAt = ''; return; }
+      const g = o.gender === 'male' ? 'male' : 'female', at = JSON.stringify([g, o.look, o.sd || false]), k = at + '|' + shown;
+      if (!fresh && k === pickKey) return;
+      pick = pickDrawing(g, o.look, shown, o.sd, at === pickAt ? pick : null, o.rand);
+      pickKey = k; pickAt = at;
+    }
     const wrap = document.createElement('div'); wrap.className = 'odcs-av-wrap';
     el.append(wrap);
     const q = s => wrap.querySelector(s);
     const calm = () => o.still || reduce();
     /** the humanoid's face: show the drawing for the expression; a new drawing fades in over the old one */
     function face() {
-      const pf = q('.pf'), g = o.gender === 'male' ? 'male' : 'female', i = drawingOf(g, o.look, shown, o.sd);
+      const pf = q('.pf'), g = o.gender === 'male' ? 'male' : 'female', i = pick;
       if (!pf) return;
       const cells = pf.querySelectorAll('svg.cell'), top = cells[cells.length - 1];
       if (top && top.dataset.i === String(i)) return;
@@ -315,11 +368,12 @@
       const an = fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: 'ease-out' });
       an.onfinish = an.oncancel = drop;
     }
-    function draw() {
+    function draw(fresh) {
+      choose(fresh);
       if (o.kind === 'human') { // the portrait: built once, then only the drawing for the face changes (no rebuild)
         const k = JSON.stringify([o.gender, o.look, o.sd || false]);
         if (k === key && q('.pf')) face();
-        else wrap.innerHTML = portraitSVG(o.gender, shown, o.sd, o.look);
+        else wrap.innerHTML = portraitSVG(o.gender, shown, o.sd, o.look, pick);
         key = k;
       } else { wrap.innerHTML = mascotSVG(u, shown); key = ''; }
       wrap.dataset.expr = shown;
@@ -338,11 +392,11 @@
     return {
       el: wrap,
       set(n) { Object.assign(o, n || {}); if (n && n.expression) { base = n.expression; if (!tmr) shown = base; } draw(); schedule(); },
-      express(ex, ms) { shown = ex; clearTimeout(tmr); tmr = null; if (ms) tmr = setTimeout(() => { tmr = null; shown = base; draw(); }, ms); else base = ex; draw(); schedule(); },
+      express(ex, ms) { shown = ex; clearTimeout(tmr); tmr = null; if (ms) tmr = setTimeout(() => { tmr = null; shown = base; draw(); }, ms); else base = ex; draw(true); schedule(); },
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, lookArt, ART, LOOKS, MASCOT, FADE_MS };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, ART, LOOKS, MASCOT, FADE_MS };
 
   /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
    * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
