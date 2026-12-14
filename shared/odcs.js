@@ -4,25 +4,33 @@
  * and the touch (건드리기), the built-in system prompt and its interpretation rules, the companion document (.skbd) and
  * the chat log (.sbml).
  *
- * State: the user and the companion each hold
- *   mood      six continuous areas, 0-100 each: happy (행복), calm (안정), tension (긴장), hope (기대), esteem (자존감),
+ * State: the user and the companion each hold (all continuous, kept to 0.1)
+ *   mood      기분, six areas, 0-200 each: happy (행복), calm (안정), tension (긴장), hope (기대), esteem (자존감),
  *             self (자아·개성)
+ *   status    상태, three areas, 0-200 each: consciousness (의식: how awake and alert), hunger (허기: how hungry; it
+ *             fills up with time, and visits and talking ease it), condition (컨디션: physical condition and energy)
+ *   emotion   정서, four areas, 0-200 each: embarrassment (당황), friendliness (친근), empathy (공감),
+ *             responsibility (책임: the sense of looking after the other)
  *   intimacy  0-5000 (친밀도: how close, built slowly by time spent together)
  *   affinity  0-2000 (호감도: how much they like the other, moved by how they are treated)
+ * The thirteen areas of mood, status and emotion are the "levels" (LEVELS); their keys are all different, so an
+ * event names them in one flat object ({ happy: 4, hunger: -10, empathy: 6 }) and GROUP_OF finds each one's group.
  * The companion's values are its own; the user's are what the companion reads of the user (from what the user does).
- * Every value decays over time (lazy: applied when the state is next read or changed; see "decay" below): moods drift
- * back toward a resting point, intimacy fades toward 0 and affinity drifts back toward where it started. The rates are
- * the companion's settings (settings.decay).
+ * Every value decays over time (lazy: applied when the state is next read or changed; see "decay" below): levels drift
+ * back toward a resting point (hunger rises toward its own), intimacy fades toward 0 and affinity drifts back toward
+ * where it started. The rates are the companion's settings (settings.decay).
  *
  * The companion document (one per instance and workspace, in the workspace's odcs folder):
- *   { format: 'skbd', version: 1, kind: 'odcs-companion', app: 'sboard', savedAt,
+ *   { format: 'skbd', version: 2, kind: 'odcs-companion', app: 'sboard', savedAt,
  *     companion: { name, setup: { gender, at } | null, avatar: { kind: 'mascot' | 'human', look: HUMAN_LOOKS[gender] },
  *                  persona: { identity, traits: [PERSONALITY id], custom: [tag] },
- *                  expression, state: { companion: { mood, intimacy, affinity }, user: { ... } },
- *                  settings: { decay: { mood, userMood, intimacy, affinity } },
+ *                  expression, state: { companion: { mood, status, emotion, intimacy, affinity }, user: { ... } },
+ *                  settings: { decay: { mood, userMood, status, userStatus, emotion, userEmotion, intimacy, affinity } },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt },
  *                  decayLag: { companion: { <value>: ms }, user: { ... } },
  *                  log: [ { t, ev, d } ] } }
+ * Version 1 documents (before status and emotion) kept the moods on a 0-100 scale: reading one doubles its moods and
+ * gives status and emotion their resting values (normalize). The chat log keeps its own version (1).
  * setup is null until the companion is first set up; the humanoid avatar's gender is chosen then and changes only
  * with a reset (companion data and chat log start over).
  * persona is the companion's self and personality as the user sets them (see "the persona" below): who it is in the
@@ -39,9 +47,19 @@
   else root.SBOdcs = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const KIND = 'odcs-companion', CHAT_KIND = 'odcs-chat', VERSION = 1;
+  const KIND = 'odcs-companion', CHAT_KIND = 'odcs-chat', VERSION = 1, DOC_VERSION = 2;
   const MOODS = ['happy', 'calm', 'tension', 'hope', 'esteem', 'self'];
-  const MOOD_MAX = 100, INTIMACY_MAX = 5000, AFFINITY_MAX = 2000;
+  const STATUS = ['consciousness', 'hunger', 'condition'];
+  const EMOTIONS = ['embarrassment', 'friendliness', 'empathy', 'responsibility'];
+  /** the three groups of levels, in the document's order */
+  const GROUPS = Object.freeze({ mood: MOODS, status: STATUS, emotion: EMOTIONS });
+  const GROUP_KEYS = Object.keys(GROUPS);
+  const LEVELS = MOODS.concat(STATUS, EMOTIONS);
+  /** a level's key -> its group */
+  const GROUP_OF = Object.freeze(Object.fromEntries(GROUP_KEYS.flatMap(g => GROUPS[g].map(k => [k, g]))));
+  const LEVEL_MAX = 200, MOOD_MAX = LEVEL_MAX, INTIMACY_MAX = 5000, AFFINITY_MAX = 2000;
+  /** version 1 documents kept the moods 0-100 */
+  const V1_MOOD_SCALE = 2;
   const NAME_MAX = 40, MSG_MAX = 2000, LOG_KEEP = 500, EVENT_LOG = 40;
   const HISTORY_MAX = 40, HISTORY_CHARS = 24000; // what goes to the LLM
   const GENDERS = ['female', 'male'];
@@ -57,49 +75,64 @@
   const EXPR_OLD = { sleepy: 'tired', thinking: 'confused' };
   /** an expression name -> a known one, or null */
   const exprOf = x => { x = String(x || '').toLowerCase(); x = EXPR_OLD[x] || x; return EXPRESSIONS.indexOf(x) >= 0 ? x : null; };
-  /** where moods rest when nothing happens */
+  /** where the levels rest when nothing happens (one flat object a side: every level's key). Hunger rests high: time
+   *  makes the companion hungry, and the day's visit and the conversation ease it. */
   const REST = {
-    companion: { happy: 60, calm: 60, tension: 30, hope: 55, esteem: 55, self: 60 },
-    user: { happy: 50, calm: 50, tension: 40, hope: 50, esteem: 50, self: 50 },
+    companion: { happy: 120, calm: 120, tension: 60, hope: 110, esteem: 110, self: 120,
+      consciousness: 150, hunger: 150, condition: 140,
+      embarrassment: 20, friendliness: 100, empathy: 100, responsibility: 100 },
+    user: { happy: 100, calm: 100, tension: 80, hope: 100, esteem: 100, self: 100,
+      consciousness: 140, hunger: 100, condition: 120,
+      embarrassment: 30, friendliness: 100, empathy: 100, responsibility: 100 },
   };
   const START = { companion: { intimacy: 0, affinity: 600 }, user: { intimacy: 0, affinity: 600 } };
 
-  /** the emotes of the panel: what the user shows (user mood) and how the companion takes it (companion mood);
+  /** the emotes of the panel: what the user shows (user levels) and how the companion takes it (companion levels);
    *  aff / int move both sides' affinity / intimacy; expr is the face the companion answers with */
   const EMOTES = {
-    smile: { icon: '😊', user: { happy: 4, calm: 2 }, companion: { happy: 4, calm: 1 }, aff: 2, int: 1, expr: 'smile' },
-    laugh: { icon: '😂', user: { happy: 6, tension: -3 }, companion: { happy: 5, tension: -2 }, aff: 1, int: 1, expr: 'joy' },
-    love: { icon: '❤️', user: { happy: 3, hope: 3 }, companion: { happy: 5, esteem: 4, hope: 2 }, aff: 5, int: 2, expr: 'shy' },
-    good: { icon: '👍', user: { esteem: 3, hope: 2 }, companion: { esteem: 5, happy: 2 }, aff: 2, int: 1, expr: 'smug' },
-    thanks: { icon: '🙏', user: { calm: 3, happy: 2 }, companion: { esteem: 4, calm: 2 }, aff: 3, int: 1, expr: 'gentle' },
-    sad: { icon: '😢', user: { happy: -5, calm: -3, hope: -2 }, companion: { happy: -2, tension: 3, self: 1 }, aff: 0, int: 2, expr: 'sad' },
-    angry: { icon: '😠', user: { calm: -6, tension: 6 }, companion: { tension: 5, calm: -3, esteem: -2 }, aff: -2, int: 0, expr: 'surprise' },
-    surprised: { icon: '😮', user: { tension: 3, hope: 2 }, companion: { tension: 2, hope: 2 }, aff: 0, int: 1, expr: 'surprise' },
-    tired: { icon: '😴', user: { calm: 2, hope: -3, tension: -2 }, companion: { calm: 2, tension: -1 }, aff: 1, int: 1, expr: 'tired' },
-    thinking: { icon: '🤔', user: { tension: 2, self: 2 }, companion: { self: 2, hope: 1 }, aff: 0, int: 1, expr: 'confused' },
+    smile: { icon: '😊', user: { happy: 8, calm: 4, friendliness: 8 }, companion: { happy: 8, calm: 2, friendliness: 6 }, aff: 2, int: 1, expr: 'smile' },
+    laugh: { icon: '😂', user: { happy: 12, tension: -6, friendliness: 6 }, companion: { happy: 10, tension: -4, friendliness: 6, embarrassment: -6 }, aff: 1, int: 1, expr: 'joy' },
+    love: { icon: '❤️', user: { happy: 6, hope: 6, friendliness: 10 }, companion: { happy: 10, esteem: 8, hope: 4, embarrassment: 16, friendliness: 6 }, aff: 5, int: 2, expr: 'shy' },
+    good: { icon: '👍', user: { esteem: 6, hope: 4 }, companion: { esteem: 10, happy: 4, responsibility: 4, embarrassment: 4 }, aff: 2, int: 1, expr: 'smug' },
+    thanks: { icon: '🙏', user: { calm: 6, happy: 4, friendliness: 4 }, companion: { esteem: 8, calm: 4, responsibility: 8, friendliness: 4 }, aff: 3, int: 1, expr: 'gentle' },
+    sad: { icon: '😢', user: { happy: -10, calm: -6, hope: -4, condition: -6 }, companion: { happy: -4, tension: 6, self: 2, empathy: 12, responsibility: 6 }, aff: 0, int: 2, expr: 'sad' },
+    angry: { icon: '😠', user: { calm: -12, tension: 12, friendliness: -8 }, companion: { tension: 10, calm: -6, esteem: -4, embarrassment: 12, friendliness: -6, responsibility: 4 }, aff: -2, int: 0, expr: 'surprise' },
+    surprised: { icon: '😮', user: { tension: 6, hope: 4, consciousness: 6 }, companion: { tension: 4, hope: 4, embarrassment: 8, consciousness: 6 }, aff: 0, int: 1, expr: 'surprise' },
+    tired: { icon: '😴', user: { calm: 4, hope: -6, tension: -4, consciousness: -16, condition: -8 }, companion: { calm: 4, tension: -2, empathy: 6, responsibility: 4 }, aff: 1, int: 1, expr: 'tired' },
+    thinking: { icon: '🤔', user: { tension: 4, self: 4, consciousness: 4 }, companion: { self: 4, hope: 2, empathy: 4 }, aff: 0, int: 1, expr: 'confused' },
   };
-  /** the face an expression the LLM chose leaves in the companion's mood (small: the conversation does the rest) */
+  /** the face an expression the LLM chose leaves in the companion's levels (small: the conversation does the rest) */
   const EXPR_MOOD = {
-    neutral: {}, smile: { happy: 1 }, joy: { happy: 2, hope: 1 }, smug: { esteem: 1, self: 1 }, serious: { self: 1, hope: 1 },
-    angry: { tension: 2, calm: -1 }, irritated: { tension: 1, calm: -1 }, surprise: { tension: 1 }, shy: { happy: 1, tension: 1 },
-    confused: { self: 1 }, tired: { calm: 1, hope: -1 }, wink: { happy: 1, esteem: 1 }, sad: { happy: -1, tension: 1 },
-    pout: { tension: 1, calm: -1 }, crying: { happy: -2, tension: 1 }, excited: { happy: 2, tension: 1, hope: 1 },
-    frustrated: { tension: 2, calm: -1 }, horrified: { tension: 2, calm: -2 }, gentle: { calm: 2, happy: 1 },
+    neutral: {}, smile: { happy: 2, friendliness: 2 }, joy: { happy: 4, hope: 2, friendliness: 3 }, smug: { esteem: 2, self: 2 },
+    serious: { self: 2, hope: 2, responsibility: 2 }, angry: { tension: 4, calm: -2, friendliness: -3 }, irritated: { tension: 2, calm: -2, friendliness: -2 },
+    surprise: { tension: 2, embarrassment: 3 }, shy: { happy: 2, tension: 2, embarrassment: 6 }, confused: { self: 2, embarrassment: 2 },
+    tired: { calm: 2, hope: -2, consciousness: -4 }, wink: { happy: 2, esteem: 2, friendliness: 2 }, sad: { happy: -2, tension: 2, empathy: 2 },
+    pout: { tension: 2, calm: -2, embarrassment: 2 }, crying: { happy: -4, tension: 2, empathy: 3 }, excited: { happy: 4, tension: 2, hope: 2, consciousness: 4 },
+    frustrated: { tension: 4, calm: -2 }, horrified: { tension: 4, calm: -4, embarrassment: 4 }, gentle: { calm: 4, happy: 2, empathy: 3 },
   };
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) * 10) / 10 || 0));
   const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+  /** deltas added together: sum({ happy: 2 }, { happy: 1, hunger: -4 }) -> { happy: 3, hunger: -4 } */
+  const sum = (...ds) => { const o = {}; for (const d of ds) if (d) for (const k in d) o[k] = (o[k] || 0) + d[k]; return o; };
   const fail = msg => { const e = new Error(msg); e.code = 'invalid'; return e; };
   const DAY = 86400000, HOUR = 3600000;
   const LATE_HOUR = 5; // a visit before this hour (the day lines' clock) is a late-night one
   const isLate = t => Math.floor(((t + 9 * HOUR) % DAY) / HOUR) < LATE_HOUR;
   const dayOf = t => Math.floor((t + 9 * HOUR) / DAY); // days counted in a fixed zone (the server's day lines do not move)
 
-  function side(who, s) {
-    const o = isObj(s) ? s : {}, m = isObj(o.mood) ? o.mood : {}, mood = {};
-    for (const k of MOODS) mood[k] = clamp(m[k] != null ? m[k] : REST[who][k], 0, MOOD_MAX);
-    return { mood, intimacy: clamp(o.intimacy != null ? o.intimacy : START[who].intimacy, 0, INTIMACY_MAX),
-      affinity: clamp(o.affinity != null ? o.affinity : START[who].affinity, 0, AFFINITY_MAX) };
+  /** one side's values read from storage: missing ones rest, the numbers are clamped. moodScale: what the stored moods
+   *  are multiplied by (V1_MOOD_SCALE for a version 1 document) */
+  function side(who, s, moodScale) {
+    const o = isObj(s) ? s : {}, out = {};
+    for (const g of GROUP_KEYS) {
+      const src = isObj(o[g]) ? o[g] : {}, f = g === 'mood' && moodScale ? moodScale : 1;
+      out[g] = {};
+      for (const k of GROUPS[g]) out[g][k] = clamp(src[k] != null && src[k] !== '' && Number.isFinite(Number(src[k])) ? Number(src[k]) * f : REST[who][k], 0, LEVEL_MAX);
+    }
+    out.intimacy = clamp(o.intimacy != null ? o.intimacy : START[who].intimacy, 0, INTIMACY_MAX);
+    out.affinity = clamp(o.affinity != null ? o.affinity : START[who].affinity, 0, AFFINITY_MAX);
+    return out;
   }
 
   /* ---------------- the humanoid avatar (odcs/web/avatar.js draws it) ----------------
@@ -131,9 +164,9 @@
    *   custom    personality keywords the user typed (each at most TAG_MAX characters, at most CUSTOM_MAX of them)
    * traits and custom together are at most TAGS_MAX. The LLM reads the persona as user-provided data after the fixed
    * system prompt and rules (personaBlock): it shapes the character and tone and never changes the rules. The traits
-   * also move the moods' resting points a little (TRAIT_REST via restOf): a cheerful companion drifts back to a
-   * happier mood, a shy one to a little more tension, so the emote answers and the touch reactions that read the
-   * moods lean the same way. Custom tags only go to the LLM. */
+   * also move the resting levels a little (TRAIT_REST via restOf; moods and some status and emotion areas): a
+   * cheerful companion drifts back to a happier mood, a shy one to more tension and embarrassment, so the emote
+   * answers and the touch reactions that read the levels lean the same way. Custom tags only go to the LLM. */
   const IDENTITY_MAX = 600, TAG_MAX = 20, TAGS_MAX = 8, CUSTOM_MAX = 5;
   /** the keywords to pick from: id -> what it means (in English, for the LLM; the UI names them through i18n) */
   const PERSONALITY = Object.freeze({
@@ -145,15 +178,19 @@
     tsundere: 'acts prickly but cares underneath',
   });
   const TRAITS = Object.keys(PERSONALITY);
-  /** how a trait moves the companion's resting moods (summed over the traits, at most ±TRAIT_REST_MAX an area) */
+  /** how a trait moves the companion's resting levels (summed over the traits, at most ±TRAIT_REST_MAX a level;
+   *  hunger is never moved) */
   const TRAIT_REST = Object.freeze({
-    warm: { happy: 2, calm: 2 }, playful: { happy: 3, tension: 2 }, calm: { calm: 6, tension: -4 }, shy: { tension: 5, esteem: -4 },
-    frank: { self: 4 }, curious: { hope: 5 }, cheerful: { happy: 5, hope: 3 }, energetic: { tension: 4, hope: 4 },
-    cool: { calm: 3, happy: -2, self: 2 }, polite: { calm: 2 }, witty: { happy: 2, self: 2 }, sensitive: { tension: 3, calm: -2 },
-    confident: { esteem: 6, self: 2 }, stubborn: { self: 5, calm: -2 }, laidback: { calm: 4, tension: -4, hope: -2 },
-    clumsy: { tension: 2, esteem: -2 }, thoughtful: { calm: 2, self: 2 }, tsundere: { tension: 3, self: 3 },
+    warm: { happy: 4, calm: 4, empathy: 12, friendliness: 8 }, playful: { happy: 6, tension: 4, friendliness: 8 },
+    calm: { calm: 12, tension: -8, embarrassment: -8 }, shy: { tension: 10, esteem: -8, embarrassment: 16, friendliness: -6 },
+    frank: { self: 8 }, curious: { hope: 10, consciousness: 8 }, cheerful: { happy: 10, hope: 6, friendliness: 8 },
+    energetic: { tension: 8, hope: 8, consciousness: 10, condition: 8 }, cool: { calm: 6, happy: -4, self: 4, friendliness: -8 },
+    polite: { calm: 4, responsibility: 10 }, witty: { happy: 4, self: 4 }, sensitive: { tension: 6, calm: -4, empathy: 12, embarrassment: 8 },
+    confident: { esteem: 12, self: 4, embarrassment: -8 }, stubborn: { self: 10, calm: -4 },
+    laidback: { calm: 8, tension: -8, hope: -4, consciousness: -10 }, clumsy: { tension: 4, esteem: -4, embarrassment: 8 },
+    thoughtful: { calm: 4, self: 4, empathy: 6, responsibility: 6 }, tsundere: { tension: 6, self: 6, embarrassment: 8, friendliness: -6 },
   });
-  const TRAIT_REST_MAX = 10;
+  const TRAIT_REST_MAX = 20, REST_LO = 10, REST_HI = 190;
   const blankPersona = () => ({ identity: '', traits: [], custom: [] });
   /** the identity text, cleaned (line breaks kept, other control characters and the byte-order mark dropped) */
   const cleanIdentity = s => String(s == null ? '' : s).replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[\u0000-\u0009\u000b-\u001f\u007f\ufeff]/g, '')
@@ -205,13 +242,17 @@
     if (out.traits.length + out.custom.length > TAGS_MAX) throw fail(`at most ${TAGS_MAX} personality keywords in all`);
     return cleanPersona(out);
   }
-  /** where the companion's moods rest, with its traits (the user's side rests where it always does) */
+  /** where the companion's levels rest, with its traits (flat: every level's key; the user's side rests where it
+   *  always does). A nudged level stays within REST_LO-REST_HI. */
   function restOf(doc, who) {
-    if (who !== 'companion') return REST[who];
+    if (who !== 'companion') return Object.assign({}, REST[who]);
     const p = doc && doc.companion && doc.companion.persona, add = {};
     for (const t of (p && Array.isArray(p.traits)) ? p.traits : []) { const d = TRAIT_REST[t]; if (d) for (const k in d) add[k] = (add[k] || 0) + d[k]; }
     const out = {};
-    for (const k of MOODS) out[k] = Math.max(10, Math.min(90, REST.companion[k] + Math.max(-TRAIT_REST_MAX, Math.min(TRAIT_REST_MAX, add[k] || 0))));
+    for (const k of LEVELS) {
+      const a = Math.max(-TRAIT_REST_MAX, Math.min(TRAIT_REST_MAX, add[k] || 0));
+      out[k] = a ? Math.max(REST_LO, Math.min(REST_HI, REST.companion[k] + a)) : REST.companion[k];
+    }
     return out;
   }
   /** the persona was changed (setup or settings): a line in the event log, nothing else moves */
@@ -220,7 +261,7 @@
   /* ---------------- the companion document ---------------- */
   function blank(name) {
     const t = Date.now();
-    return { format: 'skbd', version: VERSION, kind: KIND, app: 'sboard', savedAt: t,
+    return { format: 'skbd', version: DOC_VERSION, kind: KIND, app: 'sboard', savedAt: t,
       companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', look: 'classic' }, persona: blankPersona(), expression: 'smile',
         state: { companion: side('companion'), user: side('user') }, settings: { decay: Object.assign({}, DECAY_DEFAULT) },
         marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0 },
@@ -238,8 +279,9 @@
     o.avatar = { kind: av.kind === 'human' ? 'human' : 'mascot', look: lookOf(o.setup ? o.setup.gender : 'female', av.look) };
     o.persona = cleanPersona(c.persona);
     o.expression = exprOf(c.expression) || 'smile';
-    const s = isObj(c.state) ? c.state : {};
-    o.state = { companion: side('companion', s.companion), user: side('user', s.user) };
+    // version 1 (or no version): the moods were 0-100, and there was no status or emotion (they start at rest)
+    const s = isObj(c.state) ? c.state : {}, scale = Number(doc.version) >= DOC_VERSION ? 1 : V1_MOOD_SCALE;
+    o.state = { companion: side('companion', s.companion, scale), user: side('user', s.user, scale) };
     const m = isObj(c.marks) ? c.marks : {};
     for (const k of Object.keys(o.marks)) if (Number.isFinite(Number(m[k]))) o.marks[k] = Number(m[k]);
     o.settings = cleanSettings(c.settings);
@@ -252,12 +294,13 @@
   const encode = doc => JSON.stringify(normalize(doc), null, 1);
 
   /* ---------------- events ---------------- */
-  /** apply deltas: d = { companion: {mood…}, user: {mood…}, aff, int, caff, cint, uaff, uint } */
+  /** apply deltas: d = { companion: {<level>: delta…}, user: {…}, aff, int, caff, cint, uaff, uint } (levels named
+   *  flat, any of LEVELS) */
   function apply(doc, d, ev, note) {
     const st = doc.companion.state;
     for (const who of ['companion', 'user']) {
       const md = d[who] || {};
-      for (const k of MOODS) if (md[k]) { st[who].mood[k] = clamp(st[who].mood[k] + md[k], 0, MOOD_MAX); settled(doc, who, k); }
+      for (const k of LEVELS) if (md[k]) { const g = st[who][GROUP_OF[k]]; g[k] = clamp(g[k] + md[k], 0, LEVEL_MAX); settled(doc, who, k); }
     }
     const ci = (d.cint != null ? d.cint : d.int) || 0, ui = (d.uint != null ? d.uint : d.int) || 0;
     const ca = (d.caff != null ? d.caff : d.aff) || 0, ua = (d.uaff != null ? d.uaff : d.aff) || 0;
@@ -270,22 +313,30 @@
   }
   /* ---------------- decay (감쇄) ----------------
    * Time moves every value back toward where it rests, at the rates of the companion's settings (settings.decay):
-   *   mood      the companion's moods: this many % of the way back to their resting points (restOf: REST and the
-   *             persona's traits) per hour                                                       default 4 %/h
-   *   userMood  the user's side (what the companion read of the user) the same way, toward REST.user  default 4 %/h
-   *   intimacy  both sides' intimacy fades toward 0, this many % of what is left per day      default 0.1 %/day
-   *   affinity  both sides' affinity drifts back toward where it started (START, 600), per day default 0.1 %/day
+   *   mood         the companion's moods: this many % of the way back to their resting points (restOf: REST and
+   *                the persona's traits) per hour                                                   default 4 %/h
+   *   userMood     the user's moods (what the companion read of the user) the same way, toward REST.user  default 4 %/h
+   *   status       the companion's status (consciousness, hunger, condition) the same way: hunger rests high, so
+   *                time makes the companion hungry again after it was eased                       default 3 %/h
+   *   userStatus   the user's status                                                              default 3 %/h
+   *   emotion      the companion's emotion (embarrassment, friendliness, empathy, responsibility): quicker, a
+   *                fluster passes in hours                                                         default 8 %/h
+   *   userEmotion  the user's emotion                                                             default 8 %/h
+   *   intimacy     both sides' intimacy fades toward 0, this many % of what is left per day   default 0.1 %/day
+   *   affinity     both sides' affinity drifts back toward where it started (START, 600), per day  default 0.1 %/day
    * 0 turns one off. The values are kept to 0.1, so a step too small to show is not lost: each value carries the
    * time that has not moved it yet (decayLag, in ms) into the next step. A value moved some other way (an event, the
    * debug panel) starts its carry over. After 7 days apart the return also costs intimacy (visit), as before. */
-  const DECAY_DEFAULT = Object.freeze({ mood: 4, userMood: 4, intimacy: 0.1, affinity: 0.1 });
+  const DECAY_DEFAULT = Object.freeze({ mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 });
   /** what each rate is per (ms) and its largest value */
-  const DECAY_UNIT = Object.freeze({ mood: HOUR, userMood: HOUR, intimacy: DAY, affinity: DAY });
-  const DECAY_MAX = Object.freeze({ mood: 50, userMood: 50, intimacy: 10, affinity: 10 });
+  const DECAY_UNIT = Object.freeze({ mood: HOUR, userMood: HOUR, status: HOUR, userStatus: HOUR, emotion: HOUR, userEmotion: HOUR, intimacy: DAY, affinity: DAY });
+  const DECAY_MAX = Object.freeze({ mood: 50, userMood: 50, status: 50, userStatus: 50, emotion: 50, userEmotion: 50, intimacy: 10, affinity: 10 });
   const DECAY_KEYS = Object.keys(DECAY_DEFAULT);
   /** the longest stretch one step reads (a long absence decays as if this long) */
-  const DECAY_CAP = Object.freeze({ mood: 30 * DAY, userMood: 30 * DAY, intimacy: 365 * DAY, affinity: 365 * DAY });
-  const LAG_KEYS = MOODS.concat(['intimacy', 'affinity']);
+  const DECAY_CAP = Object.freeze({ mood: 30 * DAY, userMood: 30 * DAY, status: 30 * DAY, userStatus: 30 * DAY, emotion: 30 * DAY, userEmotion: 30 * DAY, intimacy: 365 * DAY, affinity: 365 * DAY });
+  /** the rate that moves a group of levels, by side */
+  const DECAY_RATE_OF = Object.freeze({ companion: { mood: 'mood', status: 'status', emotion: 'emotion' }, user: { mood: 'userMood', status: 'userStatus', emotion: 'userEmotion' } });
+  const LAG_KEYS = LEVELS.concat(['intimacy', 'affinity']);
   const rateOf = v => Math.round(Number(v) * 100) / 100;
   /** settings read from storage: unknown or out-of-range rates fall back to the defaults (never fails) */
   function cleanSettings(x) {
@@ -293,13 +344,14 @@
     for (const k of DECAY_KEYS) { const v = Number(d[k]); out[k] = d[k] != null && d[k] !== '' && Number.isFinite(v) && v >= 0 && v <= DECAY_MAX[k] ? rateOf(v) : DECAY_DEFAULT[k]; }
     return { decay: out };
   }
-  /** settings sent by a client ({ decay: { mood?, userMood?, intimacy?, affinity? } }): a rate out of range is an
-   *  error; the rates left out keep the current ones (cur) */
+  /** settings sent by a client ({ decay: { <DECAY_KEYS>? } }): a rate out of range is an error; the rates left out
+   *  keep the current ones (cur) */
   function checkSettings(b, cur) {
-    if (!isObj(b)) throw fail('settings is { decay: { mood?, userMood?, intimacy?, affinity? } }');
+    const shape = `{ ${DECAY_KEYS.map(k => k + '?').join(', ')} }`;
+    if (!isObj(b)) throw fail(`settings is { decay: ${shape} }`);
     const out = cleanSettings(cur);
     if (b.decay != null) {
-      if (!isObj(b.decay)) throw fail('decay is { mood?, userMood?, intimacy?, affinity? }');
+      if (!isObj(b.decay)) throw fail('decay is ' + shape);
       for (const k of Object.keys(b.decay)) {
         if (DECAY_KEYS.indexOf(k) < 0) throw fail('unknown decay rate: ' + String(k).slice(0, 40));
         const v = b.decay[k];
@@ -317,7 +369,7 @@
     }
     return out;
   }
-  /** the rates in force: { mood, userMood, intimacy, affinity } */
+  /** the rates in force: { <DECAY_KEYS> } */
   const decayRates = doc => cleanSettings(doc && doc.companion && doc.companion.settings).decay;
   /** how long a rate takes to close half the distance to rest, in its own unit (hours or days); Infinity when off */
   const halfLife = rate => rate > 0 ? Math.log(0.5) / Math.log(1 - rate / 100) : Infinity;
@@ -345,7 +397,7 @@
         if (span - used >= 1) L[key] = Math.round(span - used); else delete L[key];
         return nv;
       };
-      for (const k of MOODS) s.mood[k] = step(k, who === 'companion' ? 'mood' : 'userMood', s.mood[k], R[k], MOOD_MAX);
+      for (const g of GROUP_KEYS) for (const k of GROUPS[g]) s[g][k] = step(k, DECAY_RATE_OF[who][g], s[g][k], R[k], LEVEL_MAX);
       s.intimacy = step('intimacy', 'intimacy', s.intimacy, B.intimacy, INTIMACY_MAX);
       s.affinity = step('affinity', 'affinity', s.affinity, B.affinity, AFFINITY_MAX);
     }
@@ -359,30 +411,45 @@
     decay(doc, t);
     if (last && dayOf(last) === dayOf(t)) { mk.lastVisit = t; return null; }
     const away = last ? Math.floor((t - last) / DAY) : 0;
+    // late at night (midnight to 5, the day lines' clock) both sides are less awake: the companion was woken, the user is up late
+    const late = isLate(t), lateC = late ? { consciousness: -50, condition: -10 } : {}, lateU = late ? { consciousness: -40 } : {};
     if (away >= 7) {
       const st = doc.companion.state, loss = Math.min((away - 6) * 10, st.companion.intimacy / 2);
-      apply(doc, { companion: { happy: -6, calm: -4, hope: 8, tension: 4 }, cint: -loss, uint: -loss, aff: 0 }, 'return', `${away} days apart`);
-    } else if (away >= 2) apply(doc, { companion: { hope: 5, happy: 2 }, int: 3 }, 'return', `${away} days apart`);
-    else apply(doc, { companion: { happy: 4, hope: 3 }, user: { hope: 1 }, int: 5, aff: 1 }, 'visit', 'first visit of the day');
+      apply(doc, { companion: sum({ happy: -12, calm: -8, hope: 16, tension: 8, hunger: -40, condition: -20, embarrassment: 20, friendliness: -10 }, lateC), user: lateU,
+        cint: -loss, uint: -loss, aff: 0 }, 'return', `${away} days apart`);
+    } else if (away >= 2) apply(doc, { companion: sum({ hope: 10, happy: 4, hunger: -40, friendliness: 4 }, lateC), user: lateU, int: 3 }, 'return', `${away} days apart`);
+    else apply(doc, { companion: sum({ happy: 8, hope: 6, consciousness: 20, hunger: -60, condition: 10, friendliness: 6 }, lateC), user: sum({ hope: 2 }, lateU), int: 5, aff: 1 },
+      'visit', late ? 'first visit of the day (late)' : 'first visit of the day');
     mk.lastVisit = t;
     // late at night (midnight to 5, on the same clock as the day lines) the day's first visit finds the companion tired
-    doc.companion.expression = away >= 7 ? 'sad' : away >= 2 ? 'excited' : isLate(t) ? 'tired' : 'joy';
+    doc.companion.expression = away >= 7 ? 'sad' : away >= 2 ? 'excited' : late ? 'tired' : 'joy';
     return doc.companion.expression;
   }
   /* ---------------- the companion's own emote (humanoid avatar) ----------------
    * When the companion is a humanoid, it answers the user's emote with an emote of its own: its face (an expression)
    * and one of the panel's emotes, shown in its bubble. The answer combines the user's emote with how the companion
-   * is right after taking it (its moods once the emote moved them, and its affinity):
-   *   tense   tension >= 55 or calm <= 35         (on edge)
-   *   down    happy <= 40 or hope <= 30           (low)
-   *   bright  happy >= 70                         (in high spirits)
+   * is right after taking it (its levels once the emote moved them, and its affinity). Its moods (0-200) give the state:
+   *   tense   tension >= 110 or calm <= 70        (on edge)
+   *   down    happy <= 80 or hope <= 60           (low)
+   *   bright  happy >= 140                        (in high spirits)
    *   calm    anything else                       (at ease)
    * tried in that order. EMOTE_REPLY[user emote][state] = [expression, emote, another emote]: the face, and the emote
    * it sends back (the other one, when given, instead half of the time: rnd() >= 0.5). Some emotes depend on the
-   * companion's affinity first (EMOTE_REPLY_AFF: fond >= 900, cool < 400). The user's emote moves the moods as
-   * before (EMOTES); the answer moves nothing. The mascot keeps answering with the emote's own face (EMOTES[…].expr). */
+   * companion's affinity first (EMOTE_REPLY_AFF: fond >= 900, cool < 400). Then its status and emotion can change the
+   * face (not the emote) of a light answer (EMOTE_OVER, tried in this order):
+   *   flustered  embarrassment >= 120: a shy face on smile, laugh, love, good, thanks, surprised
+   *   drowsy     consciousness <= 60: a tired face on smile, laugh, good, thanks, thinking, tired
+   * An answer that affinity chose keeps its face. The user's emote moves the levels as before (EMOTES); the answer
+   * moves nothing. The mascot keeps answering with the emote's own face (EMOTES[…].expr). */
   const EMOTE_STATES = ['tense', 'down', 'bright', 'calm'];
-  const emoteState = m => m.tension >= 55 || m.calm <= 35 ? 'tense' : m.happy <= 40 || m.hope <= 30 ? 'down' : m.happy >= 70 ? 'bright' : 'calm';
+  const emoteState = m => m.tension >= 110 || m.calm <= 70 ? 'tense' : m.happy <= 80 || m.hope <= 60 ? 'down' : m.happy >= 140 ? 'bright' : 'calm';
+  /** what status and emotion do to a light answer's face: [name, test on the companion's side, face, emotes] */
+  const EMOTE_OVER = [
+    ['flustered', st => st.emotion.embarrassment >= 120, 'shy', ['smile', 'laugh', 'love', 'good', 'thanks', 'surprised']],
+    ['drowsy', st => st.status.consciousness <= 60, 'tired', ['smile', 'laugh', 'good', 'thanks', 'thinking', 'tired']],
+  ];
+  /** the overlay that applies to the companion's side now (null: none), whatever the emote */
+  const emoteOver = st => { for (const o of EMOTE_OVER) if (o[1](st)) return o[0]; return null; };
   const EMOTE_REPLY = {
     smile: { bright: ['joy', 'smile', 'laugh'], calm: ['smile', 'smile'], tense: ['shy', 'smile'], down: ['gentle', 'thanks'] },
     laugh: { bright: ['joy', 'laugh'], calm: ['smile', 'laugh', 'smile'], tense: ['shy', 'smile'], down: ['gentle', 'smile'] },
@@ -402,15 +469,17 @@
     sad: { fond: ['crying', 'sad'], cool: ['serious', 'thinking'] },
   };
   const EMOTE_FOND = 900, EMOTE_COOL = 400;
-  /** the companion's answer to the user's emote id: { state, bond, expr, emote, icon } (bond: fond | cool | null) */
+  /** the companion's answer to the user's emote id: { state, bond, over, expr, emote, icon } (bond: fond | cool |
+   *  null; over: flustered | drowsy | null, when it changed the face) */
   function emoteReply(doc, id, rnd) {
     const st = doc.companion.state.companion, state = emoteState(st.mood);
     const bond = st.affinity >= EMOTE_FOND ? 'fond' : st.affinity < EMOTE_COOL ? 'cool' : null;
     const row = EMOTE_REPLY[id], byAff = bond && EMOTE_REPLY_AFF[id] && EMOTE_REPLY_AFF[id][bond];
     const cell = byAff || row[state];
-    let em = cell[1];
+    let em = cell[1], expr = cell[0], over = null;
     if (cell[2]) { const r = Number((typeof rnd === 'function' ? rnd : Math.random)()); if (Number.isFinite(r) && r >= 0.5) em = cell[2]; }
-    return { state, bond: byAff ? bond : null, expr: cell[0], emote: em, icon: EMOTES[em].icon };
+    if (!byAff) for (const o of EMOTE_OVER) if (o[1](st)) { if (o[3].indexOf(id) >= 0) { over = o[0]; expr = o[2]; } break; }
+    return { state, bond: byAff ? bond : null, over, expr, emote: em, icon: EMOTES[em].icon };
   }
   /** the user's emote: the moods move (EMOTES); a humanoid companion answers with its own emote (emoteReply), the
    *  mascot with the emote's face. -> { expr, reply } (reply: null for the mascot) */
@@ -434,7 +503,8 @@
    *   welcome   intimacy and affinity reach the spot's need.welcome  — the companion likes it
    *   ok        they reach need.ok                                   — a little sudden, but fine
    *   startled  below that (boundary on a spot the companion keeps to itself: the humanoid's torso)
-   * Each spot moves its own mood areas (TOUCH[region][how]); 'too many' and 'wary' are the same on every spot (TOUCH_ANY).
+   * Each spot moves its own levels (TOUCH[region][how].c, mostly moods); 'too many' and 'wary' are the same on every spot
+   * (TOUCH_ANY). Every touch also moves emotion (and, for too many, condition) by how it landed (TOUCH_HOW_LEVELS).
    * A row's face names a kind of reaction, and TOUCH_FACE turns it into an expression id: the one place a touch names
    * an expression.
    * The LLM: a row's talk is the chance that the companion answers the touch in words through the LLM. It happens only
@@ -447,44 +517,53 @@
   const TOUCH_HOWS = ['welcome', 'ok', 'startled', 'boundary', 'wary', 'too many'];
   const TOUCH_FACE = { delighted: 'joy', pleased: 'smile', teasing: 'smug', flustered: 'shy', startled: 'surprise', annoyed: 'pout', puzzled: 'confused', offended: 'angry', wary: 'irritated' };
   const TOUCH_TALK = { intimacy: 500, cooldown: 3 * 60000, pending: 60000 };
-  /** need: [intimacy, affinity] reached for welcome / ok. c: companion mood; aff: both sides' affinity; caff: the
+  /** need: [intimacy, affinity] reached for welcome / ok. c: companion levels; aff: both sides' affinity; caff: the
    *  companion's only; int: both sides' intimacy */
   const TOUCH = {
     head: { need: { welcome: [1000, 800], ok: [500, 600] }, // 머리 위: a pat soothes
-      welcome: { c: { calm: 4, happy: 3, esteem: 2 }, aff: 3, int: 3, face: 'delighted', talk: 0.35 },
-      ok: { c: { happy: 2, tension: 2, esteem: 1 }, int: 2, face: 'flustered', talk: 0.15 },
-      startled: { c: { tension: 3, calm: -2 }, int: 1, face: 'startled' } },
+      welcome: { c: { calm: 8, happy: 6, esteem: 4 }, aff: 3, int: 3, face: 'delighted', talk: 0.35 },
+      ok: { c: { happy: 4, tension: 4, esteem: 2 }, int: 2, face: 'flustered', talk: 0.15 },
+      startled: { c: { tension: 6, calm: -4 }, int: 1, face: 'startled' } },
     hair: { need: { welcome: [2000, 1000], ok: [1000, 700] }, // 머리카락: their own look (self)
-      welcome: { c: { happy: 2, self: 2, calm: 1 }, aff: 2, int: 2, face: 'pleased', talk: 0.3 },
-      ok: { c: { tension: 2, self: -1 }, int: 1, face: 'puzzled', talk: 0.1 },
-      startled: { c: { tension: 4, self: -2, calm: -2 }, caff: -1, face: 'annoyed' } },
+      welcome: { c: { happy: 4, self: 4, calm: 2 }, aff: 2, int: 2, face: 'pleased', talk: 0.3 },
+      ok: { c: { tension: 4, self: -2 }, int: 1, face: 'puzzled', talk: 0.1 },
+      startled: { c: { tension: 8, self: -4, calm: -4 }, caff: -1, face: 'annoyed' } },
     face: { need: { welcome: [2000, 1000], ok: [1000, 800] }, // 이마·눈·코: playful at best
-      welcome: { c: { happy: 2, hope: 2, tension: 1 }, aff: 1, int: 2, face: 'teasing', talk: 0.25 }, // a poke on the nose: teased back
-      ok: { c: { tension: 2, happy: 1 }, int: 1, face: 'startled', talk: 0.1 },
-      startled: { c: { tension: 4, calm: -2, esteem: -1 }, caff: -1, face: 'annoyed' } },
+      welcome: { c: { happy: 4, hope: 4, tension: 2 }, aff: 1, int: 2, face: 'teasing', talk: 0.25 }, // a poke on the nose: teased back
+      ok: { c: { tension: 4, happy: 2 }, int: 1, face: 'startled', talk: 0.1 },
+      startled: { c: { tension: 8, calm: -4, esteem: -2 }, caff: -1, face: 'annoyed' } },
     cheek: { need: { welcome: [2500, 1200], ok: [1500, 900] }, // 볼: the most personal of the friendly spots
-      welcome: { c: { happy: 3, tension: 2, esteem: 2 }, aff: 3, int: 3, face: 'flustered', talk: 0.35 },
-      ok: { c: { tension: 3, happy: 1 }, int: 1, face: 'flustered', talk: 0.25 },
-      startled: { c: { tension: 5, calm: -3 }, caff: -2, face: 'startled' } },
+      welcome: { c: { happy: 6, tension: 4, esteem: 4, embarrassment: 6 }, aff: 3, int: 3, face: 'flustered', talk: 0.35 },
+      ok: { c: { tension: 6, happy: 2, embarrassment: 6 }, int: 1, face: 'flustered', talk: 0.25 },
+      startled: { c: { tension: 10, calm: -6 }, caff: -2, face: 'startled' } },
     shoulder: { need: { welcome: [500, 600], ok: [0, 400] }, // 어깨 (and the panel's button on the humanoid): "hey"
-      welcome: { c: { happy: 2, calm: 1, hope: 1 }, aff: 1, int: 2, face: 'pleased', talk: 0.1 },
-      ok: { c: { hope: 2, tension: 1 }, int: 1, face: 'startled' },
-      startled: { c: { tension: 2 }, int: 1, face: 'startled' } },
+      welcome: { c: { happy: 4, calm: 2, hope: 2 }, aff: 1, int: 2, face: 'pleased', talk: 0.1 },
+      ok: { c: { hope: 4, tension: 2 }, int: 1, face: 'startled' },
+      startled: { c: { tension: 4 }, int: 1, face: 'startled' } },
     torso: { need: { ok: [3500, 1200] }, boundary: true, // 몸통: a spot the companion keeps to itself
-      ok: { c: { tension: 2, calm: -1 }, face: 'annoyed', talk: 0.2 },
-      boundary: { c: { tension: 5, calm: -4, esteem: -2 }, caff: -3, face: 'offended', talk: 0.5 } },
+      ok: { c: { tension: 4, calm: -2 }, face: 'annoyed', talk: 0.2 },
+      boundary: { c: { tension: 10, calm: -8, esteem: -4 }, caff: -3, face: 'offended', talk: 0.5 } },
     body: { need: { welcome: [1000, 800], ok: [0, 400] }, // the mascot's body (and the panel's button on the mascot)
-      welcome: { c: { happy: 3, calm: 1, esteem: 1 }, aff: 2, int: 2, face: 'delighted', talk: 0.2 },
-      ok: { c: { happy: 2, tension: 1 }, int: 1, face: 'pleased' },
-      startled: { c: { tension: 3, hope: 1 }, int: 1, face: 'startled' } },
+      welcome: { c: { happy: 6, calm: 2, esteem: 2 }, aff: 2, int: 2, face: 'delighted', talk: 0.2 },
+      ok: { c: { happy: 4, tension: 2 }, int: 1, face: 'pleased' },
+      startled: { c: { tension: 6, hope: 2 }, int: 1, face: 'startled' } },
     corner: { need: { welcome: [1500, 900], ok: [500, 600] }, // the mascot's pointed corners: it tickles
-      welcome: { c: { happy: 4, tension: 2 }, aff: 2, int: 2, face: 'delighted', talk: 0.3 },
-      ok: { c: { happy: 1, tension: 3 }, int: 1, face: 'flustered' },
-      startled: { c: { tension: 4, calm: -2 }, face: 'annoyed' } },
+      welcome: { c: { happy: 8, tension: 4 }, aff: 2, int: 2, face: 'delighted', talk: 0.3 },
+      ok: { c: { happy: 2, tension: 6 }, int: 1, face: 'flustered' },
+      startled: { c: { tension: 8, calm: -4 }, face: 'annoyed' } },
+  };
+  /** what every touch also does to the companion's emotion and status, by how it landed (added to the row's c) */
+  const TOUCH_HOW_LEVELS = {
+    welcome: { friendliness: 4, embarrassment: 2 },
+    ok: { embarrassment: 6 },
+    startled: { embarrassment: 12, friendliness: -2 },
+    boundary: { embarrassment: 16, friendliness: -6 },
+    wary: { embarrassment: 4, friendliness: -8 },
+    'too many': { embarrassment: 6, friendliness: -4, condition: -4 },
   };
   const TOUCH_ANY = {
-    'too many': { c: { tension: 4, happy: -2, calm: -2 }, caff: -2, face: 'annoyed' },
-    wary: { c: { tension: 6, calm: -4, happy: -2 }, caff: -3, face: 'wary' },
+    'too many': { c: { tension: 8, happy: -4, calm: -4 }, caff: -2, face: 'annoyed' },
+    wary: { c: { tension: 12, calm: -8, happy: -4 }, caff: -3, face: 'wary' },
   };
   /** what the LLM is told happened (an app event, in English like the rest of the prompt) */
   const TOUCH_NOTES = {
@@ -513,7 +592,7 @@
     mk.pokeStreak = t - (mk.pokeAt || 0) < 10000 ? (mk.pokeStreak || 0) + 1 : 1; mk.pokeAt = t;
     const R = TOUCH[region], how = touchHow(st, region, mk.pokeStreak);
     const e = R[how] || TOUCH_ANY[how];
-    const d = { companion: e.c, int: e.int || 0 };
+    const d = { companion: sum(e.c, TOUCH_HOW_LEVELS[how]), int: e.int || 0 };
     if (e.aff != null) d.aff = e.aff; if (e.caff != null) { d.caff = e.caff; d.uaff = 0; }
     apply(doc, d, 'touch', region + ' ' + how);
     const expr = c.expression = touchFace(e.face);
@@ -526,17 +605,18 @@
   const poke = (doc, t) => touch(doc, null, { t });
   /** the chat log's record of a touch the companion answers through the LLM */
   const touchEvent = (r, t) => ({ sender: 'event', t, ev: 'touch', region: r.region, how: r.how, text: '' });
-  /** the user sent a message (intimacy grows with talking: up to 30 messages a day count) */
+  /** the user sent a message (intimacy grows with talking: up to 30 messages a day count; talking also wakes the
+   *  companion up a little, eases its hunger and warms it) */
   function message(doc, t) {
     t = t || Date.now();
     decay(doc, t);
     const mk = doc.companion.marks;
     if (mk.msgDay !== dayOf(t)) { mk.msgDay = dayOf(t); mk.msgCount = 0; }
     mk.msgCount++;
-    apply(doc, mk.msgCount <= 30 ? { companion: { hope: 1 }, int: 2 } : { companion: {} }, null);
+    apply(doc, mk.msgCount <= 30 ? { companion: { hope: 2, consciousness: 2, hunger: -4, friendliness: 1, empathy: 1 }, user: { friendliness: 1 }, int: 2 } : { companion: {} }, null);
     return doc;
   }
-  /** the companion replied with this expression */
+  /** the companion replied with this expression (EXPR_MOOD: its face's small mark on the levels) */
   function replied(doc, expr) {
     expr = exprOf(expr) || 'smile';
     apply(doc, { companion: EXPR_MOOD[expr] || {} }, null);
@@ -544,20 +624,21 @@
     return expr;
   }
   /** a new avatar: a small stir in the companion's sense of self; the new look starts on its ordinary face (neutral) */
-  function avatarChanged(doc) { apply(doc, { companion: { self: -2, hope: 2, tension: 1 } }, 'avatar', doc.companion.avatar.kind === 'human' ? 'human ' + doc.companion.avatar.look : doc.companion.avatar.kind); doc.companion.expression = 'neutral'; return doc; }
+  function avatarChanged(doc) { apply(doc, { companion: { self: -4, hope: 4, tension: 2, embarrassment: 6 } }, 'avatar', doc.companion.avatar.kind === 'human' ? 'human ' + doc.companion.avatar.look : doc.companion.avatar.kind); doc.companion.expression = 'neutral'; return doc; }
   /** the chat log was cleared (the setup and the closeness stay) */
-  function chatCleared(doc) { apply(doc, { companion: { tension: 3, hope: -1 }, int: -10 }, 'chat-cleared'); return doc; }
+  function chatCleared(doc) { apply(doc, { companion: { tension: 6, hope: -2, embarrassment: 6, friendliness: -4 }, int: -10 }, 'chat-cleared'); return doc; }
 
   /* ---------------- the debug panel (odcs/web/debug.js): the values outside the LLM, read and set by hand ----------------
    * debugView(doc, t) reads what the state leads to (no change): the resting points, the emote answer's state and
    * bond, how a touch on each spot would land now, the decay rates and their half-lives, the carried decay time and
    * the touch-talk gate. debugSet(doc, b, t) changes the document by hand (POST …/odcs/debug); b may hold
-   *   settings  { decay: { mood?, userMood?, intimacy?, affinity? } }   as the companion settings
-   *   state     { companion|user: { mood?: { <area>: 0-100 }, intimacy?: 0-5000, affinity?: 0-2000 } }  values to set
-   *   rest      'companion' | 'user' | 'both'      moods straight to their resting points
+   *   settings  { decay: { <DECAY_KEYS>? } }   as the companion settings
+   *   state     { companion|user: { mood?|status?|emotion?: { <area>: 0-200 }, intimacy?: 0-5000, affinity?: 0-2000 } }
+   *             values to set
+   *   rest      'companion' | 'user' | 'both'      every level (mood, status, emotion) straight to its resting point
    *   marks     { lastVisit?, pokeAt?, pokeStreak?, msgDay?, msgCount?, touchTalkAt?, talkAt? }  (numbers >= 0)
    *   expression  an expression name
-   *   advance   hours (0-8760): decay as if that much time had passed (moods, intimacy and affinity; no visit)
+   *   advance   hours (0-8760): decay as if that much time had passed (every value; no visit)
    *   clearLog  true: the event log starts over
    * The time up to now is applied first. A value out of range or of the wrong kind is an error and changes nothing.
    * Every change leaves a 'debug' line in the event log. */
@@ -571,13 +652,13 @@
     for (const r of TOUCH_REGIONS[kind]) touch[r] = touchHow(st, r, 1);
     return {
       now: t,
-      rest: { companion: restOf(doc, 'companion'), user: Object.assign({}, REST.user) },
+      rest: { companion: restOf(doc, 'companion'), user: restOf(doc, 'user') },
       bondRest: { companion: bondRest('companion'), user: bondRest('user') },
-      emoteState: emoteState(st.mood), bond: st.affinity >= EMOTE_FOND ? 'fond' : st.affinity < EMOTE_COOL ? 'cool' : null,
+      emoteState: emoteState(st.mood), emoteOver: emoteOver(st), bond: st.affinity >= EMOTE_FOND ? 'fond' : st.affinity < EMOTE_COOL ? 'cool' : null,
       touchKind: kind, touchDefault: TOUCH_DEFAULT[kind], touch,
       talk: { intimacy: st.intimacy >= TOUCH_TALK.intimacy, cooldownLeft: Math.max(0, (mk.touchTalkAt || 0) + TOUCH_TALK.cooldown - t) },
-      decay: { rates, defaults: DECAY_DEFAULT, max: DECAY_MAX, units: { mood: 'hour', userMood: 'hour', intimacy: 'day', affinity: 'day' }, halfLife: hl, lag: cleanLag(c.decayLag) },
-      limits: { mood: MOOD_MAX, intimacy: INTIMACY_MAX, affinity: AFFINITY_MAX, fond: EMOTE_FOND, cool: EMOTE_COOL, touchTalk: TOUCH_TALK },
+      decay: { rates, defaults: DECAY_DEFAULT, max: DECAY_MAX, units: Object.fromEntries(DECAY_KEYS.map(k => [k, DECAY_UNIT[k] === DAY ? 'day' : 'hour'])), halfLife: hl, lag: cleanLag(c.decayLag) },
+      limits: { level: LEVEL_MAX, mood: LEVEL_MAX, intimacy: INTIMACY_MAX, affinity: AFFINITY_MAX, fond: EMOTE_FOND, cool: EMOTE_COOL, touchTalk: TOUCH_TALK },
     };
   }
   function debugSet(doc, b, t) {
@@ -594,14 +675,15 @@
       for (const who of Object.keys(b.state)) {
         if (who !== 'companion' && who !== 'user') throw fail('state is { companion?, user? }');
         const x = b.state[who];
-        if (!isObj(x)) throw fail(`state.${who} is { mood?, intimacy?, affinity? }`);
+        const shape = `state.${who} is { mood?, status?, emotion?, intimacy?, affinity? }`;
+        if (!isObj(x)) throw fail(shape);
         for (const k of Object.keys(x)) {
-          if (k === 'mood') {
-            if (!isObj(x.mood)) throw fail(`state.${who}.mood is { <area>: 0-${MOOD_MAX} }`);
-            for (const m of Object.keys(x.mood)) { if (MOODS.indexOf(m) < 0) throw fail('unknown mood area: ' + String(m).slice(0, 40)); sets.push([who, m, num(x.mood[m], 0, MOOD_MAX, `${who} ${m}`)]); }
+          if (GROUPS[k]) {
+            if (!isObj(x[k])) throw fail(`state.${who}.${k} is { <area>: 0-${LEVEL_MAX} }`);
+            for (const m of Object.keys(x[k])) { if (GROUPS[k].indexOf(m) < 0) throw fail(`unknown ${k} area: ` + String(m).slice(0, 40)); sets.push([who, m, num(x[k][m], 0, LEVEL_MAX, `${who} ${m}`)]); }
           } else if (k === 'intimacy') sets.push([who, k, num(x[k], 0, INTIMACY_MAX, `${who} intimacy`)]);
           else if (k === 'affinity') sets.push([who, k, num(x[k], 0, AFFINITY_MAX, `${who} affinity`)]);
-          else throw fail(`state.${who} is { mood?, intimacy?, affinity? }`);
+          else throw fail(shape);
         }
       }
     }
@@ -620,12 +702,12 @@
     if (settings) { c.settings = settings; did.push('settings'); }
     for (const [who, k, v] of sets) {
       if (k === 'intimacy' || k === 'affinity') st[who][k] = clamp(v, 0, k === 'intimacy' ? INTIMACY_MAX : AFFINITY_MAX);
-      else st[who].mood[k] = clamp(v, 0, MOOD_MAX);
+      else st[who][GROUP_OF[k]][k] = clamp(v, 0, LEVEL_MAX);
       settled(doc, who, k);
     }
     if (sets.length) did.push('state ' + sets.map(x => x[0][0] + '.' + x[1]).join(','));
     if (b.rest != null) {
-      for (const who of b.rest === 'both' ? ['companion', 'user'] : [b.rest]) { const R = restOf(doc, who); for (const k of MOODS) { st[who].mood[k] = R[k]; settled(doc, who, k); } }
+      for (const who of b.rest === 'both' ? ['companion', 'user'] : [b.rest]) { const R = restOf(doc, who); for (const k of LEVELS) { st[who][GROUP_OF[k]][k] = R[k]; settled(doc, who, k); } }
       did.push('rest ' + b.rest);
     }
     for (const [k, v] of marks) c.marks[k] = v;
@@ -652,9 +734,12 @@
   ].join('\n'));
   const RULES = Object.freeze([
     'Interpretation rules for the state block:',
-    '- Mood areas run 0-100: happy (contentment), calm (stability), tension (nervousness or excitement), hope (expectation), esteem (self-esteem), self (sense of identity and individuality). Around 50 is ordinary; above 70 is strong; below 30 is weak.',
-    '- companion.mood is your own mood: let it colour your tone. High happy and calm: relaxed and cheerful. High tension: quick, a little restless. Low esteem: more modest, seeks reassurance. High self: more opinions and quirks of your own; low self: more agreeable and unsure.',
-    '- user.mood is what you have read of the user\'s mood from their actions. Respond to it with care: comfort when happy or calm is low, match energy when it is high. Do not quote the numbers to the user.',
+    '- Each side (companion, user) has three groups of levels, each area 0-200: mood, status and emotion. Around 100 is ordinary; above 140 is strong; below 60 is weak (unless an area says otherwise).',
+    '- mood: happy (contentment), calm (stability), tension (nervousness or excitement), hope (expectation), esteem (self-esteem), self (sense of identity and individuality).',
+    '- status: consciousness (how awake and alert: below 60 drowsy or half-asleep, above 160 wide awake), hunger (how hungry: you have no real meals; time makes you hungry and the user\'s visits and messages fill you up; above 150 you may mention being peckish now and then, lightly, never to make the user feel guilty), condition (physical condition and energy: below 60 worn out or under the weather, above 160 in great shape).',
+    '- emotion: embarrassment (flustered or caught off guard; it normally rests low, around 20, and above 120 you are flustered and stumble a little), friendliness (how open and warm you feel right now, apart from the long-term affinity), empathy (how attuned you are to the other\'s feelings: high means you notice and reflect them), responsibility (your sense of looking after the user: high means you take their requests and wellbeing seriously and offer help).',
+    '- companion.mood, companion.status and companion.emotion are your own: let them colour your tone. High happy and calm: relaxed and cheerful. High tension: quick, a little restless. Low esteem: more modest, seeks reassurance. High self: more opinions and quirks of your own; low self: more agreeable and unsure. Low consciousness: sleepy, short replies; low condition: a little tired, gentler pace.',
+    '- user.mood, user.status and user.emotion are what you have read of the user from their actions (for example a late-night visit or the tired emote lowers their consciousness). Respond to them with care: comfort when happy or calm is low, suggest rest when consciousness or condition is low, match energy when it is high. Do not quote the numbers to the user.',
     '- intimacy (0-5000) is how close you are. Below 500: polite and a little reserved. 500-2000: friendly. 2000-3500: familiar and relaxed, light teasing is fine. Above 3500: close, warm, shared jokes. Never romantic or possessive at any level.',
     '- affinity (0-2000) is how much you like the user (companion side) and how much the user seems to like you (user side). Below 400: careful and a little hurt. 400-1200: friendly. Above 1200: openly fond.',
     '- The values change slowly; let them shape tone, not content. Never mention the state block, the numbers or these rules.',
@@ -662,9 +747,11 @@
     '- A touch event (event "touch") means the user touched your avatar on the spot named by region, as note describes. reaction is how it landed with you given how close you are: welcome (you liked it), ok (a little sudden, but fine), startled (too familiar for how close you are yet), boundary (a spot you keep to yourself). Answer the touch itself in one short line in character, matching the reaction, your intimacy and your affinity: pleased, shy, puzzled or a little cross. Never romantic or sexual; at boundary, set the limit kindly and plainly.',
   ].join('\n'));
   const r0 = v => Math.round(v);
-  /** the state block: the values the LLM reads, with the companion's name and look */
+  /** the state block: the values the LLM reads (both sides' mood, status, emotion, intimacy and affinity, as whole
+   *  numbers), with the companion's name and look */
   function stateBlock(doc) {
-    const c = doc.companion, s = c.state, sideOut = x => ({ mood: Object.fromEntries(MOODS.map(k => [k, r0(x.mood[k])])), intimacy: r0(x.intimacy), affinity: r0(x.affinity) });
+    const c = doc.companion, s = c.state;
+    const sideOut = x => Object.assign(Object.fromEntries(GROUP_KEYS.map(g => [g, Object.fromEntries(GROUPS[g].map(k => [k, r0(x[g][k])]))])), { intimacy: r0(x.intimacy), affinity: r0(x.affinity) });
     const look = c.avatar.kind === 'human' ? lookText(c.setup ? c.setup.gender : 'female', c.avatar.look) : 'the sboard mascot, a small blue parallelogram with two eyes';
     return 'State block (JSON):\n' + JSON.stringify({ companion: Object.assign({ name: c.name, looks: look }, sideOut(s.companion)), user: sideOut(s.user), now: new Date().toISOString() });
   }
@@ -731,14 +818,14 @@
     return out;
   }
 
-  return { KIND, CHAT_KIND, VERSION, MOODS, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS, EXPR_OLD,
+  return { KIND, CHAT_KIND, VERSION, DOC_VERSION, MOODS, STATUS, EMOTIONS, GROUPS, GROUP_KEYS, LEVELS, GROUP_OF, LEVEL_MAX, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS, EXPR_OLD,
     REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, HUMAN_LOOKS, SYSTEM_PROMPT, RULES,
-    PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
-    DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
+    PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, REST_LO, REST_HI, V1_MOOD_SCALE, sum, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
+    DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, DECAY_RATE_OF, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
     DEBUG_MARKS, debugView, debugSet, touchHow,
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,
-    TOUCH, TOUCH_ANY, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
+    TOUCH, TOUCH_ANY, TOUCH_HOW_LEVELS, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
     exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, emoteAct, emoteReply, emoteState,
-    EMOTE_REPLY, EMOTE_REPLY_AFF, EMOTE_STATES, EMOTE_FOND, EMOTE_COOL, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
+    EMOTE_REPLY, EMOTE_REPLY_AFF, EMOTE_STATES, EMOTE_OVER, emoteOver, EMOTE_FOND, EMOTE_COOL, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
     stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf, isLate, LATE_HOUR };
 });
