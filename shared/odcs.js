@@ -14,7 +14,7 @@
  *
  * The companion document (one per instance and workspace, in the workspace's odcs folder):
  *   { format: 'skbd', version: 1, kind: 'odcs-companion', app: 'sboard', savedAt,
- *     companion: { name, setup: { gender, at } | null, avatar: { kind: 'mascot' | 'human', human: {...parts} },
+ *     companion: { name, setup: { gender, at } | null, avatar: { kind: 'mascot' | 'human' },
  *                  expression, state: { companion: { mood, intimacy, affinity }, user: { ... } },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt },
  *                  log: [ { t, ev, d } ] } }
@@ -89,42 +89,20 @@
       affinity: clamp(o.affinity != null ? o.affinity : START[who].affinity, 0, AFFINITY_MAX) };
   }
 
-  /* ---------------- the humanoid avatar's parts (odcs/web/avatar.js draws them) ----------------
-   * The humanoid is the reference illustration of its gender (odcs/web/img), cut into layers. What can be changed is
-   * what can be recoloured or added on top of that art: hair, eye and outfit colour ('original' = as drawn) and an
-   * accessory. v marks this form of the parts; parts saved in an older form (other part names) start again from the
-   * defaults. */
-  const HUMAN_V = 2;
-  const HUMAN_PARTS = {
-    hairColor: ['original', '#2b2a33', '#6b3e26', '#d9b26a', '#e8e4f0', '#f29ac0', '#6aa8ff', '#9b6bff', '#e0533f'],
-    eyeColor: ['original', '#4a7dff', '#2fb38a', '#c2533a', '#8a52ff', '#e0a030', '#3c3c46'],
-    outfitColor: ['original', '#3b6fe0', '#2a2f45', '#e0577a', '#f2f2f5', '#3aa37a', '#8f62d9'],
-    accessory: ['none', 'glasses', 'ribbon', 'hairpin'],
-  };
-  /** the humanoid look a gender starts with: the reference art as drawn */
-  const HUMAN_DEFAULT = {
-    female: { hairColor: 'original', eyeColor: 'original', outfitColor: 'original', accessory: 'none' },
-    male: { hairColor: 'original', eyeColor: 'original', outfitColor: 'original', accessory: 'none' },
-  };
+  /* ---------------- the humanoid avatar (odcs/web/avatar.js draws it) ----------------
+   * The humanoid is the expression sheet of its gender (odcs/web/img), shown as drawn. Nothing about it can be
+   * changed (no customization): its gender is picked at setup, and that is all. Documents saved with the old parts
+   * (avatar.human: hair, eye and outfit colour, an accessory) lose them when they are read. */
   /** what the reference art shows (for the LLM's picture of the companion) */
   const HUMAN_LOOK = {
     female: 'a female anime-style character (lavender hair in a long braided ponytail, violet eyes, a cream track jacket over a black crop top, a pleated navy skirt, headphones round the neck)',
     male: 'a male anime-style character (messy black hair, blue eyes, a navy hooded jacket over a teal T-shirt, black cargo trousers, a sling bag)',
   };
-  function human(h, gender) {
-    const base = HUMAN_DEFAULT[GENDERS.indexOf(gender) >= 0 ? gender : 'female'], o = isObj(h) && (h.v === HUMAN_V || (h.v == null && !('hair' in h) && !('outfit' in h))) ? h : {}, out = { v: HUMAN_V };
-    for (const k of Object.keys(HUMAN_PARTS)) {
-      const v = o[k], list = HUMAN_PARTS[k];
-      out[k] = /Color$/.test(k) ? (v === 'original' ? v : typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : base[k]) : (list.indexOf(v) >= 0 ? v : base[k]);
-    }
-    return out;
-  }
-
   /* ---------------- the companion document ---------------- */
   function blank(name) {
     const t = Date.now();
     return { format: 'skbd', version: VERSION, kind: KIND, app: 'sboard', savedAt: t,
-      companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', human: human(null, 'female') }, expression: 'smile',
+      companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot' }, expression: 'smile',
         state: { companion: side('companion'), user: side('user') },
         marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0 }, log: [] } };
   }
@@ -136,8 +114,7 @@
     out.savedAt = Number(doc.savedAt) || out.savedAt;
     const o = out.companion;
     if (isObj(c.setup) && GENDERS.indexOf(c.setup.gender) >= 0) o.setup = { gender: c.setup.gender, at: Number(c.setup.at) || 0 };
-    const g = o.setup ? o.setup.gender : 'female';
-    o.avatar = { kind: isObj(c.avatar) && c.avatar.kind === 'human' ? 'human' : 'mascot', human: human(isObj(c.avatar) ? c.avatar.human : null, g) };
+    o.avatar = { kind: isObj(c.avatar) && c.avatar.kind === 'human' ? 'human' : 'mascot' }; // an old avatar.human (customization) is dropped
     o.expression = exprOf(c.expression) || 'smile';
     const s = isObj(c.state) ? c.state : {};
     o.state = { companion: side('companion', s.companion), user: side('user', s.user) };
@@ -402,8 +379,8 @@
   }
 
   return { KIND, CHAT_KIND, VERSION, MOODS, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS, EXPR_OLD,
-    REST, START, EMOTES, EXPR_MOOD, HUMAN_PARTS, HUMAN_DEFAULT, HUMAN_LOOK, HUMAN_V, SYSTEM_PROMPT, RULES,
+    REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, SYSTEM_PROMPT, RULES,
     TOUCH, TOUCH_ANY, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
-    exprOf, blank, normalize, decode, encode, isCompanionDoc, human, cleanName, apply, decay, visit, emote, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
+    exprOf, blank, normalize, decode, encode, isCompanionDoc, cleanName, apply, decay, visit, emote, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
     stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf };
 });
