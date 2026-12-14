@@ -29,7 +29,12 @@
  *   POST   …/odcs/setup { name?, gender, avatar? }   the first-use setup (409 once done)
  *   POST   …/odcs/reset { confirm: 'reset' }         companion data and chat log start over (setup again after)
  *   POST   …/odcs/avatar { kind?, human?, name? }    change the avatar (the gender stays: reset to change it)
- *   POST   …/odcs/act { emote } | { poke: true }     the panel: no LLM call, moves the state
+ *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
+ *                                   the panel and the avatar: moves the state. A touch may also be answered through
+ *                                   the LLM (shared/odcs.js touch: a chance per spot and reaction, only when this
+ *                                   instance's LLM is ready, with a cooldown): then the touch is written to the chat log
+ *                                   as an app event and the answer says { talk: true, event }
+ *   POST   …/odcs/talk             the LLM's answer to that touch (once, within a minute); { event, reply | null, error? }
  *   GET    …/odcs/chat?before=<t>   older messages (100 before t)
  *   POST   …/odcs/chat { text }     send a message; { sent, reply | null, error? } (the message stays when the LLM fails)
  *   DELETE …/odcs/chat              clear the chat log
@@ -191,6 +196,23 @@ module.exports = function mountOdcs(ctx, wx) {
   });
   const needSetup = doc => { if (!doc.companion.setup) throw bad('set the companion up first (POST …/odcs/setup)', 'conflict'); };
   const busy = new Set(); // one message at a time per instance and workspace
+  // the dice of a touch's LLM answer: Math.random, or a fixed number from SB_ODCS_TOUCH_DICE (0 = every chance wins,
+  // 1 = never; for tests)
+  const dice = () => { const v = env.SB_ODCS_TOUCH_DICE; return v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : Math.random(); };
+  /** the LLM answers the log (its last entry is the message or the event to answer): the reply is stored after it */
+  async function answer(a, w, doc, msgs, after) {
+    let reply = null, error = null;
+    try {
+      const p = O.parseReply(await askLLM(a, doc, msgs));
+      if (!p.text) throw bad('the LLM sent an empty reply', 'upstream');
+      // re-read: the panel may have moved the state while the LLM thought
+      const r = loadCompanion(w, a), c2 = loadChat(w, a);
+      reply = { sender: 'companion', t: Math.max(now(), after + 1), x: p.expr, text: p.text };
+      c2.msgs.push(reply); saveChat(w, a, c2);
+      O.replied(r.doc, p.expr); saveCompanion(w, a, r);
+    } catch (e) { error = { message: e.message, code: e.code || 'upstream' }; }
+    return { reply, error };
+  }
 
   odRoute('GET', '', (req, res, { a, w }) => {
     const r = loadCompanion(w, a), chat = loadChat(w, a);
@@ -231,8 +253,18 @@ module.exports = function mountOdcs(ctx, wx) {
     const r = loadCompanion(w, a); needSetup(r.doc);
     let out;
     if (b.emote != null) out = { expression: O.emote(r.doc, String(b.emote)) };
-    else if (b.poke) { const p = O.poke(r.doc); out = { expression: p.expr, how: p.how }; }
-    else throw bad('act is { emote } or { poke: true }');
+    else if (b.touch != null || b.poke) {
+      if (b.touch != null && b.touch !== true && typeof b.touch !== 'string') throw bad('touch is a spot of the avatar (a string) or true');
+      const key = w.id + ' ' + who(a), llm = !busy.has(key) && llmPublic(a).ready;
+      const p = O.touch(r.doc, b.touch == null ? null : b.touch, { llm, rnd: dice });
+      out = { expression: p.expr, how: p.how, region: p.region, talk: p.talk };
+      if (p.talk) { // the companion will answer in words: the touch goes to the log as an app event, /talk asks the LLM
+        const chat = loadChat(w, a), t = Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0);
+        out.event = O.touchEvent(p, t);
+        chat.msgs.push(out.event); saveChat(w, a, chat);
+        r.doc.companion.marks.talkAt = t;
+      }
+    } else throw bad('act is { emote }, { touch } or { poke: true }');
     send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
   });
   odRoute('GET', '\\/chat', (req, res, { a, w }) => {
@@ -256,17 +288,24 @@ module.exports = function mountOdcs(ctx, wx) {
       const chat = loadChat(w, a), sent = { sender: 'user', t: Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0), text };
       chat.msgs.push(sent); saveChat(w, a, chat);
       O.message(r0.doc); saveCompanion(w, a, r0);
-      let reply = null, error = null;
-      try {
-        const p = O.parseReply(await askLLM(a, r0.doc, chat.msgs));
-        if (!p.text) throw bad('the LLM sent an empty reply', 'upstream');
-        // re-read: the panel may have moved the state while the LLM thought
-        const r = loadCompanion(w, a), c2 = loadChat(w, a);
-        reply = { sender: 'companion', t: Math.max(now(), sent.t + 1), x: p.expr, text: p.text };
-        c2.msgs.push(reply); saveChat(w, a, c2);
-        O.replied(r.doc, p.expr); saveCompanion(w, a, r);
-      } catch (e) { error = { message: e.message, code: e.code || 'upstream' }; }
+      const { reply, error } = await answer(a, w, r0.doc, chat.msgs, sent.t);
       send(res, 200, { sent, reply, error, companion: companionOut(loadCompanion(w, a).doc) });
+    } finally { busy.delete(key); }
+  });
+  /** the LLM's answer to the touch that /act said it would answer (once, within TOUCH_TALK.pending) */
+  odRoute('POST', '\\/talk', async (req, res, { a, w }) => {
+    const key = w.id + ' ' + who(a);
+    if (busy.has(key)) throw bad('the companion is still answering the last message', 'conflict');
+    const r0 = loadCompanion(w, a); needSetup(r0.doc);
+    const mk = r0.doc.companion.marks, at = mk.talkAt || 0;
+    if (!at || now() - at > O.TOUCH_TALK.pending) throw bad('there is no touch to answer', 'conflict');
+    const chat = loadChat(w, a), i = chat.msgs.findIndex(m => m.sender === 'event' && m.t === at);
+    mk.talkAt = 0; saveCompanion(w, a, r0); // answered once, whatever happens next
+    if (i < 0) throw bad('there is no touch to answer', 'conflict');
+    busy.add(key);
+    try {
+      const { reply, error } = await answer(a, w, r0.doc, chat.msgs.slice(0, i + 1), at);
+      send(res, 200, { event: chat.msgs[i], reply, error, companion: companionOut(loadCompanion(w, a).doc) });
     } finally { busy.delete(key); }
   });
 

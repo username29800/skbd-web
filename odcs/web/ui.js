@@ -15,9 +15,12 @@
  *
  * The parts (the spec's words):
  *   창문 (window)        the avatar. Dragging it sideways turns the companion (the mascot rotates and swings round,
- *                        the humanoid turns its head); a tap pokes it.
- *   패널 (panel)         emotes and 건드리기 (poke). They never call the LLM; they move the state the system prompt
- *                        reads (shared/odcs.js emote / poke).
+ *                        the humanoid turns its head); a tap touches the spot under it (head, hair, cheek, …:
+ *                        SBOdcsAvatar.regionAtClient); a tap beside the avatar touches nothing.
+ *   패널 (panel)         emotes and 건드리기 (touch, on the avatar's plain spot). They move the state the system
+ *                        prompt reads (shared/odcs.js emote / touch). Emotes never call the LLM; a touch sometimes
+ *                        gets an answer in words (the server decides; the store then asks …/odcs/talk) that shows in
+ *                        the bubble and the log.
  *   프롬프트 필드         a text field that sends to the LLM. On its own it shows no answers (a dot counts the unread
  *                        ones); swiping or dragging the field up (or its ︿ handle, or the mouse wheel up over it)
  *                        turns it into a messenger with the whole log, which is the odcs folder's .sbml entry.
@@ -37,8 +40,13 @@
   });
   const PART_LABELS = () => ({ hairColor: _t('머리 색'), eyeColor: _t('눈동자 색'), outfitColor: _t('옷 색'), accessory: _t('액세서리') });
   const GENDER_NAMES = () => ({ female: _t('여성'), male: _t('남성') });
-  /** what the companion "says" after a poke: canned lines, no LLM */
-  const POKE_LINES = () => ({ 'too many': _t('이제 그만 건드려요!'), wary: _t('…왜요?'), shy: _t('앗, 깜짝이야!'), fond: _t('헤헤, 같이 있어서 좋아요.'), friendly: _t('불렀어요?') });
+  /** what the companion "says" right after a touch: canned lines by how it landed ('<how> <spot>' first), no LLM */
+  const TOUCH_LINES = () => ({ 'too many': _t('이제 그만 건드려요!'), wary: _t('…왜요?'), startled: _t('앗, 깜짝이야!'), boundary: _t('거긴 좀… 안 돼요.'),
+    welcome: _t('헤헤, 같이 있어서 좋아요.'), ok: _t('불렀어요?'),
+    'welcome head': _t('헤헤, 쓰다듬어 주는 거예요?'), 'welcome cheek': _t('볼은… 조금 부끄러워요.'), 'welcome hair': _t('머리 만지는 거 좋아해요.') });
+  const touchLine = (how, region) => { const L = TOUCH_LINES(); return L[how + ' ' + region] || L[how] || ''; };
+  /** the spots' names (the log's touch rows) */
+  const SPOT_NAMES = () => ({ head: _t('머리 위'), hair: _t('머리카락'), face: _t('얼굴'), cheek: _t('볼'), shoulder: _t('어깨'), torso: _t('몸통'), body: _t('몸'), corner: _t('모서리') });
 
   /* ---------------- the store ---------------- */
   function store(cfg) {
@@ -60,7 +68,22 @@
     S.avatar = async patch => { take(await call('POST', '/avatar', patch)); S.emit('state'); };
     S.act = async body => {
       const r = take(await call('POST', '/act', body));
-      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, emote: body.emote });
+      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote });
+      if (r.talk && r.event) await S.talk(r.event);
+      return r;
+    };
+    /** the companion answers a touch in words (the server chose to: …/odcs/act said talk) */
+    S.talk = async ev => {
+      if (S.busy) return;
+      S.busy = true; S.data.chat.push(ev); S.emit('chat'); S.emit('busy');
+      try {
+        const r = take(await call('POST', '/talk', {}));
+        if (r.reply) { S.data.chat.push(r.reply); S.unread++; }
+        if (r.error) S.emit('error', r.error);
+        S.emit('state');
+        if (r.reply) S.emit('react', { expr: r.reply.x, reply: r.reply, touch: true });
+      } catch (e) { S.emit('error', { message: e.message, code: e.code }); }
+      finally { S.busy = false; S.emit('chat'); S.emit('busy'); }
     };
     S.send = async text => {
       if (S.busy) throw new Error(_t('컴패니언이 아직 답하는 중이에요'));
@@ -345,7 +368,8 @@
       win.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const dx = e.clientX - sx; if (Math.abs(dx) > 6) moved = true; if (moved && av) av.turn(dx / Math.max(80, win.clientWidth / 2)); });
       const up = e => {
         if (e.pointerId !== id) return; id = null;
-        if (!moved) poke(); else if (av) setTimeout(() => av && av.turn(0), 1600); // looks back after a moment
+        if (e.type === 'pointercancel') moved = true;
+        if (!moved) touchAt(e.clientX, e.clientY); else if (av) setTimeout(() => av && av.turn(0), 1600); // looks back after a moment
       };
       win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
       win.addEventListener('click', e => e.stopPropagation());
@@ -355,7 +379,15 @@
       b.textContent = text; b.hidden = false;
       clearTimeout(bubbleT); bubbleT = setTimeout(() => { b.hidden = true; }, ms || 2600);
     }
-    async function poke() { if (av) av.poke(); try { await S.act({ poke: true }); } catch (e) { opts.toast(e.message); } }
+    /** a touch: region = a spot of the avatar, true = its plain spot (the panel's button) */
+    async function touch(region) { if (av) av.poke(); try { await S.act({ touch: region }); } catch (e) { opts.toast(e.message); } }
+    const poke = () => touch(true);
+    /** a tap on the window: the spot under the pointer (a tap beside the avatar touches nothing) */
+    function touchAt(x, y) {
+      const c = S.comp(); if (!av || !c) return;
+      const region = AV.regionAtClient(av.el, x, y, c.avatar.kind, c.setup ? c.setup.gender : 'female');
+      if (region) touch(region);
+    }
 
     function panel() {
       const p = h('div', 'odcs-panel'), N = EMOTE_NAMES();
@@ -377,9 +409,11 @@
       if (S.data.more) list.append(btn('odcs-older', esc(_t('이전 메시지 더 보기')), _t('이전 메시지 더 보기'), async () => { try { await S.older(); } catch (e) { opts.toast(e.message); } }));
       if (!msgs.length) list.append(h('div', 'odcs-empty', esc(_t('{0}에게 말을 걸어 보세요.', c.name))));
       let day = '';
+      const SP = SPOT_NAMES();
       for (const m of msgs) {
         const d = new Date(m.t).toDateString();
         if (d !== day) { day = d; list.append(h('div', 'odcs-day', esc(new Date(m.t).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })))); }
+        if (m.sender === 'event') { list.append(h('div', 'odcs-ev', esc('☝ ' + _t('건드리기: {0}', SP[m.region] || m.region)) + ` <span class="tm">${esc(fmtTime(m.t))}</span>`)); continue; }
         const me = m.sender === 'user', row = h('div', 'odcs-m ' + (me ? 'me' : 'it') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : ''));
         row.innerHTML = `${me ? '' : `<span class="who">${esc(c.name)}</span>`}<div class="txt"></div><span class="tm">${esc(m.pending ? _t('보내는 중') + '…' : fmtTime(m.t))}</span>${m.failed ? `<span class="fail">${esc(_t('답장을 받지 못했어요: {0}', m.failed))}</span>` : ''}`;
         row.querySelector('.txt').textContent = m.text;
@@ -434,7 +468,8 @@
       if (dead) return;
       if (ev === 'react' && av) {
         if (x.emote) bubble((S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', 1600);
-        else if (x.how) bubble(POKE_LINES()[x.how] || '', 2400);
+        else if (x.how) bubble(touchLine(x.how, x.region), 2400);
+        else if (x.touch && x.reply) bubble(x.reply.text, 6000); // the answer to a touch shows where the touch happened
         av.express(x.expr, x.reply ? 0 : 2600);
         return;
       }
