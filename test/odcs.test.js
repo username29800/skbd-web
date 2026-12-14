@@ -288,6 +288,46 @@ function looks() {
   };
   assert.deepStrictEqual([press('street', '1'), press('street', 'sd'), press(null, '0')], ['face', 'hair', AV.regionAt('human', 'female', 83 * k, 104 * k)]);
   groups(AV);
+  crops(AV);
+}
+
+/** every drawing an expression can show is cut from inside its file: the image is placed at the file's own size, the
+ *  crop (the cell's viewBox) lies inside it, and the address names that size (a cached older file of another size is
+ *  never stretched into the new layout) */
+function crops(AV) {
+  const root = path.join(__dirname, '..');
+  const sizes = {};
+  const sizeOf = href => { const f = href.replace(/\?.*$/, ''); return sizes[f] || (sizes[f] = webpSize(path.join(root, f.slice(1)))); };
+  const check = (svg, tag) => {
+    const cells = svg.match(/<svg class="cell"[^>]*>.*?<\/svg>/g) || [];
+    assert.strictEqual(cells.length, 1, tag + ': one drawing');
+    const vb = cells[0].match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    const im = cells[0].match(/<image href="([^"]+)" x="0" y="0" width="([\d.]+)" height="([\d.]+)"/);
+    assert.ok(im, tag + ': the image');
+    const [w, h] = sizeOf(im[1]);
+    assert.deepStrictEqual([+im[2], +im[3]], [w, h], `${tag}: placed at the file's own size ${w}x${h}`);
+    assert.ok(im[1].endsWith(`?v=${AV.IMG_V}-${w}x${h}`), `${tag}: the address names the size (${im[1]})`);
+    assert.ok(vb[0] >= 0 && vb[1] >= 0 && vb[2] > 0 && vb[3] > 0 && vb[0] + vb[2] <= w && vb[1] + vb[3] <= h, `${tag}: crop ${vb} inside ${w}x${h}`);
+    return { vb, w, h };
+  };
+  const avatars = [['female', 'classic'], ['male', 'classic'], ...Object.keys(AV.LOOKS).map(k => k.split(' '))];
+  let n = 0;
+  for (const [g, l] of avatars) for (const ex of O.EXPRESSIONS) {
+    for (const d of AV.drawingsOf(g, l, ex)) { check(AV.portraitSVG(g, ex, false, l, d), `${g} ${l} ${ex} ${d}`); check(AV.cellFor(g, l, d), `${g} ${l} cell ${d}`); n++; }
+    for (const sd of [true, 'face']) {
+      const svg = AV.portraitSVG(g, ex, sd, l), c = check(svg, `${g} ${l} ${ex} sd ${sd}`);
+      if (sd === 'face' && AV.lookArt(g, l)) { const vb = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number); assert.ok(vb[0] >= 0 && vb[1] >= 0 && vb[0] + vb[2] <= c.w && vb[1] + vb[3] <= c.h, `${g} ${l}: the SD head inside the SD drawing`); }
+    }
+  }
+  assert.ok(n > 19 * 5, 'every drawing of every group was checked');
+  // a bust's crop is one whole bust: its top is a multiple of the bust height, and the sheet holds exactly the busts
+  for (const [k, L] of Object.entries(AV.LOOKS)) {
+    const [g, l] = k.split(' ');
+    for (let i = 0; i < L.busts.length; i++) {
+      const vb = AV.cellFor(g, l, i).match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+      assert.deepStrictEqual(vb, [0, i * L.bust[1], L.bust[0], L.bust[1]], `${k} bust ${i}`);
+    }
+  }
 }
 
 /** expression groups: an expression may show one of several similar drawings, picked at random (never the one on
