@@ -179,7 +179,7 @@
       ]));
       const fire = async body => { const r = await send(body); if (r) opts.toast(UI.lifeLine(r.result.life) + ` (${r.result.expression})`); };
       const row = h('div', 'odcs-row');
-      for (const [k, icon] of [['sleep', '💤'], ['wake', '☀️'], ['eat', '🍚'], ['daily', '🎲']]) {
+      for (const [k, icon] of [['sleep', '💤'], ['wake', '☀️'], ['eat', '🍚'], ['daily', '🎲'], ['call', '👋']]) {
         const b = btn('odcs-btn odcs-dbg-mini', esc(icon + ' ' + L[k]), L[k], () => fire({ life: k }));
         b.disabled = k === 'wake' ? !sl : !!sl;
         row.append(b);

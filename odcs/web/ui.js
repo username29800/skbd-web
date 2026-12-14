@@ -24,7 +24,8 @@
  *                        gets an answer in words (the server decides; the store then asks …/odcs/talk) that shows in
  *                        the bubble and the log.
  *   일상 인터랙션        the panel's second row (shared/odcs.js "daily life"): 💤 재우기 (while it sleeps: ☀️ 깨우기 and
- *                        the time it wakes by), 🍚 식사하기 and 🎲 일상 (a random everyday activity). While the
+ *                        the time it wakes by), 🍚 식사하기, 🎲 일상 (a random everyday activity) and 👋 말 걸기 (a
+ *                        look at how it is: its emote answer, and with an LLM a line through …/talk). While the
  *                        companion sleeps the emotes, the touches and the prompt field rest; the store wakes the view
  *                        when the drawn wake-up time comes (S.arm).
  *   먼저 말 걸기         while a view of the store is open, the companion may speak first at a random time inside the
@@ -71,7 +72,7 @@
   const DAILY_NAMES = () => ({ stretch: _t('기지개 켜기'), read: _t('책 읽기'), music: _t('음악 듣기'), tidy: _t('정리 정돈'), daydream: _t('멍때리기'),
     doodle: _t('낙서하기'), exercise: _t('가벼운 운동'), window: _t('창밖 구경'), game: _t('게임하기'), stumble: _t('발이 걸려 휘청') });
   /** the daily-life buttons' names (shared/odcs.js LIFE_KINDS) */
-  const LIFE_NAMES = () => ({ sleep: _t('재우기'), wake: _t('깨우기'), eat: _t('식사하기'), daily: _t('일상') });
+  const LIFE_NAMES = () => ({ sleep: _t('재우기'), wake: _t('깨우기'), eat: _t('식사하기'), daily: _t('일상'), call: _t('말 걸기') });
   /** what the bubble says after a daily-life interaction (no LLM) */
   function lifeLine(l) {
     if (!l) return '';
@@ -79,6 +80,7 @@
     if (l.kind === 'wake') return '☀️ ' + (l.how === 'user' ? _t('으음… 벌써 일어나요?') : l.how === 'early' ? _t('먼저 깼어요!') : _t('잘 잤다!'));
     if (l.kind === 'eat') return '🍚 ' + (l.full && l.full.companion ? _t('배불러요… 조금만 먹을게요.') : _t('잘 먹겠습니다!'));
     if (l.kind === 'daily') return `${l.icon} ${DAILY_NAMES()[l.act] || l.act} ${l.emoteIcon || ''}`.trim();
+    if (l.kind === 'call') return l.emoteIcon || '';
     return '';
   }
   /** a sleeping companion (shared/odcs.js asleep): its sleep, or null (also once the wake-up time has passed) */
@@ -168,7 +170,8 @@
       if (r.talk && r.event) await S.talk(r.event);
       return r;
     };
-    /** a daily-life interaction: 'sleep' | 'wake' | 'eat' | 'daily' (shared/odcs.js life) */
+    /** a daily-life interaction: 'sleep' | 'wake' | 'eat' | 'daily' | 'call' (shared/odcs.js life; a call with an LLM
+     *  then asks …/talk for the companion's line on how it is, as a touch's answer) */
     S.life = kind => S.act({ life: kind });
     /** the companion answers a touch, or speaks first, in words (the server chose to: …/odcs/act or …/odcs/reach said talk) */
     S.talk = async ev => {
@@ -708,7 +711,7 @@
       const b = (kind, icon) => btn('odcs-life-b', `${icon} <span>${esc(L[kind])}</span>`, L[kind], go(kind));
       if (sl) {
         row.append(h('span', 'odcs-zz', esc('💤 ' + _t('자는 중 · 늦어도 {0}에 일어나요', hhmm(sl.until)))), b('wake', '☀️'));
-      } else row.append(b('sleep', '💤'), b('eat', '🍚'), b('daily', '🎲'));
+      } else row.append(b('call', '👋'), b('sleep', '💤'), b('eat', '🍚'), b('daily', '🎲'));
       return row;
     }
 
@@ -726,7 +729,7 @@
       for (const m of msgs) {
         const d = new Date(m.t).toDateString();
         if (d !== day) { day = d; list.append(h('div', 'odcs-day', esc(new Date(m.t).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })))); }
-        if (m.sender === 'event') { list.append(h('div', 'odcs-ev', esc(m.ev === 'reach' ? '💬 ' + _t('먼저 말 걸기') : '☝ ' + _t('건드리기: {0}', SP[m.region] || m.region)) + ` <span class="tm">${esc(fmtTime(m.t))}</span>`)); continue; }
+        if (m.sender === 'event') { list.append(h('div', 'odcs-ev', esc(m.ev === 'reach' ? '💬 ' + _t('먼저 말 걸기') : m.ev === 'call' ? '👋 ' + _t('말 걸기') : '☝ ' + _t('건드리기: {0}', SP[m.region] || m.region)) + ` <span class="tm">${esc(fmtTime(m.t))}</span>`)); continue; }
         const me = m.sender === 'user', row = h('div', 'odcs-m ' + (me ? 'me' : 'it') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : ''));
         row.innerHTML = `${me ? '' : `<span class="who">${esc(c.name)}</span>`}<div class="txt"></div><span class="tm">${esc(m.pending ? _t('보내는 중') + '…' : fmtTime(m.t))}</span>${m.failed ? `<span class="fail">${esc(_t('답장을 받지 못했어요: {0}', m.failed))}</span>` : ''}`;
         row.querySelector('.txt').textContent = m.text;

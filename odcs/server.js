@@ -51,14 +51,17 @@
  *                                   but never through the LLM
  *                                   -> { companion, view, result }
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
- *                       | { life: 'sleep' | 'wake' | 'eat' | 'daily' }   the daily-life interactions (일상 인터랙션,
- *                                   shared/odcs.js "daily life": 재우기 / 깨우기 / 식사하기 / 일상) -> { expression, life }
+ *                       | { life: 'sleep' | 'wake' | 'eat' | 'daily' | 'call' }   the daily-life interactions (일상
+ *                                   인터랙션, shared/odcs.js "daily life": 재우기 / 깨우기 / 식사하기 / 일상 / 말 걸기)
+ *                                   -> { expression, life }; a call also { reply (its emote answer), talk, event? }:
+ *                                   with an LLM ready, the call goes to the chat log as an app event and /talk asks
+ *                                   the LLM for a line on how the companion is
  *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
  *                                   the LLM (shared/odcs.js touch: a chance per spot and reaction, only when this
  *                                   instance's LLM is ready, with a cooldown): then the touch is written to the chat log
  *                                   as an app event and the answer says { talk: true, event }
- *   POST   …/odcs/talk             the LLM's answer to that touch or reach-out (once, within a minute); { event, reply | null, error? }
+ *   POST   …/odcs/talk             the LLM's answer to that touch, reach-out or call (once, within a minute); { event, reply | null, error? }
  *   POST   …/odcs/reach            the companion may speak first (shared/odcs.js reach; the open page calls it when
  *                                   marks.reachAt comes): -> { kind: off | wait | quiet | asleep | emote | talk, next,
  *                                   in (ms to next, or null), why?, emote?, icon?, expression?, event?, companion }.
@@ -230,6 +233,7 @@ module.exports = function mountOdcs(ctx, wx) {
     if (p.kind === 'wake') Object.assign(o, { how: p.how, slept: p.slept });
     if (p.kind === 'eat') o.full = p.full;
     if (p.kind === 'daily') Object.assign(o, { act: p.act, emote: p.emote, emoteIcon: p.emoteIcon, over: p.over });
+    if (p.kind === 'call') Object.assign(o, { state: p.reply.state, emote: p.reply.emote, emoteIcon: p.reply.icon, over: p.reply.over });
     return o;
   };
   const needSetup = doc => { if (!doc.companion.setup) throw bad('set the companion up first (POST …/odcs/setup)', 'conflict'); };
@@ -320,8 +324,9 @@ module.exports = function mountOdcs(ctx, wx) {
       if (Object.keys(b).length !== 1) throw bad('a debug emote, touch, reach-out or daily-life interaction comes alone');
       if (b.life != null) {
         const kind = String(b.life), act = O.DAILY_IDS.indexOf(kind) >= 0 ? kind : null;
-        const p = act ? O.daily(r.doc, { act }) : O.life(r.doc, kind, { rnd: dice });
+        const p = act ? O.daily(r.doc, { act }) : O.life(r.doc, kind, { rnd: dice, llm: false }); // never through the LLM
         out.result = { expression: p.expr, life: lifeOut(p) };
+        if (p.reply) out.result.reply = p.reply;
       } else if (b.reach != null) {
         if (b.reach !== true) throw bad('reach is true');
         const p = O.reach(r.doc, { force: true, llm: false }); // now, and never through the LLM
@@ -353,8 +358,18 @@ module.exports = function mountOdcs(ctx, wx) {
       }
     } else if (b.life != null) {
       if (O.LIFE_KINDS.indexOf(b.life) < 0) throw bad('life is ' + O.LIFE_KINDS.join(' / '));
-      const p = O.life(r.doc, b.life, { rnd: dice });
+      const key = w.id + ' ' + who(a);
+      const p = O.life(r.doc, b.life, { rnd: dice, llm: b.life === 'call' && !busy.has(key) && llmPublic(a).ready });
       out = { expression: p.expr, life: lifeOut(p) };
+      if (p.kind === 'call') { // 말 걸기: the answer to an empty emote; with an LLM, a line on how it is (/talk)
+        Object.assign(out, { reply: p.reply, talk: p.talk });
+        if (p.talk) {
+          const chat = loadChat(w, a), t = Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0);
+          out.event = O.callEvent(p, t);
+          chat.msgs.push(out.event); saveChat(w, a, chat);
+          r.doc.companion.marks.talkAt = t;
+        }
+      }
     } else throw bad('act is { emote }, { touch }, { poke: true } or { life }');
     send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
   });

@@ -258,6 +258,7 @@
   '깨우기': ['起こす', 'Wake up', 'Despertar', 'Réveiller', 'Wecken', 'Acordar'],
   '식사하기': ['ごはん', 'Have a meal', 'Comer', 'Manger', 'Essen', 'Comer'],
   '일상': ['日常', 'Daily life', 'Día a día', 'Quotidien', 'Alltag', 'Dia a dia'],
+  '말 걸기': ['話しかける', 'Say hi', 'Saludar', 'Dire bonjour', 'Ansprechen', 'Puxar conversa'],
   '잘 자요…': ['おやすみ…', 'Good night…', 'Buenas noches…', 'Bonne nuit…', 'Gute Nacht…', 'Boa noite…'],
   '으음… 벌써 일어나요?': ['うーん… もう起きるの？', 'Mmm… up already?', 'Mmm… ¿ya hay que levantarse?', 'Mmm… déjà debout ?', 'Mmm… schon aufstehen?', 'Hum… já é hora de levantar?'],
   '먼저 깼어요!': ['先に起きちゃった！', 'I woke up early!', '¡Me desperté antes!', 'Je me suis réveillé tôt !', 'Ich bin früher aufgewacht!', 'Acordei mais cedo!'],
