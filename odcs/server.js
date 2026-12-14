@@ -26,10 +26,14 @@
  *
  * API (all under /wspc/api/ws/<ws>/odcs; the caller must be a member of the workspace):
  *   GET    …/odcs                   { companion, chat: [last 100], llm } (the day's first visit moves the state)
- *   POST   …/odcs/setup { name?, gender, avatar?, look? }   the first-use setup (409 once done; look: a humanoid look
- *                                   drawn for that gender, shared/odcs.js HUMAN_LOOKS — classic by default)
+ *   POST   …/odcs/setup { name?, gender, avatar?, look?, persona? }   the first-use setup (409 once done; look: a
+ *                                   humanoid look drawn for that gender, shared/odcs.js HUMAN_LOOKS — classic by
+ *                                   default; persona: as below, optional)
  *   POST   …/odcs/reset { confirm: 'reset' }         companion data and chat log start over (setup again after)
  *   POST   …/odcs/avatar { kind?, look?, name? }    change the avatar (look: any humanoid look drawn for the gender) (the gender stays: reset to change it; no customization, an old client's human is ignored)
+ *   POST   …/odcs/persona { identity?, traits?, custom? }   the companion's self (자아, natural language) and
+ *                                   personality (성격, keyword tags: traits from shared/odcs.js PERSONALITY, custom ones
+ *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
  *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
@@ -226,12 +230,14 @@ module.exports = function mountOdcs(ctx, wx) {
     const r = loadCompanion(w, a);
     if (r.doc.companion.setup) throw bad('the companion is already set up: reset it to set it up again', 'conflict');
     if (O.GENDERS.indexOf(b.gender) < 0) throw bad('gender must be ' + O.GENDERS.join(' / '));
+    const persona = b.persona != null ? O.checkPersona(b.persona, null) : null;
     const c = r.doc.companion;
     c.setup = { gender: b.gender, at: now() };
     if (b.name != null && O.cleanName(b.name)) c.name = O.cleanName(b.name);
     if (b.look != null && O.lookOf(b.gender, b.look) !== b.look) throw bad(`look must be one of ${O.HUMAN_LOOKS[b.gender].join(' / ')} for ${b.gender}`);
     c.avatar = { kind: b.avatar === 'human' ? 'human' : 'mascot', look: O.lookOf(b.gender, b.look) };
     O.apply(r.doc, {}, 'setup', b.gender);
+    if (persona) { c.persona = persona; O.personaChanged(r.doc); }
     O.visit(r.doc);
     send(res, 201, { companion: companionOut(saveCompanion(w, a, r)) });
   });
@@ -250,6 +256,12 @@ module.exports = function mountOdcs(ctx, wx) {
     if (b.look != null) { const g = c.setup.gender; if (O.lookOf(g, b.look) !== b.look) throw bad(`look must be one of ${O.HUMAN_LOOKS[g].join(' / ')} for ${g}`); c.avatar.look = b.look; }
     if (b.name != null) { const n = O.cleanName(b.name); if (!n) throw bad('the name is 1-40 characters'); c.name = n; }
     if (JSON.stringify(c.avatar) !== before) O.avatarChanged(r.doc);
+    send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
+  });
+  odRoute('POST', '\\/persona', (req, res, { a, w, b }) => {
+    const r = loadCompanion(w, a); needSetup(r.doc);
+    const c = r.doc.companion, next = O.checkPersona(b, c.persona);
+    if (JSON.stringify(next) !== JSON.stringify(c.persona)) { c.persona = next; O.personaChanged(r.doc); }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
   });
   odRoute('POST', '\\/act', (req, res, { a, w, b }) => {
