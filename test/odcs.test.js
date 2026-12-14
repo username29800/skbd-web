@@ -449,6 +449,7 @@ async function main() {
     // the look: one drawn for his gender, kept when only the kind changes
     r = await M('POST', base + '/avatar', { look: 'street' });
     assert.deepStrictEqual([r.status, r.data.companion.avatar], [200, { kind: 'human', look: 'street' }]);
+    assert.strictEqual(r.data.companion.expression, 'neutral', 'a new look starts on the ordinary face, not a surprised one');
     assert.strictEqual((await M('POST', base + '/avatar', { look: 'pastel' })).status, 400, 'pastel is drawn only for her');
     assert.strictEqual((await M('POST', base + '/avatar', { look: 'nope' })).status, 400);
     r = await M('POST', base + '/avatar', { kind: 'mascot' });

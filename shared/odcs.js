@@ -307,8 +307,8 @@
     doc.companion.expression = expr;
     return expr;
   }
-  /** a new avatar: a small stir in the companion's sense of self */
-  function avatarChanged(doc) { apply(doc, { companion: { self: -2, hope: 2, tension: 1 } }, 'avatar', doc.companion.avatar.kind === 'human' ? 'human ' + doc.companion.avatar.look : doc.companion.avatar.kind); doc.companion.expression = 'surprise'; return doc; }
+  /** a new avatar: a small stir in the companion's sense of self; the new look starts on its ordinary face (neutral) */
+  function avatarChanged(doc) { apply(doc, { companion: { self: -2, hope: 2, tension: 1 } }, 'avatar', doc.companion.avatar.kind === 'human' ? 'human ' + doc.companion.avatar.look : doc.companion.avatar.kind); doc.companion.expression = 'neutral'; return doc; }
   /** the chat log was cleared (the setup and the closeness stay) */
   function chatCleared(doc) { apply(doc, { companion: { tension: 3, hope: -1 }, int: -10 }, 'chat-cleared'); return doc; }
 
