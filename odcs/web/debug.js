@@ -13,10 +13,12 @@
  *                 time passing on demand (+1 h … +7 d: the decay as if that much time had gone by)
  *   파생 값        what the state leads to: the emote answer's state, its face overlay (flustered / drowsy) and bond,
  *                 how a touch on each spot lands now,
- *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown)
+ *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown),
+ *                 the reach-out (먼저 말 걸기: on or off, time left, drive, why, its emote, the LLM's chance)
  *   표정·표식      the expression shown now, and the marks (last visit, the touch run, the day's messages, …), each
  *                 one can be set back to 0
- *   이벤트 실행    the emotes and a touch on each spot, as the panel and the avatar fire them, never through the LLM
+ *   이벤트 실행    the emotes, a touch on each spot and a reach-out now (as an emote), as the panel, the avatar and the
+ *                 page's timer fire them, never through the LLM
  *   이벤트 기록    the companion document's event log (the last 40), and clearing it
  * The view reads the server again every 5 s while 자동 새로 고침 is on (and not while a field has focus).
  */
@@ -29,7 +31,7 @@
   const REFRESH_MS = 5000;
   const fmtT = t => t ? new Date(t).toLocaleString() : '—';
   const fmtLag = ms => ms >= 3600000 ? (ms / 3600000).toFixed(1) + ' h' : ms >= 60000 ? (ms / 60000).toFixed(1) + ' min' : Math.round(ms / 1000) + ' s';
-  const TIME_MARKS = ['lastVisit', 'pokeAt', 'touchTalkAt', 'talkAt'];
+  const TIME_MARKS = ['lastVisit', 'pokeAt', 'touchTalkAt', 'talkAt', 'userAt', 'reachAt'];
 
   function mount(el, S, opts) {
     opts = Object.assign({ toast: m => console.log(m) }, opts || {});
@@ -139,8 +141,18 @@
         [_t('유대'), `<code>${esc(v.bond || '—')}</code> <small>(fond ≥ ${v.limits.fond} · cool &lt; ${v.limits.cool})</small>`],
         [_t('건드리기 반응'), touch],
         [_t('터치 대화 조건'), esc(talk)],
+        [_t('먼저 말 걸기'), reachRow(v)],
         [_t('성격 태그'), esc((c.persona.traits || []).map(t => UI.TRAIT_NAMES()[t] || t).join(', ') || '—')],
       ]));
+    }
+
+    // the reach-out now: whether it is on, when it comes, how eager (drive), why and which emote, the LLM's chance
+    function reachRow(v) {
+      const r = v.reach, E = UI.EMOTE_NAMES();
+      const when = !r.settings.on ? _t('꺼짐') : r.quiet ? _t('쉬는 중 (응답 없이 {0}번)', r.run) : r.next ? _t('{0} 뒤', fmtLag(r.left)) : '—';
+      const talk = r.mayTalk ? `${Math.round(r.talkChance * 100)}%` : _t('친밀도 {0}·호감도 {1} 미만', 500, 400);
+      return `${esc(when)} · ${esc(r.settings.min)}-${esc(r.settings.max)} min · drive <code>${esc(r.drive)}</code> · <code>${esc(r.why)}</code> → ${esc(O.EMOTES[r.emote].icon + ' ' + (E[r.emote] || r.emote))}`
+        + ` · LLM ${esc(talk)}${r.asleep ? ' · <code>asleep</code>' : ''} <small>(asleep: consciousness ≤ ${v.limits.reach.sleep} / ${_t('응답 없이 {0}번이면 쉼', v.limits.reach.run)})</small>`;
     }
 
     /* 표정·표식 */
@@ -170,7 +182,13 @@
       for (const id of Object.keys(O.EMOTES)) em.append(btn('odcs-btn odcs-dbg-mini', esc(O.EMOTES[id].icon + ' ' + E[id]), E[id], async () => { const r = await send({ emote: id }); if (r) opts.toast(`${id} → ${r.result.expression}${r.result.reply ? ' · ' + r.result.reply.emote : ''}`); }));
       const tc = h('div', 'odcs-row');
       for (const rg of O.TOUCH_REGIONS[view.touchKind]) tc.append(btn('odcs-btn odcs-dbg-mini', esc('👆 ' + (SP[rg] || rg)), SP[rg] || rg, async () => { const r = await send({ touch: rg }); if (r) opts.toast(`${rg} → ${r.result.how} (${r.result.expression})`); }));
-      s.append(em, tc, h('p', 'odcs-note', esc(_t('패널과 아바타가 보내는 것과 같은 이벤트예요. LLM은 부르지 않아요.'))));
+      const rc = h('div', 'odcs-row');
+      rc.append(btn('odcs-btn odcs-dbg-mini', esc('💬 ' + _t('먼저 말 걸기')), _t('먼저 말 걸기'), async () => {
+        const r = await send({ reach: true }); if (!r) return;
+        const x = r.result.reach;
+        opts.toast(x.emote ? `${x.why} → ${x.icon} ${x.emote}` : x.kind);
+      }));
+      s.append(em, tc, rc, h('p', 'odcs-note', esc(_t('패널과 아바타가 보내는 것과 같은 이벤트예요. LLM은 부르지 않아요.'))));
     }
 
     /* 이벤트 기록 */

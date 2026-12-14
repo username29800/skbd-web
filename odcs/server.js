@@ -34,23 +34,31 @@
  *   POST   …/odcs/persona { identity?, traits?, custom? }   the companion's self (자아, natural language) and
  *                                   personality (성격, keyword tags: traits from shared/odcs.js PERSONALITY, custom ones
  *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
- *   POST   …/odcs/settings { decay: { mood?, userMood?, status?, userStatus?, emotion?, userEmotion?, intimacy?,
- *                                   affinity? } }   the decay rates (shared/odcs.js decay: mood, status and emotion
- *                                   in % per hour, 0-50; intimacy and affinity in % per day, 0-10; 0 is off); rates
- *                                   left out stay; the time up to now decays at the old rates first
+ *   POST   …/odcs/settings { decay?: { mood?, userMood?, status?, userStatus?, emotion?, userEmotion?, intimacy?,
+ *                                   affinity? }, reach?: { on?, min?, max? } }   the decay rates (shared/odcs.js decay:
+ *                                   mood, status and emotion in % per hour, 0-50; intimacy and affinity in % per day,
+ *                                   0-10; 0 is off) and the reach-out (먼저 말 걸기: on, and the range of its random
+ *                                   interval in whole minutes, 1-1440, min <= max); fields left out stay; the time up
+ *                                   to now decays at the old rates first
  *   GET    …/odcs/debug             the debug panel (odcs/web/debug.js): { companion, view } — view is what the state
  *                                   leads to outside the LLM (shared/odcs.js debugView); the time up to now is applied
  *   POST   …/odcs/debug { settings?, state?, rest?, marks?, expression?, advance?, clearLog? }
  *                                   set the values by hand (shared/odcs.js debugSet) -> { companion, view, did }
- *                       | { emote } | { touch: region | true }   fire an emote or a touch as the panel would, but never
- *                                   through the LLM -> { companion, view, result }
+ *                       | { emote } | { touch: region | true } | { reach: true }   fire an emote, a touch or a reach-out
+ *                                   (now, whatever the time) as the panel would, but never through the LLM
+ *                                   -> { companion, view, result }
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
  *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
  *                                   the LLM (shared/odcs.js touch: a chance per spot and reaction, only when this
  *                                   instance's LLM is ready, with a cooldown): then the touch is written to the chat log
  *                                   as an app event and the answer says { talk: true, event }
- *   POST   …/odcs/talk             the LLM's answer to that touch (once, within a minute); { event, reply | null, error? }
+ *   POST   …/odcs/talk             the LLM's answer to that touch or reach-out (once, within a minute); { event, reply | null, error? }
+ *   POST   …/odcs/reach            the companion may speak first (shared/odcs.js reach; the open page calls it when
+ *                                   marks.reachAt comes): -> { kind: off | wait | quiet | asleep | emote | talk, next,
+ *                                   in (ms to next, or null), why?, emote?, icon?, expression?, event?, companion }.
+ *                                   Only when the time has come does anything change. talk: the reach-out goes to
+ *                                   the chat log as an app event and /talk asks the LLM, as for a touch
  *   GET    …/odcs/chat?before=<t>   older messages (100 before t)
  *   POST   …/odcs/chat { text }     send a message; { sent, reply | null, error? } (the message stays when the LLM fails)
  *   DELETE …/odcs/chat              clear the chat log
@@ -279,7 +287,9 @@ module.exports = function mountOdcs(ctx, wx) {
     const c = r.doc.companion, next = O.checkSettings(b, c.settings);
     if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
       O.decay(r.doc); c.settings = next;
-      const d = next.decay; O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d`);
+      const d = next.decay, rc = next.reach;
+      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}`);
+      O.noteUser(r.doc, now()); // the next reach-out is drawn from the new range
     }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
   });
@@ -292,9 +302,13 @@ module.exports = function mountOdcs(ctx, wx) {
   odRoute('POST', '\\/debug', (req, res, { a, w, b }) => {
     const r = loadCompanion(w, a); needSetup(r.doc);
     const out = {};
-    if (b.emote != null || b.touch != null) {
-      if (Object.keys(b).length !== 1) throw bad('a debug emote or touch comes alone');
-      if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out.result = { expression: e.expr, reply: e.reply }; }
+    if (b.emote != null || b.touch != null || b.reach != null) {
+      if (Object.keys(b).length !== 1) throw bad('a debug emote, touch or reach-out comes alone');
+      if (b.reach != null) {
+        if (b.reach !== true) throw bad('reach is true');
+        const p = O.reach(r.doc, { force: true, llm: false }); // now, and never through the LLM
+        out.result = { expression: p.expr, reach: { kind: p.kind, why: p.why, emote: p.emote, icon: p.icon } };
+      } else if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out.result = { expression: e.expr, reply: e.reply }; }
       else {
         if (b.touch !== true && typeof b.touch !== 'string') throw bad('touch is a spot of the avatar (a string) or true');
         const p = O.touch(r.doc, b.touch === true ? null : b.touch, { llm: false }); // never through the LLM
@@ -322,6 +336,22 @@ module.exports = function mountOdcs(ctx, wx) {
     } else throw bad('act is { emote }, { touch } or { poke: true }');
     send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
   });
+  /** the companion may speak first (the open page calls this when marks.reachAt comes) */
+  odRoute('POST', '\\/reach', (req, res, { a, w }) => {
+    const r = loadCompanion(w, a); needSetup(r.doc);
+    const key = w.id + ' ' + who(a), t = now();
+    const p = O.reach(r.doc, { t, llm: !busy.has(key) && llmPublic(a).ready, rnd: dice });
+    const out = { kind: p.kind, next: p.next, in: p.next ? Math.max(0, p.next - t) : null };
+    if (p.why) out.why = p.why;
+    if (p.kind === 'emote') Object.assign(out, { emote: p.emote, icon: p.icon, expression: p.expr });
+    if (p.kind === 'talk') { // the LLM speaks first: the reach-out goes to the log as an app event, /talk asks the LLM
+      const chat = loadChat(w, a), te = Math.max(t, chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0);
+      out.event = O.reachEvent(p, te);
+      chat.msgs.push(out.event); saveChat(w, a, chat);
+      r.doc.companion.marks.talkAt = te;
+    }
+    send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
+  });
   odRoute('GET', '\\/chat', (req, res, { a, w }) => {
     const before = Number(query(req).get('before')) || Infinity, msgs = loadChat(w, a).msgs.filter(x => x.t < before);
     send(res, 200, { chat: msgs.slice(-100), more: msgs.length > 100 });
@@ -347,7 +377,7 @@ module.exports = function mountOdcs(ctx, wx) {
       send(res, 200, { sent, reply, error, companion: companionOut(loadCompanion(w, a).doc) });
     } finally { busy.delete(key); }
   });
-  /** the LLM's answer to the touch that /act said it would answer (once, within TOUCH_TALK.pending) */
+  /** the LLM's answer to the touch that /act (or the reach-out that /reach) said it would answer (once, within TOUCH_TALK.pending) */
   odRoute('POST', '\\/talk', async (req, res, { a, w }) => {
     const key = w.id + ' ' + who(a);
     if (busy.has(key)) throw bad('the companion is still answering the last message', 'conflict');
