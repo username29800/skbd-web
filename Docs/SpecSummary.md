@@ -701,13 +701,30 @@ wspc-web과 함께 켜지는 데스크톱 컴패니언(`odcs/server.js`, `odcs/w
 | 이벤트 | 변화 |
 |---|---|
 | 하루 첫 방문(`GET …/odcs`) | 컴패니언 행복+4 기대+3, 사용자 기대+1, 친밀도+5, 호감도+1, 표정 기쁨. 2–6일 만이면 기대+5 행복+2 친밀도+3, 표정 신남. 7일 이상이면 행복−6 안정−4 기대+8 긴장+4, 친밀도 −10/일(6일 넘은 날부터, 최대 절반), 표정 슬픔 |
-| 감정표현(`EMOTES`, 10종) | 종류마다 사용자·컴패니언 기분 영역별 ±1–6, 호감도 −2…+5, 친밀도 0…+2, 컴패니언 표정 |
+| 감정표현(`EMOTES`, 10종) | 종류마다 사용자·컴패니언 기분 영역별 ±1–6, 호감도 −2…+5, 친밀도 0…+2. 컴패니언 표정: 마스코트는 감정표현의 표정(`EMOTES[…].expr`), 인간형은 자기 감정표현으로 답함(아래 **감정표현 답 표**) |
 | 건드리기(`touch`) | 자리(`region`)와 컴패니언의 친밀도·호감도로 반응(`how`)을 정하고 자리마다 다른 기분 영역을 움직임(아래 표). 10초 안 4번째부터 `too many`: 긴장+4 행복−2 안정−2 호감도(컴패니언)−2. 호감도 400 미만 `wary`: 긴장+6 안정−4 행복−2 호감도(컴패니언)−3, 언짢음 |
 | 메시지 보내기 | 하루 30개까지 기대+1 친밀도+2 |
 | 답장 표정(`EXPR_MOOD`) | 컴패니언 기분 ±1–2 |
 | 아바타 변경 | 자아−2 기대+2 긴장+1, 표정 보통(neutral) |
 | 기록 지우기 | 긴장+3 기대−1 친밀도−10 |
 | 시간 | 기분이 시간마다 평소 값(`REST`) 쪽으로 4 %씩 돌아감(15분 이상 지났을 때 계산) |
+
+**감정표현 답 표**(`shared/odcs.js` `emoteAct`, `emoteReply`, `EMOTE_REPLY`, `EMOTE_REPLY_AFF`). 인간형 컴패니언은 사용자의 감정표현에 자기 표정과 감정표현 하나로 답함. 사용자의 감정표현이 기분을 먼저 움직이고(위 표, 그대로), 그 뒤의 컴패니언 상태로 고름. 답 자체는 기분을 움직이지 않음. 상태(`emoteState`, 이 순서로): **긴장** 긴장 ≥ 55 또는 안정 ≤ 35, **처짐** 행복 ≤ 40 또는 기대 ≤ 30, **들뜸** 행복 ≥ 70, **평온** 그 밖. 몇 감정표현은 호감도(컴패니언)를 먼저 봄: 깊음 ≥ 900(`EMOTE_FOND`), 낮음 < 400(`EMOTE_COOL`). 칸은 `표정 / 감정표현`, `A·B`는 반반(`rnd() ≥ 0.5`이면 B; 서버는 건드리기와 같은 `dice`). 표정은 아바타가 그 표정 그룹에서 그림을 고름.
+
+| 사용자 | 들뜸 | 평온 | 긴장 | 처짐 | 호감도 먼저 |
+|---|---|---|---|---|---|
+| 😊 smile | joy / 😊·😂 | smile / 😊 | shy / 😊 | gentle / 🙏 | |
+| 😂 laugh | joy / 😂 | smile / 😂·😊 | shy / 😊 | gentle / 😊 | |
+| ❤️ love | shy / ❤️ | shy / ❤️·😊 | shy / 😮 | gentle / 🙏 | 낮음: confused / 🤔 |
+| 👍 good | smug / 👍 | smile / 👍·🙏 | shy / 🙏 | gentle / 🙏 | |
+| 🙏 thanks | joy / 😊 | gentle / 😊·❤️ | shy / 😊 | gentle / 🙏 | |
+| 😢 sad | gentle / ❤️ | gentle / ❤️·🙏 | sad / 😢 | crying / 😢 | 깊음: crying / 😢, 낮음: serious / 🤔 |
+| 😠 angry | surprise / 😮 | confused / 🤔 | pout / 😠 | sad / 😢 | 깊음: sad / 😢(걱정), 낮음: irritated / 😠 |
+| 😮 surprised | excited / 😮 | surprise / 😮·🤔 | horrified / 😮 | confused / 🤔 | |
+| 😴 tired | gentle / 😊·🙏 | tired / 😴 | tired / 😴 | tired / 😢 | |
+| 🤔 thinking | smug / 🤔·👍 | confused / 🤔 | confused / 🤔 | serious / 🤔 | |
+
+로그(`log`)의 감정표현 줄은 `<감정표현> -> <답 감정표현> (<표정>)`. `POST …/odcs/act {emote}`의 `reply`: `{state, bond, expr, emote, icon}`(마스코트는 null). UI는 답의 `icon`을 컴패니언 말풍선에 2.4초 보여 줌(마스코트는 예전처럼 사용자의 감정표현 아이콘 1.6초).
 
 **건드리기 표**(`shared/odcs.js` `TOUCH`, `TOUCH_ANY`, `TOUCH_FACE`, `TOUCH_TALK`). 자리는 `TOUCH_REGIONS`: 인간형 `head`(머리 위) `hair` `face`(이마·눈·코) `cheek` `shoulder` `torso`, 마스코트 `head`(윗부분) `face`(눈) `cheek` `body` `corner`(뾰족한 양 끝). 자리 없이(`touch: true`, 패널 단추, 예전 `poke`) 건드리면 `TOUCH_DEFAULT`(인간형 `shoulder`, 마스코트 `body`). 반응: `too many` → `wary` → 친밀도·호감도가 `need.welcome` 이상이면 `welcome` → `need.ok` 이상이면 `ok` → 아니면 `startled`(`torso`는 `boundary`). 표정은 반응 종류(`face`)를 `TOUCH_FACE`(delighted 기쁨, pleased 미소, teasing 자신만만(놀리는 표정), flustered 수줍음, startled 놀람, annoyed 삐침, puzzled 갸웃, offended 화남, wary 언짢음)로 표정 id로 바꿈(표정 id를 쓰는 곳은 여기 하나). 아래 영역 변화는 컴패니언 기분, 호감도는 별도 표시가 없으면 양쪽, (C)는 컴패니언만, 친밀도는 양쪽. LLM은 대답 확률.
 
@@ -741,7 +758,7 @@ wspc-web과 함께 켜지는 데스크톱 컴패니언(`odcs/server.js`, `odcs/w
 | `POST …/odcs/setup {gender, name?, avatar?, look?}` | 201 `{companion}`. 이미 설정되었으면 409. `look`이 그 성별에 그려진 모습이 아니면 400 |
 | `POST …/odcs/reset {confirm:'reset'}` | 컴패니언 문서와 메시지 기록을 지움(`confirm`이 없으면 400) |
 | `POST …/odcs/avatar {kind?, look?, name?}` | 모습(마스코트/인간형)·인간형 모습(`look`, 설정된 성별에 그려진 것만, 아니면 400)·이름 바꾸기(`gender`가 다르면 409; 예전 클라이언트가 보낸 `human`은 무시). 로그의 아바타 변경은 `human <look>` 또는 `mascot` |
-| `POST …/odcs/act {emote} \| {touch: 자리 \| true} \| {poke:true}` | `{expression, how?, region?, talk?, event?, companion}`. 모르는 자리는 400. LLM은 부르지 않음. `talk: true`이면 그 건드리기를 앱 이벤트(`event`)로 대화 기록에 남기고 `marks.talkAt`에 표시 |
+| `POST …/odcs/act {emote} \| {touch: 자리 \| true} \| {poke:true}` | `{expression, reply?, how?, region?, talk?, event?, companion}`(`reply`: 감정표현에 대한 인간형의 답, 위 감정표현 답 표). 모르는 자리는 400. LLM은 부르지 않음. `talk: true`이면 그 건드리기를 앱 이벤트(`event`)로 대화 기록에 남기고 `marks.talkAt`에 표시 |
 | `POST …/odcs/talk` | `act`가 `talk: true`라고 한 건드리기에 LLM이 대답(1분 안 한 번, `TOUCH_TALK.pending`). `{event, reply \| null, error?, companion}`. 대답할 건드리기가 없거나 답장 중이면 409. 실패해도 이벤트는 기록에 남음 |
 | `GET …/odcs/chat?before=<t>` | `{chat, more}`(t 이전 100개) |
 | `POST …/odcs/chat {text}` | `{sent, reply \| null, error?, companion}` |

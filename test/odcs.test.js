@@ -53,6 +53,7 @@ function model() {
   assert.strictEqual(O.emote(e, 'good'), 'smug');
   assert.ok(e.companion.state.companion.mood.esteem > before && e.companion.state.user.mood.esteem > O.REST.user.esteem);
   assert.throws(() => O.emote(e, 'dragon'), /unknown emote/);
+  emoteReplies();
   touches();
   // the day's first visit, then nothing more that day
   const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
@@ -220,6 +221,55 @@ function touches() {
   // the fixed prompt explains the events and the touch
   assert.ok(/sender is "event" are written by the app, not typed by the user/.test(O.SYSTEM_PROMPT));
   assert.ok(/A touch event/.test(O.RULES) && /Never romantic or sexual/.test(O.RULES));
+}
+
+/** a humanoid companion answers an emote with its own: its moods (after the emote moved them) and affinity choose */
+function emoteReplies() {
+  // the table is whole: every emote has an answer for every state, faces and emotes that exist
+  assert.deepStrictEqual(Object.keys(O.EMOTE_REPLY).sort(), Object.keys(O.EMOTES).sort());
+  for (const [id, row] of Object.entries(O.EMOTE_REPLY)) {
+    assert.deepStrictEqual(Object.keys(row).sort(), O.EMOTE_STATES.slice().sort(), id);
+    const cells = Object.values(row).concat(Object.values(O.EMOTE_REPLY_AFF[id] || {}));
+    for (const c of cells) {
+      assert.ok(O.EXPRESSIONS.indexOf(c[0]) >= 0, `${id}: ${c[0]} is an expression`);
+      for (const em of c.slice(1)) assert.ok(O.EMOTES[em], `${id}: ${em} is an emote`);
+    }
+  }
+  // the state: tension or calm first, then low spirits, then high
+  const mood = o => Object.assign({}, O.REST.companion, o);
+  assert.deepStrictEqual([mood({}), mood({ tension: 55 }), mood({ calm: 35, happy: 90 }), mood({ happy: 40 }), mood({ hope: 30 }), mood({ happy: 70 })].map(O.emoteState),
+    ['calm', 'tense', 'tense', 'down', 'down', 'bright']);
+  // a companion set to a mood (before the emote) and affinity; the emote then moves the moods as for the mascot
+  const comp = (kind, m, aff) => {
+    const d = O.blank(); d.companion.avatar.kind = kind;
+    Object.assign(d.companion.state.companion.mood, m || {});
+    if (aff != null) d.companion.state.companion.affinity = aff;
+    d.companion.marks.lastDecay = Date.now() + 3600000; // no drift during the test
+    return d;
+  };
+  const answer = (id, m, aff, rnd) => O.emoteAct(comp('human', m, aff), id, rnd || (() => 0));
+  // the same user's emote, different companions
+  const happy = { happy: 80 }, edgy = { tension: 70 }, low = { happy: 30 };
+  assert.deepStrictEqual([answer('smile', happy), answer('smile', {}), answer('smile', edgy), answer('smile', low)].map(r => [r.reply.state, r.expr, r.reply.emote]),
+    [['bright', 'joy', 'smile'], ['calm', 'smile', 'smile'], ['tense', 'shy', 'smile'], ['down', 'gentle', 'thanks']], 'a smile back, by mood');
+  assert.deepStrictEqual([answer('laugh', happy), answer('laugh', edgy)].map(r => [r.expr, r.reply.emote, r.reply.icon]),
+    [['joy', 'laugh', '😂'], ['shy', 'smile', '😊']], 'cheered up when in high spirits, a small smile when on edge');
+  // angry: affinity first (worried when fond, put out when cool), then the moods
+  assert.deepStrictEqual([answer('angry', {}, 1200), answer('angry', {}, 300), answer('angry', {}, 600)].map(r => [r.reply.bond, r.expr, r.reply.emote]),
+    [['fond', 'sad', 'sad'], ['cool', 'irritated', 'angry'], [null, 'confused', 'thinking']]);
+  assert.deepStrictEqual([answer('angry', { calm: 30 }, 600).expr, answer('sad', {}, 1200).expr, answer('love', {}, 300).expr], ['pout', 'crying', 'confused']);
+  // the other emote of a cell, half of the time (rnd); a bad number keeps the first
+  assert.deepStrictEqual([0, 0.49, 0.5, 0.99].map(n => answer('smile', happy, null, () => n).reply.emote), ['smile', 'smile', 'laugh', 'laugh']);
+  assert.strictEqual(answer('smile', happy, null, () => NaN).reply.emote, 'smile');
+  assert.strictEqual(answer('laugh', happy, null, () => 0.9).reply.emote, 'laugh', 'one emote: always it');
+  // the state is read after the emote moved the moods: a laugh lowers tension (−2), 56 -> 54 is calm again
+  assert.strictEqual(answer('laugh', { tension: 56 }).reply.state, 'calm');
+  // the moods move as before, and the companion's expression is the answer's; the mascot keeps the emote's own face
+  const h = comp('human', happy), m = comp('mascot', happy), rh = O.emoteAct(h, 'good', () => 0), rm = O.emoteAct(m, 'good', () => 0);
+  assert.deepStrictEqual(h.companion.state, m.companion.state, 'the same mood changes');
+  assert.deepStrictEqual([rh.expr, h.companion.expression, rm.expr, rm.reply], ['smug', 'smug', 'smug', null]);
+  assert.strictEqual(O.emote(comp('human', low), 'good', () => 0), 'gentle', 'emote() is the expression of emoteAct');
+  assert.ok(/good -> thanks \(gentle\)/.test((() => { const d = comp('human', low); O.emoteAct(d, 'good', () => 0); return d.companion.log[d.companion.log.length - 1].d; })()), 'the log says how it answered');
 }
 
 /** the street and pastel looks (odcs/web/avatar.js LOOKS): a full body for calm expressions, four busts for the rest,
@@ -505,7 +555,14 @@ async function main() {
     // the panel
     const happy0 = r.data.companion.state.user.mood.happy;
     r = await M('POST', base + '/act', { emote: 'laugh' });
-    assert.strictEqual(r.data.expression, 'joy');
+    assert.deepStrictEqual([r.data.expression, r.data.reply], ['joy', null], 'the mascot shows the emote\'s own face');
+    // a humanoid answers with its own emote (its face is the answer's), then back to the mascot for the rest
+    await M('POST', base + '/avatar', { kind: 'human' });
+    r = await M('POST', base + '/act', { emote: 'smile' });
+    assert.ok(r.data.reply && O.EMOTES[r.data.reply.emote] && r.data.reply.icon === O.EMOTES[r.data.reply.emote].icon, 'the companion\'s emote');
+    assert.deepStrictEqual([r.data.expression, r.data.companion.expression], [r.data.reply.expr, r.data.reply.expr]);
+    assert.ok(O.EMOTE_STATES.indexOf(r.data.reply.state) >= 0);
+    r = await M('POST', base + '/avatar', { kind: 'mascot' });
     assert.ok(r.data.companion.state.user.mood.happy > happy0);
     r = await M('POST', base + '/act', { poke: true });
     assert.deepStrictEqual([r.data.region, r.data.how, r.data.talk], ['body', 'ok', false], 'the plain spot of the mascot, no LLM');

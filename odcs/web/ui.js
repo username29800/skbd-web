@@ -68,7 +68,7 @@
     S.avatar = async patch => { take(await call('POST', '/avatar', patch)); S.emit('state'); };
     S.act = async body => {
       const r = take(await call('POST', '/act', body));
-      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote });
+      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null });
       if (r.talk && r.event) await S.talk(r.event);
       return r;
     };
@@ -458,7 +458,8 @@
     offs.push(S.on((ev, x) => {
       if (dead) return;
       if (ev === 'react' && av) {
-        if (x.emote) bubble((S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', 1600);
+        // an emote: the humanoid answers with its own emote in its bubble; the mascot shows the user's back
+        if (x.emote) bubble(x.answer ? x.answer.icon : (S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', x.answer ? 2400 : 1600);
         else if (x.how) bubble(touchLine(x.how, x.region), 2400);
         else if (x.touch && x.reply) bubble(x.reply.text, 6000); // the answer to a touch shows where the touch happened
         av.express(x.expr, x.reply ? 0 : 2600);
