@@ -517,7 +517,7 @@ function looks() {
   assert.deepStrictEqual(Object.keys(AV.LOOKS).sort(), sets.map(([g, l]) => g + ' ' + l).sort(), 'one table per look drawn');
   for (const [g, l] of sets) {
     const L = AV.lookArt(g, l), tag = `${g} ${l}`;
-    const NB = { 'female street': 4, 'female pastel': 28, 'male street': 12 }[tag];
+    const NB = { 'female street': 4, 'female pastel': 40, 'male street': 12 }[tag];
     assert.ok(L && L.busts.length === NB, `${tag}: ${NB} busts`);
     // every expression shows a group of the drawings (its own first, no repeats), and every drawing is used
     const used = new Set();
@@ -597,10 +597,15 @@ function cues(AV) {
   assert.deepStrictEqual([AV.drawingsOf('female', 'pastel', 'tired', false, 'night'), AV.drawingsOf('female', 'pastel', 'tired', false, 'idle')], [[16, 17], [18]]);
   assert.deepStrictEqual(AV.drawingsOf('male', 'street', 'tired', false, 'night'), AV.drawingsOf('male', 'street', 'tired'), 'a look without cues');
   assert.deepStrictEqual(AV.drawingsOf('female', 'classic', 'tired', false, 'idle'), AV.drawingsOf('female', 'classic', 'tired'), 'the classic look');
-  // the second extended sheet's faces join these groups
+  // the second and third extended sheets' faces join these groups (every one of the third sheet's twelve, 28-39, in
+  // at least one group; each group keeps its own drawing first)
   const P = ex => AV.drawingsOf('female', 'pastel', ex);
   assert.deepStrictEqual(['joy', 'excited', 'wink', 'shy', 'confused', 'tired', 'pout', 'horrified'].map(P),
-    [[0, 5, 21], [6, 5, 26, 19], [15, 0, 26], [8, 25, 23], [13, 20, 24], [14, 16, 17, 18, 27], [3, 9, 18], [7, 1, 22]]);
+    [[0, 5, 21, 32, 38], [6, 5, 26, 19, 38], [15, 0, 26, 31], [8, 25, 23, 32], [13, 20, 24, 35, 37], [14, 16, 17, 18, 27], [3, 9, 18], [7, 1, 22, 29]]);
+  assert.deepStrictEqual(['smile', 'gentle', 'smug', 'surprise', 'sad', 'irritated', 'frustrated'].map(P),
+    [['stand', 4, 28], [4, 'stand', 39], [15, 36, 31], [1, 7, 37], [12, 34, 30], [10, 3, 33, 35], [10, 9, 33]]);
+  const shown = new Set(O.EXPRESSIONS.flatMap(P));
+  for (let i = 28; i < 40; i++) assert.ok(shown.has(i), `pastel bust ${i} is in a group`);
 }
 
 /** every drawing an expression can show is cut from inside its file: the image is placed at the file's own size, the
@@ -1169,7 +1174,7 @@ function avatarLive() {
   cv.express('tired', 0, 'idle');
   assert.strictEqual(ctop(), '18', 'bored');
   cv.express('joy', 2600);
-  assert.ok(['0', '5', '21'].indexOf(ctop()) >= 0, 'a reaction shows its own group');
+  assert.ok(['0', '5', '21', '32', '38'].indexOf(ctop()) >= 0, 'a reaction shows its own group');
   cv.set({ expression: 'tired', cue: null });
   cv.express('tired', 0, null);
   assert.ok(['14', '16', '17', '18', '27'].indexOf(ctop()) >= 0, 'no cue: the whole tired group');
