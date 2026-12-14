@@ -2,17 +2,22 @@
  *
  *   mascot  the sboard mascot: a blue parallelogram body, a little wider than tall, with two eyes that make its faces.
  *           It blinks now and then; it is not rigged (it does not bob, lean, turn or squash).
- *   human   an anime-style (subculture motif) character: the 16 portraits of the expression sheet of the gender picked
+ *   human   an anime-style (subculture motif) character in one of the looks drawn for the gender picked at setup
+ *           (look: shared/odcs.js HUMAN_LOOKS). classic: the 16 portraits of the expression sheet of the gender picked
  *           at setup (odcs/web/img), shown as drawn — each expression is one of the sheet's drawings, and a change of
  *           expression cross-fades to the other drawing. Nothing is drawn over the face, warped or moved: there is no
  *           rigging (no lean, breathing, turning or squash), only whole drawings. There is no customization either:
  *           no recolouring and no accessories, the drawings are shown with their own colours. sd: true marks the small use
- *           (now panel, dash menu).
- *
- * SBOdcsAvatar.create(el, { kind, gender, expression, sd, still }) -> { set(opts), express(expr, ms), destroy() }
+ *           (now panel, dash menu); the classic look shows its portrait there too.
+ *           street / pastel: a full body, four expression busts and an SD drawing (LOOKS below): the full body for the
+ *           calm faces, a bust for the others; sd: true shows the SD drawing whole, sd: 'face' its head (the now
+ *           panel's round button). The SD drawing is one drawing: it does not change with the expression.
+ * SBOdcsAvatar.create(el, { kind, gender, look, expression, sd, still }) -> { set(opts), express(expr, ms), destroy() }
  *   — express(expr, ms): show a face for ms, then back.
- * SBOdcsAvatar.regionAt(kind, gender, x, y) -> the spot of the avatar at a point of its drawing (viewBox units), or null;
- * SBOdcsAvatar.regionAtClient(wrapEl, clientX, clientY, kind, gender) -> the same for a press on the page.
+ * SBOdcsAvatar.regionAt(kind, gender, x, y, look, drawing) -> the spot of the avatar at a point of its drawing (viewBox
+ *   units), or null; drawing = the drawing shown (drawingOf) for the street / pastel looks;
+ * SBOdcsAvatar.regionAtClient(wrapEl, clientX, clientY, kind, gender) -> the same for a press on the page (the look and
+ *   the drawing are read from the avatar shown).
  */
 (function (root) {
   'use strict';
@@ -121,15 +126,151 @@
     const A = ART[g], [w, h] = A.cell;
     return `<svg class="cell" data-i="${i}" x="0" y="0" width="${VIEW}" height="${viewH(A)}" viewBox="0 ${i * h} ${w} ${h}">${img(`${g}-faces`, 0, 0, w, h * A.faces.length)}</svg>`;
   }
-  /** the humanoid: viewBox 0 0 120 (the cell's height at 120 wide) — the sheet's portrait for the face shown.
-   *  sd: true is the small one (no difference in the drawing, only the class). */
-  function portraitSVG(gender, ex, sd) {
-    const g = gender === 'male' ? 'male' : 'female', A = ART[g];
-    return `<svg xmlns="${NS}" viewBox="0 0 ${VIEW} ${viewH(A)}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}"><g class="rb">` +
-      `<g class="pf">${cellSVG(g, faceOf(g, ex))}</g></g></svg>`;
+  /* ---------------- the street and pastel looks: a full body, four busts and an SD drawing ----------------
+   * odcs/web/img/<gender>-<look>-stand.webp (the full body), -faces.webp (the four busts stacked top to bottom, every
+   * bust framed alike) and -sd.webp (the SD drawing), cut from the reference sheets with the background removed. The
+   * portrait is a box 120 units wide and as tall as a bust at that width; a bust fills it, the full body stands in it
+   * at its whole height (feet at the bottom, centred). show maps each expression to a drawing: 'stand' (the full body,
+   * whose own face is the calm one) or a bust (0-3, busts names what each bust shows); expressions with no drawing of
+   * their own show the nearest. In small places (sd) the SD drawing is shown for every expression. sdFace is the
+   * square [x, y, w, h] of the SD drawing that holds its head (the now panel's round button).
+   * spots: the touch spots of each drawing, in that drawing's own pixels (stand, bust: every bust alike, sd). */
+  const LOOKS = {
+    'male street': { stand: [231, 702], bust: [186, 253], sd: [199, 384], sdFace: [12, 5, 170, 170],
+      busts: ['joy', 'surprise', 'serious', 'angry'], // grin; surprised and blushing; serious; angry (teeth showing)
+      show: { neutral: 'stand', smile: 'stand', gentle: 'stand', joy: 0, excited: 0, wink: 0, smug: 0, surprise: 1, horrified: 1, shy: 1,
+        serious: 2, confused: 2, tired: 2, sad: 2, crying: 2, angry: 3, irritated: 3, pout: 3, frustrated: 3 },
+      spots: {
+        bust: [
+          { r: 'cheek', e: [66, 145, 9, 8] }, { r: 'cheek', e: [119, 145, 9, 8] },
+          { r: 'face', e: [92, 125, 38, 50] },
+          { r: 'head', e: [92, 30, 42, 22] },
+          { r: 'torso', box: [55, 200, 130, 253] },
+          { r: 'shoulder', box: [0, 185, 55, 253] }, { r: 'shoulder', box: [130, 185, 186, 253] }, { r: 'shoulder', box: [55, 176, 130, 200] },
+          { r: 'hair', e: [92, 75, 88, 74] },
+        ],
+        stand: [
+          { r: 'cheek', e: [92, 82, 6, 5] }, { r: 'cheek', e: [120, 82, 6, 5] },
+          { r: 'face', e: [106, 72, 21, 30] },
+          { r: 'head', e: [100, 16, 42, 16] },
+          { r: 'shoulder', box: [72, 104, 150, 128] }, { r: 'shoulder', box: [15, 120, 70, 190] }, { r: 'shoulder', box: [155, 120, 220, 190] },
+          { r: 'shoulder', box: [0, 190, 62, 400] }, { r: 'shoulder', box: [168, 190, 231, 370] }, // the arms and hands
+          { r: 'torso', box: [62, 125, 168, 360] },
+          { r: 'hair', e: [102, 48, 52, 50] },
+        ],
+        sd: [
+          { r: 'cheek', e: [52, 142, 10, 7] }, { r: 'cheek', e: [140, 140, 10, 7] },
+          { r: 'face', e: [100, 128, 58, 42] },
+          { r: 'head', e: [95, 20, 55, 20] },
+          { r: 'shoulder', box: [158, 135, 199, 190] }, // the hand making the V
+          { r: 'shoulder', box: [60, 165, 150, 188] }, { r: 'shoulder', box: [15, 180, 62, 290] }, { r: 'shoulder', box: [145, 188, 199, 240] },
+          { r: 'torso', box: [55, 185, 150, 290] },
+          { r: 'hair', e: [100, 75, 100, 75] },
+        ],
+      } },
+    'female street': { stand: [258, 698], bust: [170, 221], sd: [249, 379], sdFace: [27, 0, 190, 190],
+      busts: ['joy', 'surprise', 'serious', 'pout'], // open-mouthed smile; surprised; serious; pouting and blushing
+      show: { neutral: 'stand', smile: 'stand', gentle: 'stand', joy: 0, excited: 0, wink: 0, smug: 0, surprise: 1, horrified: 1,
+        serious: 2, confused: 2, tired: 2, sad: 2, crying: 2, pout: 3, shy: 3, angry: 3, irritated: 3, frustrated: 3 },
+      spots: {
+        bust: [
+          { r: 'cheek', e: [58, 112, 8, 7] }, { r: 'cheek', e: [110, 112, 8, 7] },
+          { r: 'face', e: [83, 104, 33, 40] },
+          { r: 'head', e: [84, 18, 38, 16] },
+          { r: 'torso', box: [45, 180, 125, 221] },
+          { r: 'shoulder', box: [0, 170, 45, 221] }, { r: 'shoulder', box: [125, 170, 170, 221] }, { r: 'shoulder', box: [45, 145, 125, 180] },
+          { r: 'hair', e: [84, 82, 80, 86] },
+        ],
+        stand: [
+          { r: 'cheek', e: [112, 100, 6, 5] }, { r: 'cheek', e: [142, 100, 6, 5] },
+          { r: 'face', e: [126, 92, 23, 31] },
+          { r: 'head', e: [120, 15, 45, 16] },
+          { r: 'shoulder', box: [95, 125, 165, 158] }, { r: 'shoulder', box: [40, 150, 100, 215] }, { r: 'shoulder', box: [165, 150, 240, 215] },
+          { r: 'shoulder', box: [0, 215, 70, 400] }, { r: 'shoulder', box: [190, 215, 258, 360] }, // the arms and hands
+          { r: 'torso', box: [70, 150, 195, 360] },
+          { r: 'hair', e: [123, 75, 58, 74] },
+        ],
+        sd: [
+          { r: 'cheek', e: [88, 135, 9, 7] }, { r: 'cheek', e: [158, 130, 9, 7] },
+          { r: 'face', e: [125, 115, 50, 42] },
+          { r: 'head', e: [120, 20, 55, 20] },
+          { r: 'shoulder', box: [188, 112, 249, 180] }, // the hand making the V
+          { r: 'shoulder', box: [90, 158, 160, 185] }, { r: 'shoulder', box: [15, 182, 95, 265] }, { r: 'shoulder', box: [160, 165, 235, 235] },
+          { r: 'torso', box: [90, 180, 190, 285] },
+          { r: 'hair', e: [118, 98, 92, 98] },
+        ],
+      } },
+    'female pastel': { stand: [420, 699], bust: [177, 220], sd: [300, 380], sdFace: [50, 0, 210, 210],
+      busts: ['joy', 'surprise', 'serious', 'pout'], // laughing with closed eyes; surprised and blushing; determined with a fist; pouting and blushing
+      show: { neutral: 'stand', smile: 'stand', gentle: 'stand', excited: 'stand', joy: 0, wink: 0, smug: 0, surprise: 1, horrified: 1, shy: 1,
+        serious: 2, confused: 2, tired: 2, sad: 2, crying: 2, pout: 3, angry: 3, irritated: 3, frustrated: 3 },
+      spots: {
+        bust: [
+          { r: 'cheek', e: [62, 108, 8, 7] }, { r: 'cheek', e: [117, 108, 8, 7] },
+          { r: 'face', e: [88, 100, 34, 42] },
+          { r: 'head', e: [88, 18, 38, 16] },
+          { r: 'torso', box: [55, 180, 135, 220] },
+          { r: 'shoulder', box: [0, 165, 55, 220] }, { r: 'shoulder', box: [135, 165, 177, 220] }, { r: 'shoulder', box: [55, 145, 135, 180] },
+          { r: 'hair', e: [88, 76, 86, 76] },
+        ],
+        stand: [
+          { r: 'cheek', e: [232, 105, 7, 6] }, { r: 'cheek', e: [278, 103, 7, 6] },
+          { r: 'face', e: [252, 95, 30, 35] },
+          { r: 'head', e: [255, 15, 45, 16] },
+          { r: 'shoulder', box: [318, 115, 385, 210] }, // the waving hand
+          { r: 'shoulder', box: [200, 130, 290, 172] }, { r: 'shoulder', box: [140, 150, 200, 220] }, { r: 'shoulder', box: [290, 170, 360, 290] },
+          { r: 'shoulder', box: [0, 200, 150, 345] }, // the arm held out
+          { r: 'torso', box: [150, 170, 300, 400] },
+          { r: 'hair', e: [255, 80, 65, 75] },
+        ],
+        sd: [
+          { r: 'cheek', e: [100, 140, 10, 7] }, { r: 'cheek', e: [195, 135, 10, 7] },
+          { r: 'face', e: [148, 125, 58, 45] },
+          { r: 'head', e: [150, 15, 60, 18] },
+          { r: 'shoulder', box: [60, 168, 112, 215] }, { r: 'shoulder', box: [210, 158, 265, 210] }, // the hands making the Vs
+          { r: 'shoulder', box: [112, 170, 200, 198] }, { r: 'shoulder', box: [60, 215, 118, 262] }, { r: 'shoulder', box: [192, 210, 250, 262] },
+          { r: 'torso', box: [112, 195, 215, 300] },
+          { r: 'hair', e: [150, 100, 110, 100] },
+        ],
+      } },
+  };
+  /** the drawings of a look of this gender, or null for the classic look */
+  const lookArt = (gender, look) => LOOKS[(gender === 'male' ? 'male' : 'female') + ' ' + look] || null;
+  /** the drawing shown: a cell of the classic sheet (0-15), or for the other looks 'stand', a bust (0-3) or 'sd' */
+  function drawingOf(gender, look, ex, sd) {
+    const L = lookArt(gender, look);
+    if (!L) return faceOf(gender, ex);
+    if (sd) return 'sd';
+    ex = OLD[ex] || ex;
+    return L.show[ex] != null ? L.show[ex] : 'stand';
   }
-  const humanSVG = (gender, ex) => portraitSVG(gender, ex, false);
-  const sdSVG = (gender, ex) => portraitSVG(gender, ex, true);
+  const lookH = L => r2(VIEW * L.bust[1] / L.bust[0]); // the portrait's height (a bust at 120 wide)
+  /** one drawing of a look, placed in the portrait (or the SD drawing in its own pixels) */
+  function lookCell(g, look, L, i) {
+    const src = `${g}-${look}`, H = lookH(L);
+    if (i === 'sd') return `<svg class="cell" data-i="sd" x="0" y="0" width="${L.sd[0]}" height="${L.sd[1]}" viewBox="0 0 ${L.sd[0]} ${L.sd[1]}">${img(src + '-sd', 0, 0, L.sd[0], L.sd[1])}</svg>`;
+    if (i === 'stand') {
+      const w = r2(H * L.stand[0] / L.stand[1]);
+      return `<svg class="cell" data-i="stand" x="${r2((VIEW - w) / 2)}" y="0" width="${w}" height="${H}" viewBox="0 0 ${L.stand[0]} ${L.stand[1]}">${img(src + '-stand', 0, 0, L.stand[0], L.stand[1])}</svg>`;
+    }
+    const [w, h] = L.bust;
+    return `<svg class="cell" data-i="${i}" x="0" y="0" width="${VIEW}" height="${H}" viewBox="0 ${i * h} ${w} ${h}">${img(src + '-faces', 0, 0, w, h * L.busts.length)}</svg>`;
+  }
+  /** the drawing i of the gender's look, as a cell of the portrait */
+  const cellFor = (g, look, i) => { const L = lookArt(g, look); return L ? lookCell(g, look, L, i) : cellSVG(g, i); };
+  /** the humanoid: the drawing for the face shown. classic: viewBox 0 0 120 (the cell's height at 120 wide), the sheet's
+   *  portrait (sd: true only changes the class). Other looks: the portrait box (lookH), or with sd the SD drawing in its
+   *  own pixels (sd: 'face' frames its head). */
+  function portraitSVG(gender, ex, sd, look) {
+    const g = gender === 'male' ? 'male' : 'female', L = lookArt(g, look), i = drawingOf(g, look, ex, sd);
+    if (!L) return `<svg xmlns="${NS}" viewBox="0 0 ${VIEW} ${viewH(ART[g])}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}"><g class="rb">` +
+      `<g class="pf">${cellSVG(g, i)}</g></g></svg>`;
+    const vb = sd === 'face' ? L.sdFace.join(' ') : sd ? `0 0 ${L.sd[0]} ${L.sd[1]}` : `0 0 ${VIEW} ${lookH(L)}`;
+    return `<svg xmlns="${NS}" viewBox="${vb}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}" data-look="${look}"><g class="rb">` +
+      `<g class="pf">${lookCell(g, look, L, i)}</g></g></svg>`;
+  }
+  const humanSVG = (gender, ex, look) => portraitSVG(gender, ex, false, look);
+  const sdSVG = (gender, ex, look, face) => portraitSVG(gender, ex, face ? 'face' : true, look);
   /** the mascot: viewBox 0 0 160 132 — a blue parallelogram, a little wider than tall, with two eyes */
   const MASCOT = { smug: 'smile', serious: 'neutral', angry: 'pout', irritated: 'pout', frustrated: 'pout', confused: 'thinking', tired: 'sleepy',
     wink: 'joy', crying: 'sad', excited: 'joy', horrified: 'surprise', gentle: 'shy' };
@@ -154,21 +295,21 @@
    *  mascot's drawn face); only the mascot blinks now and then */
   function create(el, opts) {
     const u = 'od' + (++uidN) + 'x';
-    const o = Object.assign({ kind: 'mascot', gender: 'female', expression: 'smile', sd: false, still: false }, opts || {});
+    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', sd: false, still: false }, opts || {});
     let base = o.expression, shown = base, tmr = null, raf = 0, blinkAt = 0, key = '';
     const wrap = document.createElement('div'); wrap.className = 'odcs-av-wrap';
     el.append(wrap);
     const q = s => wrap.querySelector(s);
     const calm = () => o.still || reduce();
-    /** the humanoid's face: show the sheet's drawing for the expression; a new drawing fades in over the old one */
+    /** the humanoid's face: show the drawing for the expression; a new drawing fades in over the old one */
     function face() {
-      const pf = q('.pf'), g = o.gender === 'male' ? 'male' : 'female', i = faceOf(g, shown);
+      const pf = q('.pf'), g = o.gender === 'male' ? 'male' : 'female', i = drawingOf(g, o.look, shown, o.sd);
       if (!pf) return;
       const cells = pf.querySelectorAll('svg.cell'), top = cells[cells.length - 1];
-      if (top && +top.dataset.i === i) return;
+      if (top && top.dataset.i === String(i)) return;
       if (top && top.getAnimations) top.getAnimations().forEach(a => a.finish()); // a fade still running ends at once
       for (let n = 0; n < cells.length - 1; n++) cells[n].remove();
-      pf.insertAdjacentHTML('beforeend', cellSVG(g, i));
+      pf.insertAdjacentHTML('beforeend', cellFor(g, o.look, i));
       const fresh = pf.lastElementChild, drop = () => { if (top && top.parentNode) top.remove(); };
       if (!top || calm() || typeof fresh.animate !== 'function') return drop();
       const an = fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: 'ease-out' });
@@ -176,9 +317,9 @@
     }
     function draw() {
       if (o.kind === 'human') { // the portrait: built once, then only the drawing for the face changes (no rebuild)
-        const k = JSON.stringify([o.gender, !!o.sd]);
+        const k = JSON.stringify([o.gender, o.look, o.sd || false]);
         if (k === key && q('.pf')) face();
-        else wrap.innerHTML = portraitSVG(o.gender, shown, o.sd);
+        else wrap.innerHTML = portraitSVG(o.gender, shown, o.sd, o.look);
         key = k;
       } else { wrap.innerHTML = mascotSVG(u, shown); key = ''; }
       wrap.dataset.expr = shown;
@@ -201,7 +342,7 @@
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, ART, MASCOT, FADE_MS };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, lookArt, ART, LOOKS, MASCOT, FADE_MS };
 
   /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
    * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
@@ -245,8 +386,18 @@
     return true;
   }
   /** the spot at (x, y) of the avatar's drawing (viewBox units), or null off the avatar */
-  function regionAt(kind, gender, x, y) {
+  function regionAt(kind, gender, x, y, look, drawing) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const L = kind === 'human' && lookArt(gender, look);
+    if (L) { // the street / pastel looks: the spots of the drawing shown, in its own pixels
+      const d = drawing == null ? 'stand' : String(drawing);
+      let list = L.spots.bust;
+      if (d === 'sd') list = L.spots.sd; // the SD drawing's viewBox is its own pixels
+      else if (d === 'stand') { const H = lookH(L), k = H / L.stand[1]; x = (x - (VIEW - L.stand[0] * k) / 2) / k; y /= k; list = L.spots.stand; }
+      else { const k = VIEW / L.bust[0]; x /= k; y /= k; }
+      for (const sp of list) if (holds(sp, x, y)) return sp.r;
+      return null;
+    }
     const list = kind === 'human' ? SPOTS[gender === 'male' ? 'male' : 'female'] : SPOTS.mascot;
     if (kind === 'human') { const k = VIEW / artOf(gender).cell[0]; x /= k; y /= k; } // the cell's own pixels
     for (const sp of list) if (holds(sp, x, y)) return sp.r;
@@ -265,7 +416,10 @@
       const r = svg.getBoundingClientRect(), vb = (svg.getAttribute('viewBox') || '0 0 1 1').split(/\s+/).map(Number), k = Math.min(r.width / vb[2], r.height / vb[3]) || 1;
       p = { x: vb[0] + (cx - r.left - (r.width - vb[2] * k) / 2) / k, y: vb[1] + (cy - r.top - (r.height - vb[3] * k) / 2) / k };
     }
-    return regionAt(kind, gender, p.x, p.y);
+    // the look and the drawing on top (the one a fade brings in) say which spots apply
+    const look = svg.getAttribute ? svg.getAttribute('data-look') : null, cells = look && svg.querySelectorAll ? svg.querySelectorAll('svg.cell') : [];
+    const top = cells.length ? cells[cells.length - 1] : null, d = top ? (top.dataset ? top.dataset.i : top.getAttribute('data-i')) : null;
+    return regionAt(kind, gender, p.x, p.y, look, d);
   }
   root.SBOdcsAvatar.regionAt = regionAt;
   root.SBOdcsAvatar.regionAtClient = regionAtClient;

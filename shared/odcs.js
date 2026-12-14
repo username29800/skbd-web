@@ -14,7 +14,7 @@
  *
  * The companion document (one per instance and workspace, in the workspace's odcs folder):
  *   { format: 'skbd', version: 1, kind: 'odcs-companion', app: 'sboard', savedAt,
- *     companion: { name, setup: { gender, at } | null, avatar: { kind: 'mascot' | 'human' },
+ *     companion: { name, setup: { gender, at } | null, avatar: { kind: 'mascot' | 'human', look: HUMAN_LOOKS[gender] },
  *                  expression, state: { companion: { mood, intimacy, affinity }, user: { ... } },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt },
  *                  log: [ { t, ev, d } ] } }
@@ -37,9 +37,11 @@
   const NAME_MAX = 40, MSG_MAX = 2000, LOG_KEEP = 500, EVENT_LOG = 40;
   const HISTORY_MAX = 40, HISTORY_CHARS = 24000; // what goes to the LLM
   const GENDERS = ['female', 'male'];
-  /** the expressions an avatar shows (the LLM may name one at the start of a reply: [joy]). The humanoid's expression
-   *  sheets draw the first thirteen for both genders; pout, crying and excited are drawn for the female look and
-   *  frustrated, horrified and gentle for the male look (the other look shows its nearest face). */
+  /** the expressions an avatar shows (the LLM may name one at the start of a reply: [joy]). The classic humanoid's
+   *  expression sheets draw the first thirteen for both genders; pout, crying and excited are drawn for the female look
+   *  and frustrated, horrified and gentle for the male look (the other look shows its nearest face). The street and
+   *  pastel looks have five drawings (a full body and four busts): each expression shows the nearest of them
+   *  (odcs/web/avatar.js LOOKS). */
   const EXPRESSIONS = ['neutral', 'smile', 'joy', 'smug', 'serious', 'angry', 'irritated', 'surprise', 'shy', 'confused', 'tired', 'wink', 'sad',
     'pout', 'crying', 'excited', 'frustrated', 'horrified', 'gentle'];
   /** names stored before the expression sheets -> today's */
@@ -90,19 +92,31 @@
   }
 
   /* ---------------- the humanoid avatar (odcs/web/avatar.js draws it) ----------------
-   * The humanoid is the expression sheet of its gender (odcs/web/img), shown as drawn. Nothing about it can be
-   * changed (no customization): its gender is picked at setup, and that is all. Documents saved with the old parts
-   * (avatar.human: hair, eye and outfit colour, an accessory) lose them when they are read. */
-  /** what the reference art shows (for the LLM's picture of the companion) */
+   * The humanoid is a set of drawings of its gender (odcs/web/img), shown as drawn. Nothing about it can be changed
+   * (no customization): its gender is picked at setup, and of the looks drawn for that gender (HUMAN_LOOKS) one is
+   * chosen, at setup and freely after it. The looks:
+   *   classic  the 16-portrait high-definition expression sheet (both genders)
+   *   street   a full-body drawing, 4 expression busts and an SD drawing (both genders)
+   *   pastel   the same kinds of drawings, a second female look
+   * Documents saved with the old parts (avatar.human: hair, eye and outfit colour, an accessory) lose them when they
+   * are read; documents saved before the looks show the classic one. */
+  const HUMAN_LOOKS = { female: ['classic', 'street', 'pastel'], male: ['classic', 'street'] };
+  /** a look name -> one drawn for this gender (anything else: classic) */
+  const lookOf = (gender, look) => { const L = HUMAN_LOOKS[gender === 'male' ? 'male' : 'female']; return L.indexOf(look) >= 0 ? look : 'classic'; };
+  /** what the drawings show (for the LLM's picture of the companion): '<gender>' is the classic look, '<gender> <look>' the others */
   const HUMAN_LOOK = {
     female: 'a female anime-style character (lavender hair in a long braided ponytail, violet eyes, a cream track jacket over a black crop top, a pleated navy skirt, headphones round the neck)',
     male: 'a male anime-style character (messy black hair, blue eyes, a navy hooded jacket over a teal T-shirt, black cargo trousers, a sling bag)',
+    'female street': 'a female anime-style character (ash-brown shoulder-length hair, amber eyes, a cream and mint jacket over a black crop top, olive cargo trousers, a small black crossbody bag, headphones round the neck)',
+    'male street': 'a male anime-style character (dark brown messy hair, brown eyes, a navy, cream and olive colour-block jacket over a cream hoodie, black trousers, a sling bag, headphones round the neck)',
+    'female pastel': 'a female anime-style character (light-brown short wavy hair with two small side bunches tied with ribbons and pastel hairpins, amber eyes, a cream and mint hooded jacket over a knit top, beige cargo trousers, pastel sneakers, headphones round the neck)',
   };
+  const lookText = (gender, look) => { const g = gender === 'male' ? 'male' : 'female', l = lookOf(g, look); return HUMAN_LOOK[l === 'classic' ? g : g + ' ' + l]; };
   /* ---------------- the companion document ---------------- */
   function blank(name) {
     const t = Date.now();
     return { format: 'skbd', version: VERSION, kind: KIND, app: 'sboard', savedAt: t,
-      companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot' }, expression: 'smile',
+      companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', look: 'classic' }, expression: 'smile',
         state: { companion: side('companion'), user: side('user') },
         marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0 }, log: [] } };
   }
@@ -114,7 +128,8 @@
     out.savedAt = Number(doc.savedAt) || out.savedAt;
     const o = out.companion;
     if (isObj(c.setup) && GENDERS.indexOf(c.setup.gender) >= 0) o.setup = { gender: c.setup.gender, at: Number(c.setup.at) || 0 };
-    o.avatar = { kind: isObj(c.avatar) && c.avatar.kind === 'human' ? 'human' : 'mascot' }; // an old avatar.human (customization) is dropped
+    const av = isObj(c.avatar) ? c.avatar : {}; // an old avatar.human (customization) is dropped
+    o.avatar = { kind: av.kind === 'human' ? 'human' : 'mascot', look: lookOf(o.setup ? o.setup.gender : 'female', av.look) };
     o.expression = exprOf(c.expression) || 'smile';
     const s = isObj(c.state) ? c.state : {};
     o.state = { companion: side('companion', s.companion), user: side('user', s.user) };
@@ -292,7 +307,7 @@
     return expr;
   }
   /** a new avatar: a small stir in the companion's sense of self */
-  function avatarChanged(doc) { apply(doc, { companion: { self: -2, hope: 2, tension: 1 } }, 'avatar', doc.companion.avatar.kind); doc.companion.expression = 'surprise'; return doc; }
+  function avatarChanged(doc) { apply(doc, { companion: { self: -2, hope: 2, tension: 1 } }, 'avatar', doc.companion.avatar.kind === 'human' ? 'human ' + doc.companion.avatar.look : doc.companion.avatar.kind); doc.companion.expression = 'surprise'; return doc; }
   /** the chat log was cleared (the setup and the closeness stay) */
   function chatCleared(doc) { apply(doc, { companion: { tension: 3, hope: -1 }, int: -10 }, 'chat-cleared'); return doc; }
 
@@ -323,7 +338,7 @@
   /** the state block: the values the LLM reads, with the companion's name and look */
   function stateBlock(doc) {
     const c = doc.companion, s = c.state, sideOut = x => ({ mood: Object.fromEntries(MOODS.map(k => [k, r0(x.mood[k])])), intimacy: r0(x.intimacy), affinity: r0(x.affinity) });
-    const look = c.avatar.kind === 'human' ? HUMAN_LOOK[c.setup ? c.setup.gender : 'female'] || HUMAN_LOOK.female : 'the sboard mascot, a small blue parallelogram with two eyes';
+    const look = c.avatar.kind === 'human' ? lookText(c.setup ? c.setup.gender : 'female', c.avatar.look) : 'the sboard mascot, a small blue parallelogram with two eyes';
     return 'State block (JSON):\n' + JSON.stringify({ companion: Object.assign({ name: c.name, looks: look }, sideOut(s.companion)), user: sideOut(s.user), now: new Date().toISOString() });
   }
   const system = doc => [SYSTEM_PROMPT, RULES, stateBlock(doc)].join('\n\n');
@@ -379,8 +394,8 @@
   }
 
   return { KIND, CHAT_KIND, VERSION, MOODS, MOOD_MAX, INTIMACY_MAX, AFFINITY_MAX, NAME_MAX, MSG_MAX, LOG_KEEP, HISTORY_MAX, GENDERS, EXPRESSIONS, EXPR_OLD,
-    REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, SYSTEM_PROMPT, RULES,
+    REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, HUMAN_LOOKS, SYSTEM_PROMPT, RULES,
     TOUCH, TOUCH_ANY, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
-    exprOf, blank, normalize, decode, encode, isCompanionDoc, cleanName, apply, decay, visit, emote, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
+    exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, touch, poke, touchEvent, message, replied, avatarChanged, chatCleared,
     stateBlock, system, history, parseReply, isChatDoc, encodeChat, decodeChat, dayOf };
 });

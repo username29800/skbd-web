@@ -26,9 +26,10 @@
  *
  * API (all under /wspc/api/ws/<ws>/odcs; the caller must be a member of the workspace):
  *   GET    …/odcs                   { companion, chat: [last 100], llm } (the day's first visit moves the state)
- *   POST   …/odcs/setup { name?, gender, avatar? }   the first-use setup (409 once done)
+ *   POST   …/odcs/setup { name?, gender, avatar?, look? }   the first-use setup (409 once done; look: a humanoid look
+ *                                   drawn for that gender, shared/odcs.js HUMAN_LOOKS — classic by default)
  *   POST   …/odcs/reset { confirm: 'reset' }         companion data and chat log start over (setup again after)
- *   POST   …/odcs/avatar { kind?, name? }    change the avatar (the gender stays: reset to change it; no customization, an old client's human is ignored)
+ *   POST   …/odcs/avatar { kind?, look?, name? }    change the avatar (look: any humanoid look drawn for the gender) (the gender stays: reset to change it; no customization, an old client's human is ignored)
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
  *                                   the panel and the avatar: moves the state. A touch may also be answered through
  *                                   the LLM (shared/odcs.js touch: a chance per spot and reaction, only when this
@@ -227,7 +228,8 @@ module.exports = function mountOdcs(ctx, wx) {
     const c = r.doc.companion;
     c.setup = { gender: b.gender, at: now() };
     if (b.name != null && O.cleanName(b.name)) c.name = O.cleanName(b.name);
-    c.avatar = { kind: b.avatar === 'human' ? 'human' : 'mascot' };
+    if (b.look != null && O.lookOf(b.gender, b.look) !== b.look) throw bad(`look must be one of ${O.HUMAN_LOOKS[b.gender].join(' / ')} for ${b.gender}`);
+    c.avatar = { kind: b.avatar === 'human' ? 'human' : 'mascot', look: O.lookOf(b.gender, b.look) };
     O.apply(r.doc, {}, 'setup', b.gender);
     O.visit(r.doc);
     send(res, 201, { companion: companionOut(saveCompanion(w, a, r)) });
@@ -244,6 +246,7 @@ module.exports = function mountOdcs(ctx, wx) {
     if (b.gender != null && b.gender !== r.doc.companion.setup.gender) throw bad('the gender is chosen at setup: reset the companion (its data and chat log) to change it', 'conflict');
     const c = r.doc.companion, before = JSON.stringify(c.avatar);
     if (b.kind != null) { if (b.kind !== 'mascot' && b.kind !== 'human') throw bad('kind must be mascot / human'); c.avatar.kind = b.kind; }
+    if (b.look != null) { const g = c.setup.gender; if (O.lookOf(g, b.look) !== b.look) throw bad(`look must be one of ${O.HUMAN_LOOKS[g].join(' / ')} for ${g}`); c.avatar.look = b.look; }
     if (b.name != null) { const n = O.cleanName(b.name); if (!n) throw bad('the name is 1-40 characters'); c.name = n; }
     if (JSON.stringify(c.avatar) !== before) O.avatarChanged(r.doc);
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
@@ -323,7 +326,8 @@ module.exports = function mountOdcs(ctx, wx) {
     if (!fs.existsSync(f)) return send(res, 404, 'not found');
     send(res, 200, fs.readFileSync(f, 'utf8'), STATIC[m[2]]);
   });
-  // the humanoid avatar's art: the expression sheet of each gender (<gender>-faces.webp)
+  // the humanoid avatar's art: the classic expression sheet of each gender (<gender>-faces.webp) and the drawings of
+  // the other looks (<gender>-<look>-stand / -faces / -sd.webp)
   route('GET', /^\/odcs\/web\/img\/([a-z0-9-]+)\.webp$/, (req, res, m) => {
     fs.readFile(path.join(WEB, 'img', `${m[1]}.webp`), (err, data) => {
       if (err) return send(res, 404, 'not found');
