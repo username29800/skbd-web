@@ -53,15 +53,7 @@ function model() {
   assert.strictEqual(O.emote(e, 'good'), 'joy');
   assert.ok(e.companion.state.companion.mood.esteem > before && e.companion.state.user.mood.esteem > O.REST.user.esteem);
   assert.throws(() => O.emote(e, 'dragon'), /unknown emote/);
-  // the poke depends on intimacy and affinity
-  const p = O.blank(); p.companion.state.companion.affinity = 300;
-  assert.strictEqual(O.poke(p, 1000).how, 'wary');
-  p.companion.state.companion.affinity = 800;
-  assert.strictEqual(O.poke(p, 100000).how, 'shy', 'not close yet');
-  p.companion.state.companion.intimacy = 4000; p.companion.state.companion.affinity = 1500;
-  assert.deepStrictEqual(O.poke(p, 200000), { expr: 'joy', how: 'fond' });
-  O.poke(p, 201000); O.poke(p, 202000);
-  assert.strictEqual(O.poke(p, 203000).how, 'too many', 'pokes in a row annoy');
+  touches();
   // the day's first visit, then nothing more that day
   const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
   assert.strictEqual(O.visit(v, t0), 'joy');
@@ -114,6 +106,7 @@ function model() {
   assert.deepStrictEqual(AV.partsOf('male'), ['hairColor', 'outfitColor', 'accessory']);
   assert.deepStrictEqual(AV.partsOf('female'), ['hairColor', 'accessory']);
   avatarLive();
+  spots();
   // the prompt: fixed text first, then the state block; the log is sender + message
   const sys = O.system(d);
   assert.ok(sys.startsWith(O.SYSTEM_PROMPT) && sys.includes(O.RULES) && /State block \(JSON\):\n\{"companion":\{"name":"모모"/.test(sys));
@@ -129,6 +122,97 @@ function model() {
   assert.ok(O.isChatDoc(chat) && /^<sbml format="sbml" version="1" kind="odcs-chat">/.test(chat));
   assert.deepStrictEqual(O.decodeChat(chat), [{ sender: 'user', t: 5, x: undefined, text: msgs[0].text }, msgs[1]]);
   assert.throws(() => O.decodeChat(chat.slice(0, -10)), /cut off/);
+}
+
+/** the touch (건드리기): the spot, intimacy and affinity decide how it lands and which moods move; now and then the
+ *  companion answers in words through the LLM */
+function touches() {
+  const T = 1e9; // a time far from 0 (the LLM cooldown counts from the last touch that talked)
+  const mk = (kind, int, aff) => { const d = O.blank(); d.companion.avatar.kind = kind; Object.assign(d.companion.state.companion, { intimacy: int, affinity: aff }); return d; };
+  // every spot of each avatar has its rows; every reaction names an expression the avatar shows
+  for (const kind of ['human', 'mascot']) for (const r of O.TOUCH_REGIONS[kind]) {
+    assert.ok(O.TOUCH[r] && O.TOUCH_NOTES[r], r);
+    for (const how of O.TOUCH_HOWS) { const e = O.TOUCH[r][how] || O.TOUCH_ANY[how]; if (e) assert.ok(O.EXPRESSIONS.indexOf(O.TOUCH_FACE[e.face]) >= 0, `${r} ${how} face`); }
+  }
+  // the plain spot (the panel's button and the old poke) depends on the avatar
+  assert.strictEqual(O.touch(mk('human', 0, 600), null, { t: T }).region, 'shoulder');
+  assert.strictEqual(O.touch(mk('mascot', 0, 600), true, { t: T }).region, 'body');
+  assert.strictEqual(O.poke(mk('mascot', 0, 600), T).region, 'body');
+  assert.throws(() => O.touch(mk('mascot', 0, 600), 'hair', { t: T }), /unknown spot on the mascot/, 'the mascot has no hair');
+  assert.throws(() => O.touch(mk('human', 0, 600), 'knee', { t: T }), /unknown spot/);
+  // the same spot lands differently with closeness: a stranger is startled by a head pat, a friend smiles, a close one loves it
+  const how = (int, aff, r, kind) => O.touch(mk(kind || 'human', int, aff), r, { t: T }).how;
+  assert.deepStrictEqual([how(0, 600, 'head'), how(600, 650, 'head'), how(1200, 900, 'head')], ['startled', 'ok', 'welcome']);
+  assert.deepStrictEqual([how(1200, 900, 'cheek'), how(1600, 1000, 'cheek'), how(3000, 1300, 'cheek')], ['startled', 'ok', 'welcome'], 'the cheek wants more closeness');
+  assert.strictEqual(how(3000, 300, 'head'), 'wary', 'low affinity: wary anywhere');
+  assert.strictEqual(how(0, 600, 'shoulder'), 'ok', 'the shoulder is fine from the start');
+  assert.deepStrictEqual([how(3000, 1300, 'torso'), how(4000, 1500, 'torso')], ['boundary', 'ok'], 'the torso is never welcome');
+  assert.deepStrictEqual([how(0, 600, 'corner', 'mascot'), how(2000, 1000, 'corner', 'mascot')], ['startled', 'welcome']);
+  // the expression goes through TOUCH_FACE
+  const d1 = mk('human', 3000, 1300), r1 = O.touch(d1, 'cheek', { t: T });
+  assert.deepStrictEqual([r1.expr, d1.companion.expression], [O.TOUCH_FACE.flustered, O.TOUCH_FACE.flustered]);
+  // each spot moves its own mood areas: a welcome pat calms, welcome hair touches the sense of self
+  const moved = (r) => { const d = mk('human', 4000, 1500), before = Object.assign({}, d.companion.state.companion.mood); O.touch(d, r, { t: T }); return Object.fromEntries(O.MOODS.map(k => [k, Math.round(d.companion.state.companion.mood[k] - before[k])])); };
+  assert.ok(moved('head').calm > 0 && moved('hair').self > 0 && moved('head').self === 0 && moved('hair').calm < moved('head').calm, 'different spots, different areas');
+  // affinity and intimacy move with it: welcome raises both, a boundary costs the companion's affinity only
+  const dw = mk('human', 1200, 900); O.touch(dw, 'head', { t: T });
+  assert.deepStrictEqual([dw.companion.state.companion.intimacy, dw.companion.state.companion.affinity, dw.companion.state.user.affinity], [1203, 903, 603]);
+  const db = mk('human', 1200, 900); O.touch(db, 'torso', { t: T });
+  assert.deepStrictEqual([db.companion.state.companion.affinity, db.companion.state.user.affinity], [897, 600]);
+  // touches in a row (within 10 s) annoy, whatever the spot
+  const dr = mk('human', 4000, 1500);
+  for (let i = 0; i < 3; i++) O.touch(dr, 'head', { t: T + i * 1000 });
+  assert.strictEqual(O.touch(dr, 'shoulder', { t: T + 3000 }).how, 'too many');
+  // the LLM: only when one is ready, close enough, not in a quick run, after the cooldown, on the dice
+  const win = () => 0, lose = () => 0.99;
+  assert.strictEqual(O.touch(mk('human', 3000, 1300), 'head', { t: T, rnd: win }).talk, false, 'no LLM');
+  assert.strictEqual(O.touch(mk('human', 3000, 1300), 'head', { t: T, llm: true, rnd: lose }).talk, false, 'the dice');
+  assert.strictEqual(O.touch(mk('human', 400, 700), 'head', { t: T, llm: true, rnd: win }).talk, false, 'not close enough yet');
+  assert.strictEqual(O.touch(mk('human', 3000, 1300), 'shoulder', { t: T, llm: true, rnd: win }).how, 'welcome');
+  assert.strictEqual(O.touch(mk('human', 4000, 300), 'head', { t: T, llm: true, rnd: win }).talk, false, 'a wary touch is not talked about');
+  const dt = mk('human', 3000, 1300), t1 = O.touch(dt, 'head', { t: T, llm: true, rnd: win });
+  assert.deepStrictEqual([t1.how, t1.talk, dt.companion.marks.touchTalkAt], ['welcome', true, T]);
+  assert.strictEqual(O.touch(dt, 'cheek', { t: T + 60000, llm: true, rnd: win }).talk, false, 'the cooldown');
+  assert.strictEqual(O.touch(dt, 'cheek', { t: T + O.TOUCH_TALK.cooldown + 60000, llm: true, rnd: win }).talk, true, 'after the cooldown');
+  assert.strictEqual(O.touch(mk('human', 3000, 1300), 'torso', { t: T, llm: true, rnd: () => 0.45 }).talk, true, 'a boundary is often talked about');
+  // the marks survive a save
+  assert.strictEqual(O.decode(O.encode(dt)).companion.marks.touchTalkAt, dt.companion.marks.touchTalkAt);
+  // the event in the chat log and in the LLM's log: the app's words, never the user's
+  const ev = O.touchEvent({ region: 'cheek', how: 'welcome' }, 7), log = O.encodeChat([{ sender: 'user', t: 6, text: 'hi' }, ev, { sender: 'companion', t: 8, x: 'shy', text: '에헤' }]);
+  assert.ok(log.includes('<m sender="event" t="7" ev="touch" region="cheek" how="welcome"></m>'));
+  assert.deepStrictEqual(O.decodeChat(log)[1], ev);
+  assert.deepStrictEqual(O.history(O.decodeChat(log), '모모'), [{ sender: 'user', message: 'hi' },
+    { sender: 'event', event: 'touch', region: 'cheek', reaction: 'welcome', note: O.TOUCH_NOTES.cheek }, { sender: '모모', message: '에헤' }]);
+  assert.deepStrictEqual(O.decodeChat(O.encodeChat([{ sender: 'event', t: 1, region: '"><x', how: 'evil' }]))[0], { sender: 'event', t: 1, ev: 'touch', region: 'body', how: 'ok', text: '' }, 'odd values are cleaned');
+  assert.strictEqual(O.decodeChat('<sbml format="sbml" version="1" kind="odcs-chat">\n  <m sender="event" t="1" ev="dance"></m>\n</sbml>\n').length, 0, 'unknown events are skipped');
+  // the fixed prompt explains the events and the touch
+  assert.ok(/sender is "event" are written by the app, not typed by the user/.test(O.SYSTEM_PROMPT));
+  assert.ok(/A touch event/.test(O.RULES) && /Never romantic or sexual/.test(O.RULES));
+}
+
+/** the touch spots on the drawings (odcs/web/avatar.js) */
+function spots() {
+  const AV = require('../odcs/web/avatar.js').SBOdcsAvatar;
+  const at = (k, g, x, y) => AV.regionAt(k, g, x, y);
+  // the humanoid: viewBox points (the cell starts at y 12)
+  assert.deepStrictEqual(['female', 'male'].map(g => [at('human', g, 66, 26), at('human', g, 64, 76), at('human', g, 60, 128), at('human', g, 6, 126), at('human', g, 118, 4)]),
+    [['head', 'face', 'torso', 'shoulder', null], ['head', 'face', 'torso', 'shoulder', null]]);
+  assert.deepStrictEqual([at('human', 'female', 57, 90), at('human', 'female', 20, 70), at('human', 'male', 45, 89), at('human', 'male', 18, 50)], ['cheek', 'hair', 'cheek', 'hair']);
+  // the mascot
+  assert.deepStrictEqual([at('mascot', null, 66, 60), at('mascot', null, 104, 79), at('mascot', null, 90, 30), at('mascot', null, 140, 26), at('mascot', null, 25, 98), at('mascot', null, 80, 90), at('mascot', null, 5, 5), at('mascot', null, 150, 110)],
+    ['face', 'cheek', 'head', 'corner', 'corner', 'body', null, null]);
+  // every spot found is one the model knows for that avatar
+  for (const [k, g] of [['human', 'female'], ['human', 'male'], ['mascot', null]]) {
+    const found = new Set();
+    for (let x = 0; x <= 160; x += 2) for (let y = 0; y <= 132; y += 2) { const r = at(k, g, x, y); if (r) found.add(r); }
+    assert.deepStrictEqual([...found].sort(), O.TOUCH_REGIONS[k].slice().sort(), `${k} ${g}: every spot can be reached`);
+  }
+  // a press on the page goes through the drawing's current transform (.rb)
+  const m = { a: 0.5, b: 0, c: 0, d: 0.5, e: -10, f: -20 }; // screen -> drawing
+  const svg = { querySelector: s => s === '.rb' ? { getScreenCTM: () => ({ inverse: () => m }) } : null };
+  const wrap = { querySelector: s => s === 'svg.odcs-av' ? svg : null };
+  assert.strictEqual(AV.regionAtClient(wrap, 200, 100, 'mascot'), 'head', '(200, 100) -> (90, 30)');
+  assert.strictEqual(AV.regionAtClient({ querySelector: () => null }, 1, 1, 'mascot'), null);
 }
 
 /** the mock LLM: answers both APIs and records what it was sent */
@@ -157,7 +241,7 @@ async function main() {
   model();
   const llm = await mockLLM();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-odcs-'));
-  const srv = await start({ SB_WSPC: '1', SB_ODCS_ANTHROPIC_URL: `http://127.0.0.1:${MOCK}`, SB_ODCS_OPENAI_URL: `http://127.0.0.1:${MOCK}/v1`, ANTHROPIC_API_KEY: 'sk-env-root-key' }, data);
+  const srv = await start({ SB_WSPC: '1', SB_ODCS_TOUCH_DICE: '0', SB_ODCS_ANTHROPIC_URL: `http://127.0.0.1:${MOCK}`, SB_ODCS_OPENAI_URL: `http://127.0.0.1:${MOCK}/v1`, ANTHROPIC_API_KEY: 'sk-env-root-key' }, data);
   const root = client(null);
   try {
     let r;
@@ -212,7 +296,12 @@ async function main() {
     assert.strictEqual(r.data.expression, 'joy');
     assert.ok(r.data.companion.state.user.mood.happy > happy0);
     r = await M('POST', base + '/act', { poke: true });
-    assert.ok(['wary', 'shy', 'fond', 'friendly'].indexOf(r.data.how) >= 0);
+    assert.deepStrictEqual([r.data.region, r.data.how, r.data.talk], ['body', 'ok', false], 'the plain spot of the mascot, no LLM');
+    r = await M('POST', base + '/act', { touch: 'corner' });
+    assert.deepStrictEqual([r.status, r.data.region, r.data.how], [200, 'corner', 'startled']);
+    assert.strictEqual((await M('POST', base + '/act', { touch: 'hair' })).status, 400, 'the mascot has no hair');
+    assert.strictEqual((await M('POST', base + '/act', { touch: { region: 'head' } })).status, 400);
+    assert.strictEqual((await M('POST', base + '/talk', {})).status, 409, 'no touch to answer');
     assert.strictEqual((await M('POST', base + '/act', { emote: 'nope' })).status, 400);
 
     // chat without an LLM: the message is kept, the error says why
@@ -264,6 +353,44 @@ async function main() {
     assert.ok(/HTTP 500: overloaded/.test(r.data.error.message) && !r.data.error.message.includes('sk-'));
     llm.set('ok');
     assert.ok((await M('GET', base + '/chat')).data.chat.some(m => m.text === '실패해 봐'));
+
+    // a touch answered through the LLM: a close companion, a welcome spot, the dice set to win (SB_ODCS_TOUCH_DICE=0)
+    r = await M('POST', base + '/act', { touch: 'head' });
+    assert.strictEqual(r.data.talk, false, 'not close enough yet');
+    const close = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8'));
+    Object.assign(close.companion.state.companion, { intimacy: 3000, affinity: 1300 });
+    close.companion.avatar.kind = 'human'; close.companion.marks.pokeAt = 0;
+    fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(close));
+    const seen0 = llm.seen.length;
+    r = await M('POST', base + '/act', { touch: 'head' });
+    assert.deepStrictEqual([r.data.how, r.data.talk, r.data.event.sender, r.data.event.region], ['welcome', true, 'event', 'head']);
+    assert.strictEqual(llm.seen.length, seen0, '/act itself does not wait for the LLM');
+    r = await M('POST', base + '/act', { touch: 'cheek' });
+    assert.strictEqual(r.data.talk, false, 'the cooldown');
+    r = await M('POST', base + '/talk', {});
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    assert.deepStrictEqual([r.data.reply.text, r.data.reply.x, r.data.event.region], ['반가워요!', 'joy', 'head']);
+    call = llm.seen[llm.seen.length - 1];
+    assert.ok(call.body.system.startsWith(O.SYSTEM_PROMPT), 'the same fixed prompt');
+    assert.deepStrictEqual(JSON.parse(call.body.messages[0].content).log.slice(-1), [{ sender: 'event', event: 'touch', region: 'head', reaction: 'welcome', note: O.TOUCH_NOTES.head }], 'the touch is an app event, not user text');
+    assert.strictEqual((await M('POST', base + '/talk', {})).status, 409, 'answered once');
+    r = await M('GET', base + '/chat');
+    assert.deepStrictEqual(r.data.chat.slice(-2).map(m => [m.sender, m.region || m.text]), [['event', 'head'], ['companion', '반가워요!']]);
+    // no LLM ready: no talk, however close (the cooldown and the run of touches cleared first)
+    const fresh = () => { const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')); Object.assign(d.companion.marks, { touchTalkAt: 0, pokeAt: 0 }); fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d)); };
+    fresh();
+    await M('POST', '/odcs/api/llm', { clearKey: true });
+    r = await M('POST', base + '/act', { touch: 'head' });
+    assert.deepStrictEqual([r.data.how, r.data.talk], ['welcome', false], 'no LLM, no words');
+    await M('POST', '/odcs/api/llm', { key: 'sk-member-secret-123' });
+    fresh();
+    r = await M('POST', base + '/act', { touch: 'head' });
+    assert.strictEqual(r.data.talk, true, 'the same touch with the LLM back');
+    llm.set('fail');
+    r = await M('POST', base + '/talk', {});
+    assert.deepStrictEqual([r.status, r.data.reply, r.data.error.code], [200, null, 'upstream'], 'a failed answer: the event stays, no reply');
+    llm.set('ok');
+    await M('POST', base + '/avatar', { kind: 'mascot' });
 
     // an OpenAI-compatible server
     r = await M('POST', '/odcs/api/llm', { provider: 'openai', key: 'sk-openai-member-1' });
@@ -330,6 +457,16 @@ async function main() {
     await S.reset(); assert.ok(!S.ready(), 'a reset from the view asks for the setup again');
     await S.setup({ gender: 'male', name: '루', avatar: 'mascot' });
     assert.deepStrictEqual([S.comp().setup.gender, S.comp().name, S.comp().avatar.kind], ['male', '루', 'mascot']);
+    // a touch the server answers in words: the store asks …/talk, the log gets the event and the reply
+    const doc2 = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8'));
+    Object.assign(doc2.companion.state.companion, { intimacy: 2500, affinity: 1100 }); Object.assign(doc2.companion.marks, { touchTalkAt: 0, pokeAt: 0 });
+    fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(doc2));
+    const reacts = []; S.on((ev, x) => { if (ev === 'react') reacts.push(x); });
+    const tr = await S.act({ touch: 'corner' });
+    assert.deepStrictEqual([tr.how, tr.talk], ['welcome', true]);
+    assert.deepStrictEqual(S.data.chat.slice(-2).map(m => m.sender), ['event', 'companion']);
+    assert.deepStrictEqual(reacts.map(x => [x.how || null, !!x.touch]), [['welcome', false], [null, true]], 'the touch, then its answer');
+    assert.ok(!S.busy);
   } finally {
     srv.kill(); llm.srv.close();
     fs.rmSync(data, { recursive: true, force: true });
