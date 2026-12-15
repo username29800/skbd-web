@@ -1007,13 +1007,15 @@
       if (this.chrome) { for (const h of this.chrome.querySelectorAll('.dash-split')) h.remove(); this.dashSplitter(this.chrome); }
     },
     fdBarAll(min, e) { this.fdBarMin('now', min, e); this.fdBarMin('dock', min, e); },
+    /** t is in an open window's title bar (.tb) */
+    fdOnTitle(t) { const tb = t && t.closest ? t.closest('.tb') : null; return !!tb && this.wins.some(w => w.el && w.el.contains(tb)); },
     /** the triggers (prefs-free, flat dashboard only):
      *  - shrink: a click anywhere on a panel, its buttons included (the button's own click first, then this; a click
      *    from the keyboard too) shrinks that panel; a click or an input anywhere outside the two panels (the windows,
      *    the home page, the side panels, the palette, a menu; a press in an app page, which takes the focus into its
      *    frame) shrinks both. An input: any key but a modifier alone (Shift, Ctrl, Alt, Meta), and the input event
      *    (pasting, typing by IME or the on-screen keyboard).
-     *  - bring back: a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
+     *  - bring back: a click on a window's title bar while a panel is shrunk (see fdBarWatch), a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
      *    strip and coming back onto it, no open window (renderDash), or keyboard focus coming into the panel. */
     fdBar(el, which) {
       // a click anywhere in the panel, buttons and keyboard clicks included, shrinks it once the button has done its job;
@@ -1041,9 +1043,17 @@
       }, true);
       document.addEventListener('click', e => {
         if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); return; }
-        if (on() && outside(e.target)) this.fdBarAll(true, e);
+        if (!on()) return;
+        // a window's title bar (its icon, name and buttons included): with a panel shrunk, a click there brings both
+        // back instead of shrinking them (the button still does its job); the second click of a double-click does nothing
+        if (this.fdOnTitle(e.target)) {
+          if (this.fdMin.now || this.fdMin.dock) this.fdBarAll(false);
+          else if (!(e.detail > 1)) this.fdBarAll(true, e);
+          return;
+        }
+        if (outside(e.target)) this.fdBarAll(true, e);
       }, true);
-      const input = e => { if (on() && outside(e.target)) this.fdBarAll(true); };
+      const input = e => { if (on() && outside(e.target) && !this.fdOnTitle(e.target)) this.fdBarAll(true); }; // a title bar's own keys go by its click
       document.addEventListener('keydown', e => { if (!['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'OS'].includes(e.key)) input(e); }, true);
       document.addEventListener('input', input, true);
       document.addEventListener('pointermove', e => {

@@ -819,7 +819,7 @@ function render(state) {
   const keep = Object.assign({}, WM);
   for (const k in WM_ORIG) if (typeof WM_ORIG[k] === 'function') WM[k] = WM_ORIG[k];
   Object.assign(WM, { hub: 'dashboard', theme: 'kde3', wins: [], dashCur: null, dashPair: [], focused: null, tiles: null, homeEl: new El('div'), desktop, chrome, fdPanel: null, fdShut: false,
-    fdMin: { now: false, dock: false }, launchers: [], hooks: { dashSettings() {}, currentWorkspace: () => 'w1', useWorkspace() {}, workspaces: () => [] },
+    fdMin: { now: false, dock: false }, fdBarWatching: true, fdAway: { now: false, dock: false }, // the theme block's watcher is still on this document: one, as in the page launchers: [], hooks: { dashSettings() {}, currentWorkspace: () => 'w1', useWorkspace() {}, workspaces: () => [] },
     prefs: {}, renderChrome() {}, fitMax() {}, onPrefs() {} });
   const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'One' }); };
   const mk = name => { const x = { id: name, title: name, icon: '▢', el: new El('div'), body: new El('div'), desk: WM.desk, min: false }; WM.wins.push(x); return x; };
@@ -900,6 +900,27 @@ function render(state) {
   dispatch(doc, 'keydown', chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[0], { key: 'Enter' });
   dispatch(doc, 'input', chrome.querySelector('.fd-now'), {});
   assert.strictEqual(st(), 'nd', 'a key on a panel is not outside');
+
+  // a window's title bar: with a panel shrunk, a click there brings them back (its buttons still work)
+  const tb = new El('div'); tb.classList.add('tb'); const tbTitle = new El('span'), tbMin = new El('button'); tb.append(tbTitle, tbMin); a.el.append(tb);
+  let minned = 0; tbMin.addEventListener('click', e => { e.stopPropagation(); minned++; });
+  const tap = (t, props) => { dispatch(doc, 'pointerdown', t, props); dispatch(doc, 'click', t, props); };
+  WM.fdBarAll(true);
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'nd', 'a click on a title bar brings both panels back');
+  dispatch(doc, 'click', tbTitle, { clientX: 300, clientY: 70, detail: 2 });
+  assert.strictEqual(st(), 'nd', 'and the second click of a double-click leaves them be');
+  WM.fdBarMin('dock', true);
+  tap(tbMin, { clientX: 600, clientY: 70 });
+  assert.ok(st() === 'nd' && minned === 1, 'one shrunk panel is enough; a title bar button does its job too');
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'ND', 'with nothing shrunk, a title bar click is a click outside the panels');
+  dispatch(doc, 'keydown', tbMin, { key: 'Enter' }); dispatch(doc, 'click', tbMin, { detail: 0 });
+  assert.ok(st() === 'nd' && minned === 2, 'a title bar button pressed from the keyboard brings them back the same way');
+  const stray = new El('div'); stray.classList.add('tb'); const strayIn = new El('span'); stray.append(strayIn); body.append(stray);
+  WM.fdBarAll(true); tap(strayIn, { clientY: 400 });
+  assert.strictEqual(st(), 'ND', 'a .tb outside any window is not a title bar');
+  stray.remove(); tb.remove(); WM.fdBarAll(false);
 
   // the hiding can be turned off (prefs.dashboard.hide, on by default); pro mode keeps it on
   assert.ok(WM.dashPref().hide === true && WM.fdHideOn(), 'hiding is on by default');
