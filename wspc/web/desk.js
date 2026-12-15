@@ -323,6 +323,7 @@ api.every(1000, () => {
    * share the area: split auto | row | col, the ratio back to half), and the backdrop behind the two glass themes (a
    * preset, a colour, an image entry of this workspace or an image address, and how the image fits). */
   const DASH_GLASS = ['glass', 'frost'];
+  const aeroKinds = () => [['clear', _t('반투명 (Windows 7 풍)')], ['opaque', _t('불투명 (Vista 풍)')]];
   const DASH_BACKDROPS = {
     lake: { label: _t('호수'), css: 'radial-gradient(ellipse at 20% 15%, rgba(255,255,255,.55), transparent 45%), linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c)' },
     sunset: { label: _t('노을'), css: 'radial-gradient(circle at 70% 72%, #ffe29a 0, #ffb36b 12%, transparent 40%), linear-gradient(#2c2f5e 0, #8a4f86 42%, #e8845f 72%, #f6c37a)' },
@@ -354,6 +355,12 @@ api.every(1000, () => {
       grid.append(b);
     }
     th.append(grid);
+    // the glass theme's kind: clear (Windows 7-like) or opaque (Vista-like)
+    if (p.look === 'glass') {
+      const ag = $('div', 'ds-seg'); ag.setAttribute('aria-label', _t('유리 종류'));
+      for (const [v, l] of aeroKinds()) { const b = $('button', v === p.aero ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.aero = v; b.setAttribute('aria-pressed', v === p.aero ? 'true' : 'false'); b.onclick = () => set({ aero: v }); ag.append(b); }
+      th.append($('h4', 'ds-sub', esc(_t('유리 종류'))), ag, $('p', 'ds-hint', esc(_t('반투명은 맑은 유리(Windows 7 풍), 불투명은 짙게 물든 유리(Vista 풍)예요. 뒤에 보이는 배경은 아래 유리 테마 배경에서 바꿔요.'))));
+    }
     // the window layout: at most two windows side by side or one above the other
     const ly = sec(_t('창 배치'), _t('창은 두 개까지 함께 보여요. 두 창 사이의 손잡이를 끌면 나누는 비율이 바뀌어요.')), seg = $('div', 'ds-seg');
     for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
@@ -403,6 +410,12 @@ api.every(1000, () => {
       looks.append(b);
     }
     el.append(looks);
+    if (p.look === 'glass') {
+      sec(_t('유리 종류'));
+      const ag = $('div', 'fd-seg');
+      for (const [v, l] of aeroKinds()) { const b = $('button', v === p.aero ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.aero = v; b.setAttribute('aria-pressed', v === p.aero ? 'true' : 'false'); b.onclick = () => set({ aero: v }); ag.append(b); }
+      el.append(ag);
+    }
     sec(_t('창 배치'));
     const seg = $('div', 'fd-seg');
     for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }

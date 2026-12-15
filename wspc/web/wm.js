@@ -27,8 +27,9 @@
     // skeuomorphic themes (DASH_LOOKS; body.dash-skeuo dash-look-<k>); how two tiled windows share the content area
     // (split: auto | row (side by side) | col (one above the other), ratio: the first window's share); the backdrop
     // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit }); pro: the
-    // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries)
-    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false },
+    // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries); aero: the glass theme's
+    // kind — clear (translucent, Windows 7-like) or opaque (smoky, Vista-like)
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear' },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
@@ -38,9 +39,11 @@
     wood: _t('목제 테이블'), paper: _t('흰 종이'), grass: _t('풀숲'),
   };
   const DASH_LOOK_ALIAS = { skeuo: 'metal' };
+  /** the glass theme's two kinds (prefs.dashboard.aero) */
+  const DASH_AERO = ['clear', 'opaque'];
 
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
@@ -53,10 +56,30 @@
       if (['auto', 'row', 'col'].indexOf(p.split) < 0) p.split = 'auto';
       p.ratio = Math.max(0.15, Math.min(0.85, +p.ratio || 0.5));
       p.pro = p.pro === true;
+      if (DASH_AERO.indexOf(p.aero) < 0) p.aero = 'clear';
       return p;
     },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
     dashSkeuo() { return this.dashPref().look !== 'flat'; },
+    /** the glass theme's refraction: an SVG filter (#fd-aero-refract — a soft turbulence that bends what is behind the
+     *  glass) put in the page once, used by wspc.css through backdrop-filter. Only where that works: Chromium (it has
+     *  navigator.userAgentData) and CSS.supports says so; elsewhere false and the glass keeps its blur. */
+    fdAeroFx() {
+      if (this.fdAeroOk === undefined) {
+        let ok = false;
+        try { ok = typeof navigator !== 'undefined' && !!navigator.userAgentData && typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'url(#fd-aero-refract) blur(4px)'); } catch (_) { ok = false; }
+        this.fdAeroOk = ok;
+      }
+      if (this.fdAeroOk && !document.getElementById('fd-aero-fx')) {
+        const box = document.createElement('div');
+        box.id = 'fd-aero-fx'; box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+        box.innerHTML = '<svg width="0" height="0" focusable="false"><filter id="fd-aero-refract" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">'
+          + '<feTurbulence type="fractalNoise" baseFrequency="0.006 0.011" numOctaves="2" seed="7" result="n"/>'
+          + '<feDisplacementMap in="SourceGraphic" in2="n" scale="14" xChannelSelector="R" yChannelSelector="G"/></filter></svg>';
+        document.body.append(box);
+      }
+      return this.fdAeroOk;
+    },
     /** the flat dashboard is in pro mode (only on the flat dashboard hub) */
     fdPro() { return this.hub === 'dashboard' && this.dashPref().pro; },
     /** turn the flat dashboard's pro mode on or off (off: the windows kept for other workspaces come back, minimised) */
@@ -89,6 +112,9 @@
       document.body.classList.toggle('dash-skeuo', look !== 'flat');
       for (const k of Object.keys(DASH_LOOKS)) document.body.classList.toggle('dash-look-' + k, look === k);
       document.body.classList.toggle('dash-pro', this.fdPro());
+      const aero = look === 'glass' ? this.dashPref().aero : null;
+      document.body.classList.toggle('dash-aero-opaque', aero === 'opaque');
+      document.body.classList.toggle('aero-refract', !!aero && this.fdAeroFx());
       if (this.hooks.applied) this.hooks.applied(this.dashLike() ? this.hub : this.theme, p);
     },
 
