@@ -221,7 +221,11 @@
     return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false, still: document.body.classList.contains('mo-still') });
   }
   /** the moment of the face at rest: a tired face late at night (the day lines' clock) is a sleepy one */
-  const restCue = c => (sleepOf(c) || (c.expression === 'tired' && O.isLate(Date.now())) ? 'night' : null);
+  const restCue = c => (sleepOf(c) ? 'sleep' : c.expression === 'tired' && O.isLate(Date.now()) ? 'night' : null);
+  /** the cue of a daily-life interaction's face (avatar.js CUES): asleep, waking up, a meal, an everyday activity (not
+   *  when a flustered or drowsy companion's face took over: over) */
+  const lifeCue = l => !l ? null : l.kind === 'sleep' ? 'sleep' : l.kind === 'wake' ? (l.how === 'user' ? 'groggy' : 'wake')
+    : l.kind === 'eat' ? (l.full && l.full.companion ? 'full' : 'eat') : l.kind === 'daily' && !l.over ? l.act : null;
   /** sd: false (the full window), true (a small place: the SD drawing) or 'face' (the now panel's button: its head) */
   const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false }); };
   /** a long quiet spell: no press, key or wheel on the page for this long while it is shown -> the companion looks
@@ -786,7 +790,7 @@
       if (dead) return;
       if (ev === 'react' && av) {
         // an emote: the humanoid answers with its own emote in its bubble; the mascot shows the user's back
-        if (x.life) { bubble(lifeLine(x.life), 2800); idle = false; av.express(x.expr, x.life.kind === 'sleep' ? 0 : 2600); return; }
+        if (x.life) { bubble(lifeLine(x.life), 2800); idle = false; av.express(x.expr, x.life.kind === 'sleep' ? 0 : 2600, lifeCue(x.life)); return; }
         if (x.emote) bubble(x.answer ? x.answer.icon : (S.data.emotes.find(e => e.id === x.emote) || {}).icon || '', x.answer ? 2400 : 1600);
         else if (x.how) bubble(touchLine(x.how, x.region), 2400);
         else if (x.touch && x.reply) bubble(x.reply.text, 6000); // the answer to a touch shows where the touch happened
@@ -820,5 +824,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, lifeCue, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
 })(typeof self !== 'undefined' ? self : this);
