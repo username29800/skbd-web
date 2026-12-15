@@ -11,7 +11,7 @@
  *                                     in one script with a small module loader (an SEA script may only require
  *                                     Node's built-in modules), plus the launcher (see LAUNCHER below)
  *   3. assets                         the files the server serves (pad, display, shared/*.js, about pages and their
- *                                     images, wspc/web/*, ccws/web/*, client/calc.js), found by scanning the repository
+ *                                     images, wspc/web/* and its app icons, ccws/web/*, client/calc.js), found by scanning the repository
  *   4. node --experimental-sea-config the SEA blob (bundle + assets)
  *   5. copy of the Node binary + blob Windows: injected here (tools/sea-pe.js, no external tools);
  *                                     macOS / Linux: with postject through npx, only with --postject
@@ -49,6 +49,7 @@ function assetFiles() {
     ...list('about', /\.(html|css|js)$/).filter(f => !/make-shots\.js$/.test(f)),
     ...list('about/img', /\.webp$/),
     ...list('wspc/web', /\.(js|css|html)$/),
+    ...list('wspc/web/icons', /\.png$/),
     ...list('ccws/web', /\.(js|css|html)$/),
     ...list('odcs/web', /\.(js|css|html)$/),
     ...list('odcs/web/img', /\.webp$/),
