@@ -623,6 +623,15 @@ table.grid tr:hover td { background: #f3f6fc; }
 /* narrow screens: the dock's windows keep their icon (the name is in the title and the aria-label); no tip */
 @media (max-width: 640px) { .fd-tip { visibility: hidden; } .dash-btn.fd-dwin .l { display: none; } .dash-btn.fd-dwin { min-width: 40px; justify-content: center; } .fd-dock { gap: 4px; padding: 0 6px; } }
 @media (prefers-reduced-motion: reduce) { .fd-panel, .fd-scrim { transition: none; } }
+/* the now panel and the dock shrink to a third of their height (wm.js fdBarMin: body .fd-now-min / .fd-dock-min); the
+   windows, the home page and the side panels follow --fd-now / --fd-dock; a short grip shows where to bring them back */
+.hub-dash.fd-now-min { --fd-now: 17px; }
+.hub-dash.fd-dock-min { --fd-dock: 19px; }
+.hub-dash .fd-now, .hub-dash .fd-dock { transition: height .18s ease; overflow: hidden; }
+.hub-dash.fd-now-min .fd-now > *, .hub-dash.fd-dock-min .fd-dock > * { visibility: hidden; opacity: 0; }
+.hub-dash.fd-now-min .fd-now, .hub-dash.fd-dock-min .fd-dock { cursor: pointer; }
+.hub-dash.fd-now-min .fd-now::after, .hub-dash.fd-dock-min .fd-dock::after { content: ''; position: absolute; left: 50%; top: 50%; width: 44px; height: 4px; margin: -2px 0 0 -22px; border-radius: 2px; background: currentColor; opacity: .35; }
+@media (prefers-reduced-motion: reduce) { .hub-dash .fd-now, .hub-dash .fd-dock { transition: none; } }
 /* ---------- flat dashboard hub: pro mode (wm.js fdPro, body.dash-pro): the palette field, the palette, the switch ---------- */
 .dash-btn.fd-palbtn { justify-self: center; display: inline-flex; align-items: center; gap: 8px; width: min(420px, 100%); min-width: 0; height: 34px; padding: 0 10px; color: #6b7280; background: #f9fafb; text-align: left; }
 .dash-btn.fd-palbtn .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

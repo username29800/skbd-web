@@ -168,7 +168,7 @@
       if (!HUBS[h]) h = 'desktop';
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
       if (this.hub === 'dashboard' && h !== 'dashboard') { this.fdUnstash(); this.fdPalClose(); for (const w of this.wins.filter(x => x.dashOnly)) this.close(w); for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
-      this.hub = h; this.closeMenu(); this.moPanel = null; clearTimeout(this.fdTimer); this.fdPanel = null; this.fdShut = false; this.moHid = { now: false, dock: false };
+      this.hub = h; this.closeMenu(); this.moPanel = null; clearTimeout(this.fdTimer); this.fdPanel = null; this.fdShut = false; this.fdMin = { now: false, dock: false }; this.moHid = { now: false, dock: false };
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.applyPrefs(); this.changed(); this.fitMax();
@@ -269,7 +269,7 @@
     /** usable area for windows (panels excluded) */
     area() {
       const W = innerWidth, H = innerHeight;
-      if (this.hub === 'dashboard') return { x: 0, y: this.FD_NOW_H, w: W, h: H - this.FD_NOW_H - this.FD_DOCK_H }; // between the now panel and the dock
+      if (this.hub === 'dashboard') { const t = this.fdBarH('now'), b = this.fdBarH('dock'); return { x: 0, y: t, w: W, h: H - t - b }; } // between the now panel and the dock (shrunk or not)
       if (this.hub === 'modern') { const b = this.moBands(); return { x: 0, y: b.top, w: W, h: H - b.top - b.bottom }; } // between the now panel and the dock
       if (this.theme === 'kde3') { const ph = Math.round(38 * this.pref().scale); return { x: 0, y: 0, w: W, h: H - ph }; }
       if (this.theme === 'plasma4') return this.pref().pos === 'top' ? { x: 0, y: 40, w: W, h: H - 40 } : { x: 0, y: 0, w: W, h: H - 40 };
@@ -945,7 +945,7 @@
      * flat (or in the chosen skeuomorphic theme) and made for this hub's work:
      *  - top — the now panel (.dash-top.fd-now): the selected window's icon and name (else the workspace's name), a
      *    short tip about the flat dashboard (FD_TIPS, a new one each minute), the clock, and the selected window's
-     *    minimise and close. It stays put (unlike the modern hub's, it does not slide away).
+     *    minimise and close.
      *  - bottom — the dock (.fd-dock): ☰ (the dash panel), ⌂ home, the open windows (icon and name; icons only at
      *    640 px and below; the selected one .on, the other one on screen .vis, a minimised one .min), ⚙ (the settings
      *    panel). A click on another window brings it up (into the pair); on the selected one it hides or shows that
@@ -954,11 +954,14 @@
      *    the other hubs.
      *  - right — settings (desk.js hooks.dashPanel): the theme, the window layout, the glass themes' backdrop, the
      *    display language, and the full settings app.
+     * The now panel and the dock shrink to a third of their height (fdBarMin, fdBarWatch) on a click anywhere on them
+     * (a button's own click first), or on a click or a key outside them; a click on the shrunk strip, or the mouse
+     * leaving it and coming back onto it, or no open window brings them back. The windows then reach the shrunk strip.
      * The side panels slide in between the now panel and the dock over a scrim; a click on the scrim, × or Escape
      * closes them; a redraw while one is open keeps it open, and its scroll position. The windows' area is between the
      * now panel and the dock (area()).
      */
-    FD_NOW_H: 52, FD_DOCK_H: 56,
+    FD_NOW_H: 52, FD_DOCK_H: 56, FD_NOW_MIN: 17, FD_DOCK_MIN: 19, // shrunk: a third (wspc.css .fd-now-min / .fd-dock-min)
     FD_TIPS: [
       _t('팁: 창은 두 개까지 나란히 보여요. 두 창 사이의 손잡이를 끌면 비율이 바뀌어요.'),
       _t('팁: 왼쪽 아래 ☰는 앱, 열린 창, 워크스페이스가 있는 dash 패널을 열어요.'),
@@ -968,12 +971,81 @@
       _t('팁: 앱의 리본은 기능별로 묶여 있어요. 그룹 이름을 누르면 메뉴가 열려요.'),
       _t('팁: Esc 키로 열려 있는 옆 패널을 닫을 수 있어요.'),
     ],
+    /** shrinking the flat dashboard's now panel ('now') and dock ('dock') */
+    fdMin: { now: false, dock: false },
+    fdBarH(which) { const min = this.fdMin && this.fdMin[which]; return which === 'now' ? (min ? this.FD_NOW_MIN : this.FD_NOW_H) : (min ? this.FD_DOCK_MIN : this.FD_DOCK_H); },
+    /** the strip a panel keeps while shrunk, in px (the whole width) */
+    fdBarRect(which) { const H = innerHeight; return which === 'now' ? { l: 0, r: innerWidth, t: 0, b: this.FD_NOW_MIN } : { l: 0, r: innerWidth, t: H - this.FD_DOCK_MIN, b: H }; },
+    fdIn(r, x, y) { return x != null && x >= r.l && x <= r.r && y >= r.t && y <= r.b; },
+    /** an element under one of these (class names) is not "outside": a side panel, its scrim, the palette, a menu */
+    FD_OVER: ['fd-panel', 'fd-scrim', 'fd-pal-back', 'rb-menu', 'menu'],
+    fdOver(t) { return !!(t && t.closest && this.FD_OVER.some(k => t.closest('.' + k))); },
+    fdOnBar(t) { return !!(t && t.closest && (t.closest('.fd-now') || t.closest('.fd-dock'))); },
+    /** shrink (min) or bring back a panel: a class on the body (wspc.css sets --fd-now / --fd-dock, so the panel, the
+     *  home page and the side panels follow) and the windows laid out again against it. Nothing to shrink with no open
+     *  window. e: the event that shrank it — the mouse must leave the strip before coming back onto it restores it. */
+    fdBarMin(which, min, e) {
+      min = !!min;
+      if (!this.fdMin || this.hub !== 'dashboard') this.fdMin = { now: false, dock: false };
+      if (this.hub !== 'dashboard' || this.fdMin[which] === min || (min && !this.fdWins().length)) return;
+      this.fdMin = Object.assign({}, this.fdMin, { [which]: min });
+      document.body.classList.toggle('fd-' + which + '-min', min);
+      if (min) this.fdAway = Object.assign({}, this.fdAway, { [which]: !(e && this.fdIn(this.fdBarRect(which), e.clientX, e.clientY)) });
+      this.dashLayout();
+      if (this.chrome) { for (const h of this.chrome.querySelectorAll('.dash-split')) h.remove(); this.dashSplitter(this.chrome); }
+    },
+    fdBarAll(min, e) { this.fdBarMin('now', min, e); this.fdBarMin('dock', min, e); },
+    /** a click anywhere on a panel (a button's click first, which bubbles up here) shrinks it; a click from the
+     *  keyboard (detail 0) does not, and keyboard focus coming in brings it back */
+    fdBar(el, which) {
+      el.addEventListener('click', e => { if (e.detail > 0) this.fdBarMin(which, true, e); });
+      el.addEventListener('focusin', e => { let kb = true; try { kb = e.target.matches(':focus-visible'); } catch (_) {} if (kb) this.fdBarMin(which, false); });
+    },
+    /** listened for once on the document (flat dashboard only): a press or a key outside the panels shrinks both; a
+     *  press on a shrunk strip brings it back (and does nothing else); the mouse leaving a strip and coming back onto
+     *  it brings it back; focus going into a window's frame (an app page) counts as a press outside */
+    fdBarWatch() {
+      if (this.fdBarWatching) return;
+      this.fdBarWatching = true;
+      this.fdAway = { now: false, dock: false };
+      let swallow = false;
+      document.addEventListener('pointerdown', e => {
+        swallow = false;
+        if (this.hub !== 'dashboard') return;
+        let back = false;
+        for (const which of ['now', 'dock']) {
+          if (!this.fdMin[which] || !this.fdIn(this.fdBarRect(which), e.clientX, e.clientY) || this.fdOver(e.target)) continue;
+          this.fdBarMin(which, false); back = true;
+        }
+        if (back) { swallow = true; e.preventDefault(); e.stopPropagation(); return; }
+        if (!this.fdOnBar(e.target) && !this.fdOver(e.target)) this.fdBarAll(true, e);
+      }, true);
+      document.addEventListener('click', e => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
+      document.addEventListener('keydown', e => {
+        if (this.hub !== 'dashboard' || ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) || this.fdOnBar(e.target) || this.fdOver(e.target)) return;
+        this.fdBarAll(true);
+      }, true);
+      document.addEventListener('pointermove', e => {
+        if (this.hub !== 'dashboard' || e.pointerType !== 'mouse') return;
+        for (const which of ['now', 'dock']) {
+          if (!this.fdMin[which]) continue;
+          if (!this.fdIn(this.fdBarRect(which), e.clientX, e.clientY)) this.fdAway[which] = true;
+          else if (this.fdAway[which]) this.fdBarMin(which, false);
+        }
+      }, true);
+      addEventListener('blur', () => setTimeout(() => {
+        const a = document.activeElement;
+        if (this.hub === 'dashboard' && a && a.tagName === 'IFRAME' && this.wins.some(w => w.el.contains(a))) this.fdBarAll(true);
+      }, 0));
+    },
     fdTip() { return this.FD_TIPS[Math.floor(Date.now() / 60000) % this.FD_TIPS.length]; },
     fdPanel: null,
     renderDash(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
       this.homeEl.hidden = !!this.dashCur;
       const cur = this.dashCur, pro = this.fdPro(), shownWins = this.fdWins();
+      this.fdBarWatch();
+      if (!shownWins.length) { this.fdBarMin('now', false); this.fdBarMin('dock', false); } // no open window: both come back
       if (cur && cur !== this.fdLast) { if (this.fdLast && this.wins.includes(this.fdLast)) this.fdPrev = this.fdLast; this.fdLast = cur; } // Alt+` goes back
       const btn = (cls, icon, label, title, fn, on) => {
         const b = $('button', 'dash-btn' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span>` + (label ? `<span class="l">${esc(label)}</span>` : ''));
@@ -993,6 +1065,7 @@
       if (pro && cur && this.dashPair.length === 2) right.append(btn('fd-nbtn', '⇄', '', _t('두 창 자리 바꾸기') + ' (Alt+X)', () => this.fdSwap()));
       if (cur) right.append(btn('fd-nbtn', '_', '', _t('창 최소화') + (pro ? ' (Alt+M)' : ''), () => this.minimize(cur)), btn('fd-nbtn', '×', '', _t('창 닫기') + (pro ? ' (Alt+W)' : ''), () => this.close(cur)));
       now.append(title, tip, right);
+      this.fdBar(now, 'now');
       c.append(now);
 
       // bottom: the dock
@@ -1026,6 +1099,7 @@
       dock.append(btn('fd-dbtn', '☰', '', _t('dash — 앱, 열린 창, 워크스페이스, 허브'), () => this.fdToggle('left'), this.fdPanel === 'left'),
         btn('fd-dbtn', '⌂', '', _t('홈'), () => { this.fdClose(); this.dashShow(null); this.changed(); }, !cur), wins,
         btn('fd-dbtn', '⚙', '', _t('설정 — 테마, 창 배치, 배경, 언어'), () => this.fdToggle('right'), this.fdPanel === 'right'));
+      this.fdBar(dock, 'dock');
       c.append(dock);
       this.dashLayout();
       this.dashSplitter(c);
