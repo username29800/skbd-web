@@ -648,6 +648,42 @@ function render(state) {
   WM.hub = 'modern'; WM.moArea = 'dash';
   Object.assign(WM, { area: WM_ORIG.area, moBands: WM_ORIG.moBands, setArea: WM_ORIG.setArea, tileLayout: WM_ORIG.tileLayout, dashShow: WM_ORIG.dashShow, moHomes: WM_ORIG.moHomes, snap: WM_ORIG.snap, focus: WM_ORIG.focus, changed: WM_ORIG.changed, snapRect: WM_ORIG.snapRect });
 }
+// the flat dashboard's look: flat by default, skeuomorphic when the top bar's toggle is on (kept in prefs.dashboard)
+{
+  const doc = w.document, body = doc.body, saved = [], drawn = [];
+  const desktop = new El('div'), chrome = new El('div');
+  body.className = 'hub-dash'; body.children = []; body.append(desktop, chrome);
+  const keep = { renderChrome: WM.renderChrome, fitMax: WM.fitMax, onPrefs: WM.onPrefs };
+  Object.assign(WM, { hub: 'dashboard', theme: 'kde3', wins: [], launchers: [], dashCur: null, homeEl: new El('div'), desktop, chrome, hooks: {}, prefs: {},
+    renderChrome() { drawn.push('chrome'); }, fitMax() {}, onPrefs: p => saved.push(JSON.parse(JSON.stringify(p))) });
+  const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'my workspace' }); return chrome.querySelector('.dash-look'); };
+  WM.applyPrefs();
+  assert.ok(!WM.dashSkeuo() && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
+  let b = draw();
+  assert.ok(b && b.tagName === 'BUTTON', 'the top bar has the look toggle');
+  assert.strictEqual(b.getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(b.getAttribute('aria-label'), '스큐어모피즘 테마 켜기');
+  assert.ok(chrome.querySelectorAll('.dash-btn').every(x => x.querySelector('.i') && x.getAttribute('aria-label')), 'every top bar button has an icon and an aria-label');
+  assert.ok(!hiddenBy(sels, b), 'the toggle is not hidden');
+  dispatch(doc, 'click', b, {});
+  assert.deepStrictEqual(saved, [{ dashboard: { look: 'skeuo' } }], 'switching saves the look with the other settings');
+  assert.ok(body.classList.contains('dash-skeuo') && drawn.length === 1, 'the skeuomorphic look is on, the chrome redrawn');
+  b = draw();
+  assert.ok(b.getAttribute('aria-pressed') === 'true' && b.classList.contains('on') && b.getAttribute('aria-label') === '플랫 테마로 돌아가기', 'the toggle shows it is on');
+  WM.hub = 'modern'; WM.applyPrefs();
+  assert.ok(!body.classList.contains('dash-skeuo'), 'the look belongs to the flat dashboard only');
+  WM.hub = 'dashboard'; WM.applyPrefs();
+  assert.ok(body.classList.contains('dash-skeuo'), 'and comes back with it');
+  dispatch(doc, 'click', b, {});
+  assert.ok(!body.classList.contains('dash-skeuo') && saved[1].dashboard.look === 'flat', 'pressed again, back to flat');
+  WM.setDashLook('glass');
+  assert.strictEqual(WM.dashPref().look, 'flat', 'an unknown look is flat');
+  Object.assign(WM, keep);
+  const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
+  for (const part of ['#desktop', '.dash-side', '.dash-top', '.dash-btn', '.dash-card', '.dash-search', '.win .tb']) assert.ok(css.includes('.hub-dash.dash-skeuo ' + part + ' {'), 'the skeuomorphic look styles ' + part);
+  assert.ok(/@media \(max-width: 640px\) \{[^\n]*\.dash-btn \.l \{ display: none; \}/.test(css), 'narrow screens keep only the buttons\' icons');
+  assert.ok(!sels.some(s => s.includes('dash-skeuo')), 'the skeuomorphic look hides nothing');
+}
 // wspc-web boots into the modern hub's dashboard: no explorer window on top of it
 {
   const appSrc = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
