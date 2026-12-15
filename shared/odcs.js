@@ -428,7 +428,7 @@
    * Intimacy (0-5000) has three milestones, m1 < m2 < m3, that split it into four stretches. A rise of intimacy (an
    * event's int) is multiplied by the rate of the stretch it is in, and a rise that crosses a milestone carries on at
    * the next stretch's rate (growIntimacy):
-   *   before m1   intEarly   slow                                default m1 500,  x0.5
+   *   before m1   intEarly   slow                                default m1 80,   x0.5
    *   m1 - m2     intMid     normal                              default m2 2000, x1
    *   m2 - m3     intFast    fast                                default m3 3500, x2
    *   from m3     intLate    slow again                                           x0.5
@@ -441,7 +441,7 @@
    * never raises affinity either (an affinity under 600 stays until intimacy reaches m2; one over 600 still drifts
    * down). The milestones are whole numbers 1-4999 in increasing order, the rates 0-10 (0 stops that stretch's
    * rise); both are the companion's settings (settings.growth), set in the debug panel. */
-  const GROWTH_DEFAULT = Object.freeze({ m1: 500, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
+  const GROWTH_DEFAULT = Object.freeze({ m1: 80, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
   const GROWTH_MILESTONES = ['m1', 'm2', 'm3'], GROWTH_RATES = ['intEarly', 'intMid', 'intFast', 'intLate', 'affMid', 'affFast'];
   const GROWTH_KEYS = Object.keys(GROWTH_DEFAULT);
   const GROWTH_RATE_MAX = 10;

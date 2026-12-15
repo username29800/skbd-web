@@ -312,24 +312,24 @@ function lifes() {
 function growths() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000, G = O.GROWTH_DEFAULT;
   const fresh = (int, aff) => { const d = O.blank(); d.companion.marks.lastDecay = t0; for (const w of ['companion', 'user']) Object.assign(d.companion.state[w], { intimacy: int, affinity: aff }); return d; };
-  assert.deepStrictEqual(G, { m1: 500, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
+  assert.deepStrictEqual(G, { m1: 80, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
   // intimacy: slow before m1, normal to m2, fast from m2, slow again from m3; a rise across a milestone changes speed there
   assert.deepStrictEqual([0, 600, 2100, 3600].map(v => O.growIntimacy(v, 10, G)), [5, 610, 2120, 3605]);
-  assert.strictEqual(O.growIntimacy(497, 10, G), 504, '3 at x0.5 uses 6 of the rise, the other 4 at x1');
+  assert.strictEqual(O.growIntimacy(77, 10, G), 84, '3 at x0.5 uses 6 of the rise, the other 4 at x1');
   assert.strictEqual(O.growIntimacy(1995, 10, G), 2010, '5 at x1, then 5 at x2');
   assert.strictEqual(O.growIntimacy(3490, 10, G), 3502.5, '10 at x2 uses 5, then 5 at x0.5');
   assert.strictEqual(O.growIntimacy(4999, 10, G), 5000, 'the top');
-  assert.deepStrictEqual([0, 499.9, 500, 1999, 2000, 3500].map(v => O.intimacyStage(v, G)), [0, 0, 1, 1, 2, 3]);
+  assert.deepStrictEqual([0, 79.9, 80, 1999, 2000, 3500].map(v => O.intimacyStage(v, G)), [0, 0, 1, 1, 2, 3]);
   // affinity: nothing below m2, x1 from m2, x2 from m3; a fall counts anywhere
   assert.deepStrictEqual([0, 1999, 2000, 3499, 3500].map(v => O.affinityRate(v, G)), [0, 0, 1, 1, 2]);
   const ev = (int, d) => { const x = fresh(int, 800); O.apply(x, d); return [x.companion.state.companion.intimacy, x.companion.state.companion.affinity]; };
-  assert.deepStrictEqual(ev(100, { int: 4, aff: 5 }), [102, 800], 'early: slow intimacy, no affinity');
+  assert.deepStrictEqual(ev(50, { int: 4, aff: 5 }), [52, 800], 'early: slow intimacy, no affinity');
   assert.deepStrictEqual(ev(2500, { int: 4, aff: 5 }), [2508, 805]);
   assert.deepStrictEqual(ev(3600, { int: 4, aff: 5 }), [3602, 810]);
   assert.deepStrictEqual(ev(100, { int: -4, aff: -5 }), [96, 795], 'a fall is taken as it is');
   assert.deepStrictEqual(ev(1998, { int: 4, aff: 5 }), [2004, 805], 'the event that reaches m2 already counts its affinity');
-  // an event over the whole road: 0 to 5000 takes 1000 + 1500 + 750 + 3000 = 6250 of rises
-  { const x = fresh(0, 600); for (let i = 0; i < 6249; i++) O.apply(x, { cint: 1, uint: 0 }); assert.ok(Math.abs(x.companion.state.companion.intimacy - 4999.5) <= 0.1, String(x.companion.state.companion.intimacy)); }
+  // an event over the whole road: 0 to 5000 takes 160 + 1920 + 750 + 3000 = 5830 of rises
+  { const x = fresh(0, 600); for (let i = 0; i < 5829; i++) O.apply(x, { cint: 1, uint: 0 }); assert.ok(Math.abs(x.companion.state.companion.intimacy - 4999.5) <= 0.1, String(x.companion.state.companion.intimacy)); }
   // decay: below m2 time does not raise affinity (an affinity over 600 still drifts down); from m2 it drifts back as before
   { const x = fresh(1000, 500); O.decay(x, t0 + 100 * D); assert.strictEqual(x.companion.state.companion.affinity, 500, 'held under m2'); }
   { const x = fresh(1000, 900); O.decay(x, t0 + 100 * D); assert.ok(x.companion.state.companion.affinity < 900, 'over the rest it drifts down'); }
@@ -337,19 +337,19 @@ function growths() {
   // the settings: storage falls back, a client's bad value is an error; the milestones go up
   assert.deepStrictEqual(O.cleanGrowth({ m1: 100, m2: 200, m3: 300, intFast: 3, affFast: 11 }), Object.assign({}, G, { m1: 100, m2: 200, m3: 300, intFast: 3 }));
   for (const g of [{ m1: 600, m2: 500, m3: 700 }, { m1: 0, m2: 2000, m3: 3500 }, { m1: 500, m2: 2000, m3: 5000 }, { m1: 1.5, m2: 2000, m3: 3500 }])
-    assert.deepStrictEqual([O.cleanGrowth(g).m1, O.cleanGrowth(g).m2, O.cleanGrowth(g).m3], [500, 2000, 3500], JSON.stringify(g));
+    assert.deepStrictEqual([O.cleanGrowth(g).m1, O.cleanGrowth(g).m2, O.cleanGrowth(g).m3], [80, 2000, 3500], JSON.stringify(g));
   assert.deepStrictEqual(O.checkSettings({ growth: { m2: 1000, intFast: 4 } }, null).growth, Object.assign({}, G, { m2: 1000, intFast: 4 }));
   assert.deepStrictEqual(O.checkSettings({ growth: { m1: 100 } }, { growth: { m1: 200, m2: 300, m3: 400 } }).growth, Object.assign({}, G, { m1: 100, m2: 300, m3: 400 }), 'the rest stays');
   for (const b of [{ growth: 3 }, { growth: { m1: 2500 } }, { growth: { m3: 5000 } }, { growth: { m2: 20.5 } }, { growth: { intEarly: -1 } }, { growth: { affMid: 10.5 } }, { growth: { affEarly: 1 } }, { growth: { intMid: '2' } }])
     assert.throws(() => O.checkSettings(b, null), e => e.code === 'invalid', JSON.stringify(b));
   { const x = fresh(1000, 800); x.companion.settings.growth = { m1: 100, m2: 900, m3: 950, intMid: 1, intFast: 3, intLate: 1, affMid: 1, affFast: 4 }; O.apply(x, { int: 10, aff: 2 }); assert.deepStrictEqual([x.companion.state.companion.intimacy, x.companion.state.companion.affinity], [1010, 808], 'the settings in force'); }
   // a rate of 0 stops that stretch
-  assert.strictEqual(O.growIntimacy(100, 10, Object.assign({}, G, { intEarly: 0 })), 100);
+  assert.strictEqual(O.growIntimacy(50, 10, Object.assign({}, G, { intEarly: 0 })), 50);
   // the debug panel: the view and the change
-  const d = fresh(2500, 800); d.companion.state.user.intimacy = 100;
+  const d = fresh(2500, 800); d.companion.state.user.intimacy = 50;
   const v = O.debugView(d, t0);
   assert.deepStrictEqual([v.growth.settings, v.growth.rateMax, v.growth.sides.companion, v.growth.sides.user],
-    [G, 10, { stage: 2, intimacyRate: 2, next: 3500, affinityRate: 1 }, { stage: 0, intimacyRate: 0.5, next: 500, affinityRate: 0 }]);
+    [G, 10, { stage: 2, intimacyRate: 2, next: 3500, affinityRate: 1 }, { stage: 0, intimacyRate: 0.5, next: 80, affinityRate: 0 }]);
   O.debugSet(d, { settings: { growth: { m3: 2400, affFast: 3 } } }, t0);
   assert.deepStrictEqual([d.companion.settings.growth.m3, O.debugView(d, t0).growth.sides.companion], [2400, { stage: 3, intimacyRate: 0.5, next: null, affinityRate: 3 }]);
   assert.throws(() => O.debugSet(d, { settings: { growth: { m1: 3000 } } }, t0), /milestones/);
