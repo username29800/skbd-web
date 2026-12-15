@@ -737,6 +737,8 @@ function render(state) {
   assert.ok(dw[1].classList.contains('on') && dw[0].classList.contains('vis') && !dw[2].classList.contains('vis') && !dw[2].classList.contains('on'), 'the selected one, the other one on screen, one off screen');
   dispatch(doc, 'click', dw[2], {});
   assert.ok(WM.dashCur === c, 'a click on a window off screen brings it up');
+  assert.ok(WM.fdMin.dock && !WM.fdMin.now, 'and the click shrinks the dock (fdBarMin; tested below)');
+  WM.fdBarMin('dock', false);
   WM.focus(b);
   WM.focus(a);
   assert.deepStrictEqual(pair(), ['a', 'b'], 'selecting a shown window keeps both in place');
@@ -778,6 +780,91 @@ function render(state) {
   assert.ok(/--sk-blur: blur\(/.test(css) && /backdrop-filter: var\(--sk-blur\)/.test(css), 'the glass themes blur what is behind them');
   assert.ok(/@media \(max-width: 640px\) \{[^\n]*\.dash-btn \.l \{ display: none; \}/.test(css), 'narrow screens keep only the buttons\' icons');
   assert.ok(!sels.some(s => s.includes('dash-skeuo') || s.includes('dash-look') || s.includes('.ds-')), 'the themes and the settings app hide nothing');
+}
+// the flat dashboard's now panel and dock shrink to a third of their height (fdBarMin, fdBarWatch) and come back
+{
+  const doc = w.document, body = doc.body;
+  const desktop = new El('div'), chrome = new El('div');
+  body.className = 'hub-dash'; body.children = []; body.append(desktop, chrome);
+  const keep = Object.assign({}, WM);
+  for (const k in WM_ORIG) if (typeof WM_ORIG[k] === 'function') WM[k] = WM_ORIG[k];
+  Object.assign(WM, { hub: 'dashboard', theme: 'kde3', wins: [], dashCur: null, dashPair: [], focused: null, tiles: null, homeEl: new El('div'), desktop, chrome, fdPanel: null, fdShut: false,
+    fdMin: { now: false, dock: false }, launchers: [], hooks: { dashSettings() {}, currentWorkspace: () => 'w1', useWorkspace() {}, workspaces: () => [] },
+    prefs: {}, renderChrome() {}, fitMax() {}, onPrefs() {} });
+  const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'One' }); };
+  const mk = name => { const x = { id: name, title: name, icon: '▢', el: new El('div'), body: new El('div'), desk: WM.desk, min: false }; WM.wins.push(x); return x; };
+  const H = 800, NOW = WM.FD_NOW_H, DOCK = WM.FD_DOCK_H, NOWM = WM.FD_NOW_MIN, DOCKM = WM.FD_DOCK_MIN;
+  const st = () => (WM.fdMin.now ? 'N' : 'n') + (WM.fdMin.dock ? 'D' : 'd');
+  assert.ok(NOWM === Math.round(NOW / 3) && DOCKM === Math.round(DOCK / 3), 'a third of their height');
+
+  draw();
+  dispatch(doc, 'click', chrome.querySelector('.fd-now'), {});
+  dispatch(doc, 'pointerdown', desktop, { clientY: 400 });
+  assert.strictEqual(st(), 'nd', 'no open window: nothing shrinks');
+  const a = mk('a'); WM.focus(a); draw();
+  assert.ok(a.dashRect.y === NOW && a.dashRect.h === H - NOW - DOCK, 'the window between the panels');
+  dispatch(doc, 'click', chrome.querySelector('.fd-now').querySelector('.dash-title'), { clientY: 20 });
+  assert.ok(st() === 'Nd' && body.classList.contains('fd-now-min'), 'a click anywhere on the now panel shrinks it');
+  assert.ok(a.dashRect.y === NOWM && a.dashRect.h === H - NOWM - DOCK, 'and the window reaches the shrunk panel');
+  const ds = chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn');
+  dispatch(doc, 'click', ds[1], { detail: 0 });
+  assert.strictEqual(st(), 'Nd', 'a click from the keyboard leaves the dock as it is');
+  dispatch(doc, 'click', ds[1], { clientY: 780 });
+  assert.ok(st() === 'ND' && !WM.dashCur, 'a click on a dock button does its job and shrinks the dock');
+  WM.focus(a); WM.fdBarMin('dock', false); WM.fdBarMin('now', false);
+  dispatch(doc, 'pointerdown', a.el, { clientX: 300, clientY: 400 });
+  assert.ok(st() === 'ND' && a.dashRect.y === NOWM && a.dashRect.h === H - NOWM - DOCKM, 'a press outside the panels shrinks both; the window takes the room');
+
+  // coming back
+  dispatch(doc, 'pointermove', desktop, { clientX: 300, clientY: 5 });
+  assert.strictEqual(st(), 'nD', 'the mouse coming back onto the shrunk strip brings it back');
+  WM.fdBarMin('now', true, { clientX: 300, clientY: 8 });
+  dispatch(doc, 'pointermove', desktop, { clientX: 300, clientY: 10 });
+  assert.strictEqual(st(), 'ND', 'not while the mouse has not left the strip yet');
+  dispatch(doc, 'pointermove', desktop, { clientX: 300, clientY: 400 });
+  dispatch(doc, 'pointermove', desktop, { clientX: 300, clientY: 12, pointerType: 'pen' });
+  assert.strictEqual(st(), 'ND', 'only the mouse hovers');
+  dispatch(doc, 'pointermove', desktop, { clientX: 300, clientY: 12 });
+  assert.strictEqual(st(), 'nD', 'once it has left, it comes back');
+  const pd = dispatch(doc, 'pointerdown', desktop, { clientX: 300, clientY: H - 5, pointerType: 'touch' });
+  const ck = dispatch(doc, 'click', desktop, { clientX: 300, clientY: H - 5 });
+  assert.ok(st() === 'nd' && pd.prevented && ck.stopped, 'a press on the shrunk strip brings it back and does nothing else');
+  assert.ok(!body.classList.contains('fd-now-min') && !body.classList.contains('fd-dock-min') && a.dashRect.h === H - NOW - DOCK, 'the window gives the room back');
+  const kb = new El('button'); chrome.querySelector('.fd-dock').append(kb); kb.matches = () => true;
+  WM.fdBarAll(true); dispatch(doc, 'focusin', kb, {});
+  assert.strictEqual(st(), 'Nd', 'keyboard focus coming into a shrunk panel brings it back');
+  WM.fdBarAll(false);
+
+  // input
+  dispatch(doc, 'keydown', a.el, { key: 'Shift' });
+  assert.strictEqual(st(), 'nd', 'a modifier or Tab alone is no input');
+  dispatch(doc, 'keydown', a.el, { key: 'x' });
+  assert.strictEqual(st(), 'ND', 'a key outside the panels shrinks both');
+  WM.fdBarAll(false);
+  for (const k of ['fd-panel', 'fd-scrim', 'fd-pal-back', 'rb-menu', 'menu']) {
+    const o = new El('div'); o.classList.add(k); const i = new El('button'); o.append(i); body.append(o);
+    dispatch(doc, 'pointerdown', i, { clientY: 400 }); dispatch(doc, 'keydown', i, { key: 'a' });
+    assert.strictEqual(st(), 'nd', `a press or a key in .${k} is not outside`);
+    o.remove();
+  }
+  dispatch(doc, 'keydown', chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[0], { key: 'Enter' });
+  assert.strictEqual(st(), 'nd', 'nor a key on a panel');
+
+  // no window, another hub
+  WM.fdBarAll(true);
+  WM.close(a); draw();
+  assert.ok(st() === 'nd' && !body.classList.contains('fd-now-min'), 'the last window closed: both come back');
+  const b = mk('b'); WM.focus(b); draw(); WM.fdBarAll(true);
+  WM.setHub('modern');
+  assert.ok(st() === 'nd' && !body.classList.contains('fd-dock-min'), 'another hub: shrinking is over');
+  dispatch(doc, 'pointerdown', desktop, { clientY: 400 }); dispatch(doc, 'keydown', desktop, { key: 'x' });
+  assert.strictEqual(st(), 'nd', 'and the modern hub is left alone');
+  for (const k in WM) if (!(k in keep)) delete WM[k];
+  Object.assign(WM, keep);
+
+  const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
+  assert.ok(css.includes(`.hub-dash.fd-now-min { --fd-now: ${NOWM}px; }`) && css.includes(`.hub-dash.fd-dock-min { --fd-dock: ${DOCKM}px; }`), 'the CSS heights match');
+  assert.ok(sels.filter(s => /fd-now|fd-dock/.test(s)).every(s => /fd-(now|dock)-min/.test(s)), 'only a shrunk panel hides its content');
 }
 // the flat dashboard's pro mode (prefs.dashboard.pro): off by default; the settings panel's switch turns it on and adds the
 // command palette (Ctrl+K), the shortcuts, workspace contexts and the recent entries; nothing of it reaches the modern hub
