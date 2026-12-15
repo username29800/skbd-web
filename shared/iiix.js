@@ -41,6 +41,9 @@
   const LAUNCH_FEATURE = { pad: 'skbd-web', 'original pad': 'skbd-web', companion: 'odcs-web', 'companion debug': 'odcs-web', console: 'skbd-session' };
   /** answers to "play the introduction of this feature?" */
   const ANSWERS = ['watch', 'tutorial', 'skip'];
+  // Playback pace of the stage. Every beat's and slide's ms below is a base length that the stage stretches by TEMPO,
+  // together with the staggered entrances inside a slide; FADE is the crossfade (ms) between two beats or slides.
+  const TEMPO = 2, FADE = 2400;
 
   /*
    * Productions. intro.beats: { motif, text, sub?, ms } — the stage draws the motif (stroke, flip, tree, grid, castle,
@@ -259,7 +262,7 @@
     return state;
   }
 
-  const IIIX = { PARADIGMS, PARADIGM_IDS, COMPONENTS, HOST_FEATURE, LAUNCH_FEATURE, ANSWERS, PRODUCTIONS, CAP_LABELS,
+  const IIIX = { TEMPO, FADE, PARADIGMS, PARADIGM_IDS, COMPONENTS, HOST_FEATURE, LAUNCH_FEATURE, ANSWERS, PRODUCTIONS, CAP_LABELS,
     emptyState, seen, needsOffer, tutorialFor, plan, pageFeatures, texts, applyChange };
   if (typeof module !== 'undefined' && module.exports) module.exports = IIIX;
   else root.IIIXModel = IIIX;
