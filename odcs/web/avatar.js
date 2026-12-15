@@ -163,10 +163,12 @@
    * at its whole height (feet at the bottom, centred). show maps each expression to a drawing or a group of similar
    * drawings (its own first): 'stand' (the full body, whose own face is the calm one) or a bust (busts names what each
    * bust shows); expressions with no drawing of their own show the nearest. The street female has four busts; the
-   * pastel female has forty (the first four and three extended sheets of twelve, framed alike with the face at the
-   * same place: the thirty-six stop a little above the bottom and fade out) and the street male twelve (four and eight).
+   * pastel female has fifty-two (the first four and four extended sheets of twelve, framed alike with the face at the
+   * same place: the forty-eight stop a little above the bottom and fade out; the fourth sheet, 40-51, is everyday
+   * moments shown mostly through cues) and the street male twelve (four and eight).
    * cues: drawings of a group kept for one moment (CUES): when the avatar is told the cue, the expression shows only
-   * those (the pastel female: late at night her tired face is sleepy or yawning, after a long quiet spell bored). In
+   * those (the pastel female: late at night her tired face is sleepy or yawning, after a long quiet spell bored; asleep,
+   * eating or busy with an everyday activity, the drawing of that moment). In
    * small places (sd) the SD drawing is shown for every expression. sdFace is the
    * square [x, y, w, h] of the SD drawing that holds its head (the now panel's round button).
    * spots: the touch spots of each drawing, in that drawing's own pixels (stand, bust: every bust alike, sd). */
@@ -246,12 +248,16 @@
         'cheering (arms up, wink)', 'feverish (cold towel)',
         'content smile (thumbs up, headphones)', 'panicked (pale, shaking)', 'pleading (hands together)', 'wink (tongue out)',
         'happy blush (hands on chest)', 'disgusted', 'sad (downcast)', 'deadpan', 'scheming grin (steepled fingers)',
-        'dizzy (spiral eyes, flustered)', 'cheering (fist)', 'sipping a drink'],
+        'dizzy (spiral eyes, flustered)', 'cheering (fist)', 'sipping a drink',
+        'asleep (pillow, bubble)', 'eating (spoon)', 'blank stare', 'brushing teeth (wink)', 'bubble tea', 'listening to music (headphones)',
+        'studying (glasses, pencil)', 'looking at a phone', 'working out (headband)', 'warm drink (mug)', 'blowing her nose (a cold)',
+        'hugging a pillow (smile)'],
       show: { neutral: 'stand', smile: ['stand', 4, 28], gentle: [4, 'stand', 39], joy: [0, 5, 21, 32, 38], excited: [6, 5, 26, 19, 38],
         wink: [15, 0, 26, 31], smug: [15, 36, 31], surprise: [1, 7, 37], horrified: [7, 1, 22, 29], shy: [8, 25, 23, 32],
-        serious: [2, 10], confused: [13, 20, 24, 35, 37], tired: [14, 16, 17, 18, 27], sad: [12, 34, 30], crying: [12],
+        serious: [2, 10], confused: [13, 20, 24, 35, 37, 42], tired: [14, 16, 17, 18, 27, 50], sad: [12, 34, 30], crying: [12],
         pout: [3, 9, 18], angry: [11], irritated: [10, 3, 33, 35], frustrated: [10, 9, 33] },
-      cues: { night: [16, 17], idle: [18] },
+      cues: { night: [16, 17], idle: [18], sleep: [40, 16], wake: [51, 43], groggy: [17], eat: [41, 21, 44], full: [44, 49, 39],
+        read: [46], doodle: [46], music: [45], daydream: [42], exercise: [48], game: [47], window: [49] },
       spots: {
         bust: [
           { r: 'cheek', e: [62, 108, 8, 7] }, { r: 'cheek', e: [117, 108, 8, 7] },
@@ -284,8 +290,14 @@
   };
   /** the moments a cue names, and the expression each belongs to: night (a tired face late at night), idle (a tired
    *  face after a long quiet spell: bored). A look's cues name drawings of that expression's group; a look without
-   *  them, or another expression, shows the group as usual. */
-  const CUES = { night: 'tired', idle: 'tired' };
+   *  them, or another expression, shows the group as usual.
+   *  The daily-life cues ('*': whatever the expression, since the drawing shows what the companion does) are the
+   *  moments of the daily-life interactions (shared/odcs.js "daily life"): sleep (asleep), wake (woke up on its own),
+   *  groggy (woken by the user), eat (a meal), full (a meal when already full: a drink), and the everyday activities
+   *  by their ids (read, doodle, music, daydream, exercise, game, window; the others show the expression's group).
+   *  Their drawings need not be in any group: some are only for that moment (a spoon, a phone, a toothbrush). */
+  const CUES = { night: 'tired', idle: 'tired', sleep: '*', wake: '*', groggy: '*', eat: '*', full: '*',
+    read: '*', doodle: '*', music: '*', daydream: '*', exercise: '*', game: '*', window: '*' };
   /** the drawings of a look of this gender, or null for the classic look */
   const lookArt = (gender, look) => LOOKS[(gender === 'male' ? 'male' : 'female') + ' ' + look] || null;
   /** the drawings an expression may show (its group, its own first): cells of the classic sheet (0-15), or for the other
@@ -296,7 +308,7 @@
     if (!L) return cellsOf(gender, ex);
     if (sd) return ['sd'];
     ex = OLD[ex] || ex;
-    if (cue && CUES[cue] === ex && L.cues && L.cues[cue]) return L.cues[cue].slice();
+    if (cue && (CUES[cue] === ex || CUES[cue] === '*') && L.cues && L.cues[cue]) return L.cues[cue].slice();
     const v = L.show[ex];
     return v == null ? ['stand'] : Array.isArray(v) ? v.slice() : [v];
   }

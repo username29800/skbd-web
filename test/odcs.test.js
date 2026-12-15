@@ -727,7 +727,7 @@ function looks() {
   assert.deepStrictEqual(Object.keys(AV.LOOKS).sort(), sets.map(([g, l]) => g + ' ' + l).sort(), 'one table per look drawn');
   for (const [g, l] of sets) {
     const L = AV.lookArt(g, l), tag = `${g} ${l}`;
-    const NB = { 'female street': 4, 'female pastel': 40, 'male street': 12 }[tag];
+    const NB = { 'female street': 4, 'female pastel': 52, 'male street': 12 }[tag];
     assert.ok(L && L.busts.length === NB, `${tag}: ${NB} busts`);
     // every expression shows a group of the drawings (its own first, no repeats), and every drawing is used
     const used = new Set();
@@ -737,6 +737,7 @@ function looks() {
       assert.strictEqual(AV.drawingOf(g, l, ex), grp[0], `${tag} ${ex}: its own drawing first`);
       for (const d of grp) { assert.ok(d === 'stand' || (Number.isInteger(d) && d >= 0 && d < NB), `${tag} ${ex} -> ${d}`); used.add(d); }
     }
+    for (const ds of Object.values(L.cues || {})) for (const d of ds) used.add(d); // some drawings are only for a moment (cues)
     assert.strictEqual(used.size, NB + 1, tag + ': the full body and every bust are used');
     assert.deepStrictEqual([AV.drawingOf(g, l, 'neutral'), AV.drawingOf(g, l, 'smile'), AV.drawingOf(g, l, 'nope')], ['stand', 'stand', 'stand'], tag + ': calm -> the full body');
     for (const ex of O.EXPRESSIONS) assert.strictEqual(AV.drawingOf(g, l, ex, true), 'sd', tag + ': small -> the SD drawing');
@@ -790,12 +791,20 @@ function looks() {
 
 /** cues (avatar.js CUES): a moment for which a look keeps some drawings of an expression's group */
 function cues(AV) {
-  assert.deepStrictEqual(AV.CUES, { night: 'tired', idle: 'tired' });
+  const LIFE = ['sleep', 'wake', 'groggy', 'eat', 'full', 'read', 'doodle', 'music', 'daydream', 'exercise', 'game', 'window'];
+  assert.deepStrictEqual(AV.CUES, Object.assign({ night: 'tired', idle: 'tired' }, Object.fromEntries(LIFE.map(c => [c, '*']))));
+  for (const c of LIFE.slice(5)) assert.ok(O.DAILY_IDS.indexOf(c) >= 0, c + ' is an everyday activity');
   for (const [k, L] of Object.entries(AV.LOOKS)) {
     const [g, l] = k.split(' ');
     for (const [cue, ds] of Object.entries(L.cues || {})) {
+      assert.ok(AV.CUES[cue], `${k}: ${cue} is a cue`);
+      if (AV.CUES[cue] === '*') { // a daily-life moment: its drawings whatever the expression, the SD drawing in small places
+        for (const ex of O.EXPRESSIONS) assert.deepStrictEqual(AV.drawingsOf(g, l, ex, false, cue), ds, `${k} ${cue}: ${ex} shows the moment`);
+        assert.ok(ds.length && ds.every(d => Number.isInteger(d) && d >= 0 && d < L.busts.length), `${k} ${cue}: busts`);
+        assert.deepStrictEqual(AV.drawingsOf(g, l, 'joy', true, cue), ['sd'], `${k} ${cue}: small places show the SD drawing`);
+        continue;
+      }
       const ex = AV.CUES[cue], grp = AV.drawingsOf(g, l, ex);
-      assert.ok(ex, `${k}: ${cue} is a cue`);
       assert.ok(ds.length && ds.every(d => grp.indexOf(d) >= 0), `${k} ${cue}: drawings of the ${ex} group`);
       assert.deepStrictEqual(AV.drawingsOf(g, l, ex, false, cue), ds, `${k} ${cue}: only those`);
       assert.deepStrictEqual(AV.drawingsOf(g, l, 'joy', false, cue), AV.drawingsOf(g, l, 'joy'), `${k} ${cue}: another expression ignores it`);
@@ -811,11 +820,20 @@ function cues(AV) {
   // at least one group; each group keeps its own drawing first)
   const P = ex => AV.drawingsOf('female', 'pastel', ex);
   assert.deepStrictEqual(['joy', 'excited', 'wink', 'shy', 'confused', 'tired', 'pout', 'horrified'].map(P),
-    [[0, 5, 21, 32, 38], [6, 5, 26, 19, 38], [15, 0, 26, 31], [8, 25, 23, 32], [13, 20, 24, 35, 37], [14, 16, 17, 18, 27], [3, 9, 18], [7, 1, 22, 29]]);
+    [[0, 5, 21, 32, 38], [6, 5, 26, 19, 38], [15, 0, 26, 31], [8, 25, 23, 32], [13, 20, 24, 35, 37, 42], [14, 16, 17, 18, 27, 50], [3, 9, 18], [7, 1, 22, 29]]);
   assert.deepStrictEqual(['smile', 'gentle', 'smug', 'surprise', 'sad', 'irritated', 'frustrated'].map(P),
     [['stand', 4, 28], [4, 'stand', 39], [15, 36, 31], [1, 7, 37], [12, 34, 30], [10, 3, 33, 35], [10, 9, 33]]);
   const shown = new Set(O.EXPRESSIONS.flatMap(P));
   for (let i = 28; i < 40; i++) assert.ok(shown.has(i), `pastel bust ${i} is in a group`);
+  // the fourth extended sheet (40-51): everyday moments; the blank stare and the cold also join groups
+  const C = c => AV.drawingsOf('female', 'pastel', 'smile', false, c);
+  assert.deepStrictEqual(['sleep', 'wake', 'groggy', 'eat', 'full', 'read', 'doodle', 'music', 'daydream', 'exercise', 'game', 'window'].map(C),
+    [[40, 16], [51, 43], [17], [41, 21, 44], [44, 49, 39], [46], [46], [45], [42], [48], [47], [49]]);
+  assert.deepStrictEqual(['confused', 'tired'].map(P), [[13, 20, 24, 35, 37, 42], [14, 16, 17, 18, 27, 50]]);
+  for (let i = 40; i < 52; i++) assert.ok(shown.has(i) || Object.values(AV.LOOKS['female pastel'].cues).some(ds => ds.indexOf(i) >= 0), `pastel bust ${i} is shown`);
+  // an activity without drawings of its own (stretch, tidy, stumble) shows the expression's group
+  for (const c of ['stretch', 'tidy', 'stumble', 'nope']) assert.deepStrictEqual(AV.drawingsOf('female', 'pastel', 'joy', false, c), P('joy'), c);
+  assert.deepStrictEqual(AV.drawingsOf('male', 'street', 'joy', false, 'eat'), AV.drawingsOf('male', 'street', 'joy'), 'a look without the moment');
 }
 
 /** every drawing an expression can show is cut from inside its file: the image is placed at the file's own size, the
@@ -847,6 +865,8 @@ function crops(AV) {
     }
   }
   assert.ok(n > 19 * 5, 'every drawing of every group was checked');
+  // and every drawing a moment (cue) shows
+  for (const [k, L] of Object.entries(AV.LOOKS)) for (const ds of Object.values(L.cues || {})) for (const d of ds) check(AV.cellFor(...k.split(' '), d), `${k} cue ${d}`);
   // a bust's crop is one whole bust: its top is a multiple of the bust height, and the sheet holds exactly the busts
   for (const [k, L] of Object.entries(AV.LOOKS)) {
     const [g, l] = k.split(' ');
@@ -1396,6 +1416,11 @@ async function main() {
     let lr = await S.life('eat');
     assert.deepStrictEqual([lr.life.kind, reacts.length, reacts[0].life.kind], ['eat', 1, 'eat']);
     assert.ok(global.SBOdcsUI.lifeLine(reacts[0].life).startsWith('🍚'));
+    { const LC = global.SBOdcsUI.lifeCue; // the face of each moment (avatar.js CUES)
+      assert.strictEqual(LC(reacts[0].life), reacts[0].life.full.companion ? 'full' : 'eat');
+      assert.deepStrictEqual([LC({ kind: 'sleep' }), LC({ kind: 'wake', how: 'time' }), LC({ kind: 'wake', how: 'early' }), LC({ kind: 'wake', how: 'user' }),
+        LC({ kind: 'eat', full: { companion: true } }), LC({ kind: 'daily', act: 'music' }), LC({ kind: 'daily', act: 'music', over: 'flustered' }), LC({ kind: 'call' }), LC(null)],
+        ['sleep', 'wake', 'wake', 'groggy', 'full', 'music', null, null, null]); }
     lr = await S.life('sleep');
     assert.ok(S.asleep() && S.asleep().wakeAt === lr.life.wakeAt);
     await assert.rejects(S.act({ emote: 'smile' }), e => e.code === 'asleep' && e.status === 409);
@@ -1407,6 +1432,7 @@ async function main() {
     reacts.length = 0;
     await S.wakeCheck();
     assert.deepStrictEqual([S.asleep(), reacts.length, reacts[0].life.kind, reacts[0].life.how], [null, 1, 'wake', 'early'], 'woke on its own: the views show it');
+    assert.strictEqual(global.SBOdcsUI.lifeCue(reacts[0].life), 'wake');
     // 말 걸기 with the LLM: the views show the empty emote's answer, then the store asks …/talk for its line
     reacts.length = 0;
     lr = await S.life('call');
