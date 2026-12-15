@@ -13,7 +13,7 @@
  *             responsibility (책임: the sense of looking after the other)
  *   intimacy  0-5000 (친밀도: how close, built slowly by time spent together). It grows by stages: three milestones
  *             (settings.growth m1 < m2 < m3) split it into four stretches, each with its own growth rate: slow before
- *             m1, normal up to m2, fast from m2, slow again from m3 (see "growth" below)
+ *             m1, fast up to m2, normal from m2, slow again from m3 (see "growth" below)
  *   affinity  0-2000 (호감도: how much they like the other, moved by how they are treated). It only grows once that
  *             side's intimacy has reached m2, and grows fast from m3; it can fall at any time
  * The thirteen areas of mood, status and emotion are the "levels" (LEVELS); their keys are all different, so an
@@ -29,7 +29,7 @@
  *                  persona: { identity, traits: [PERSONALITY id], custom: [tag] },
  *                  expression, state: { companion: { mood, status, emotion, intimacy, affinity }, user: { ... } },
  *                  settings: { decay: { mood, userMood, status, userStatus, emotion, userEmotion, intimacy, affinity }, reach: { on, min, max },
- *                              sleep: { max }, growth: { m1, m2, m3, intEarly, intMid, intFast, intLate, affMid, affFast } },
+ *                              sleep: { max }, growth: { m1, m2, m3, int0, int1, int2, int3, aff2, aff3 } },
  *                  life: { sleep: { at, wakeAt, until } | null, act: DAILY id | '', woke: WAKE_HOW | '' },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt, userAt, reachAt, reachRun,
  *                           ateAt, actAt, wokeAt },
@@ -428,21 +428,24 @@
    * Intimacy (0-5000) has three milestones, m1 < m2 < m3, that split it into four stretches. A rise of intimacy (an
    * event's int) is multiplied by the rate of the stretch it is in, and a rise that crosses a milestone carries on at
    * the next stretch's rate (growIntimacy):
-   *   before m1   intEarly   slow                                default m1 80,   x0.5
-   *   m1 - m2     intMid     normal                              default m2 2000, x1
-   *   m2 - m3     intFast    fast                                default m3 3500, x2
-   *   from m3     intLate    slow again                                           x0.5
+   *   before m1   int0       slow                                default m1 80,   x0.5
+   *   m1 - m2     int1       fast                                default m2 2000, x2
+   *   m2 - m3     int2       normal (the spec leaves it open)    default m3 3500, x1
+   *   from m3     int3       slow again                                           x0.5
+   * The rates are named by stretch (int0-int3, the stretch intimacyStage gives) so a new curve keeps the names; the
+   * names of the first version (intEarly, intMid, intFast, intLate, affMid, affFast) are not read, so a companion
+   * saved with them takes these defaults.
    * Affinity (0-2000) only rises once that side's intimacy (after the same event moved it) has reached m2, and rises
    * fast from m3 (affinityRate):
    *   below m2    0          an event's affinity rise does nothing (a fall still counts)
-   *   m2 - m3     affMid     normal                                               x1
-   *   from m3     affFast    fast                                                 x2
+   *   m2 - m3     aff2       normal                                               x1
+   *   from m3     aff3       fast                                                 x2
    * Decay (time) is not a rise: intimacy fades and affinity drifts toward 600 as before, except that below m2 time
    * never raises affinity either (an affinity under 600 stays until intimacy reaches m2; one over 600 still drifts
    * down). The milestones are whole numbers 1-4999 in increasing order, the rates 0-10 (0 stops that stretch's
    * rise); both are the companion's settings (settings.growth), set in the debug panel. */
-  const GROWTH_DEFAULT = Object.freeze({ m1: 80, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
-  const GROWTH_MILESTONES = ['m1', 'm2', 'm3'], GROWTH_RATES = ['intEarly', 'intMid', 'intFast', 'intLate', 'affMid', 'affFast'];
+  const GROWTH_DEFAULT = Object.freeze({ m1: 80, m2: 2000, m3: 3500, int0: 0.5, int1: 2, int2: 1, int3: 0.5, aff2: 1, aff3: 2 });
+  const GROWTH_MILESTONES = ['m1', 'm2', 'm3'], GROWTH_RATES = ['int0', 'int1', 'int2', 'int3', 'aff2', 'aff3'];
   const GROWTH_KEYS = Object.keys(GROWTH_DEFAULT);
   const GROWTH_RATE_MAX = 10;
   const okMilestone = v => Number.isInteger(v) && v >= 1 && v < INTIMACY_MAX;
@@ -460,7 +463,7 @@
   const growthOf = doc => cleanGrowth(doc && doc.companion && doc.companion.settings && doc.companion.settings.growth);
   /** which stretch an intimacy is in: 0 before m1, 1 from m1, 2 from m2, 3 from m3 */
   const intimacyStage = (v, g) => v >= g.m3 ? 3 : v >= g.m2 ? 2 : v >= g.m1 ? 1 : 0;
-  const INT_RATE_OF = ['intEarly', 'intMid', 'intFast', 'intLate'];
+  const INT_RATE_OF = ['int0', 'int1', 'int2', 'int3'];
   /** intimacy v after a rise of d (> 0) through the stretches */
   function growIntimacy(v, d, g) {
     const ends = [g.m1, g.m2, g.m3, INTIMACY_MAX];
@@ -474,7 +477,7 @@
     return clamp(v, 0, INTIMACY_MAX);
   }
   /** how much of an affinity rise counts at this intimacy */
-  const affinityRate = (intimacy, g) => intimacy >= g.m3 ? g.affFast : intimacy >= g.m2 ? g.affMid : 0;
+  const affinityRate = (intimacy, g) => intimacy >= g.m3 ? g.aff3 : intimacy >= g.m2 ? g.aff2 : 0;
   /** the growth settings sent by a client ({ <GROWTH_KEYS>? }, over cur): a value out of range is an error */
   function checkGrowth(b, cur) {
     const shape = `{ ${GROWTH_KEYS.map(k => k + '?').join(', ')} }`;
