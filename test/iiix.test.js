@@ -1,7 +1,8 @@
 // IIIX (Interactive Immersive Introduction eXperience): node test/iiix.test.js
 // The model's flow (root first visit, non-root first visit, per-feature questions, the workspace-settings switch), the
 // catalog, the server API (per instance, the switch only with wspc-web, cleanup when an instance ends) and the wiring
-// of the pages. The stage and the tutorials themselves run in a browser and are not driven here.
+// of the pages, and a run of the stage's timeline on fake timers and a stub canvas (the picture itself and the
+// tutorials are not checked here; they need a browser).
 'use strict';
 const { spawn } = require('child_process');
 const path = require('path');
@@ -121,6 +122,46 @@ function scripts() {
   ok('host.js and stage.js parse; host.js exposes boot / use / signal / menu / settingsSection');
 }
 
+/* ---------------- the stage timeline, on fake timers ---------------- */
+// Plays one intro or presentation to 'done' with a virtual clock and a stub DOM and canvas. Returns when it ended (ms
+// of virtual time), how many drawing calls it made and whether any got a non-finite number.
+async function runStage(prod, para, reduce) {
+  let t = 0, calls = 0, bad = 0; const timers = [], said = [];
+  const g = new Proxy({}, { get: (o, k) => k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : k in o ? o[k]
+    : (...a) => { calls++; if (a.some(x => typeof x === 'number' && !isFinite(x))) bad++; }, set: (o, k, v) => { o[k] = v; return true; } });
+  const el = () => { const e = { children: [], style: { setProperty() {} }, offsetWidth: 1, clientWidth: 1280, clientHeight: 720, getContext: () => g,
+    classList: { s: new Set(), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, contains(c) { return this.s.has(c); }, toggle() {} },
+    set innerHTML(v) { this.children = (String(v).match(/<i>/g) || []).map(() => { const i = el(); i.children = [el()]; return i; }); },
+    appendChild(c) { this.children.push(c); c.parentNode = this; }, remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); },
+    get firstChild() { return this.children[0] || null; } }; return e; };
+  const els = { scene: el(), bar: el(), veil: el(), fx: el() };
+  const ctx = { location: { search: `?prod=${prod}&p=${para}` }, URLSearchParams, Math, console, IIIXModel: M, devicePixelRatio: 1,
+    performance: { now: () => t }, matchMedia: () => ({ matches: reduce }), addEventListener() {},
+    setTimeout: (f, ms) => timers.push({ at: t + (ms || 0), f }), requestAnimationFrame: f => timers.push({ at: t + 50, f: () => f(t) }),
+    document: { getElementById: id => els[id], createElement: el, documentElement: { style: { setProperty() {} } } },
+    parent: { postMessage: m => said.push(m.iiix) } };
+  ctx.self = ctx; vm.createContext(ctx);
+  vm.runInContext(read('iiix/web/stage.js'), ctx);
+  while (!said.includes('done') && t < 30 * 60 * 1000) {
+    for (let k = 0; k < 6; k++) await null; // let the timeline's awaits run
+    timers.sort((a, b) => a.at - b.at); const x = timers.shift(); if (!x) break; t = Math.max(t, x.at); x.f();
+  }
+  return { said, t, calls, bad };
+}
+async function stage() {
+  for (const prod of Object.keys(M.PRODUCTIONS)) for (const para of ['intro', 'presentation']) {
+    const items = para === 'intro' ? M.PRODUCTIONS[prod].intro.beats : M.PRODUCTIONS[prod].presentation.slides;
+    const base = items.reduce((a, b) => a + (b.ms || 4000), 0);
+    const r = await runStage(prod, para, false);
+    assert.deepStrictEqual([r.said[0], r.said[r.said.length - 1]], ['ready', 'done'], `${prod} ${para} plays to the end`);
+    assert.ok(r.t >= base * M.TEMPO && r.t < base * M.TEMPO + 4 * M.FADE + 2000, `${prod} ${para}: ${r.t} ms for ${base} ms of beats`);
+    assert.ok(r.calls > 0 && r.bad === 0, `${prod} ${para} draws with finite numbers`);
+  }
+  const quick = await runStage('solution', 'intro', true); // reduced motion: no stretch, no fades
+  assert.ok(quick.said.includes('done') && quick.t <= M.PRODUCTIONS.solution.intro.beats.length * 2500 + 1000, 'reduced motion stays short');
+  ok('the stage plays every intro and presentation to the end, TEMPO times slower, drawing lines and solids with finite numbers');
+}
+
 /* ---------------- the pages ---------------- */
 function pages() {
   const want = ['/shared/i18n-iiix.js', '/shared/iiix.js', '/iiix/web/host.js'];
@@ -222,6 +263,7 @@ async function server() {
   catalog();
   scripts();
   pages();
+  await stage();
   await server();
   console.log(`iiix: ${n} ok`);
 })().catch(e => { console.error(e); process.exit(1); });
