@@ -45,7 +45,10 @@
 <script src="/odcs/web/ui.js"></script>
 <script src="/odcs/web/debug.js"></script>
 <script src="/wspc/web/companion.js"></script>
-<script>WSPC.boot();</script>
+<script src="/shared/i18n-iiix.js"></script>
+<script src="/shared/iiix.js"></script>
+<script src="/iiix/web/host.js"></script>
+<script>WSPC.boot(); IIIX.boot({ host: 'wspc' });</script>
 <script src="/wspc/web/pwa.js"></script>
 </body>
 </html>

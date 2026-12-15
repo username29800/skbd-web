@@ -1,0 +1,224 @@
+// IIIX (Interactive Immersive Introduction eXperience): node test/iiix.test.js
+// The model's flow (root first visit, non-root first visit, per-feature questions, the workspace-settings switch), the
+// catalog, the server API (per instance, the switch only with wspc-web, cleanup when an instance ends) and the wiring
+// of the pages. The stage and the tutorials themselves run in a browser and are not driven here.
+'use strict';
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const assert = require('assert');
+const vm = require('vm');
+const M = require('../shared/iiix.js');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 23000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+let n = 0;
+const ok = msg => { n++; console.log('ok ' + msg); };
+
+/* ---------------- the model ---------------- */
+function model() {
+  assert.deepStrictEqual(M.PARADIGM_IDS, ['intro', 'presentation', 'tutorial']);
+  assert.strictEqual(M.PARADIGMS.intro.context, 'stage'); assert.strictEqual(M.PARADIGMS.presentation.context, 'stage');
+  assert.strictEqual(M.PARADIGMS.tutorial.context, 'app');
+  assert.strictEqual(M.PARADIGMS.intro.interaction, 'passive'); assert.strictEqual(M.PARADIGMS.tutorial.interaction, 'required');
+  assert.deepStrictEqual(M.COMPONENTS, ['skbd-web', 'skbd-session', 'wspc-web', 'ccws-web', 'odcs-web']);
+  // every component has its own production (intro + presentation, and a tutorial), and the solution has one
+  for (const id of ['solution'].concat(M.COMPONENTS)) {
+    const p = M.PRODUCTIONS[id];
+    assert.ok(p && p.label && p.mood, id);
+    assert.ok(p.intro.beats.length >= 3 && p.intro.beats.every(b => b.motif && b.text && b.ms > 0), id + ' intro');
+    assert.ok(p.presentation.slides.length >= 3 && p.presentation.slides.every(s => s.title && s.ms > 0), id + ' presentation');
+    for (const s of p.presentation.slides) if (s.img) assert.ok(fs.existsSync(path.join(ROOT, 'about', 'img', s.img + '.webp')), `${id}: about/img/${s.img}.webp`);
+    if (id === 'solution') { assert.strictEqual(p.tutorial, null); continue; }
+    assert.ok(p.tutorial && p.tutorial.steps.length >= 3, id + ' tutorial');
+    for (const s of p.tutorial.steps) assert.ok(s.text && (s.target || s.keys || s.signal), `${id}: every tutorial step waits for an input`);
+  }
+  ok('three paradigms; the solution and each of the five components have a production; every tutorial step needs input');
+
+  const S = o => Object.assign(M.emptyState(), { enabled: true, root: true }, o || {});
+  // root, first visit: the solution's intro and presentation, then the page's feature is asked about
+  assert.deepStrictEqual(M.plan(S(), { features: ['wspc-web'] }), [
+    { do: 'run', prod: 'solution', paradigm: 'intro' }, { do: 'run', prod: 'solution', paradigm: 'presentation' },
+    { do: 'mark', firstVisit: true }, { do: 'offer', feature: 'wspc-web' }]);
+  // non-root, first visit: the collaboration guide (which itself asks before the solution's introduction), nothing plays by itself
+  const nr = M.plan(S({ root: false }), { features: ['skbd-web'] });
+  assert.deepStrictEqual(nr, [{ do: 'guide', guide: 'collab' }, { do: 'mark', firstVisit: true }, { do: 'offer', feature: 'skbd-web' }]);
+  assert.ok(!nr.some(s => s.do === 'run'), 'a non-root instance runs nothing without asking');
+  // later visits: only the features not yet asked about or watched
+  const later = S({ firstVisit: 1 });
+  assert.deepStrictEqual(M.plan(later, { features: ['ccws-web', 'skbd-session', 'ccws-web'] }), [{ do: 'offer', feature: 'ccws-web' }, { do: 'offer', feature: 'skbd-session' }]);
+  assert.deepStrictEqual(M.plan(S({ firstVisit: 1, asked: { 'ccws-web': 'skip' } }), { features: ['ccws-web'] }), [], 'asked once');
+  const watched = S({ firstVisit: 1, seen: { 'odcs-web': { intro: 1, presentation: 2 } } });
+  assert.deepStrictEqual(M.plan(watched, { features: ['odcs-web'] }), [], 'already watched (from the IIIX list)');
+  // off: nothing by itself, for root and non-root alike; SB_IIIX=0 (enabled false) the same
+  assert.deepStrictEqual(M.plan(S({ disabled: true }), { features: ['wspc-web'] }), []);
+  assert.deepStrictEqual(M.plan(S({ root: false, disabled: true }), { features: ['wspc-web'] }), []);
+  assert.deepStrictEqual(M.plan(S({ enabled: false }), { features: ['wspc-web'] }), []);
+  // the page's features: its own, plus skbd-session while session mode is on
+  assert.deepStrictEqual(M.pageFeatures('pad', false), ['skbd-web']);
+  assert.deepStrictEqual(M.pageFeatures('wspc', true), ['wspc-web', 'skbd-session']);
+  assert.deepStrictEqual(M.pageFeatures('odcs', false), ['odcs-web']);
+  // tutorials run on their own page; skbd-session's needs the root (the console)
+  assert.ok(M.tutorialFor('skbd-web', 'pad', false)); assert.strictEqual(M.tutorialFor('skbd-web', 'wspc', true), null);
+  assert.ok(M.tutorialFor('skbd-session', 'wspc', true)); assert.strictEqual(M.tutorialFor('skbd-session', 'wspc', false), null);
+  assert.strictEqual(M.tutorialFor('solution', 'wspc', true), null);
+  // launchers that start another component
+  assert.strictEqual(M.LAUNCH_FEATURE.pad, 'skbd-web'); assert.strictEqual(M.LAUNCH_FEATURE.companion, 'odcs-web'); assert.strictEqual(M.LAUNCH_FEATURE.console, 'skbd-session');
+  ok('plan: root first visit plays, non-root first visit guides and asks, first uses ask once, off means nothing by itself');
+
+  // state changes
+  let s = M.applyChange(null, { firstVisit: true });
+  assert.ok(s.firstVisit > 0);
+  s = M.applyChange(s, { seen: { prod: 'wspc-web', paradigm: 'tutorial' } });
+  assert.ok(M.seen(s, 'wspc-web', 'tutorial'));
+  s = M.applyChange(s, { asked: { feature: 'ccws-web', answer: 'watch' } });
+  assert.strictEqual(s.asked['ccws-web'], 'watch');
+  s = M.applyChange(s, { disabled: true });
+  const bad = b => assert.throws(() => M.applyChange(s, b), e => e.code === 'bad');
+  bad({ seen: { prod: 'nope', paradigm: 'intro' } }); bad({ seen: { prod: 'solution', paradigm: 'tutorial' } }); bad({ seen: { prod: 'wspc-web', paradigm: 'x' } });
+  bad({ asked: { feature: 'solution', answer: 'watch' } }); bad({ asked: { feature: 'wspc-web', answer: 'maybe' } }); bad({ disabled: 'yes' });
+  const r = M.applyChange(s, { reset: true });
+  assert.deepStrictEqual(r, Object.assign(M.emptyState(), { disabled: true }), 'a fresh start keeps the switch');
+  ok('state changes are checked; reset keeps the workspace-settings switch');
+}
+
+/* ---------------- the catalog ---------------- */
+function catalog() {
+  global.I18N = require('./i18n-env.js');
+  require('../shared/i18n-iiix.js');
+  const I = global.I18N;
+  const keys = new Set(I.catalogs.filter(c => c.name === 'i18n-iiix' || c.name === 'i18n-iiix-story').flatMap(c => c.keys));
+  const used = M.texts().concat(['iiix/web/host.js', 'iiix/web/stage.js'].flatMap(f => [...read(f).matchAll(/\b_t\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1])));
+  for (const k of used) assert.ok(keys.has(k), `"${k}" is in the IIIX catalog`);
+  for (const k of keys) assert.ok(used.includes(k), `"${k}" is used`);
+  // the names, buttons and questions are feature text (all seven languages)
+  for (const k of ['인트로', '프레젠테이션', '튜토리얼', '건너뛰기 (Esc)', '처음 쓰는 기능이에요: {0}', '이 인스턴스에서 IIIX 안내 쓰기', 'IIIX 안내'].concat(M.COMPONENTS.map(c => M.PRODUCTIONS[c].label)))
+    assert.ok(I.row(k).feature, `"${k}" is feature text`);
+  assert.strictEqual(I.in('en', '처음 쓰는 기능이에요: {0}'), 'A feature you have not used yet: {0}');
+  assert.strictEqual(I.in('de', '한 획에서 시작합니다.'), 'It starts with a single stroke.', 'narration falls back to English');
+  ok(`${keys.size} IIIX texts: each used text is in the catalog and each row is used`);
+}
+
+/* ---------------- the browser scripts load ---------------- */
+function scripts() {
+  for (const f of ['iiix/web/host.js', 'iiix/web/stage.js']) new vm.Script(read(f), { filename: f });
+  // host.js in a page without IIIXModel does nothing; with it, it exposes the API
+  const ctx = { location: { pathname: '/mango4821/wspc', search: '' }, document: {}, console };
+  ctx.self = ctx; ctx.window = ctx; ctx.top = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read('iiix/web/host.js'), ctx);
+  assert.strictEqual(ctx.IIIX, undefined);
+  ctx.IIIXModel = M;
+  vm.runInContext(read('iiix/web/host.js'), ctx);
+  for (const k of ['boot', 'use', 'signal', 'menu', 'settingsSection', 'play', 'tutorial']) assert.strictEqual(typeof ctx.IIIX[k], 'function', k);
+  ctx.IIIX.use('pad'); ctx.IIIX.signal('wspc:open'); // before boot: no state, nothing happens
+  ok('host.js and stage.js parse; host.js exposes boot / use / signal / menu / settingsSection');
+}
+
+/* ---------------- the pages ---------------- */
+function pages() {
+  const want = ['/shared/i18n-iiix.js', '/shared/iiix.js', '/iiix/web/host.js'];
+  for (const [f, host] of [['wspc/web/index.html', 'wspc'], ['ccws/web/index.html', 'ccws'], ['odcs/web/index.html', 'odcs']]) {
+    const src = read(f);
+    for (const w of want) assert.ok(src.includes(`<script src="${w}"></script>`), `${f} loads ${w}`);
+    assert.ok(src.includes(`IIIX.boot({ host: '${host}' })`), `${f} boots IIIX as ${host}`);
+  }
+  const pad = read('client/index.src.html');
+  for (const w of want) assert.ok(pad.includes(`<script src="..${w}"></script>`), `the pad loads ${w}`);
+  assert.ok(pad.includes("IIIX.boot({ host: 'pad' })"));
+  const built = read('public/index.html');
+  assert.ok(built.includes('/* ../iiix/web/host.js */') && built.includes("IIIX.boot({ host: 'pad' })"), 'public/index.html is rebuilt with IIIX');
+  const stage = read('iiix/web/stage.html');
+  for (const w of ['/shared/i18n.js', '/shared/i18n-iiix.js', '/shared/iiix.js', '/iiix/web/stage.js']) assert.ok(stage.includes(`<script src="${w}"></script>`), `the stage loads ${w}`);
+  // the stage is embedded in a sandboxed frame of its own (scripts only)
+  assert.ok(/setAttribute\('sandbox', 'allow-scripts'\)/.test(read('iiix/web/host.js')));
+  // wspc-web: launchers report their use, the settings have the IIIX switch, the tutorial signals come from the app
+  assert.ok(read('wspc/web/app.js').includes('root.IIIX.use(short)'));
+  assert.ok(read('wspc/web/app.js').includes("root.IIIX.signal('wspc:commit')"));
+  assert.ok(read('wspc/web/explorer.js').includes("window.IIIX.signal('wspc:open')"));
+  assert.ok(read('wspc/web/explorer.js').includes('window.IIIX.settingsSection()'));
+  assert.ok(read('wspc/web/console.js').includes("window.IIIX.signal('session:create')"));
+  assert.ok(read('client/app.js').includes('window.IIIX.menu()'), 'the pad settings menu opens the IIIX list');
+  ok('the pad, wspc-web, ccws-web and odcs-web pages load and boot IIIX; wspc-web reports launches, events and has the switch');
+}
+
+/* ---------------- the server ---------------- */
+async function start(env, data) {
+  const p = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: Object.assign({}, process.env, { PORT, SB_DATA: data, SB_APPLY_MS: '0', SB_IIIX: '' }, env), stdio: ['ignore', 'pipe', 'inherit'] });
+  for (let i = 0; i < 50; i++) { await sleep(100); try { await fetch(BASE + '/iiix/api/state'); return p; } catch (e) { /* not up yet */ } }
+  return p;
+}
+const stop = p => new Promise(r => { p.once('exit', r); p.kill(); });
+function client(inst) {
+  return async (method, url, body) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (inst) headers['X-SB-Instance'] = inst;
+    const r = await fetch(BASE + url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const ct = r.headers.get('content-type') || '';
+    return { status: r.status, type: ct, data: ct.includes('json') ? await r.json() : await r.text() };
+  };
+}
+async function server() {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-iiix-'));
+  try {
+    // without wspc-web: the state works, the switch is refused
+    let p = await start({ SB_WSPC: '' }, data);
+    try {
+      const root = client(null);
+      let r = await root('GET', '/iiix/api/state');
+      assert.strictEqual(r.status, 200);
+      assert.deepStrictEqual(r.data, { enabled: true, root: true, inst: null, wspc: false, sessionMode: false, firstVisit: null, seen: {}, asked: {}, disabled: false });
+      r = await root('POST', '/iiix/api/state', { disabled: true });
+      assert.strictEqual(r.status, 409, 'IIIX is switched off in the workspace settings, which need wspc-web');
+      r = await root('POST', '/iiix/api/state', { firstVisit: true, seen: { prod: 'solution', paradigm: 'intro' } });
+      assert.ok(r.data.firstVisit && r.data.seen.solution.intro);
+      assert.strictEqual((await root('POST', '/iiix/api/state', { asked: { feature: 'nope', answer: 'watch' } })).status, 400);
+      for (const [u, type] of [['/iiix/stage?prod=solution&p=intro', 'text/html'], ['/iiix/web/stage.js', 'javascript'], ['/iiix/web/host.js', 'javascript'], ['/iiix/web/stage.css', 'text/css'], ['/shared/iiix.js', 'javascript'], ['/shared/i18n-iiix.js', 'javascript']]) {
+        r = await root('GET', u);
+        assert.strictEqual(r.status, 200, u); assert.ok(r.type.includes(type), `${u}: ${r.type}`);
+      }
+      assert.strictEqual((await root('GET', '/iiix/web/nope.js')).status, 404);
+      const pad = await root('GET', '/');
+      assert.ok(pad.data.includes("IIIX.boot({ host: 'pad' })"), 'the served pad runs IIIX');
+    } finally { await stop(p); }
+
+    // with wspc-web: each instance has its own state and switch; the state goes when the instance ends
+    p = await start({ SB_WSPC: '1' }, data);
+    try {
+      const root = client(null);
+      const code = (await root('POST', '/api/instances', {})).data.code;
+      const inst = client(code);
+      let r = await inst('GET', '/iiix/api/state');
+      assert.deepStrictEqual([r.data.root, r.data.inst, r.data.wspc, r.data.firstVisit], [false, code, true, null], 'a new instance starts fresh');
+      r = await inst('POST', '/iiix/api/state', { disabled: true });
+      assert.strictEqual(r.status, 200); assert.strictEqual(r.data.disabled, true);
+      assert.strictEqual((await root('GET', '/iiix/api/state')).data.disabled, false, 'the switch is per instance');
+      assert.ok((await root('GET', '/iiix/api/state')).data.seen.solution, 'the root kept its state across restarts');
+      r = await inst('POST', '/iiix/api/state', { reset: true });
+      assert.strictEqual(r.data.disabled, true, 'reset keeps the switch');
+      assert.ok(fs.existsSync(path.join(data, 'iiix', code + '.json')));
+      assert.strictEqual((await root('POST', `/api/instances/${code}/term`, {})).status, 200);
+      assert.ok(!fs.existsSync(path.join(data, 'iiix', code + '.json')), 'an ended instance takes its IIIX state with it');
+      for (const u of ['/wspc', '/ccws', '/odcs']) { const page = await root('GET', u); assert.ok(page.data.includes('/iiix/web/host.js'), `${u} runs IIIX`); }
+    } finally { await stop(p); }
+
+    // SB_IIIX=0: nothing runs by itself
+    p = await start({ SB_IIIX: '0' }, data);
+    try { assert.strictEqual((await client(null)('GET', '/iiix/api/state')).data.enabled, false); }
+    finally { await stop(p); }
+    ok('server: per-instance state, the switch only with wspc-web, cleanup on end, SB_IIIX=0, stage and scripts served');
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+}
+
+(async () => {
+  model();
+  catalog();
+  scripts();
+  pages();
+  await server();
+  console.log(`iiix: ${n} ok`);
+})().catch(e => { console.error(e); process.exit(1); });

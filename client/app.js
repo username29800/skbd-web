@@ -1355,6 +1355,7 @@
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
       it(_t('instance ▸   ({0})', instLabel()), () => openMenu(instanceMenu)),
+      window.IIIX && it(_t('IIIX 안내') + '   ▸', () => window.IIIX.menu()), // intros, presentations and tutorials (iiix/web/host.js)
     ],
   });
   /* Display language (shared/i18n.js): the choice is kept per browser and shared with wspc-web and ccws-web on this

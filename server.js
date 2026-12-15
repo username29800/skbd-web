@@ -21,6 +21,7 @@ require('./shared/ui.js'); // sboard colour themes: normTheme checks custom pres
 const SBUI = globalThis.SBUI;
 /* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
 const WSPC = process.argv.includes('--wspc') || /^(1|true|on|yes)$/i.test(process.env.SB_WSPC || '');
+let iiixApi = null; // IIIX (iiix/server.js), mounted below: { drop }
 let wspcApi = null; // set when wspc is mounted: { unitExists, units, within } (entries, folders and workspaces are scope units)
 /** is a scope unit covered by a scope — literally, or (wspc) through the folder or workspace that contains it? */
 const covers = (scope, id) => inScope(scope, id) || !!(wspcApi && wspcApi.within(scope, id));
@@ -823,6 +824,7 @@ function endInstance(code) {
   setPassword(code, null); // drops the cred file and its sessions
   unlinkQuiet(roleFile(code)); // role space is released with the instance
   fs.rmSync(path.join(SNIP_DIR, code), { recursive: true, force: true }); // so is its snippet store
+  if (iiixApi) iiixApi.drop(code); // and its IIIX state (what it has seen and been asked)
   broadcast('instances', { ended: code });
 }
 route('GET', /^\/$/, (req, res) => mayEnter(req, null) ? serveFile(res, padFile(), 'text/html; charset=utf-8') : html(res, 401, loginPage(null)));
@@ -1014,7 +1016,7 @@ route('GET', /^\/about\/(sboard-theme\.(css|js)|img\/[a-z0-9-]+\.(webp))$/, (req
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
-route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|desktop|odcs|i18n|i18n-pad|i18n-wspc|i18n-wspc-en|i18n-ccws|i18n-odcs)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|desktop|odcs|iiix|i18n|i18n-pad|i18n-wspc|i18n-wspc-en|i18n-ccws|i18n-odcs|i18n-iiix)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
 route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(), wspc: WSPC,
   front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));
@@ -1548,6 +1550,9 @@ route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) =
   if (!meta || !fs.existsSync(c.attFile(src))) throw new SBError('no such attachment', 'not-found');
   sendFile(res, meta.name, fs.readFileSync(c.attFile(src)), meta.mime);
 });
+
+/* IIIX: the introductions and tutorials of the solution and its components, on every page (wspc-web or not) */
+iiixApi = require('./iiix/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, sessionOn, DATA, ROOT, WSPC });
 
 if (WSPC) {
   wspcApi = require('./wspc/server.js')({
