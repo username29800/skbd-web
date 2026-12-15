@@ -11,6 +11,9 @@
  *                 puts a side's levels at rest
  *   시간에 따른 감쇄  the eight decay rates (the settings' decay editor), their half-lives, the carried decay time, and
  *                 time passing on demand (+1 h … +7 d: the decay as if that much time had gone by)
+ *   증가율과 마일스톤  the growth settings (shared/odcs.js "growth"): intimacy's three milestones, the intimacy growth
+ *                 rate of each of the four stretches and the affinity growth rate from milestones 2 and 3, and where
+ *                 each side stands now (its stretch, the rates in force, the next milestone)
  *   파생 값        what the state leads to: the emote answer's state, its face overlay (flustered / drowsy) and bond,
  *                 how a touch on each spot lands now,
  *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown),
@@ -79,7 +82,7 @@
       al.append(ab, document.createTextNode(' ' + _t('자동 새로 고침')));
       head.append(al, btn('odcs-ic', '⟳', _t('새로 고침'), () => load()));
       rootEl.append(head);
-      drawState(c); drawDecay(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
+      drawState(c); drawDecay(c); drawGrowth(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
       rootEl.scrollTop = keep;
     }
 
@@ -132,6 +135,35 @@
       for (const [hrs, label] of [[1, _t('+{0}시간', 1)], [6, _t('+{0}시간', 6)], [24, _t('+{0}일', 1)], [168, _t('+{0}일', 7)], [720, _t('+{0}일', 30)]])
         sim.append(btn('odcs-btn', esc(label), label, () => send({ advance: hrs })));
       s.append(sim, h('p', 'odcs-note', esc(_t('시뮬레이션은 감쇄만 적용해요. 방문이나 오랜만의 재회 같은 이벤트는 일어나지 않아요.'))));
+    }
+
+    /* 증가율과 마일스톤: the intimacy milestones and the growth rates */
+    function drawGrowth(c) {
+      const s = sec(_t('증가율과 마일스톤')), g = view.growth, cur = g.settings, inputs = {};
+      const field = (k, label, unit, min, max, step) => {
+        const row = h('label', 'odcs-field odcs-decay-row'), i = h('input');
+        i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = String(cur[k]); i.dataset.k = k;
+        row.append(h('span', '', esc(label)), i, h('em', 'odcs-decay-half', esc(unit)));
+        inputs[k] = i; return row;
+      };
+      const box = h('div', 'odcs-decay odcs-growth');
+      O.GROWTH_MILESTONES.forEach((k, n) => box.append(field(k, _t('마일스톤 {0}', n + 1), _t('친밀도'), 1, O.INTIMACY_MAX - 1, 1)));
+      const RATE = { intEarly: _t('친밀도 증가율: 마일스톤 1 전'), intMid: _t('친밀도 증가율: 마일스톤 1–2'), intFast: _t('친밀도 증가율: 마일스톤 2–3'), intLate: _t('친밀도 증가율: 마일스톤 3부터'),
+        affMid: _t('호감도 증가율: 마일스톤 2–3'), affFast: _t('호감도 증가율: 마일스톤 3부터') };
+      for (const k of O.GROWTH_RATES) box.append(field(k, RATE[k], '×', 0, g.rateMax, 0.05));
+      s.append(box);
+      const r = h('div', 'odcs-row end');
+      r.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => { for (const k of O.GROWTH_KEYS) inputs[k].value = String(g.defaults[k]); }),
+        btn('odcs-btn main', esc(_t('증가 설정 저장')), _t('증가 설정 저장'), async () => {
+          const out = {}; for (const k of O.GROWTH_KEYS) out[k] = Number(inputs[k].value);
+          const x = await send({ settings: { growth: out } }); if (x) opts.toast(_t('저장했어요'));
+        }));
+      s.append(r);
+      for (const who of ['companion', 'user']) {
+        const x = g.sides[who];
+        s.append(h('p', 'odcs-note', esc(_t('{0}: 구간 {1} · 친밀도 ×{2} · 호감도 ×{3} · 다음 마일스톤 {4}', who === 'companion' ? c.name : _t('나'), x.stage, x.intimacyRate, x.affinityRate, x.next == null ? '—' : x.next))));
+      }
+      s.append(h('p', 'odcs-note', esc(_t('친밀도가 오를 때마다 지금 구간의 증가율을 곱해요(0이면 그 구간에서 멈춤). 호감도는 친밀도가 마일스톤 2에 닿아야 오르고, 그 전에는 시간이 지나도 600 아래에서 다시 오르지 않아요.'))));
     }
 
     /* 파생 값: what the state leads to */
