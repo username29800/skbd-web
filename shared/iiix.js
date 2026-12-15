@@ -53,7 +53,7 @@
   const REDUCED_FADE = 450;
   // the name's own moment once it has come in: a slow sweep of light, then a held beat before the stage settles
   const LOGO_SHOW = 4400;
-  const textLen = it => [it.text, it.sub, it.title, it.body, it.name].concat(it.points || []).filter(Boolean).join('').length;
+  const textLen = it => [it.text, it.sub, it.k, it.title, it.body, it.name].concat(it.points || []).filter(Boolean).join('').length;
   /**
    * The schedule of one intro or presentation: per item { len, in, out } in ms. len runs from the item's entrance to the
    * next one's (its progress-bar segment fills over exactly len); in is its fade-in, out its fade-out when the next comes
@@ -68,56 +68,66 @@
       const logo = it.shot === 'logo';
       const inMs = reduce ? fade : Math.round(fade * (i === 0 ? 1.25 : logo ? 1.15 : para === 'intro' ? .7 : .85));
       const outMs = reduce ? fade : Math.round(fade * .55);
-      const read = logo ? (reduce ? 2600 : LOGO_SHOW) : para === 'intro' ? 1500 + textLen(it) * 115
-        : 2400 + textLen(it) * 70 + (it.img || it.diagram ? 1600 : 0) + (it.points || []).length * 900;
+      // a picture or a diagram takes a look of its own, a wall of pictures a moment per picture; pills and points come in
+      // one after another
+      const read = logo ? (reduce ? 2600 : LOGO_SHOW) : para === 'intro' ? 1500 + textLen(it) * 115 + (it.pills || []).length * 180
+        : 2400 + textLen(it) * 70 + (it.img || it.diagram ? 1600 : 0) + (it.gallery || []).length * 350
+          + (it.points || []).length * 900 + (it.tags || []).length * 250;
       return { len: Math.max(Math.round((it.ms || 4000) * tempo), inMs + read), in: inMs, out: outMs };
     });
   }
 
   /*
    * Productions. The intro is cut like the first public teaser of a large piece of software, the presentation like the
-   * keynote that reveals its features (our own sequences, words and pictures; nothing is taken from any real one).
-   * intro.beats: { shot, motif?, img?, text, sub?, ms } — a teaser's shots, in order:
-   *   cold      the cold open: from black, one quiet line low on the screen over a motif (stroke, flip, tree, grid,
-   *             castle, spark) drawn with lines and solids, the camera barely moving
-   *   glimpse   a fleeting look at the product: a close, slowly panning crop of a real screen (about/img/<img>.webp)
-   *   card      a title card: big words that come in one by one
-   *   rush      the build-up: the camera speeds forward through the field of solids, light streaks to the vanishing point
-   *   logo      the title: a flash, the name, a slow sweep of light, the tagline (sub)
-   *   end       the end card: one line of when and where
-   * presentation.slides: { kind?, title, name?, value?, body?, points?, img? (about/img/<img>.webp), focus? ([x, y] the
-   * picture zooms toward), diagram? (solution | session), cta?, ms } — a keynote's slides; kind is 'open' (the opening
-   * reveal: a small "Introducing", the name, its line), 'stat' (one big number and what it means), 'overview' (the whole
-   * picture before the features: like a feature reveal, without a number), otherwise it follows
-   * the content: a picture or a diagram makes a feature reveal (numbered, the screen in a frame that slowly zooms in),
-   * points make the examples of use (cards one by one), cta the closing call to use it.
+   * keynote that reveals its features (our own sequences, words and pictures; nothing is taken from any real one). Both
+   * are drawn in the look of the about pages (about/index.html with about/sboard-theme.css): the sboard colour scheme's
+   * soft neumorphic surface, light or dark with the system, a sticky header, a hero, raised cards, pills, numbered steps
+   * and screenshots in raised frames.
+   * Each component's words follow the highlights it is to be known for (Docs/SpecSummary.md, IIIX): a headline goes on the
+   * stage as written, and what it stands for (the spec's brackets) comes with it as the slide's eyebrow (k), the component
+   * names (names) and pills (tags).
+   * intro.beats: { shot, img?, pills?, text, sub?, ms } — a teaser's shots, in order:
+   *   cold      the cold open: the production's name small above one line in the hero's type, a pen stroke under it
+   *   glimpse   a fleeting look at the product: a real screen (about/img/<img>.webp) in a raised frame, panning slowly
+   *   card      a title card: the hero's big words, coming in one by one
+   *   rush      the build-up: the line grows while a highlighter sweeps it, and pills (the things it gathers) pour in
+   *   logo      the title: the name as the about pages' wordmark, a pen stroke under it, the tagline (sub)
+   *   end       the end card: one line in a pressed-in callout
+   * presentation.slides: { kind?, k?, names?, title, name?, value?, body?, tags?, points?, img?, focus?, gallery?,
+   * diagram?, cta?, ms } — a keynote's slides, each an about-page section; kind is 'open' (the hero: a small "Introducing",
+   * the name, its line, the pills of what is to come), 'stat' (one big number and what it means), 'overview' (the whole
+   * picture before the features), 'flow' (points as numbered steps, like the about page's workflow), otherwise it follows
+   * the content: a picture (img, focus [x, y] the frame zooms toward), a wall of pictures (gallery) or a diagram (solution
+   * | session) makes a feature reveal (numbered, the text beside the screen), points alone make the examples of use (cards;
+   * "Title: text" gives the card a title), cta the closing call to use it. k is the eyebrow (translated), names the
+   * component names beside it (as they are), tags pills under the text.
    * tutorial: { host, root?, steps, done } — a step waits for
    *   target + on   'press' (pointerup / click / Enter on the element) or 'input' on the element matched by the selector
    *   keys          a keydown of one of these keys anywhere on the page
    *   signal        an app event the page reports (IIIX.signal), e.g. launch:<launcher>, wspc:open, wspc:commit
    * when: the step is shown only while this selector matches (e.g. a closed drawer to open first).
    */
+  const TOOLS = ['화이트보드', '메모', '클라우드', '계산기', '텍스트 에디터', '데스크탑', '채팅'];
   const PRODUCTIONS = {
     solution: {
       label: 'sboard 솔루션', mood: 'dawn',
       intro: { beats: [
-        { shot: 'cold', motif: 'stroke', text: '한 획에서 시작합니다.', ms: 3800 },
+        { shot: 'cold', text: '한 획에서 시작합니다.', ms: 3800 },
         { shot: 'card', text: '협업에 필요한 모든 것을 단 한 곳, 바로 옆에.', ms: 3600 },
         { shot: 'glimpse', img: 'feat-pad', text: '화이트보드, 메모, 클라우드,', ms: 2600 },
-        { shot: 'glimpse', img: 'feat-calc', text: '계산기, 텍스트 에디터,', ms: 2600 },
+        { shot: 'glimpse', img: 'feat-float', text: '계산기, 텍스트 에디터,', ms: 2600 },
         { shot: 'glimpse', img: 'feat-desktop', text: '데스크탑, 채팅,', ms: 2600 },
-        { shot: 'rush', text: '모두 한번에.', ms: 2800 },
+        { shot: 'rush', text: '모두 한번에.', pills: TOOLS, ms: 3200 },
         { shot: 'logo', text: 'sboard', sub: '함께 쓰는 손글씨에서, 함께 머무는 작업 공간까지', ms: 4800 },
-        { shot: 'end', motif: 'castle', text: '팀을 위한 공간까지.', sub: '지금, 이 화면에서 시작합니다.', ms: 3800 },
+        { shot: 'end', text: '팀을 위한 공간까지.', sub: '지금, 이 화면에서 시작합니다.', ms: 3800 },
       ] },
       presentation: { slides: [
-        { kind: 'open', name: 'sboard', title: '협업에 필요한 모든 것을 단 한 곳, 바로 옆에.', ms: 5000 },
-        { kind: 'stat', value: '5', title: '다섯 시스템, 하나의 서버', body: '손글씨 판서에서 시작해 워크스페이스와 가상 공간까지, 다섯 시스템이 같은 서버와 같은 권한 체계 위에서 움직입니다.', ms: 6000 },
-        { kind: 'overview', title: 'sboard 솔루션', diagram: 'solution', ms: 6000 },
-        { title: '하나로 통합된 시스템', body: '판서, 문서, 캔버스, 채팅까지 모두 워크스페이스의 엔트리가 되고, 커밋할 때마다 버전이 남습니다.', img: 'feat-explorer', focus: [.35, .5], ms: 6000 },
+        { kind: 'open', name: 'sboard', title: '협업에 필요한 모든 것을 단 한 곳, 바로 옆에.', tags: ['통합 솔루션', '통합된 시스템', '셀프호스팅', 'MCP 지원'], ms: 5200 },
+        { kind: 'overview', k: '통합 솔루션', title: '다섯 시스템, 하나의 서버', body: '손글씨 판서에서 시작해 워크스페이스와 가상 공간까지, 다섯 시스템이 같은 서버와 같은 권한 체계 위에서 움직입니다.', diagram: 'solution', ms: 6500 },
+        { k: '통합된 시스템', title: '하나로 통합된 시스템', body: '판서, 문서, 캔버스, 채팅까지 모두 워크스페이스의 엔트리가 되고, 커밋할 때마다 버전이 남습니다.', tags: ['워크스페이스', '엔트리', '커밋'], img: 'feat-explorer', focus: [.35, .5], ms: 6500 },
         { title: '내 서버에서, AI와 함께', points: ['셀프호스팅: 내 컴퓨터나 학교·회사 서버에서 직접 운영하고, 데이터는 모두 그 서버에 남습니다.', 'MCP 지원: MCP로 연결한 AI가 판서와 워크스페이스를 읽고 고쳐 커밋합니다.'], ms: 6500 },
-        { title: '화이트보드, 메모, 클라우드, 계산기, 텍스트 에디터, 데스크탑, 채팅, 모두 한번에.', body: 'skbd-web의 판서와 wspc-web의 워크스페이스가 한 화면에 함께 있습니다.', img: 'theme-hub-modern', ms: 6500 },
-        { title: '팀을 위한 공간까지.', body: '아바타로 성채를 걸으며 층마다 도구를 놓고 함께 씁니다.', img: 'feat-ccws-floor', focus: [.5, .62], ms: 6000 },
+        { names: ['skbd-web', 'wspc-web'], title: '화이트보드, 메모, 클라우드, 계산기, 텍스트 에디터, 데스크탑, 채팅, 모두 한번에.', body: 'skbd-web의 판서와 wspc-web의 워크스페이스가 한 화면에 함께 있습니다.', tags: TOOLS, img: 'theme-hub-modern', ms: 7000 },
+        { names: ['ccws-web'], title: '팀을 위한 공간까지.', body: '아바타로 성채를 걸으며 층마다 도구를 놓고 함께 씁니다.', img: 'feat-ccws-floor', focus: [.5, .62], ms: 6000 },
         { title: '이렇게 써 보세요', points: ['수업: 교사는 루트 패드로 판서하고, 모둠은 인스턴스로 함께 씁니다.', '회의: 워크스페이스에 안건 문서를 두고 채팅과 판서로 정리합니다.', '프로젝트: 성채의 층마다 팀 도구를 놓고 현상금 게시판으로 일을 나눕니다.'], ms: 8000 },
         { title: '지금 바로 시작하세요', body: '처음 여는 기능마다 짧은 소개와 직접 해 보는 튜토리얼이 기다립니다.', cta: true, ms: 5000 },
       ] },
@@ -126,19 +136,19 @@
     'skbd-web': {
       label: 'skbd-web (판서)', mood: 'ink',
       intro: { beats: [
-        { shot: 'cold', motif: 'stroke', text: '실시간이 아니어도, 긴밀한 협업.', ms: 3800 },
+        { shot: 'cold', text: '실시간이 아니어도, 긴밀한 협업.', ms: 3800 },
         { shot: 'glimpse', img: 'feat-pad', text: '어디서나,', ms: 2400 },
         { shot: 'glimpse', img: 'theme-pad-dusk-dark', text: '언제나', ms: 2400 },
-        { shot: 'rush', motif: 'flip', text: '작업에 참여하기.', ms: 2800 },
+        { shot: 'rush', text: '작업에 참여하기.', ms: 2800 },
         { shot: 'logo', text: 'skbd-web', sub: 'sboard 판서', ms: 4400 },
         { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
       ] },
       presentation: { slides: [
-        { kind: 'open', name: 'skbd-web', title: 'sboard 판서', ms: 4400 },
-        { title: '실시간이 아니어도, 긴밀한 협업.', body: '각자 쓴 것을 commit으로 제출하고, 출력 화면은 FLIP할 때 바뀝니다. 모두가 같은 시간에 접속해 있지 않아도 제출을 모아 이어 갑니다.', img: 'feat-pad', focus: [.45, .5], ms: 6500 },
-        { title: '출력 화면', body: '/display는 루트 인스턴스가 넘긴 마지막 상태를 크게 보여 줍니다.', img: 'feat-display', ms: 6000 },
-        { title: '어디서나, 언제나 작업에 참여하기.', body: '설치 없이 브라우저로 들어오고, 휴대폰과 태블릿에서도 손가락이나 펜으로 씁니다.', img: 'theme-pad-ocean-light', ms: 6000 },
-        { title: '도구와 히스토리', points: ['draw, line, shape, text로 쓰고 그리기', 'segment로 그림 조각을 옮기고 합치기', 'history로 언제든 이전 리비전으로 돌아가기'], img: 'feat-calc', ms: 7000 },
+        { kind: 'open', name: 'skbd-web', title: 'sboard 판서', tags: ['비동기식 협업', '웹 서비스', '모바일 지원'], ms: 4600 },
+        { k: '비동기식 협업', title: '실시간이 아니어도, 긴밀한 협업.', body: '각자 쓴 것을 commit으로 제출하고, 출력 화면은 FLIP할 때 바뀝니다. 모두가 같은 시간에 접속해 있지 않아도 제출을 모아 이어 갑니다.', img: 'feat-pad', focus: [.45, .5], ms: 6500 },
+        { kind: 'flow', k: '제출 중심', title: '쓰고, 제출하고, 넘깁니다.', points: ['쓰기: 각자 자기 입력 패드에서 판서합니다.', 'commit: 쓴 것을 서버에 제출합니다.', 'FLIP: 출력 화면을 마지막 커밋 상태로 넘깁니다.', '출력 화면: /display가 넘겨받은 상태를 크게 보여 줍니다.'], ms: 7000 },
+        { k: '웹 서비스 · 모바일 지원', title: '어디서나, 언제나 작업에 참여하기.', body: '설치 없이 브라우저로 들어오고, 휴대폰과 태블릿에서도 손가락이나 펜으로 씁니다.', img: 'theme-pad-ocean-light', ms: 6000 },
+        { title: '도구와 히스토리', points: ['draw, line, shape, text로 쓰고 그리기', 'segment로 그림 조각을 옮기고 합치기', 'history로 언제든 이전 리비전으로 돌아가기'], ms: 7000 },
         { title: '첫 판서를 남겨 보세요', body: '튜토리얼에서 한 획을 쓰고 commit과 FLIP까지 직접 해 봅니다.', cta: true, ms: 4500 },
       ] },
       tutorial: { host: 'pad', done: '이제 패드로 판서하고 공유할 수 있어요.', steps: [
@@ -152,18 +162,18 @@
     'skbd-session': {
       label: 'skbd-session (역할)', mood: 'dusk',
       intro: { beats: [
-        { shot: 'cold', motif: 'tree', text: '팀원이 많아도,', ms: 3200 },
+        { shot: 'cold', text: '팀원이 많아도,', ms: 3200 },
         { shot: 'glimpse', img: 'feat-console', text: '적은데 많아도,', ms: 2600 },
         { shot: 'card', text: '많은데 적어도,', ms: 2800 },
-        { shot: 'rush', motif: 'tree', text: '안심.', ms: 2800 },
+        { shot: 'rush', text: '안심.', ms: 2800 },
         { shot: 'logo', text: 'skbd-session', sub: '역할로 묶는 협업', ms: 4400 },
         { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
       ] },
       presentation: { slides: [
-        { kind: 'open', name: 'skbd-session', title: '역할로 묶는 협업', ms: 4400 },
-        { title: '팀원이 많아도, 적은데 많아도, 많은데 적어도, 안심.', body: '역할로 권한과 범위를 나누고, 인스턴스를 계층으로 묶어 상위 인스턴스가 하위 인스턴스에게 역할을 줍니다.', diagram: 'session', ms: 7000 },
+        { kind: 'open', name: 'skbd-session', title: '역할로 묶는 협업', tags: ['역할 기반', '계층형 권한 구조'], ms: 4600 },
+        { k: '계층형 권한 구조', title: '팀원이 많아도, 적은데 많아도, 많은데 적어도, 안심.', body: '역할로 권한과 범위를 나누고, 인스턴스를 계층으로 묶어 상위 인스턴스가 하위 인스턴스에게 역할을 줍니다.', diagram: 'session', ms: 7000 },
         { title: '세션 모드', body: '루트 인스턴스가 세션 모드를 켜면, 인스턴스의 역할이 권한과 범위를 정합니다.', ms: 5000 },
-        { title: '역할과 범위', points: ['역할은 권한(capability)과 범위(canvas 태그)로 이루어집니다.', '상위 인스턴스가 직속 하위 인스턴스에게 역할을 줍니다.', '범위는 캔버스, 워크스페이스, 폴더, 엔트리를 가리킬 수 있습니다.'], ms: 7500 },
+        { k: '역할 기반', title: '역할과 범위', points: ['역할은 권한(capability)과 범위(canvas 태그)로 이루어집니다.', '상위 인스턴스가 직속 하위 인스턴스에게 역할을 줍니다.', '범위는 캔버스, 워크스페이스, 폴더, 엔트리를 가리킬 수 있습니다.'], ms: 7500 },
         { title: '루트 콘솔', body: 'wspc-web의 인스턴스와 권한 콘솔에서 인스턴스, 역할, 범위를 한눈에 관리합니다.', img: 'feat-console', focus: [.4, .45], ms: 6000 },
         { title: '첫 역할을 나눠 보세요', body: '튜토리얼에서 콘솔을 열고 인스턴스를 하나 만들어 봅니다.', cta: true, ms: 4500 },
       ] },
@@ -176,21 +186,22 @@
     'wspc-web': {
       label: 'wspc-web (워크스페이스)', mood: 'sky',
       intro: { beats: [
-        { shot: 'cold', motif: 'grid', text: '화면 공유 대신, 화면 너머를 공유.', ms: 3800 },
+        { shot: 'cold', text: '화면 공유 대신, 화면 너머를 공유.', ms: 3800 },
         { shot: 'glimpse', img: 'theme-desk-kde3', text: '누구나 원하는 방식으로.', ms: 2600 },
-        { shot: 'glimpse', img: 'feat-calc', text: '모두에게 필요한 도구.', ms: 2600 },
+        { shot: 'glimpse', img: 'feat-float', text: '모두에게 필요한 도구.', ms: 2600 },
         { shot: 'glimpse', img: 'feat-chat', text: '실시간으로 소통하기.', ms: 2600 },
-        { shot: 'rush', motif: 'grid', text: '둘 다 쓰다 하나 끄기.', ms: 3000 },
+        { shot: 'rush', text: '둘 다 쓰다 하나 끄기.', ms: 3000 },
         { shot: 'logo', text: 'wspc-web', sub: 'sboard 워크스페이스', ms: 4400 },
         { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
       ] },
       presentation: { slides: [
-        { kind: 'open', name: 'wspc-web', title: 'sboard 워크스페이스', ms: 4400 },
-        { title: '화면 공유 대신, 화면 너머를 공유.', body: '화면을 보여 주는 대신, 같은 워크스페이스의 문서와 캔버스와 폴더를 함께 열고 고칩니다. 고친 것은 커밋으로 남습니다.', img: 'feat-explorer', focus: [.35, .5], ms: 6500 },
-        { title: '누구나 원하는 방식으로.', body: '웹 데스크톱 7종, 플랫 대시보드 테마, sboard 색 테마를 입힌 모던 대시보드 가운데 고릅니다.', img: 'theme-desk-plasma4', ms: 6500 },
-        { title: '모두에게 필요한 도구.', body: '계산기와 그래프, 워드 클라우드, 다이어그램, 데이터 변환, 텍스트 에디터를 워크스페이스 안의 앱으로 씁니다.', img: 'feat-calc', ms: 6500 },
-        { title: '실시간으로 소통하기.', body: '데스크톱 채팅에서 바로 이야기하고, 엔트리를 메시지에 붙여 함께 봅니다.', img: 'feat-chat', ms: 6000 },
-        { title: '둘 다 쓰다 하나 끄기.', body: 'sboard 패드가 wspc-web 안의 앱으로 들어 있어, 패드를 따로 켜 둘 필요 없이 워크스페이스 한 화면에서 판서합니다.', ms: 5500 },
+        { kind: 'open', name: 'wspc-web', title: 'sboard 워크스페이스', tags: ['공동 워크스페이스', '다양한 테마', 'wspc-web 앱', '데스크톱 채팅', 'sboard 패드 앱'], ms: 5000 },
+        { k: '공동 워크스페이스', title: '화면 공유 대신, 화면 너머를 공유.', body: '화면을 보여 주는 대신, 같은 워크스페이스의 문서와 캔버스와 폴더를 함께 열고 고칩니다. 고친 것은 커밋으로 남습니다.', img: 'feat-explorer', focus: [.35, .5], ms: 6500 },
+        { k: '다양한 테마', title: '누구나 원하는 방식으로.', body: '웹 데스크톱 7종, 플랫 대시보드 테마 9종, 그리고 sboard 색 테마를 입힌 모던 대시보드 가운데 고릅니다.', tags: ['웹 데스크톱 7종', '플랫 대시보드 9종', '모던 대시보드'],
+          gallery: ['theme-desk-kde3', 'theme-desk-plasma4', 'theme-desk-cde', 'theme-dash-flat', 'theme-dash-wood', 'theme-dash-glass', 'theme-hub-modern', 'theme-hub-modern-dark', 'theme-dash-notepad'], ms: 7500 },
+        { k: 'wspc-web 앱', title: '모두에게 필요한 도구.', body: '계산기와 그래프, 워드 클라우드, 다이어그램, 데이터 변환, 텍스트 에디터를 워크스페이스 안의 앱으로 씁니다.', gallery: ['feat-calc', 'feat-wordcloud', 'feat-diagram', 'feat-editor'], ms: 7000 },
+        { k: '데스크톱 채팅', title: '실시간으로 소통하기.', body: '데스크톱 채팅에서 바로 이야기하고, 엔트리를 메시지에 붙여 함께 봅니다.', img: 'feat-chat', ms: 6000 },
+        { k: 'sboard 패드 앱', names: ['skbd-web', 'wspc-web'], title: '둘 다 쓰다 하나 끄기.', body: 'sboard 패드가 wspc-web 안의 앱으로 들어 있어, 패드를 따로 켜 둘 필요 없이 워크스페이스 한 화면에서 판서합니다.', img: 'feat-wspc-pad', ms: 6000 },
         { title: '첫 엔트리를 만들어 보세요', body: '튜토리얼에서 탐색기로 엔트리를 열고 커밋까지 해 봅니다.', cta: true, ms: 4500 },
       ] },
       tutorial: { host: 'wspc', done: '이제 워크스페이스에서 문서를 만들고 함께 고칠 수 있어요.', steps: [
@@ -203,9 +214,9 @@
     'ccws-web': {
       label: 'ccws-web (성채)', mood: 'night',
       intro: { beats: [
-        { shot: 'cold', motif: 'castle', text: '성문이 열립니다.', ms: 3400 },
+        { shot: 'cold', text: '성문이 열립니다.', ms: 3400 },
         { shot: 'glimpse', img: 'feat-ccws-floor', text: '층마다 도구가 놓인 성채에서,', ms: 3000 },
-        { shot: 'rush', motif: 'castle', text: '함께, 걸어 들어갑니다.', ms: 2800 },
+        { shot: 'rush', text: '함께, 걸어 들어갑니다.', ms: 2800 },
         { shot: 'logo', text: 'ccws-web', sub: '함께 걷는 작업 공간', ms: 4400 },
         { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
       ] },
@@ -226,9 +237,9 @@
     'odcs-web': {
       label: 'odcs-web (컴패니언)', mood: 'warm',
       intro: { beats: [
-        { shot: 'cold', motif: 'spark', text: '작업하는 동안,', ms: 3000 },
+        { shot: 'cold', text: '작업하는 동안,', ms: 3000 },
         { shot: 'glimpse', img: 'feat-companion', text: '곁에서 반응하는 누군가가 있습니다.', ms: 3400 },
-        { shot: 'rush', motif: 'spark', text: '언제나, 곁에.', ms: 2800 },
+        { shot: 'rush', text: '언제나, 곁에.', ms: 2800 },
         { shot: 'logo', text: 'odcs-web', sub: '데스크톱 컴패니언', ms: 4400 },
         { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
       ] },
@@ -300,8 +311,8 @@
     for (const id in PRODUCTIONS) {
       const p = PRODUCTIONS[id];
       add(p.label);
-      for (const b of p.intro.beats) { if (b.shot !== 'logo') add(b.text); add(b.sub); }
-      for (const s of p.presentation.slides) { add(s.title); add(s.body); (s.points || []).forEach(add); }
+      for (const b of p.intro.beats) { if (b.shot !== 'logo') add(b.text); add(b.sub); (b.pills || []).forEach(add); }
+      for (const s of p.presentation.slides) { add(s.k); add(s.title); add(s.body); (s.points || []).forEach(add); (s.tags || []).forEach(add); }
       if (p.tutorial) { add(p.tutorial.done); p.tutorial.steps.forEach(s => add(s.text)); }
     }
     return [...out];

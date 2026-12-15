@@ -264,6 +264,11 @@ async function shots(P, s) {
     await P.shot('feat-float');
     await P.js(`${alone} ${area('dash')}`);
   }
+  if (want('feat-wspc-pad')) { // the sboard pad as a wspc-web app: the lesson canvas in a tile of the modern dashboard
+    await P.go(dash);
+    await P.js(`${alone} ${openApp('pad', { canvas: 'lesson' })} await new Promise(r => setTimeout(r, 2500));`);
+    await P.shot('feat-wspc-pad');
+  }
   if (want('feat-sliss')) { // the universal subsession explorer inside the editor's window (open), a file picked
     await P.go(dash);
     await P.js(`${alone} ${openApp('editor', { eid: s.codeEntry })} const win = WM.wins[WM.wins.length - 1];

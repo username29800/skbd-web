@@ -1,160 +1,193 @@
-/* IIIX stage (iiix/web/stage.html): intros and presentations. The palette comes from the production's mood (stage.js
-   sets --bg0, --bg1, --hi on the root element). */
-:root { color-scheme: dark; --bg0: #141b33; --bg1: #3b2a55; --hi: #f0a868; --fg: #f3f5fb; --mute: #b9c0d4;
+/* IIIX stage (iiix/web/stage.html): intros and presentations, drawn in the look of the about pages (about/index.html with
+   about/sboard-theme.css): the sboard colour scheme's soft neumorphic surface, light or dark with the system, a sticky
+   header, the hero's type, raised cards and screenshots, pressed-in callouts, pills and numbered steps. stage.js sets
+   --hi (the production's accent) and --fade on the root element. */
+:root { color-scheme: light; --hi: #3d6df2;
+  --ink: #1d2330; --muted: #5d687b; --lead: #3d4a60; --line: #dde1e8;
+  --nm: #e6e9ef; --nm-hi: rgba(255,255,255,.92); --nm-lo: rgba(158,168,188,.55); --nm-edge: rgba(255,255,255,.55);
+  --head: color-mix(in srgb, var(--nm) 88%, transparent); --tint: color-mix(in srgb, var(--hi) 12%, transparent);
+  --nm-out: 9px 9px 20px var(--nm-lo), -8px -8px 18px var(--nm-hi); --nm-out-s: 4px 4px 10px var(--nm-lo), -4px -4px 10px var(--nm-hi);
+  --nm-in: inset 4px 4px 9px var(--nm-lo), inset -4px -4px 9px var(--nm-hi); --nm-in-s: inset 2px 2px 5px var(--nm-lo), inset -2px -2px 5px var(--nm-hi);
   --fade: 2400ms; --ease: cubic-bezier(.45, .05, .25, 1); /* stage.js sets --fade from shared/iiix.js FADE */
-  --in: var(--fade); --out: calc(var(--fade) * .55); /* each beat and slide gets its own (shared/iiix.js pace()) */ }
+  --in: var(--fade); --out: calc(var(--fade) * .55); /* each beat and slide gets its own (shared/iiix.js pace()) */
+  --hd: 60px; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --ink: #e8ecf4; --muted: #8b95a8; --lead: #b9c2d3; --line: #2e333d;
+    --nm: #1f232b; --nm-hi: rgba(255,255,255,.045); --nm-lo: rgba(0,0,0,.55); --nm-edge: rgba(255,255,255,.04);
+    --tint: color-mix(in srgb, var(--hi) 20%, transparent); }
+}
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradient(120% 120% at 30% 20%, var(--bg1), var(--bg0) 70%);
-  color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--nm); color: var(--ink); line-height: 1.6;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  word-break: keep-all; overflow-wrap: break-word; }
 #fx { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-#scene { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; padding: 5vh 6vw; }
+#scene { position: fixed; inset: var(--hd) 0 0; display: grid; place-items: center; pointer-events: none; padding: 4vh max(24px, 6vw) 6vh; }
 #scene > * { grid-area: 1 / 1; } /* the leaving and the arriving beat overlap while they crossfade */
-/* the stage wakes from black and goes back to black at the end (stage.js toggles .up) */
-#veil { position: fixed; inset: 0; background: #05060c; pointer-events: none; opacity: 1; transition: opacity calc(var(--fade) * 1.6) var(--ease); }
+/* the stage starts as a bare surface and returns to it at the end (stage.js toggles .up) */
+#veil { position: fixed; inset: 0; z-index: 5; background: var(--nm); pointer-events: none; opacity: 1; transition: opacity calc(var(--fade) * 1.6) var(--ease); }
 #veil.up { opacity: 0; }
-/* the teaser's letterbox: two black bars that draw in as the intro starts and open out before the keynote (stage.js .on) */
-#lb::before, #lb::after { content: ""; position: fixed; left: 0; right: 0; height: 0; background: #020308; pointer-events: none;
-  transition: height calc(var(--fade) * 1.4) var(--ease); }
-#lb::before { top: 0; } #lb::after { bottom: 0; }
-#lb.on::before, #lb.on::after { height: 11vh; }
-#bar { position: fixed; left: 6vw; right: 6vw; bottom: 3.2vh; display: flex; gap: 6px; height: 4px; }
-#bar i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.16); overflow: hidden; position: relative; }
+
+/* the header: the about pages' sticky header, with the production's name and the three paradigms (the one playing is
+   pressed in). The right end stays clear for the host's skip button. */
+#hd { position: fixed; top: 0; left: 0; right: 0; height: var(--hd); z-index: 3; display: flex; align-items: center; gap: 22px;
+  padding: 0 168px 0 max(24px, 6vw); background: var(--head); backdrop-filter: blur(12px); box-shadow: 0 6px 18px var(--nm-lo); }
+#hd .brand { font-weight: 850; font-size: 1.15rem; letter-spacing: -.04em; white-space: nowrap; }
+#hd .brand span { margin-left: 10px; font-weight: 650; font-size: .92rem; letter-spacing: -.01em; color: var(--muted); }
+#hd nav { display: flex; gap: 8px; margin-left: auto; }
+#hd nav span { padding: 5px 12px; border-radius: 99px; font-size: .84rem; color: var(--muted); box-shadow: var(--nm-out-s); transition: box-shadow .6s var(--ease), color .6s var(--ease); white-space: nowrap; }
+#hd nav span.on { color: var(--hi); font-weight: 700; box-shadow: var(--nm-in-s); }
+#hd nav span.next { color: var(--ink); }
+/* the progress: a reading line under the header, one segment per beat or slide, as wide as its length */
+#bar { position: fixed; top: var(--hd); left: 0; right: 0; z-index: 4; display: flex; gap: 3px; height: 3px; }
+#bar i { flex: 1; background: var(--tint); overflow: hidden; position: relative; }
 #bar i b { position: absolute; inset: 0; background: var(--hi); transform: scaleX(0); transform-origin: left center; } /* stage.js fills it */
 #bar i.done b { transform: scaleX(1); }
 
-/* intro: one line at a time over the motif. A line comes in over its --in and leaves over its --out; the next one waits
-   for most of that (stage.js), so two lines never sit on top of each other. */
-.beat { text-align: center; max-width: 920px; opacity: 0; transform: translateY(18px) scale(.985); filter: blur(6px);
-  transition: opacity var(--in) var(--ease), transform calc(var(--in) * 1.25) var(--ease), filter var(--in) var(--ease); }
-.beat.on { opacity: 1; transform: none; filter: none; }
-.beat .line { transition: letter-spacing var(--in) var(--ease); letter-spacing: .04em; }
-.beat.on .line { letter-spacing: -.01em; } /* the line settles as it arrives, done by the time it is fully in */
-.beat.off { opacity: 0; transform: translateY(-10px) scale(1.01); filter: blur(4px);
-  transition: opacity var(--out) var(--ease), transform var(--out) var(--ease), filter var(--out) var(--ease); }
-.beat .line { font-size: clamp(24px, 4.4vw, 52px); font-weight: 650; line-height: 1.25; text-shadow: 0 2px 24px rgba(0,0,0,.45); }
-.beat .sub { margin-top: 14px; font-size: clamp(14px, 1.8vw, 21px); color: var(--mute); }
-.beat.logo .line { font-size: clamp(44px, 9vw, 112px); font-weight: 800; letter-spacing: .08em; color: var(--fg);
-  background: linear-gradient(100deg, var(--fg) 40%, #fff 50%, var(--fg) 60%) 100% 0 / 300% 100% no-repeat; -webkit-background-clip: text; background-clip: text;
-  text-shadow: none; }
-.beat.logo.on .line { letter-spacing: -.03em; }
-@supports (-webkit-background-clip: text) or (background-clip: text) { .beat.logo .line { -webkit-text-fill-color: transparent; } }
-/* once the name has fully come in (.lit, stage.js), one slow sweep of light crosses it and a soft glow follows; --shine
-   fits the time the name has left. Its underline is the motif's stroke on the canvas. */
-.beat.logo.lit .line { animation: shine var(--shine, 2800ms) var(--ease) forwards, glow 7s calc(var(--shine, 2800ms) * .5) ease-in-out infinite alternate; }
-/* the gradient (three times as wide as the name) covers the whole name at every position from 100% to 0%; its light band
-   starts left of the name and ends right of it */
-@keyframes shine { to { background-position: 0 0; } }
-@keyframes glow { from { filter: drop-shadow(0 0 0 transparent); } to { filter: drop-shadow(0 0 22px color-mix(in srgb, var(--hi) 45%, transparent)); } }
+/* the about pages' pieces */
+.eyebrow { color: var(--hi); font-weight: 750; text-transform: uppercase; letter-spacing: .12em; font-size: clamp(.72rem, 1.1vw, .82rem); }
+.lead { font-size: clamp(1rem, 1.7vw, 1.22rem); color: var(--lead); margin: 0; max-width: 760px; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px 6px; margin-top: 20px; }
+.pill { display: inline-block; padding: 5px 13px; border-radius: 99px; background: var(--nm); color: var(--hi); font-size: clamp(.78rem, 1.2vw, .9rem); font-weight: 750; box-shadow: var(--nm-out-s); }
+.shot { margin: 0; padding: 8px; border-radius: 20px; background: var(--nm); border: 1px solid var(--nm-edge); box-shadow: var(--nm-out); }
+.shot .crop { position: relative; overflow: hidden; border-radius: 13px; }
+.shot img { display: block; width: 100%; height: auto; }
+.card, .step { background: var(--nm); border: 1px solid var(--nm-edge); border-radius: 22px; padding: clamp(14px, 2vw, 22px); box-shadow: var(--nm-out); }
+.step { border-radius: 20px; box-shadow: var(--nm-out-s); }
+.card h3, .step h3 { margin: 0 0 4px; font-size: clamp(.98rem, 1.5vw, 1.12rem); letter-spacing: -.01em; }
+.card p, .step p { margin: 0; font-size: clamp(.88rem, 1.35vw, 1rem); color: var(--lead); line-height: 1.55; }
+.icon { width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center; color: var(--hi); font-size: 1.15rem; font-weight: 800; margin-bottom: 12px; box-shadow: var(--nm-in); }
+.num { font-weight: 850; color: var(--hi); font-size: .85rem; letter-spacing: .04em; margin-bottom: 6px; }
+.callout { position: relative; border-radius: 22px; padding: clamp(22px, 4vh, 40px) clamp(24px, 4vw, 48px) clamp(22px, 4vh, 40px) clamp(34px, 5vw, 60px); box-shadow: var(--nm-in); }
+.callout::before { content: ""; position: absolute; left: clamp(14px, 2vw, 22px); top: 22px; bottom: 22px; width: 4px; border-radius: 2px; background: var(--hi); }
+.btn { display: inline-flex; padding: 12px 20px; border-radius: 16px; background: var(--hi); color: #fff; font-weight: 700; box-shadow: var(--nm-out-s), 0 6px 16px color-mix(in srgb, var(--hi) 35%, transparent); }
+/* the pen: a handwritten stroke in the accent colour, drawn under a line once it has come in */
+.pen { display: block; width: min(560px, 80%); height: auto; margin-top: 6px; overflow: visible; }
+.pen path { fill: none; stroke: var(--hi); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 3; stroke-dashoffset: 1.05;
+  transition: stroke-dashoffset calc(var(--in) * .9) var(--ease) calc(var(--in) * .45); }
+.on .pen path, .off .pen path { stroke-dashoffset: 0; }
+/* things that come in one after another (--d, stage.js): pills, cards, steps, pictures, words */
+.pill, .card, .step, .gallery .shot, .dia .n, .dia .ar, .w { opacity: 0; }
+:is(.on, .off) :is(.pill, .card, .step, .gallery .shot, .dia .n, .dia .ar) { animation: rise 1.3s var(--ease) var(--d, 0ms) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
-/* the teaser's shots (shared/iiix.js intro.beats shot) */
-.beat.shot-cold { align-self: end; margin-bottom: 16vh; }
-.beat.shot-cold .line { font-size: clamp(16px, 2.3vw, 28px); font-weight: 500; letter-spacing: .12em; color: var(--mute); }
-.beat.shot-cold.on .line { letter-spacing: .06em; }
-/* a glimpse: a close crop of a real screen, panning slowly over the beat (--len), dimmed at its edges, then one line */
-.beat.shot-glimpse { width: min(1180px, 100%); max-width: none; }
-.glimpse { position: relative; height: 50vh; border-radius: 4px; overflow: hidden; margin-bottom: 4vh;
-  -webkit-mask-image: radial-gradient(75% 70% at 50% 50%, #000 55%, transparent 100%); mask-image: radial-gradient(75% 70% at 50% 50%, #000 55%, transparent 100%); }
-.glimpse img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.8) brightness(.8) contrast(1.05); }
-.glimpse::after { content: ""; position: absolute; inset: 0; background: linear-gradient(120deg, color-mix(in srgb, var(--hi) 22%, transparent), transparent 60%); mix-blend-mode: screen; }
-.glimpse.pan-a img { transform: scale(1.5) translate(4%, 3%); animation: pan-a var(--len, 8s) linear forwards; }
-.glimpse.pan-b img { transform: scale(1.5) translate(-4%, -2%); animation: pan-b var(--len, 8s) linear forwards; }
-@keyframes pan-a { to { transform: scale(1.3) translate(-3%, -2%); } }
-@keyframes pan-b { to { transform: scale(1.32) translate(3%, 2%); } }
-.beat.shot-glimpse .line { font-size: clamp(20px, 3vw, 36px); font-weight: 550; }
-/* a title card: the words come in one by one (--d, stage.js) */
-.beat.shot-card .line { font-size: clamp(34px, 6.4vw, 84px); font-weight: 800; letter-spacing: -.02em; }
-.beat.shot-card.on .line { letter-spacing: -.02em; }
-.beat .w { display: inline-block; opacity: 0; transform: translateY(.35em); filter: blur(8px); }
-.beat.shot-card.on .w { animation: word 1.8s var(--ease) var(--d, 0ms) forwards; }
-@keyframes word { to { opacity: 1; transform: none; filter: none; } }
-/* the build-up: the words grow toward the viewer while the camera rushes (--len) */
-.beat.shot-rush .line { font-size: clamp(40px, 8vw, 104px); font-weight: 800; letter-spacing: .02em; }
-.beat.shot-rush.on .line { animation: push var(--len, 6s) cubic-bezier(.55, 0, .9, .4) forwards; }
-@keyframes push { to { transform: scale(1.28); letter-spacing: .12em; } }
-/* the end card: small and still */
-.beat.shot-end .line { font-size: clamp(18px, 2.6vw, 30px); font-weight: 600; letter-spacing: .04em; }
+/* intro: the teaser's shots, one at a time. A beat comes in over its --in and leaves over its --out; the next one waits
+   for most of that (stage.js), so two beats never sit on top of each other. */
+.beat { width: min(1120px, 100%); opacity: 0; transform: translateY(22px);
+  transition: opacity var(--in) var(--ease), transform calc(var(--in) * 1.2) var(--ease); }
+.beat.on { opacity: 1; transform: none; }
+.beat.off { opacity: 0; transform: translateY(-14px); transition: opacity var(--out) var(--ease), transform var(--out) var(--ease); }
+.beat .line { font-size: clamp(2rem, 5.2vw, 4.4rem); font-weight: 850; line-height: 1.12; letter-spacing: -.05em; margin: 12px 0 0; text-wrap: balance; }
+.beat .sub { margin-top: 16px; }
+/* the cold open: the hero, quiet */
+.beat.shot-cold .line { max-width: 900px; }
+/* a glimpse: a real screen in a raised frame, panning slowly over the beat (--len), its line under it */
+.beat.shot-glimpse .shot { width: min(980px, 100%); }
+.beat.shot-glimpse .crop { height: min(52vh, 520px); }
+.beat.shot-glimpse .crop img { position: absolute; inset: 0; height: 100%; object-fit: cover; }
+.beat.shot-glimpse .line { font-size: clamp(1.5rem, 3.4vw, 2.6rem); margin-top: 22px; }
+.pan-a img { transform: scale(1.18) translate(3%, 2%); animation: pan-a var(--len, 8s) linear forwards; }
+.pan-b img { transform: scale(1.18) translate(-3%, -2%); animation: pan-b var(--len, 8s) linear forwards; }
+@keyframes pan-a { to { transform: scale(1.04) translate(-2%, -1%); } }
+@keyframes pan-b { to { transform: scale(1.05) translate(2%, 1%); } }
+/* a title card: the hero's big words, one by one (--d) */
+.beat.shot-card .line { font-size: clamp(2.4rem, 6.4vw, 5.4rem); max-width: 1000px; }
+.beat .w { display: inline-block; transform: translateY(.3em); }
+.beat.shot-card:is(.on, .off) .w { animation: word 1.6s var(--ease) var(--d, 0ms) forwards; }
+@keyframes word { from { opacity: 0; transform: translateY(.3em); } to { opacity: 1; transform: none; } }
+/* the build-up: a highlighter sweeps the growing line (--len), the pills pour in */
+.beat.shot-rush .line { font-size: clamp(2.6rem, 7vw, 6rem); transform-origin: left center; }
+.beat.shot-rush mark { color: inherit; background: linear-gradient(transparent 58%, color-mix(in srgb, var(--hi) 34%, transparent) 58%) no-repeat 0 0 / 0% 100%; padding: 0 .08em; }
+.beat.shot-rush:is(.on, .off) .line { animation: grow var(--len, 6s) cubic-bezier(.4, 0, .7, .4) forwards; }
+.beat.shot-rush:is(.on, .off) mark { animation: sweep calc(var(--len, 6s) * .55) var(--ease) calc(var(--in) * .5) forwards; }
+@keyframes grow { to { transform: scale(1.06); } }
+@keyframes sweep { to { background-size: 100% 100%; } }
+.beat.shot-rush .pills { margin-top: 26px; max-width: 880px; }
+.beat.shot-rush .pill { font-size: clamp(.9rem, 1.6vw, 1.1rem); padding: 7px 16px; }
+/* the title: the wordmark, centred, the pen under it once it has come in (.lit), the tagline */
+.beat.logo { text-align: center; display: grid; justify-items: center; }
+.beat.logo .line { font-size: clamp(3.4rem, 10vw, 8rem); letter-spacing: -.06em; line-height: 1; }
+.beat.logo .pen { width: min(460px, 70%); margin-top: 10px; }
+.beat.logo .pen path { transition-delay: 0ms; }
+.beat.logo.on:not(.lit) .pen path { stroke-dashoffset: 1.05; }
+.beat.logo .sub { margin: 18px auto 0; }
+/* the end card: one line in a pressed-in callout */
+.beat.shot-end .callout { max-width: 860px; }
+.beat.shot-end .line { font-size: clamp(1.6rem, 3.8vw, 3rem); margin: 0; }
 
-/* presentation: a slide = text + visual */
-.slide { width: min(1120px, 100%); display: grid; grid-template-columns: 1fr 1.1fr; gap: clamp(18px, 4vw, 56px); align-items: center;
-  opacity: 0; transform: translateX(36px); filter: blur(4px);
-  transition: opacity var(--in) var(--ease), transform calc(var(--in) * 1.2) var(--ease), filter var(--in) var(--ease); }
-.slide.on { opacity: 1; transform: none; filter: none; }
-.slide.off { opacity: 0; transform: translateX(-24px); filter: blur(3px);
-  transition: opacity var(--out) var(--ease), transform var(--out) var(--ease), filter var(--out) var(--ease); }
-.slide.solo { grid-template-columns: 1fr; text-align: center; max-width: 820px; }
-.slide .k { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--hi); margin-bottom: 10px; }
-.slide h1 { margin: 0 0 14px; font-size: clamp(26px, 3.6vw, 46px); line-height: 1.15; letter-spacing: -.015em; }
-.slide p { margin: 0; font-size: clamp(15px, 1.6vw, 20px); line-height: 1.6; color: var(--mute); }
-.slide ul { margin: 6px 0 0; padding: 0; list-style: none; }
-.slide li { font-size: clamp(15px, 1.55vw, 19px); line-height: 1.5; color: var(--fg); padding: 9px 0 9px 26px; position: relative;
-  opacity: 0; transform: translateY(12px); animation: rise 1.4s var(--ease) forwards; }
-.slide li::before { content: ""; position: absolute; left: 4px; top: 18px; width: 9px; height: 9px; border-radius: 50%; background: var(--hi); }
-@keyframes rise { to { opacity: 1; transform: none; } }
-.slide .vis { position: relative; display: grid; place-items: center; min-height: 240px; }
-.slide .vis img { max-width: 100%; max-height: 58vh; border-radius: 14px; box-shadow: 0 18px 60px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.08);
-  animation: drift 26s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.04) translate(-1%, -1%); } }
-.slide.cta h1 { font-size: clamp(30px, 4.6vw, 58px); }
-.slide.cta .go { display: inline-block; margin-top: 22px; padding: 10px 22px; border-radius: 999px; border: 1px solid var(--hi); color: var(--hi); font-weight: 650; }
+/* presentation: a slide = one about-page section. Slides scroll: the next comes up from below as the last goes up. */
+.slide { width: min(1120px, 100%); opacity: 0; transform: translateY(7vh);
+  transition: opacity var(--in) var(--ease), transform calc(var(--in) * 1.15) var(--ease); }
+.slide.on { opacity: 1; transform: none; }
+.slide.off { opacity: 0; transform: translateY(-7vh); transition: opacity var(--out) var(--ease), transform var(--out) var(--ease); }
+.slide h2 { font-size: clamp(1.7rem, 3.6vw, 2.8rem); line-height: 1.18; letter-spacing: -.04em; margin: 10px 0 14px; text-wrap: balance; }
+.slide .pen { width: min(420px, 70%); }
+.slide h2.long { font-size: clamp(1.4rem, 2.6vw, 2.05rem); } /* a headline that lists many things */
+/* the opening: the hero */
+.slide.open h1 { font-size: clamp(3rem, 9vw, 7rem); line-height: 1; letter-spacing: -.06em; margin: 14px 0 4px; }
+.slide.open .lead { font-size: clamp(1.1rem, 2.2vw, 1.6rem); margin-top: 16px; }
+.slide.stat .big { font-size: clamp(6rem, 18vw, 13rem); font-weight: 850; line-height: .9; letter-spacing: -.06em; color: var(--hi); }
+/* a feature reveal: the text beside the real screen (or a wall of them, or a diagram) */
+.slide.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: clamp(20px, 4vw, 56px); align-items: center; }
+.slide .vis { min-width: 0; }
+.slide.zoomed .crop img { max-height: 58vh; object-fit: cover; object-position: var(--fx) var(--fy); transform-origin: var(--fx) var(--fy); animation: zoom var(--len, 12s) var(--ease) forwards; }
+@keyframes zoom { from { transform: scale(1); } 35% { transform: scale(1); } to { transform: scale(1.14); } }
+.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.gallery.many { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gallery .shot { padding: 5px; border-radius: 14px; box-shadow: var(--nm-out-s); }
+.gallery .crop { border-radius: 9px; aspect-ratio: 16 / 10; }
+.gallery .crop img { height: 100%; object-fit: cover; object-position: top left; }
+/* the whole picture: the about page's stack of components, as cards */
+.slide.overview .vis { margin-top: 26px; }
+.dia.stack { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.dia.stack .n { text-align: left; }
+.dia .n.hub { box-shadow: var(--nm-out), 0 0 0 2px var(--hi); }
+.dia .n h3 { white-space: nowrap; }
+/* the hierarchy: cards in rows, joined by short accent lines */
+.dia.tree { display: grid; justify-items: center; gap: 0; }
+.dia.tree .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.dia.tree .n { min-width: 112px; padding: 12px 16px; text-align: center; }
+.dia.tree .n .icon { margin: 0 auto 8px; width: 36px; height: 36px; }
+.dia .ar { width: 3px; height: 26px; border-radius: 2px; background: var(--hi); margin: 8px 0; }
+/* examples of use: the about page's cards; steps: its numbered workflow */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin-top: 24px; }
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 24px; }
+.slide.uses .lead, .slide.steps .lead { margin-bottom: 4px; }
+/* the call to use it: a pressed-in callout with the button */
+.slide.cta .callout { max-width: 900px; }
+.slide.cta h2 { font-size: clamp(2rem, 4.6vw, 3.6rem); }
+.slide.cta .btn { margin-top: 24px; }
+.slide.plain .callout { max-width: 880px; }
 
-/* diagrams */
-.dia { display: flex; flex-direction: column; gap: 14px; align-items: center; width: 100%; }
-.dia .row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
-.dia .n { padding: 12px 16px; border-radius: 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16); text-align: center;
-  min-width: 132px; opacity: 0; transform: scale(.94); animation: pop 1.2s var(--ease) forwards; }
-.dia .n b { display: block; font-size: 16px; color: var(--fg); }
-.dia .n small { display: block; margin-top: 3px; font-size: 12px; color: var(--mute); }
-.dia .n.hub { border-color: var(--hi); box-shadow: 0 0 24px color-mix(in srgb, var(--hi) 35%, transparent); }
-.dia .ar { color: var(--hi); font-size: 20px; line-height: 1; opacity: 0; animation: pop 1.2s var(--ease) forwards; }
-@keyframes pop { to { opacity: 1; transform: none; } }
-
-/* the keynote's slides (shared/iiix.js presentation.slides kind) */
-.slide.open .k { font-size: clamp(13px, 1.4vw, 16px); letter-spacing: .3em; color: var(--mute); margin-bottom: 18px; }
-.slide.open .name { font-size: clamp(56px, 11vw, 150px); font-weight: 800; letter-spacing: -.035em; line-height: 1;
-  background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--hi) 70%, #fff)); -webkit-background-clip: text; background-clip: text; }
-@supports (-webkit-background-clip: text) or (background-clip: text) { .slide.open .name { -webkit-text-fill-color: transparent; } }
-.slide.open h1 { margin-top: 22px; font-size: clamp(18px, 2.3vw, 28px); font-weight: 500; color: var(--mute); }
-.slide.stat .num { font-size: clamp(110px, 22vw, 260px); font-weight: 800; line-height: .9; letter-spacing: -.05em; color: var(--fg);
-  text-shadow: 0 0 60px color-mix(in srgb, var(--hi) 40%, transparent); }
-.slide.stat h1 { margin-top: 10px; }
-.slide.stat p { max-width: 720px; margin: 0 auto; }
-/* a feature reveal: headline over a large frame with the real screen, which slowly zooms toward its focus (--fx, --fy) */
-.slide.feature { grid-template-columns: 1fr; text-align: center; gap: 3.2vh; width: min(1180px, 100%); }
-.slide.feature .txt { max-width: 860px; margin: 0 auto; }
-.slide.feature .k, .slide.solo .k { letter-spacing: .2em; }
-.slide.feature.split { grid-template-columns: 1fr 1.25fr; text-align: left; }
-.slide.feature.split .txt { margin: 0; }
-.slide.feature h1 { font-size: clamp(28px, 4vw, 52px); }
-.frame { position: relative; width: min(960px, 100%); border-radius: 16px; overflow: hidden; background: #0b0d14;
-  box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.1); padding-top: 22px; }
-.frame .tb { position: absolute; top: 0; left: 0; right: 0; height: 22px; background: rgba(255,255,255,.06); border-bottom: 1px solid rgba(255,255,255,.06); }
-.slide .vis .frame img { display: block; border-radius: 0; box-shadow: none; max-width: none; width: 100%; max-height: 50vh; object-fit: cover; object-position: var(--fx) var(--fy);
-  transform-origin: var(--fx) var(--fy); animation: zoom var(--len, 12s) var(--ease) forwards; }
-@keyframes zoom { from { transform: scale(1); } 35% { transform: scale(1); } to { transform: scale(1.16); } }
-.slide.feature .vis { min-height: 0; }
-.slide.feature.on .frame { animation: lift calc(var(--in) * 1.3) var(--ease) both; }
-@keyframes lift { from { transform: translateY(40px) scale(.97); } to { transform: none; } }
-/* examples of use: cards, one by one */
-.slide.uses { max-width: 1120px; }
-.slide.uses .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin-top: 26px; text-align: left; }
-.slide.uses .c { padding: 22px 20px; border-radius: 16px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
-  font-size: clamp(15px, 1.5vw, 18px); line-height: 1.55; opacity: 0; transform: translateY(18px); animation: rise 1.6s var(--ease) forwards; }
-.slide.uses .c i { display: block; font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .2em; color: var(--hi); margin-bottom: 10px; }
-
-@media (max-width: 720px) {
-  .slide.feature.split { grid-template-columns: 1fr; }
-  .glimpse { height: 36vh; }
-  .slide { grid-template-columns: 1fr; }
-  .slide .vis { min-height: 0; }
-  .slide .vis img, .slide .vis .frame img { max-height: 32vh; }
+@media (max-width: 760px) {
+  :root { --hd: 52px; }
+  #hd { padding-right: 132px; gap: 12px; }
+  #hd .brand span, #hd nav span:not(.on) { display: none; }
+  .slide.two { grid-template-columns: 1fr; gap: 16px; }
+  .dia.stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .beat.shot-glimpse .crop { height: 34vh; }
+  .slide.zoomed .crop img { max-height: 30vh; }
+  .gallery.many { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .grid, .flow { grid-template-columns: 1fr; gap: 10px; margin-top: 16px; }
+  .dia.tree .row { flex-wrap: nowrap; gap: 8px; }
+  .dia.tree .n { min-width: 0; padding: 8px 12px; }
+  .dia.tree .n .icon { display: none; }
+  .dia .ar { height: 14px; margin: 5px 0; }
+  .card p, .step p { font-size: .86rem; }
+}
+@media (max-height: 560px) {
+  .slide.two .lead, .slide.overview .lead { display: none; }
+  .beat.shot-glimpse .crop { height: 40vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-  /* no movement, no sweeps; the same timing (stage.js), and short plain fades between beats and slides */
-  .beat, .slide { transform: none; filter: none; transition: opacity var(--in) linear; }
-  .beat.off, .slide.off { transform: none; filter: none; transition: opacity var(--out) linear; }
-  .beat .line, .beat.on .line { transition: none; letter-spacing: -.01em; }
-  .beat.logo .line, .beat.logo.lit .line { animation: none; letter-spacing: -.03em; }
-  .slide li, .dia .n, .dia .ar, .slide.uses .c, .beat .w, .beat.shot-card.on .w { animation: none; opacity: 1; transform: none; filter: none; }
-  #veil, #lb::before, #lb::after { transition: none; }
-  .slide .vis img, .glimpse img, .slide .vis .frame img, .slide.feature.on .frame, .beat.shot-rush.on .line { animation: none; }
+  /* no movement: the same timing (stage.js), short plain fades between beats and slides, everything else already in place */
+  .beat, .slide, .beat.off, .slide.off { transform: none; }
+  .beat, .slide { transition: opacity var(--in) linear; }
+  .beat.off, .slide.off { transition: opacity var(--out) linear; }
+  .pill, .card, .step, .gallery .shot, .dia .n, .dia .ar, .w { opacity: 1; }
+  :is(.on, .off) :is(.pill, .card, .step, .gallery .shot, .dia .n, .dia .ar), .beat.shot-card:is(.on, .off) .w { animation: none; opacity: 1; transform: none; }
+  .beat .w { transform: none; }
+  .pen path, .beat.logo.on:not(.lit) .pen path { transition: none; stroke-dashoffset: 0; }
+  .beat.shot-rush:is(.on, .off) .line, .pan-a img, .pan-b img, .slide.zoomed .crop img { animation: none; transform: none; }
+  .beat.shot-rush:is(.on, .off) mark { animation: none; background-size: 100% 100%; }
+  #veil, #hd nav span { transition: none; }
 }

@@ -45,8 +45,8 @@ function model() {
     const sl = p.presentation.slides;
     assert.ok(sl[0].kind === 'open' && sl[0].name, id + ': the keynote opens on the name');
     assert.ok(sl[sl.length - 1].cta, id + ': the keynote closes on a call to use it');
-    assert.ok(sl.every(s => !s.kind || ['open', 'stat', 'overview'].includes(s.kind)) && sl.every(s => !s.focus || s.focus.every(v => v >= 0 && v <= 1)), id + ': slide kinds');
-    for (const s of sl.concat(p.intro.beats)) if (s.img) assert.ok(fs.existsSync(path.join(ROOT, 'about', 'img', s.img + '.webp')), `${id}: about/img/${s.img}.webp`);
+    assert.ok(sl.every(s => !s.kind || ['open', 'stat', 'overview', 'flow'].includes(s.kind)) && sl.every(s => !s.focus || s.focus.every(v => v >= 0 && v <= 1)), id + ': slide kinds');
+    for (const s of sl.concat(p.intro.beats)) for (const im of [s.img].concat(s.gallery || []).filter(Boolean)) assert.ok(fs.existsSync(path.join(ROOT, 'about', 'img', im + '.webp')), `${id}: about/img/${im}.webp`);
     if (id === 'solution') { assert.strictEqual(p.tutorial, null); continue; }
     assert.ok(p.tutorial && p.tutorial.steps.length >= 3, id + ' tutorial');
     for (const s of p.tutorial.steps) assert.ok(s.text && (s.target || s.keys || s.signal), `${id}: every tutorial step waits for an input`);
@@ -145,7 +145,7 @@ async function runStage(prod, para, reduce, skipsAt) {
     set innerHTML(v) { this.children = (String(v).match(/<i>/g) || []).map(() => { const i = el(); i.children = [el()]; return i; }); },
     appendChild(c) { this.children.push(c); c.parentNode = this; }, remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); },
     get firstChild() { return this.children[0] || null; } }; return e; };
-  const els = { scene: el(), bar: el(), veil: el(), lb: el(), fx: el() };
+  const els = { scene: el(), bar: el(), veil: el(), hd: el(), fx: el() };
   const ctx = { location: { search: `?prod=${prod}&p=${para}` }, URLSearchParams, Math, console, IIIXModel: M, devicePixelRatio: 1,
     performance: { now: () => t }, matchMedia: () => ({ matches: reduce }), addEventListener(type, f) { (heard[type] = heard[type] || []).push(f); },
     setTimeout: (f, ms) => timers.push({ at: t + (ms || 0), f }), requestAnimationFrame: f => timers.push({ at: t + 50, f: () => f(t) }),
@@ -159,7 +159,9 @@ async function runStage(prod, para, reduce, skipsAt) {
     for (let k = 0; k < 6; k++) await null; // let the timeline's awaits run
     timers.sort((a, b) => a.at - b.at); const x = timers.shift(); if (!x) break; t = Math.max(t, x.at); x.f();
   }
-  return { said, t, calls, bad, letterbox: els.lb.classList.ever, letterboxEnd: els.lb.classList.contains('on'), scene: els.scene };
+  // the header's paradigm tabs (intro, presentation, tutorial): which were ever pressed in, and which are at the end
+  const tabs = els.hd.children[1].children;
+  return { said, t, calls, bad, tabs: tabs.map(x => x.classList.ever), tabsEnd: tabs.map(x => x.classList.contains('on') ? 'on' : x.classList.contains('next') ? 'next' : ''), scene: els.scene };
 }
 async function stage() {
   // the whole run takes exactly its schedule (shared/iiix.js pace()): the wake, every item's length, the step between
@@ -180,8 +182,8 @@ async function stage() {
     assert.deepStrictEqual([r.said[0], r.said[r.said.length - 1]], ['ready', 'done'], `${prod} ${para} plays to the end`);
     assert.ok(Math.abs(r.t - want) <= 150, `${prod} ${para}${reduce ? ' (reduced motion)' : ''}: ${r.t} ms, the schedule says ${want}`);
     assert.ok(r.calls > 0 && r.bad === 0, `${prod} ${para} draws with finite numbers`);
-    assert.strictEqual(r.letterbox, para !== 'presentation', `${prod} ${para}: letterboxed only while the teaser plays`);
-    assert.strictEqual(r.letterboxEnd, false, `${prod} ${para}: the letterbox opens out at the end`);
+    assert.deepStrictEqual(r.tabs, [para !== 'presentation', para !== 'intro', false], `${prod} ${para}: the header marks the paradigms that play`);
+    assert.deepStrictEqual(r.tabsEnd, ['', '', M.PRODUCTIONS[prod].tutorial ? 'next' : ''], `${prod} ${para}: at the end the tutorial is next`);
   }
   // reduced motion keeps the reading time: no item is cut below its base length
   for (const prod of Object.keys(M.PRODUCTIONS)) for (const p of ['intro', 'presentation']) {
@@ -217,7 +219,7 @@ function pages() {
   assert.ok(built.includes('/* ../iiix/web/host.js */') && built.includes("IIIX.boot({ host: 'pad' })"), 'public/index.html is rebuilt with IIIX');
   const stage = read('iiix/web/stage.html');
   assert.ok(stage.includes('<div id="veil"'), 'the stage wakes from black and goes back to black');
-  assert.ok(stage.includes('<div id="lb"'), 'the teaser is letterboxed');
+  assert.ok(stage.includes('<header id="hd"'), 'the stage has the about pages\' header');
   for (const w of ['/shared/i18n.js', '/shared/i18n-iiix.js', '/shared/iiix.js', '/iiix/web/stage.js']) assert.ok(stage.includes(`<script src="${w}"></script>`), `the stage loads ${w}`);
   // the stage is embedded in a sandboxed frame of its own (scripts only)
   assert.ok(/setAttribute\('sandbox', 'allow-scripts'\)/.test(read('iiix/web/host.js')));

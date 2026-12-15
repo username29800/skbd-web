@@ -59,11 +59,13 @@
     if (doc.getElementById('iiix-style')) return;
     const s = doc.createElement('style'); s.id = 'iiix-style';
     s.textContent = `
-.iiix-ov{position:fixed;inset:0;z-index:2147483000;background:#05060c;animation:iiix-in 1.4s cubic-bezier(.45,.05,.25,1)}
+.iiix-ov{position:fixed;inset:0;z-index:2147483000;background:#e6e9ef;animation:iiix-in 1.4s cubic-bezier(.45,.05,.25,1)}
 .iiix-ov.out{opacity:0;transition:opacity 1.4s cubic-bezier(.45,.05,.25,1)}
 .iiix-ov iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
-.iiix-skip{position:absolute;right:18px;top:16px;z-index:2;font:600 13px/1 system-ui,sans-serif;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:9px 14px;cursor:pointer;backdrop-filter:blur(6px)}
-.iiix-skip:hover,.iiix-skip:focus-visible{background:rgba(255,255,255,.24);outline:none}
+.iiix-skip{position:absolute;right:18px;top:13px;z-index:2;font:600 13px/1 system-ui,sans-serif;color:#1d2330;background:#e6e9ef;border:0;border-radius:999px;padding:9px 14px;cursor:pointer;box-shadow:3px 3px 8px rgba(158,168,188,.55),-3px -3px 8px rgba(255,255,255,.92)}
+.iiix-skip:hover,.iiix-skip:focus-visible{color:#3d6df2;outline:none}
+.iiix-skip:active{box-shadow:inset 2px 2px 5px rgba(158,168,188,.55),inset -2px -2px 5px rgba(255,255,255,.92)}
+@media (prefers-color-scheme:dark){.iiix-ov{background:#1f232b}.iiix-skip{color:#e8ecf4;background:#1f232b;box-shadow:3px 3px 8px rgba(0,0,0,.55),-3px -3px 8px rgba(255,255,255,.045)}.iiix-skip:hover,.iiix-skip:focus-visible{color:#9db4ff}.iiix-skip:active{box-shadow:inset 2px 2px 5px rgba(0,0,0,.55),inset -2px -2px 5px rgba(255,255,255,.045)}}
 .iiix-card{position:fixed;z-index:2147482990;right:18px;bottom:18px;width:min(380px,calc(100vw - 36px));max-height:calc(100vh - 36px);overflow:auto;box-sizing:border-box;padding:16px 16px 12px;border-radius:14px;
   background:#141826;color:#eef1fb;font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);animation:iiix-up .8s cubic-bezier(.45,.05,.25,1)}
 .iiix-card.out{opacity:0;pointer-events:none;transition:opacity .6s cubic-bezier(.45,.05,.25,1)}
