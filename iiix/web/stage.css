@@ -12,6 +12,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradi
 /* the stage wakes from black and goes back to black at the end (stage.js toggles .up) */
 #veil { position: fixed; inset: 0; background: #05060c; pointer-events: none; opacity: 1; transition: opacity calc(var(--fade) * 1.6) var(--ease); }
 #veil.up { opacity: 0; }
+/* the teaser's letterbox: two black bars that draw in as the intro starts and open out before the keynote (stage.js .on) */
+#lb::before, #lb::after { content: ""; position: fixed; left: 0; right: 0; height: 0; background: #020308; pointer-events: none;
+  transition: height calc(var(--fade) * 1.4) var(--ease); }
+#lb::before { top: 0; } #lb::after { bottom: 0; }
+#lb.on::before, #lb.on::after { height: 11vh; }
 #bar { position: fixed; left: 6vw; right: 6vw; bottom: 3.2vh; display: flex; gap: 6px; height: 4px; }
 #bar i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.16); overflow: hidden; position: relative; }
 #bar i b { position: absolute; inset: 0; background: var(--hi); transform: scaleX(0); transform-origin: left center; } /* stage.js fills it */
@@ -40,6 +45,34 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradi
    starts left of the name and ends right of it */
 @keyframes shine { to { background-position: 0 0; } }
 @keyframes glow { from { filter: drop-shadow(0 0 0 transparent); } to { filter: drop-shadow(0 0 22px color-mix(in srgb, var(--hi) 45%, transparent)); } }
+
+/* the teaser's shots (shared/iiix.js intro.beats shot) */
+.beat.shot-cold { align-self: end; margin-bottom: 16vh; }
+.beat.shot-cold .line { font-size: clamp(16px, 2.3vw, 28px); font-weight: 500; letter-spacing: .12em; color: var(--mute); }
+.beat.shot-cold.on .line { letter-spacing: .06em; }
+/* a glimpse: a close crop of a real screen, panning slowly over the beat (--len), dimmed at its edges, then one line */
+.beat.shot-glimpse { width: min(1180px, 100%); max-width: none; }
+.glimpse { position: relative; height: 50vh; border-radius: 4px; overflow: hidden; margin-bottom: 4vh;
+  -webkit-mask-image: radial-gradient(75% 70% at 50% 50%, #000 55%, transparent 100%); mask-image: radial-gradient(75% 70% at 50% 50%, #000 55%, transparent 100%); }
+.glimpse img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.8) brightness(.8) contrast(1.05); }
+.glimpse::after { content: ""; position: absolute; inset: 0; background: linear-gradient(120deg, color-mix(in srgb, var(--hi) 22%, transparent), transparent 60%); mix-blend-mode: screen; }
+.glimpse.pan-a img { transform: scale(1.5) translate(4%, 3%); animation: pan-a var(--len, 8s) linear forwards; }
+.glimpse.pan-b img { transform: scale(1.5) translate(-4%, -2%); animation: pan-b var(--len, 8s) linear forwards; }
+@keyframes pan-a { to { transform: scale(1.3) translate(-3%, -2%); } }
+@keyframes pan-b { to { transform: scale(1.32) translate(3%, 2%); } }
+.beat.shot-glimpse .line { font-size: clamp(20px, 3vw, 36px); font-weight: 550; }
+/* a title card: the words come in one by one (--d, stage.js) */
+.beat.shot-card .line { font-size: clamp(34px, 6.4vw, 84px); font-weight: 800; letter-spacing: -.02em; }
+.beat.shot-card.on .line { letter-spacing: -.02em; }
+.beat .w { display: inline-block; opacity: 0; transform: translateY(.35em); filter: blur(8px); }
+.beat.shot-card.on .w { animation: word 1.8s var(--ease) var(--d, 0ms) forwards; }
+@keyframes word { to { opacity: 1; transform: none; filter: none; } }
+/* the build-up: the words grow toward the viewer while the camera rushes (--len) */
+.beat.shot-rush .line { font-size: clamp(40px, 8vw, 104px); font-weight: 800; letter-spacing: .02em; }
+.beat.shot-rush.on .line { animation: push var(--len, 6s) cubic-bezier(.55, 0, .9, .4) forwards; }
+@keyframes push { to { transform: scale(1.28); letter-spacing: .12em; } }
+/* the end card: small and still */
+.beat.shot-end .line { font-size: clamp(18px, 2.6vw, 30px); font-weight: 600; letter-spacing: .04em; }
 
 /* presentation: a slide = text + visual */
 .slide { width: min(1120px, 100%); display: grid; grid-template-columns: 1fr 1.1fr; gap: clamp(18px, 4vw, 56px); align-items: center;
@@ -75,10 +108,45 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradi
 .dia .ar { color: var(--hi); font-size: 20px; line-height: 1; opacity: 0; animation: pop 1.2s var(--ease) forwards; }
 @keyframes pop { to { opacity: 1; transform: none; } }
 
+/* the keynote's slides (shared/iiix.js presentation.slides kind) */
+.slide.open .k { font-size: clamp(13px, 1.4vw, 16px); letter-spacing: .3em; color: var(--mute); margin-bottom: 18px; }
+.slide.open .name { font-size: clamp(56px, 11vw, 150px); font-weight: 800; letter-spacing: -.035em; line-height: 1;
+  background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--hi) 70%, #fff)); -webkit-background-clip: text; background-clip: text; }
+@supports (-webkit-background-clip: text) or (background-clip: text) { .slide.open .name { -webkit-text-fill-color: transparent; } }
+.slide.open h1 { margin-top: 22px; font-size: clamp(18px, 2.3vw, 28px); font-weight: 500; color: var(--mute); }
+.slide.stat .num { font-size: clamp(110px, 22vw, 260px); font-weight: 800; line-height: .9; letter-spacing: -.05em; color: var(--fg);
+  text-shadow: 0 0 60px color-mix(in srgb, var(--hi) 40%, transparent); }
+.slide.stat h1 { margin-top: 10px; }
+.slide.stat p { max-width: 720px; margin: 0 auto; }
+/* a feature reveal: headline over a large frame with the real screen, which slowly zooms toward its focus (--fx, --fy) */
+.slide.feature { grid-template-columns: 1fr; text-align: center; gap: 3.2vh; width: min(1180px, 100%); }
+.slide.feature .txt { max-width: 860px; margin: 0 auto; }
+.slide.feature .k, .slide.solo .k { letter-spacing: .2em; }
+.slide.feature.split { grid-template-columns: 1fr 1.25fr; text-align: left; }
+.slide.feature.split .txt { margin: 0; }
+.slide.feature h1 { font-size: clamp(28px, 4vw, 52px); }
+.frame { position: relative; width: min(960px, 100%); border-radius: 16px; overflow: hidden; background: #0b0d14;
+  box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.1); padding-top: 22px; }
+.frame .tb { position: absolute; top: 0; left: 0; right: 0; height: 22px; background: rgba(255,255,255,.06); border-bottom: 1px solid rgba(255,255,255,.06); }
+.slide .vis .frame img { display: block; border-radius: 0; box-shadow: none; max-width: none; width: 100%; max-height: 50vh; object-fit: cover; object-position: var(--fx) var(--fy);
+  transform-origin: var(--fx) var(--fy); animation: zoom var(--len, 12s) var(--ease) forwards; }
+@keyframes zoom { from { transform: scale(1); } 35% { transform: scale(1); } to { transform: scale(1.16); } }
+.slide.feature .vis { min-height: 0; }
+.slide.feature.on .frame { animation: lift calc(var(--in) * 1.3) var(--ease) both; }
+@keyframes lift { from { transform: translateY(40px) scale(.97); } to { transform: none; } }
+/* examples of use: cards, one by one */
+.slide.uses { max-width: 1120px; }
+.slide.uses .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin-top: 26px; text-align: left; }
+.slide.uses .c { padding: 22px 20px; border-radius: 16px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+  font-size: clamp(15px, 1.5vw, 18px); line-height: 1.55; opacity: 0; transform: translateY(18px); animation: rise 1.6s var(--ease) forwards; }
+.slide.uses .c i { display: block; font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .2em; color: var(--hi); margin-bottom: 10px; }
+
 @media (max-width: 720px) {
+  .slide.feature.split { grid-template-columns: 1fr; }
+  .glimpse { height: 36vh; }
   .slide { grid-template-columns: 1fr; }
   .slide .vis { min-height: 0; }
-  .slide .vis img { max-height: 32vh; }
+  .slide .vis img, .slide .vis .frame img { max-height: 32vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   /* no movement, no sweeps; the same timing (stage.js), and short plain fades between beats and slides */
@@ -86,7 +154,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradi
   .beat.off, .slide.off { transform: none; filter: none; transition: opacity var(--out) linear; }
   .beat .line, .beat.on .line { transition: none; letter-spacing: -.01em; }
   .beat.logo .line, .beat.logo.lit .line { animation: none; letter-spacing: -.03em; }
-  .slide li, .dia .n, .dia .ar { animation: none; opacity: 1; transform: none; }
-  #veil { transition: none; }
-  .slide .vis img { animation: none; }
+  .slide li, .dia .n, .dia .ar, .slide.uses .c, .beat .w, .beat.shot-card.on .w { animation: none; opacity: 1; transform: none; filter: none; }
+  #veil, #lb::before, #lb::after { transition: none; }
+  .slide .vis img, .glimpse img, .slide .vis .frame img, .slide.feature.on .frame, .beat.shot-rush.on .line { animation: none; }
 }
