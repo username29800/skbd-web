@@ -77,9 +77,34 @@ function markdownUnit() {
   console.log('wspc markdown: ok');
 }
 
+/** the editor's line wrapping (wspc/web/editor.js wrapLine, breakHtml), taken out of the browser file; one unit per character */
+function wrapUnit() {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'editor.js'), 'utf8');
+  const a = src.indexOf('  function wrapLine'), b = src.indexOf('  W.wrapLine = wrapLine;');
+  const { wrapLine, breakHtml } = new Function(src.slice(a, b) + '; return { wrapLine, breakHtml };')();
+  const w = t => t.length, rows = (s, n) => { const st = wrapLine(s, w, n); return st.map((x, i) => s.slice(x, st[i + 1])); };
+  assert.deepStrictEqual(wrapLine('short', w, 10), [0], 'a line that fits is one row');
+  assert.deepStrictEqual(wrapLine('anything', w, 0), [0], 'no width: no wrapping');
+  assert.deepStrictEqual(rows('the quick brown fox jumps', 10), ['the quick ', 'brown fox ', 'jumps'], 'rows end after a space');
+  assert.deepStrictEqual(rows('abcdefghijklmnop', 5), ['abcde', 'fghij', 'klmno', 'p'], 'a long word breaks anywhere');
+  assert.deepStrictEqual(rows('abcd     efgh', 5), ['abcd     ', 'efgh'], 'spaces that do not fit hang at the row end');
+  assert.deepStrictEqual(rows('    indentedword', 6), ['    in', 'dented', 'word'], 'indentation alone is not a row');
+  assert.deepStrictEqual(rows('가나다 라마바사 아자', 6), ['가나다 ', '라마바사 ', '아자'], 'Korean wraps at spaces too');
+  assert.deepStrictEqual(rows('ab\ud83d\ude00cd', 3), ['ab', '\ud83d\ude00c', 'd'], 'a surrogate pair stays whole');
+  for (const s of ['a b c d e f g h', 'x'.repeat(50), 'mixed words and averyveryverylongword here']) {
+    const st = wrapLine(s, w, 7);
+    assert.strictEqual(st.map((x, i) => s.slice(x, st[i + 1])).join(''), s, 'the rows put together are the line');
+    assert.ok(st.every((x, i) => !i || x > st[i - 1]), 'rows move forward');
+  }
+  assert.strictEqual(breakHtml('<span class="tk-keyword">const</span> a &amp;&lt; b', [4, 8]), '<span class="tk-keyword">cons\nt</span> a \n&amp;&lt; b', 'a newline per row, an entity is one character, tags kept');
+  assert.strictEqual(breakHtml('abc', []), 'abc');
+  console.log('wspc line wrapping: ok');
+}
+
 async function main() {
   syntaxUnit();
   markdownUnit();
+  wrapUnit();
   // switched off: no wspc routes, and the server says so
   let data = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-wspc-'));
   let srv = await start({}, data);

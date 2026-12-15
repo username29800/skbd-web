@@ -253,6 +253,11 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ed .ln { height: 20px; white-space: pre; position: relative; }
 .ed .ln.cur { background: var(--ed-cur, transparent); }
 .ed .ln .ghost { color: #9aa6b8; font-style: italic; }
+/* line wrapping (editor.js TextEditor.wrap): the editor breaks long lines into rows itself (a newline per row in the line's
+   html), so rows stay 20px tall; no sideways scrolling, and the scrollbar's room is kept so the width does not jump */
+.ed.wrap .scroll { overflow-x: hidden; scrollbar-gutter: stable; }
+.ed.wrap .lines { min-width: 0; }
+.ed.wrap .ln { height: auto; min-height: 20px; }
 .ed .ghostline { height: 20px; white-space: pre; color: #9aa6b8; font-style: italic; }
 .ed .caret { position: absolute; width: 2px; height: 18px; background: var(--ed-caret, #1f2d3d); animation: blink 1s steps(1) infinite; pointer-events: none; }
 .ed .caret.rev::before { content: "◂"; position: absolute; top: -9px; left: -4px; font-size: 9px; color: #c0392b; }
