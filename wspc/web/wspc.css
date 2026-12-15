@@ -1375,6 +1375,8 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .sliss-grid tr.sel td { background: var(--sl-sel); }
 .sliss-grid tr.hid td, .sliss-grid tr.cut td { opacity: .55; }
 .sliss-grid tr.off td { opacity: .4; }
+.sliss-enter { padding: 0 10px; min-width: 32px; min-height: 26px; font-size: 16px; line-height: 1; border: 1px solid var(--sl-line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.sliss-enter:hover { background: var(--sl-sel); }
 .sliss-tag { font-size: 11px; color: var(--sl-dim); border: 1px solid var(--sl-line); border-radius: 3px; padding: 0 3px; }
 .sliss-histlist { max-height: 40%; overflow: auto; }
 .sliss-histview { flex: 1; min-height: 220px; display: flex; padding: 6px; }

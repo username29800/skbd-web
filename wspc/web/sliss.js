@@ -610,14 +610,25 @@
         chain.forEach((x, k) => { const a = $('a', '', esc(x.id === 'root' ? W.listing.name : x.name) + (x.inScope === false ? ' 🔒' : '')); a.onclick = () => go(x.id); crumbs.append(a); if (k < chain.length - 1) crumbs.append($('span', 'sliss-sep', '›')); });
         up.disabled = st.folder === 'root';
         const cutIds = S.clip && S.clip.op === 'cut' ? new Set(S.clip.items.map(i => i.id)) : new Set();
-        acts.querySelectorAll('[data-act=paste]').forEach(b => { b.disabled = !(S.clip || W.exClip); });
-        acts.querySelectorAll('[data-act=hide]').forEach(b => { const s = sel(); b.textContent = s.length && s.every(x => isHidden(itemOf(x))) ? ('👁 ' + _t('보이기')) : ('🙈 ' + _t('숨기기')); });
+        syncActs();
         if (st.view === 'history') return renderHistory();
         const rows = rowsHere();
-        list.innerHTML = `<table class="sliss-grid"><tr>${multi ? '<th></th>' : ''}<th></th><th>${esc(_t('이름'))}</th><th>${esc(_t('형식'))}</th><th>${esc(_t('크기'))}</th><th>${esc(_t('수정 시각'))}</th></tr>${rows.map(r =>
-          `<tr data-k="${r.kind}" data-id="${esc(r.id)}" class="${st.sel.has(r.kind + r.id) ? 'sel' : ''}${r.hidden ? ' hid' : ''}${cutIds.has(r.id) ? ' cut' : ''}${r.ok ? '' : ' off'}">${multi ? `<td><input type="checkbox" tabindex="-1"${st.sel.has(r.kind + r.id) ? ' checked' : ''}></td>` : ''}<td>${r.icon}</td><td>${esc(r.name)}${r.hidden ? ' <span class="sliss-tag">' + esc(_t('숨김')) + '</span>' : ''}</td><td class="sliss-dim">${esc(r.info)}</td><td class="sliss-dim">${esc(r.size)}</td><td class="sliss-dim">${esc(r.when)}</td></tr>`).join('')}</table>` +
+        list.innerHTML = `<table class="sliss-grid"><tr>${multi ? '<th></th>' : ''}<th></th><th>${esc(_t('이름'))}</th><th>${esc(_t('형식'))}</th><th>${esc(_t('크기'))}</th><th>${esc(_t('수정 시각'))}</th><th></th></tr>${rows.map(r =>
+          `<tr data-k="${r.kind}" data-id="${esc(r.id)}" class="${st.sel.has(r.kind + r.id) ? 'sel' : ''}${r.hidden ? ' hid' : ''}${cutIds.has(r.id) ? ' cut' : ''}${r.ok ? '' : ' off'}">${multi ? `<td><input type="checkbox" tabindex="-1"${st.sel.has(r.kind + r.id) ? ' checked' : ''}></td>` : ''}<td>${r.icon}</td><td>${esc(r.name)}${r.hidden ? ' <span class="sliss-tag">' + esc(_t('숨김')) + '</span>' : ''}</td><td class="sliss-dim">${esc(r.info)}</td><td class="sliss-dim">${esc(r.size)}</td><td class="sliss-dim">${esc(r.when)}</td><td>${r.kind === 'f' ? `<button type="button" class="sliss-enter" title="${esc(_t('폴더 열기'))}">›</button>` : ''}</td></tr>`).join('')}</table>` +
           (rows.length ? '' : `<div class="sliss-msg">${esc(st.q ? _t('찾는 항목이 없습니다') : _t('빈 폴더입니다'))}</div>`);
         renderSide(); renderFoot();
+      }
+      function syncActs() {
+        acts.querySelectorAll('[data-act=paste]').forEach(b => { b.disabled = !(S.clip || W.exClip); });
+        acts.querySelectorAll('[data-act=hide]').forEach(b => { const s = sel(); b.textContent = s.length && s.every(x => isHidden(itemOf(x))) ? ('👁 ' + _t('보이기')) : ('🙈 ' + _t('숨기기')); });
+      }
+      /** a change of selection only: the rows stay the same elements (so a double click lands on one row) */
+      function refreshSel() {
+        for (const tr of list.querySelectorAll('tr[data-id]')) {
+          const on = st.sel.has(tr.dataset.k + tr.dataset.id); tr.classList.toggle('sel', on);
+          const cb = tr.querySelector('input[type=checkbox]'); if (cb) cb.checked = on;
+        }
+        syncActs(); renderSide(); renderFoot();
       }
       function renderSide() {
         if (!side.parentNode) return;
@@ -630,15 +641,20 @@
       function renderFoot() {
         foot.innerHTML = '';
         const s = sel(), cancel = btn(_t('취소'), () => m.cancel());
-        if (mode === 'browse') { foot.append($('span', 'sliss-dim grow', esc(s.length ? _t('{0}개 골랐습니다', s.length) : ''))); if (!o.embed) foot.append(btn(_t('닫기'), () => end(null))); return; }
+        // one folder selected: every mode offers to open it (go inside), as a double click, › or → does
+        const selFolder = s.length === 1 && s[0].kind === 'f' ? s[0].id : null;
+        const enter = selFolder ? btn('📂 ' + _t('폴더 열기'), () => go(selFolder), 'Enter / →') : null;
+        if (mode === 'browse') { foot.append($('span', 'sliss-dim grow', esc(s.length ? _t('{0}개 골랐습니다', s.length) : ''))); if (enter) foot.append(enter); if (!o.embed) foot.append(btn(_t('닫기'), () => end(null))); return; }
         if (mode === 'open') {
           const es = selEntries().filter(allowed);
+          if (selFolder && !es.length) { enter.classList.add('sliss-primary'); foot.append($('span', 'sliss-dim grow', esc(pathOf(selFolder))), cancel, enter); return; }
           const ok = btn(_t('열기'), () => pick(), null, 'sliss-primary'); ok.disabled = !es.length || (!multi && es.length !== 1);
           foot.append($('span', 'sliss-dim grow', esc(es.length ? es.map(entryName).join(', ') : _t('엔트리를 고르세요'))), cancel, ok); return;
         }
         if (mode === 'folder') {
-          const f = s.length === 1 && s[0].kind === 'f' ? s[0].id : st.folder;
-          foot.append($('span', 'sliss-dim grow', esc(pathOf(f))), cancel, btn(_t('이 폴더 고르기'), () => end({ folder: f }), null, 'sliss-primary')); return;
+          const f = selFolder || st.folder;
+          foot.append($('span', 'sliss-dim grow', esc(pathOf(f))), cancel); if (enter) foot.append(enter);
+          foot.append(btn(_t('이 폴더 고르기'), () => end({ folder: f }), null, 'sliss-primary')); return;
         }
         // save: the name (and the format or extension) in the folder shown
         const nm = $('input', 'sliss-name'); nm.value = st.name != null ? st.name : o.name || ''; nm.placeholder = _t('이름'); nm.oninput = () => { st.name = nm.value; };
@@ -652,7 +668,7 @@
           end(Object.assign({ folder: st.folder, name }, fmt ? { format: fmt.value } : {}, ext ? { ext: ext.value.trim().toLowerCase() } : {}));
         }, null, 'sliss-primary');
         nm.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } };
-        foot.append(cancel, save);
+        foot.append(cancel); if (enter) foot.append(enter); foot.append(save);
       }
       function pick() {
         const es = selEntries().filter(allowed); if (!es.length) return;
@@ -684,13 +700,13 @@
         const s = { kind: tr.dataset.k, id: tr.dataset.id }, k = s.kind + s.id;
         if (multi && e && e.shiftKey && st.anchor) {
           const trs = [...list.querySelectorAll('tr[data-id]')], a = trs.findIndex(x => x.dataset.k + x.dataset.id === st.anchor), b = trs.indexOf(tr);
-          if (a >= 0) { st.sel.clear(); for (const x of trs.slice(Math.min(a, b), Math.max(a, b) + 1)) st.sel.set(x.dataset.k + x.dataset.id, { kind: x.dataset.k, id: x.dataset.id }); render(); return; }
+          if (a >= 0) { st.sel.clear(); for (const x of trs.slice(Math.min(a, b), Math.max(a, b) + 1)) st.sel.set(x.dataset.k + x.dataset.id, { kind: x.dataset.k, id: x.dataset.id }); refreshSel(); return; }
         }
         if (multi && e && (e.ctrlKey || e.metaKey || (e.target && e.target.type === 'checkbox'))) { if (st.sel.has(k)) st.sel.delete(k); else st.sel.set(k, s); }
         else { st.sel.clear(); st.sel.set(k, s); }
         st.anchor = k;
         if (mode === 'save' && s.kind === 'e') { const x = W.entry(s.id); if (x) st.name = x.name; }
-        render();
+        refreshSel();
       }
       function activate(tr) {
         const s = { kind: tr.dataset.k, id: tr.dataset.id };
@@ -698,8 +714,19 @@
         if (mode === 'open') { const e = W.entry(s.id); if (e && allowed(e)) end(multi ? [e] : e); return; }
         if (mode === 'browse') W.openEntry(s.id, {});
       }
-      list.onclick = e => { const tr = rowAt(e.target); if (tr) choose(tr, e); };
-      list.ondblclick = e => { const tr = rowAt(e.target); if (tr) activate(tr); };
+      // a folder opens with a double click or double tap on its row, its › button, Enter or → (and the footer's 📂 button);
+      // taps are timed here because touch screens send no dblclick
+      let lastTap = null, lastAct = 0;
+      const act = tr => { lastAct = Date.now(); lastTap = null; activate(tr); };
+      list.onclick = e => {
+        const tr = rowAt(e.target); if (!tr) return;
+        if (e.target.closest('.sliss-enter')) { e.stopPropagation(); return act(tr); }
+        const k = tr.dataset.k + tr.dataset.id, t = Date.now(), plain = !(e.shiftKey || e.ctrlKey || e.metaKey) && e.target.type !== 'checkbox';
+        if (plain && lastTap && lastTap.k === k && t - lastTap.t < 450) return act(tr);
+        lastTap = plain ? { k, t } : null;
+        choose(tr, e);
+      };
+      list.ondblclick = e => { const tr = rowAt(e.target); if (tr && Date.now() - lastAct > 600) act(tr); };
       list.oncontextmenu = e => {
         if (mode !== 'browse') return;
         const tr = rowAt(e.target); if (!tr) return;
@@ -712,8 +739,9 @@
         const trs = [...list.querySelectorAll('tr[data-id]')], cur = trs.findIndex(x => st.anchor === x.dataset.k + x.dataset.id), k = e.key, ctl = e.ctrlKey || e.metaKey;
         if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); if (!trs.length) return; const n = cur < 0 ? 0 : Math.max(0, Math.min(trs.length - 1, cur + (k === 'ArrowDown' ? 1 : -1))); choose(trs[n], multi && e.shiftKey ? e : null); setTimeout(() => { const r = list.querySelector('tr.sel'); if (r) r.scrollIntoView({ block: 'nearest' }); }, 0); }
         else if (k === 'Enter') { e.preventDefault(); const tr = trs[cur]; if (tr) activate(tr); else if (mode !== 'browse') foot.querySelector('.sliss-primary') && foot.querySelector('.sliss-primary').click(); }
-        else if (k === 'Backspace' || (e.altKey && k === 'ArrowUp')) { e.preventDefault(); up.click(); }
-        else if (multi && ctl && /^a$/i.test(k)) { e.preventDefault(); st.sel.clear(); for (const tr of trs) st.sel.set(tr.dataset.k + tr.dataset.id, { kind: tr.dataset.k, id: tr.dataset.id }); render(); }
+        else if (k === 'ArrowRight' && trs[cur] && trs[cur].dataset.k === 'f') { e.preventDefault(); act(trs[cur]); }
+        else if (k === 'Backspace' || k === 'ArrowLeft' || (e.altKey && k === 'ArrowUp')) { e.preventDefault(); up.click(); }
+        else if (multi && ctl && /^a$/i.test(k)) { e.preventDefault(); st.sel.clear(); for (const tr of trs) st.sel.set(tr.dataset.k + tr.dataset.id, { kind: tr.dataset.k, id: tr.dataset.id }); refreshSel(); }
         else if (ctl && /^[cxv]$/i.test(k) && feats.has(/c/i.test(k) ? 'copy' : /x/i.test(k) ? 'cut' : 'paste')) { e.preventDefault(); if (/v/i.test(k)) paste(); else setClip(/c/i.test(k) ? 'copy' : 'cut'); }
         else if (k === 'Delete' && feats.has('delete')) { e.preventDefault(); remove(); }
         else if (k === 'F2' && feats.has('rename')) { e.preventDefault(); rename(); }
