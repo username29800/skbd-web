@@ -11,8 +11,11 @@
  *             fills up with time, and visits and talking ease it), condition (컨디션: physical condition and energy)
  *   emotion   정서, four areas, 0-200 each: embarrassment (당황), friendliness (친근), empathy (공감),
  *             responsibility (책임: the sense of looking after the other)
- *   intimacy  0-5000 (친밀도: how close, built slowly by time spent together)
- *   affinity  0-2000 (호감도: how much they like the other, moved by how they are treated)
+ *   intimacy  0-5000 (친밀도: how close, built slowly by time spent together). It grows by stages: three milestones
+ *             (settings.growth m1 < m2 < m3) split it into four stretches, each with its own growth rate: slow before
+ *             m1, normal up to m2, fast from m2, slow again from m3 (see "growth" below)
+ *   affinity  0-2000 (호감도: how much they like the other, moved by how they are treated). It only grows once that
+ *             side's intimacy has reached m2, and grows fast from m3; it can fall at any time
  * The thirteen areas of mood, status and emotion are the "levels" (LEVELS); their keys are all different, so an
  * event names them in one flat object ({ happy: 4, hunger: -10, empathy: 6 }) and GROUP_OF finds each one's group.
  * The companion's values are its own; the user's are what the companion reads of the user (from what the user does).
@@ -26,7 +29,7 @@
  *                  persona: { identity, traits: [PERSONALITY id], custom: [tag] },
  *                  expression, state: { companion: { mood, status, emotion, intimacy, affinity }, user: { ... } },
  *                  settings: { decay: { mood, userMood, status, userStatus, emotion, userEmotion, intimacy, affinity }, reach: { on, min, max },
- *                              sleep: { max } },
+ *                              sleep: { max }, growth: { m1, m2, m3, intEarly, intMid, intFast, intLate, affMid, affFast } },
  *                  life: { sleep: { at, wakeAt, until } | null, act: DAILY id | '', woke: WAKE_HOW | '' },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt, userAt, reachAt, reachRun,
  *                           ateAt, actAt, wokeAt },
@@ -269,7 +272,7 @@
     return { format: 'skbd', version: DOC_VERSION, kind: KIND, app: 'sboard', savedAt: t,
       companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', look: 'classic' }, persona: blankPersona(), expression: 'smile',
         state: { companion: side('companion'), user: side('user') },
-        settings: { decay: Object.assign({}, DECAY_DEFAULT), reach: Object.assign({}, REACH_DEFAULT), sleep: Object.assign({}, SLEEP_DEFAULT) },
+        settings: { decay: Object.assign({}, DECAY_DEFAULT), reach: Object.assign({}, REACH_DEFAULT), sleep: Object.assign({}, SLEEP_DEFAULT), growth: Object.assign({}, GROWTH_DEFAULT) },
         life: blankLife(),
         marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0, userAt: 0, reachAt: 0, reachRun: 0,
           ateAt: 0, actAt: 0, wokeAt: 0 },
@@ -315,8 +318,13 @@
     const ca = (d.caff != null ? d.caff : d.aff) || 0, ua = (d.uaff != null ? d.uaff : d.aff) || 0;
     if (ci) settled(doc, 'companion', 'intimacy'); if (ui) settled(doc, 'user', 'intimacy');
     if (ca) settled(doc, 'companion', 'affinity'); if (ua) settled(doc, 'user', 'affinity');
-    st.companion.intimacy = clamp(st.companion.intimacy + ci, 0, INTIMACY_MAX); st.user.intimacy = clamp(st.user.intimacy + ui, 0, INTIMACY_MAX);
-    st.companion.affinity = clamp(st.companion.affinity + ca, 0, AFFINITY_MAX); st.user.affinity = clamp(st.user.affinity + ua, 0, AFFINITY_MAX);
+    // a rise goes through the growth stages (growIntimacy, affinityRate); a fall is taken as it is
+    const G = growthOf(doc), bond = (who, di, da) => {
+      const s = st[who];
+      s.intimacy = di > 0 ? growIntimacy(s.intimacy, di, G) : clamp(s.intimacy + di, 0, INTIMACY_MAX);
+      s.affinity = clamp(s.affinity + (da > 0 ? da * affinityRate(s.intimacy, G) : da), 0, AFFINITY_MAX);
+    };
+    bond('companion', ci, ca); bond('user', ui, ua);
     if (ev) { doc.companion.log.push({ t: Date.now(), ev, d: note || '' }); doc.companion.log = doc.companion.log.slice(-EVENT_LOG); }
     return doc;
   }
@@ -332,7 +340,9 @@
    *                fluster passes in hours                                                         default 8 %/h
    *   userEmotion  the user's emotion                                                             default 8 %/h
    *   intimacy     both sides' intimacy fades toward 0, this many % of what is left per day   default 0.1 %/day
-   *   affinity     both sides' affinity drifts back toward where it started (START, 600), per day  default 0.1 %/day
+   *   affinity     both sides' affinity drifts back toward where it started (START, 600), per day  default 0.1 %/day;
+   *                while that side's intimacy is below the second milestone (settings.growth.m2) time only lowers it
+   *                (affinity grows only from m2, see "growth")
    * 0 turns one off. The values are kept to 0.1, so a step too small to show is not lost: each value carries the
    * time that has not moved it yet (decayLag, in ms) into the next step. A value moved some other way (an event, the
    * debug panel) starts its carry over. After 7 days apart the return also costs intimacy (visit), as before. */
@@ -354,7 +364,7 @@
   function cleanSettings(x) {
     const d = isObj(x) && isObj(x.decay) ? x.decay : {}, out = {};
     for (const k of DECAY_KEYS) { const v = Number(d[k]); out[k] = d[k] != null && d[k] !== '' && Number.isFinite(v) && v >= 0 && v <= DECAY_MAX[k] ? rateOf(v) : DECAY_DEFAULT[k]; }
-    return { decay: out, reach: cleanReach(isObj(x) ? x.reach : null), sleep: cleanSleep(isObj(x) ? x.sleep : null) };
+    return { decay: out, reach: cleanReach(isObj(x) ? x.reach : null), sleep: cleanSleep(isObj(x) ? x.sleep : null), growth: cleanGrowth(isObj(x) ? x.growth : null) };
   }
   /** the reach-out settings read from storage (먼저 말 걸기): { on, min, max } in minutes, min <= max; anything out of
    *  range falls back to the defaults (never fails) */
@@ -369,9 +379,10 @@
    *  keep the current ones (cur) */
   function checkSettings(b, cur) {
     const shape = `{ ${DECAY_KEYS.map(k => k + '?').join(', ')} }`, rshape = '{ on?, min?, max? }';
-    if (!isObj(b)) throw fail(`settings is { decay?: ${shape}, reach?: ${rshape}, sleep?: { max? } }`);
-    for (const k of Object.keys(b)) if (k !== 'decay' && k !== 'reach' && k !== 'sleep') throw fail('unknown setting: ' + String(k).slice(0, 40));
+    if (!isObj(b)) throw fail(`settings is { decay?: ${shape}, reach?: ${rshape}, sleep?: { max? }, growth?: { m1?, m2?, m3?, <rate>? } }`);
+    for (const k of Object.keys(b)) if (['decay', 'reach', 'sleep', 'growth'].indexOf(k) < 0) throw fail('unknown setting: ' + String(k).slice(0, 40));
     const out = cleanSettings(cur);
+    if (b.growth != null) out.growth = checkGrowth(b.growth, out.growth);
     if (b.sleep != null) {
       if (!isObj(b.sleep)) throw fail('sleep is { max? }');
       for (const k of Object.keys(b.sleep)) {
@@ -413,6 +424,71 @@
     }
     return out;
   }
+  /* ---------------- growth (친밀도 마일스톤과 호감도) ----------------
+   * Intimacy (0-5000) has three milestones, m1 < m2 < m3, that split it into four stretches. A rise of intimacy (an
+   * event's int) is multiplied by the rate of the stretch it is in, and a rise that crosses a milestone carries on at
+   * the next stretch's rate (growIntimacy):
+   *   before m1   intEarly   slow                                default m1 500,  x0.5
+   *   m1 - m2     intMid     normal                              default m2 2000, x1
+   *   m2 - m3     intFast    fast                                default m3 3500, x2
+   *   from m3     intLate    slow again                                           x0.5
+   * Affinity (0-2000) only rises once that side's intimacy (after the same event moved it) has reached m2, and rises
+   * fast from m3 (affinityRate):
+   *   below m2    0          an event's affinity rise does nothing (a fall still counts)
+   *   m2 - m3     affMid     normal                                               x1
+   *   from m3     affFast    fast                                                 x2
+   * Decay (time) is not a rise: intimacy fades and affinity drifts toward 600 as before, except that below m2 time
+   * never raises affinity either (an affinity under 600 stays until intimacy reaches m2; one over 600 still drifts
+   * down). The milestones are whole numbers 1-4999 in increasing order, the rates 0-10 (0 stops that stretch's
+   * rise); both are the companion's settings (settings.growth), set in the debug panel. */
+  const GROWTH_DEFAULT = Object.freeze({ m1: 500, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
+  const GROWTH_MILESTONES = ['m1', 'm2', 'm3'], GROWTH_RATES = ['intEarly', 'intMid', 'intFast', 'intLate', 'affMid', 'affFast'];
+  const GROWTH_KEYS = Object.keys(GROWTH_DEFAULT);
+  const GROWTH_RATE_MAX = 10;
+  const okMilestone = v => Number.isInteger(v) && v >= 1 && v < INTIMACY_MAX;
+  const okGrowthRate = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= GROWTH_RATE_MAX;
+  /** the growth settings read from storage: a milestone set that is not 1-4999 in increasing order falls back as a
+   *  whole, a rate out of range falls back alone (never fails) */
+  function cleanGrowth(x) {
+    const g = isObj(x) ? x : {}, out = Object.assign({}, GROWTH_DEFAULT);
+    const ms = GROWTH_MILESTONES.map(k => Number(g[k]));
+    if (ms.every(okMilestone) && ms[0] < ms[1] && ms[1] < ms[2]) GROWTH_MILESTONES.forEach((k, i) => { out[k] = ms[i]; });
+    for (const k of GROWTH_RATES) { const v = g[k] != null && g[k] !== '' ? Number(g[k]) : NaN; if (okGrowthRate(v)) out[k] = rateOf(v); }
+    return out;
+  }
+  /** the growth settings in force */
+  const growthOf = doc => cleanGrowth(doc && doc.companion && doc.companion.settings && doc.companion.settings.growth);
+  /** which stretch an intimacy is in: 0 before m1, 1 from m1, 2 from m2, 3 from m3 */
+  const intimacyStage = (v, g) => v >= g.m3 ? 3 : v >= g.m2 ? 2 : v >= g.m1 ? 1 : 0;
+  const INT_RATE_OF = ['intEarly', 'intMid', 'intFast', 'intLate'];
+  /** intimacy v after a rise of d (> 0) through the stretches */
+  function growIntimacy(v, d, g) {
+    const ends = [g.m1, g.m2, g.m3, INTIMACY_MAX];
+    let left = d;
+    for (let guard = 0; left > 1e-9 && v < INTIMACY_MAX && guard < 4; guard++) {
+      const i = intimacyStage(v, g), r = g[INT_RATE_OF[i]];
+      if (!(r > 0)) break;
+      const room = ends[i] - v, gain = left * r;
+      if (gain < room) { v += gain; left = 0; } else { v = ends[i]; left -= room / r; }
+    }
+    return clamp(v, 0, INTIMACY_MAX);
+  }
+  /** how much of an affinity rise counts at this intimacy */
+  const affinityRate = (intimacy, g) => intimacy >= g.m3 ? g.affFast : intimacy >= g.m2 ? g.affMid : 0;
+  /** the growth settings sent by a client ({ <GROWTH_KEYS>? }, over cur): a value out of range is an error */
+  function checkGrowth(b, cur) {
+    const shape = `{ ${GROWTH_KEYS.map(k => k + '?').join(', ')} }`;
+    if (!isObj(b)) throw fail('growth is ' + shape);
+    const out = cleanGrowth(cur);
+    for (const k of Object.keys(b)) {
+      const v = b[k];
+      if (GROWTH_MILESTONES.indexOf(k) >= 0) { if (!okMilestone(v)) throw fail(`growth.${k} (a milestone of intimacy) is a whole number from 1 to ${INTIMACY_MAX - 1}`); out[k] = v; }
+      else if (GROWTH_RATES.indexOf(k) >= 0) { if (!okGrowthRate(v)) throw fail(`growth.${k} (a growth rate) is a number from 0 to ${GROWTH_RATE_MAX}`); out[k] = rateOf(v); }
+      else throw fail('unknown growth setting: ' + String(k).slice(0, 40));
+    }
+    if (!(out.m1 < out.m2 && out.m2 < out.m3)) throw fail('the milestones of intimacy go up: growth.m1 < growth.m2 < growth.m3');
+    return out;
+  }
   /** the rates in force: { <DECAY_KEYS> } */
   const decayRates = doc => cleanSettings(doc && doc.companion && doc.companion.settings).decay;
   /** how long a rate takes to close half the distance to rest, in its own unit (hours or days); Infinity when off */
@@ -438,7 +514,7 @@
     const c = doc.companion, mk = c.marks, st = c.state, last = mk.lastDecay == null ? t : mk.lastDecay, dt = t - last;
     if (!(dt > 0)) return doc;
     const sleeping = !!asleep(doc);
-    const rates = decayRates(doc);
+    const rates = decayRates(doc), G = growthOf(doc);
     if (!isObj(c.decayLag)) c.decayLag = { companion: {}, user: {} };
     for (const who of ['companion', 'user']) {
       const L = c.decayLag[who] || (c.decayLag[who] = {}), R = restOf(doc, who), B = bondRest(who), s = st[who];
@@ -458,7 +534,9 @@
         s[g][k] = step(k, DECAY_RATE_OF[who][g], s[g][k], R[k], LEVEL_MAX);
       }
       s.intimacy = step('intimacy', 'intimacy', s.intimacy, B.intimacy, INTIMACY_MAX);
-      s.affinity = step('affinity', 'affinity', s.affinity, B.affinity, AFFINITY_MAX);
+      // below m2 affinity does not grow, and time does not raise it either: under its rest it stays
+      const affTo = s.affinity < B.affinity && s.intimacy < G.m2 ? s.affinity : B.affinity;
+      s.affinity = step('affinity', 'affinity', s.affinity, affTo, AFFINITY_MAX);
     }
     mk.lastDecay = t;
     return doc;
@@ -1042,7 +1120,8 @@
    * debugView(doc, t) reads what the state leads to (no change): the resting points, the emote answer's state and
    * bond, how a touch on each spot would land now, the decay rates and their half-lives, the carried decay time and
    * the touch-talk gate. debugSet(doc, b, t) changes the document by hand (POST …/odcs/debug); b may hold
-   *   settings  { decay?: { <DECAY_KEYS>? }, reach?: { on?, min?, max? } }   as the companion settings
+   *   settings  { decay?: { <DECAY_KEYS>? }, reach?: { on?, min?, max? }, sleep?: { max? }, growth?: { <GROWTH_KEYS>? } }
+   *             as the companion settings (growth: the intimacy milestones and the growth rates, see "growth")
    *   state     { companion|user: { mood?|status?|emotion?: { <area>: 0-200 }, intimacy?: 0-5000, affinity?: 0-2000 } }
    *             values to set
    *   rest      'companion' | 'user' | 'both'      every level (mood, status, emotion) straight to its resting point
@@ -1071,9 +1150,20 @@
         talkChance: reachTalkChance(st), asleep: st.status.consciousness <= REACH_SLEEP, run: mk.reachRun || 0, quiet: (mk.reachRun || 0) >= REACH_RUN,
         next: reachNext(doc), left: reachNext(doc) ? Math.max(0, reachNext(doc) - t) : null },
       life: lifeView(doc, t),
+      growth: growthView(doc),
       decay: { rates, defaults: DECAY_DEFAULT, max: DECAY_MAX, units: Object.fromEntries(DECAY_KEYS.map(k => [k, DECAY_UNIT[k] === DAY ? 'day' : 'hour'])), halfLife: hl, lag: cleanLag(c.decayLag) },
       limits: { level: LEVEL_MAX, mood: LEVEL_MAX, intimacy: INTIMACY_MAX, affinity: AFFINITY_MAX, fond: EMOTE_FOND, cool: EMOTE_COOL, touchTalk: TOUCH_TALK, reach: { min: REACH_MIN, max: REACH_MAX, sleep: REACH_SLEEP, run: REACH_RUN } },
     };
+  }
+  /** the growth part of the debug view: the settings, the defaults and limits, and where each side stands now (the
+   *  intimacy stretch 0-3, its rate, the next milestone or null, and how much of an affinity rise counts) */
+  function growthView(doc) {
+    const g = growthOf(doc), st = doc.companion.state, sides = {};
+    for (const who of ['companion', 'user']) {
+      const v = st[who].intimacy, i = intimacyStage(v, g);
+      sides[who] = { stage: i, intimacyRate: g[INT_RATE_OF[i]], next: i < 3 ? g[GROWTH_MILESTONES[i]] : null, affinityRate: affinityRate(v, g) };
+    }
+    return { settings: g, defaults: GROWTH_DEFAULT, rateMax: GROWTH_RATE_MAX, sides };
   }
   /** the daily-life part of the debug view: the sleep now, the settings, the last meal, activity and wake-up, and
    *  the activities' weights now */
@@ -1267,6 +1357,7 @@
     REST, START, EMOTES, EXPR_MOOD, HUMAN_LOOK, HUMAN_LOOKS, SYSTEM_PROMPT, RULES,
     PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, REST_LO, REST_HI, V1_MOOD_SCALE, sum, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
     DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, DECAY_RATE_OF, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
+    GROWTH_DEFAULT, GROWTH_KEYS, GROWTH_MILESTONES, GROWTH_RATES, GROWTH_RATE_MAX, cleanGrowth, checkGrowth, growthOf, intimacyStage, growIntimacy, affinityRate,
     DEBUG_MARKS, debugView, debugSet, touchHow,
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,
     TOUCH, TOUCH_ANY, TOUCH_HOW_LEVELS, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,

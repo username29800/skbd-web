@@ -81,6 +81,7 @@ function model() {
   touches();
   personas();
   decays();
+  growths();
   reaches();
   lifes();
   // the day's first visit, then nothing more that day
@@ -307,12 +308,59 @@ function lifes() {
   assert.deepStrictEqual(O.history([ev], 'Mo'), [{ sender: 'event', event: 'call', note: O.CALL_NOTE }]);
   assert.ok(/event "call"/.test(O.RULES) && O.LIFE_KINDS.indexOf('call') >= 0);
 }
+/** growth (친밀도 마일스톤과 호감도): intimacy rises by stages, affinity only from the second milestone */
+function growths() {
+  const H = 3600000, D = 24 * H, t0 = 1700000000000, G = O.GROWTH_DEFAULT;
+  const fresh = (int, aff) => { const d = O.blank(); d.companion.marks.lastDecay = t0; for (const w of ['companion', 'user']) Object.assign(d.companion.state[w], { intimacy: int, affinity: aff }); return d; };
+  assert.deepStrictEqual(G, { m1: 500, m2: 2000, m3: 3500, intEarly: 0.5, intMid: 1, intFast: 2, intLate: 0.5, affMid: 1, affFast: 2 });
+  // intimacy: slow before m1, normal to m2, fast from m2, slow again from m3; a rise across a milestone changes speed there
+  assert.deepStrictEqual([0, 600, 2100, 3600].map(v => O.growIntimacy(v, 10, G)), [5, 610, 2120, 3605]);
+  assert.strictEqual(O.growIntimacy(497, 10, G), 504, '3 at x0.5 uses 6 of the rise, the other 4 at x1');
+  assert.strictEqual(O.growIntimacy(1995, 10, G), 2010, '5 at x1, then 5 at x2');
+  assert.strictEqual(O.growIntimacy(3490, 10, G), 3502.5, '10 at x2 uses 5, then 5 at x0.5');
+  assert.strictEqual(O.growIntimacy(4999, 10, G), 5000, 'the top');
+  assert.deepStrictEqual([0, 499.9, 500, 1999, 2000, 3500].map(v => O.intimacyStage(v, G)), [0, 0, 1, 1, 2, 3]);
+  // affinity: nothing below m2, x1 from m2, x2 from m3; a fall counts anywhere
+  assert.deepStrictEqual([0, 1999, 2000, 3499, 3500].map(v => O.affinityRate(v, G)), [0, 0, 1, 1, 2]);
+  const ev = (int, d) => { const x = fresh(int, 800); O.apply(x, d); return [x.companion.state.companion.intimacy, x.companion.state.companion.affinity]; };
+  assert.deepStrictEqual(ev(100, { int: 4, aff: 5 }), [102, 800], 'early: slow intimacy, no affinity');
+  assert.deepStrictEqual(ev(2500, { int: 4, aff: 5 }), [2508, 805]);
+  assert.deepStrictEqual(ev(3600, { int: 4, aff: 5 }), [3602, 810]);
+  assert.deepStrictEqual(ev(100, { int: -4, aff: -5 }), [96, 795], 'a fall is taken as it is');
+  assert.deepStrictEqual(ev(1998, { int: 4, aff: 5 }), [2004, 805], 'the event that reaches m2 already counts its affinity');
+  // an event over the whole road: 0 to 5000 takes 1000 + 1500 + 750 + 3000 = 6250 of rises
+  { const x = fresh(0, 600); for (let i = 0; i < 6249; i++) O.apply(x, { cint: 1, uint: 0 }); assert.ok(Math.abs(x.companion.state.companion.intimacy - 4999.5) <= 0.1, String(x.companion.state.companion.intimacy)); }
+  // decay: below m2 time does not raise affinity (an affinity over 600 still drifts down); from m2 it drifts back as before
+  { const x = fresh(1000, 500); O.decay(x, t0 + 100 * D); assert.strictEqual(x.companion.state.companion.affinity, 500, 'held under m2'); }
+  { const x = fresh(1000, 900); O.decay(x, t0 + 100 * D); assert.ok(x.companion.state.companion.affinity < 900, 'over the rest it drifts down'); }
+  { const x = fresh(2500, 500); O.decay(x, t0 + 100 * D); assert.ok(x.companion.state.companion.affinity > 500, 'from m2 it drifts back up'); }
+  // the settings: storage falls back, a client's bad value is an error; the milestones go up
+  assert.deepStrictEqual(O.cleanGrowth({ m1: 100, m2: 200, m3: 300, intFast: 3, affFast: 11 }), Object.assign({}, G, { m1: 100, m2: 200, m3: 300, intFast: 3 }));
+  for (const g of [{ m1: 600, m2: 500, m3: 700 }, { m1: 0, m2: 2000, m3: 3500 }, { m1: 500, m2: 2000, m3: 5000 }, { m1: 1.5, m2: 2000, m3: 3500 }])
+    assert.deepStrictEqual([O.cleanGrowth(g).m1, O.cleanGrowth(g).m2, O.cleanGrowth(g).m3], [500, 2000, 3500], JSON.stringify(g));
+  assert.deepStrictEqual(O.checkSettings({ growth: { m2: 1000, intFast: 4 } }, null).growth, Object.assign({}, G, { m2: 1000, intFast: 4 }));
+  assert.deepStrictEqual(O.checkSettings({ growth: { m1: 100 } }, { growth: { m1: 200, m2: 300, m3: 400 } }).growth, Object.assign({}, G, { m1: 100, m2: 300, m3: 400 }), 'the rest stays');
+  for (const b of [{ growth: 3 }, { growth: { m1: 2500 } }, { growth: { m3: 5000 } }, { growth: { m2: 20.5 } }, { growth: { intEarly: -1 } }, { growth: { affMid: 10.5 } }, { growth: { affEarly: 1 } }, { growth: { intMid: '2' } }])
+    assert.throws(() => O.checkSettings(b, null), e => e.code === 'invalid', JSON.stringify(b));
+  { const x = fresh(1000, 800); x.companion.settings.growth = { m1: 100, m2: 900, m3: 950, intMid: 1, intFast: 3, intLate: 1, affMid: 1, affFast: 4 }; O.apply(x, { int: 10, aff: 2 }); assert.deepStrictEqual([x.companion.state.companion.intimacy, x.companion.state.companion.affinity], [1010, 808], 'the settings in force'); }
+  // a rate of 0 stops that stretch
+  assert.strictEqual(O.growIntimacy(100, 10, Object.assign({}, G, { intEarly: 0 })), 100);
+  // the debug panel: the view and the change
+  const d = fresh(2500, 800); d.companion.state.user.intimacy = 100;
+  const v = O.debugView(d, t0);
+  assert.deepStrictEqual([v.growth.settings, v.growth.rateMax, v.growth.sides.companion, v.growth.sides.user],
+    [G, 10, { stage: 2, intimacyRate: 2, next: 3500, affinityRate: 1 }, { stage: 0, intimacyRate: 0.5, next: 500, affinityRate: 0 }]);
+  O.debugSet(d, { settings: { growth: { m3: 2400, affFast: 3 } } }, t0);
+  assert.deepStrictEqual([d.companion.settings.growth.m3, O.debugView(d, t0).growth.sides.companion], [2400, { stage: 3, intimacyRate: 0.5, next: null, affinityRate: 3 }]);
+  assert.throws(() => O.debugSet(d, { settings: { growth: { m1: 3000 } } }, t0), /milestones/);
+  console.log('ok growth: intimacy milestones and affinity from the second one');
+}
 /** decay (감쇄): the rates, the carried time, the settings; and the debug panel's view and changes */
 function decays() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000;
   const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; return d; };
   // the defaults: moods 4 %/h, status 3 %/h, emotion 8 %/h (each side its own), intimacy and affinity 0.1 %/day (very slow)
-  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 } });
+  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT });
   assert.deepStrictEqual(O.DECAY_DEFAULT, { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 });
   // moods: toward rest, both ways
   let d = fresh(); Object.assign(d.companion.state.companion.mood, { happy: 200, tension: 0 });
@@ -357,7 +405,7 @@ function decays() {
   assert.ok(Math.abs(O.halfLife(4) - 16.98) < 0.01 && O.halfLife(0) === Infinity);
   // the settings: storage falls back, a client's bad rate is an error
   assert.deepStrictEqual(O.cleanSettings({ decay: { mood: 999, userMood: -1, status: 'x', emotion: 20, intimacy: 'x', affinity: 0.5 } }).decay, Object.assign({}, O.DECAY_DEFAULT, { emotion: 20, affinity: 0.5 }));
-  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
+  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT, growth: O.GROWTH_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 10, userStatus: 1 } }, null).decay, Object.assign({}, O.DECAY_DEFAULT, { mood: 10, userStatus: 1 }), 'rates left out stay');
   for (const b of [null, { decay: 3 }, { decay: { mood: 51 } }, { decay: { status: 51 } }, { decay: { userEmotion: -1 } }, { decay: { intimacy: 11 } }, { decay: { mood: -1 } }, { decay: { mood: '5' } }, { decay: { speed: 1 } }])
     assert.throws(() => O.checkSettings(b, null), /decay|settings/, JSON.stringify(b));
@@ -398,7 +446,7 @@ function reaches() {
   assert.deepStrictEqual(O.REACH_DEFAULT, { on: true, min: 30, max: 120 });
   assert.deepStrictEqual(O.cleanSettings({ reach: { on: false, min: 5, max: 10 } }).reach, { on: false, min: 5, max: 10 });
   for (const r of [{ min: 0, max: 10 }, { min: 20, max: 10 }, { min: 5, max: 2000 }, { on: 'yes' }, 3]) assert.deepStrictEqual(O.cleanSettings({ reach: r }).reach, O.REACH_DEFAULT, JSON.stringify(r));
-  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 } });
+  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT });
   assert.deepStrictEqual(O.checkSettings({ reach: { on: false } }, { decay: { mood: 9 }, reach: { min: 5, max: 6 } }).reach, { on: false, min: 5, max: 6 }, 'the rest stays');
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 9 } }, { reach: { min: 5, max: 6 } }).reach, { on: true, min: 5, max: 6 }, 'a decay change keeps the range');
   for (const b of [{ reach: 1 }, { reach: { min: 0 } }, { reach: { max: 1441 } }, { reach: { min: 2.5 } }, { reach: { min: 60, max: 30 } }, { reach: { on: 1 } }, { reach: { every: 5 } }, { nope: {} }])
@@ -587,9 +635,12 @@ function touches() {
   // each spot moves its own mood areas: a welcome pat calms, welcome hair touches the sense of self
   const moved = (r) => { const d = mk('human', 4000, 1500), before = Object.assign({}, d.companion.state.companion.mood); O.touch(d, r, { t: T }); return Object.fromEntries(O.MOODS.map(k => [k, Math.round(d.companion.state.companion.mood[k] - before[k])])); };
   assert.ok(moved('head').calm > 0 && moved('hair').self > 0 && moved('head').self === 0 && moved('hair').calm < moved('head').calm, 'different spots, different areas');
-  // affinity and intimacy move with it: welcome raises both, a boundary costs the companion's affinity only
+  // affinity and intimacy move with it: welcome raises intimacy (x1 between the first two milestones) and, once
+  // intimacy reaches the second milestone, affinity too; a boundary costs the companion's affinity only
   const dw = mk('human', 1200, 900); O.touch(dw, 'head', { t: T });
-  assert.deepStrictEqual([dw.companion.state.companion.intimacy, dw.companion.state.companion.affinity, dw.companion.state.user.affinity], [1203, 903, 603]);
+  assert.deepStrictEqual([dw.companion.state.companion.intimacy, dw.companion.state.companion.affinity, dw.companion.state.user.affinity], [1203, 900, 600], 'below m2 affinity does not rise');
+  const dw2 = mk('human', 2500, 900); dw2.companion.state.user.intimacy = 3600; O.touch(dw2, 'head', { t: T });
+  assert.deepStrictEqual([dw2.companion.state.companion.intimacy, dw2.companion.state.companion.affinity, dw2.companion.state.user.intimacy, dw2.companion.state.user.affinity], [2506, 903, 3601.5, 606], 'from m2 x1, from m3 x2');
   const db = mk('human', 1200, 900); O.touch(db, 'torso', { t: T });
   assert.deepStrictEqual([db.companion.state.companion.affinity, db.companion.state.user.affinity], [897, 600]);
   // touches in a row (within 10 s) annoy, whatever the spot
@@ -1093,6 +1144,12 @@ async function main() {
     assert.ok(/reach 5-10 min/.test(r.data.companion.log.slice(-1)[0].d));
     for (const b of [{ reach: { min: 0 } }, { reach: { min: 20, max: 10 } }, { reach: { on: 'no' } }, { reach: 5 }, { every: 5 }]) assert.strictEqual((await M('POST', base + '/settings', b)).status, 400, JSON.stringify(b));
     assert.strictEqual((await P('POST', base + '/reach', {})).status, 409, 'set the companion up first');
+    // the growth settings (the debug panel): milestones and rates through the settings, a bad one is 400
+    r = await M('POST', base + '/debug', { settings: { growth: { m2: 1800, affFast: 3 } } });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.growth.m2, r.data.view.growth.settings.affFast, r.data.view.growth.sides.companion.stage], [200, 1800, 3, r.data.view.growth.sides.companion.stage]);
+    for (const b of [{ growth: { m1: 3000 } }, { growth: { intFast: 11 } }, { growth: { m4: 1 } }]) assert.strictEqual((await M('POST', base + '/settings', b)).status, 400, JSON.stringify(b));
+    r = await M('POST', base + '/settings', { growth: O.GROWTH_DEFAULT });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.growth], [200, O.GROWTH_DEFAULT]);
     r = await M('POST', base + '/reach', {});
     assert.deepStrictEqual([r.status, r.data.kind, r.data.next], [200, 'wait', r.data.companion.marks.reachAt]);
     assert.ok(r.data.in > 0 && r.data.in <= 10 * 60000);

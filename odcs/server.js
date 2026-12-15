@@ -305,8 +305,8 @@ module.exports = function mountOdcs(ctx, wx) {
     const c = r.doc.companion, next = O.checkSettings(b, c.settings);
     if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
       O.decay(r.doc); c.settings = next;
-      const d = next.decay, rc = next.reach;
-      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min`);
+      const d = next.decay, rc = next.reach, g = next.growth;
+      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min; growth ${g.m1}/${g.m2}/${g.m3}`);
       if (!O.isAsleep(r.doc)) O.noteUser(r.doc, now()); // the next reach-out is drawn from the new range (asleep: from the wake-up)
     }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
