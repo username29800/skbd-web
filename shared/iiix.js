@@ -44,6 +44,31 @@
   // Playback pace of the stage. Every beat's and slide's ms below is a base length that the stage stretches by TEMPO,
   // together with the staggered entrances inside a slide; FADE is the crossfade (ms) between two beats or slides.
   const TEMPO = 2, FADE = 2400;
+  // Reduced motion (prefers-reduced-motion): the same reading time at the base length (no stretch, never cut short), short
+  // opacity-only crossfades and no sweeps of light.
+  const REDUCED_FADE = 450;
+  // the name's own moment once it has come in: a slow sweep of light, then a held beat before the stage settles
+  const LOGO_SHOW = 4400;
+  const textLen = it => [it.text, it.sub, it.title, it.body].concat(it.points || []).filter(Boolean).join('').length;
+  /**
+   * The schedule of one intro or presentation: per item { len, in, out } in ms. len runs from the item's entrance to the
+   * next one's (its progress-bar segment fills over exactly len); in is its fade-in, out its fade-out when the next comes
+   * (the next waits for most of it, so two lines never sit on top of each other).
+   * The base length (ms × TEMPO) is a floor that reading time raises (a long line stays longer than a short one); the first
+   * beat and the name arrive slower than the lines between them, and the name keeps LOGO_SHOW for itself.
+   */
+  function pace(items, para, reduce) {
+    // slides follow their content more than their base length: a lighter stretch, and time for each picture and point
+    const tempo = reduce ? 1 : para === 'intro' ? TEMPO : TEMPO * .7, fade = reduce ? REDUCED_FADE : FADE;
+    return items.map((it, i) => {
+      const logo = it.motif === 'logo';
+      const inMs = reduce ? fade : Math.round(fade * (i === 0 ? 1.25 : logo ? 1.15 : para === 'intro' ? .7 : .85));
+      const outMs = reduce ? fade : Math.round(fade * .55);
+      const read = logo ? (reduce ? 2600 : LOGO_SHOW) : para === 'intro' ? 1500 + textLen(it) * 115
+        : 2400 + textLen(it) * 70 + (it.img || it.diagram ? 1600 : 0) + (it.points || []).length * 900;
+      return { len: Math.max(Math.round((it.ms || 4000) * tempo), inMs + read), in: inMs, out: outMs };
+    });
+  }
 
   /*
    * Productions. intro.beats: { motif, text, sub?, ms } — the stage draws the motif (stroke, flip, tree, grid, castle,
@@ -58,12 +83,12 @@
     solution: {
       label: 'sboard 솔루션', mood: 'dawn',
       intro: { beats: [
-        { motif: 'stroke', text: '한 획에서 시작합니다.', ms: 3200 },
-        { motif: 'flip', text: '손으로 쓴 생각이 화면 위로 넘어가고,', ms: 3200 },
-        { motif: 'tree', text: '여러 사람의 자리가 하나의 흐름으로 이어지고,', ms: 3400 },
-        { motif: 'grid', text: '모든 것이 함께 쓰는 문서가 되며,', ms: 3200 },
+        { motif: 'stroke', text: '한 획에서 시작합니다.', ms: 3800 },
+        { motif: 'flip', text: '손으로 쓴 생각이 화면 위로 넘어가고,', ms: 2600 },
+        { motif: 'tree', text: '여러 사람의 자리가 하나의 흐름으로 이어지고,', ms: 3000 },
+        { motif: 'grid', text: '모든 것이 함께 쓰는 문서가 되며,', ms: 2400 },
         { motif: 'castle', text: '마침내 함께 걷는 공간이 됩니다.', ms: 3600 },
-        { motif: 'logo', text: 'sboard', sub: '함께 쓰는 손글씨에서, 함께 머무는 작업 공간까지', ms: 4200 },
+        { motif: 'logo', text: 'sboard', sub: '함께 쓰는 손글씨에서, 함께 머무는 작업 공간까지', ms: 4800 },
       ] },
       presentation: { slides: [
         { title: 'sboard 솔루션', body: '손글씨 판서에서 시작해 워크스페이스와 가상 공간까지, 다섯 시스템이 같은 서버와 같은 권한 체계 위에서 움직입니다.', diagram: 'solution', ms: 7000 },
@@ -80,9 +105,9 @@
     'skbd-web': {
       label: 'skbd-web (판서)', mood: 'ink',
       intro: { beats: [
-        { motif: 'stroke', text: '펜 끝이 닿는 순간,', ms: 3000 },
-        { motif: 'flip', text: '모두의 화면이 넘어갑니다.', ms: 3200 },
-        { motif: 'logo', text: 'skbd-web', sub: 'sboard 판서', ms: 3600 },
+        { motif: 'stroke', text: '펜 끝이 닿는 순간,', ms: 3400 },
+        { motif: 'flip', text: '모두의 화면이 넘어갑니다.', ms: 2600 },
+        { motif: 'logo', text: 'skbd-web', sub: 'sboard 판서', ms: 4400 },
       ] },
       presentation: { slides: [
         { title: '쓰고, 보내고, 넘기기', body: '캔버스에 쓰고 commit으로 서버에 보낸 뒤, FLIP으로 출력 화면을 갱신합니다.', img: 'feat-pad', ms: 6500 },
@@ -101,9 +126,9 @@
     'skbd-session': {
       label: 'skbd-session (역할)', mood: 'dusk',
       intro: { beats: [
-        { motif: 'tree', text: '한 사람의 판서가,', ms: 3000 },
-        { motif: 'tree', text: '조의 판서가 되고, 반 전체의 흐름이 됩니다.', ms: 3600 },
-        { motif: 'logo', text: 'skbd-session', sub: '역할로 묶는 협업', ms: 3600 },
+        { motif: 'tree', text: '한 사람의 판서가,', ms: 2600 },
+        { motif: 'tree', text: '조의 판서가 되고, 반 전체의 흐름이 됩니다.', ms: 3800 },
+        { motif: 'logo', text: 'skbd-session', sub: '역할로 묶는 협업', ms: 4400 },
       ] },
       presentation: { slides: [
         { title: '세션 모드', body: '루트 인스턴스가 세션 모드를 켜면, 인스턴스의 역할이 권한과 범위를 정합니다.', diagram: 'session', ms: 6500 },
@@ -119,9 +144,9 @@
     'wspc-web': {
       label: 'wspc-web (워크스페이스)', mood: 'sky',
       intro: { beats: [
-        { motif: 'grid', text: '흩어진 문서와 판서와 대화가,', ms: 3200 },
-        { motif: 'grid', text: '한곳에 모입니다.', ms: 3000 },
-        { motif: 'logo', text: 'wspc-web', sub: 'sboard 워크스페이스', ms: 3600 },
+        { motif: 'grid', text: '흩어진 문서와 판서와 대화가,', ms: 3400 },
+        { motif: 'grid', text: '한곳에 모입니다.', ms: 2200 },
+        { motif: 'logo', text: 'wspc-web', sub: 'sboard 워크스페이스', ms: 4400 },
       ] },
       presentation: { slides: [
         { title: '모든 것이 엔트리', body: '텍스트, 마크다운, 캔버스, 이미지, PDF, 링크와 채팅 채널까지 폴더 안의 엔트리로 다룹니다.', img: 'feat-explorer', ms: 6500 },
@@ -139,9 +164,9 @@
     'ccws-web': {
       label: 'ccws-web (성채)', mood: 'night',
       intro: { beats: [
-        { motif: 'castle', text: '성문이 열립니다.', ms: 3000 },
-        { motif: 'castle', text: '층마다 도구가 놓인 성채에서,', ms: 3200 },
-        { motif: 'logo', text: 'ccws-web', sub: '함께 걷는 작업 공간', ms: 3600 },
+        { motif: 'castle', text: '성문이 열립니다.', ms: 3400 },
+        { motif: 'castle', text: '층마다 도구가 놓인 성채에서,', ms: 2800 },
+        { motif: 'logo', text: 'ccws-web', sub: '함께 걷는 작업 공간', ms: 4400 },
       ] },
       presentation: { slides: [
         { title: '층은 워크스페이스', body: '성채의 층마다 워크스페이스가 있고, 엘리베이터로 오갑니다.', img: 'feat-ccws-floor', ms: 6000 },
@@ -158,13 +183,13 @@
     'odcs-web': {
       label: 'odcs-web (컴패니언)', mood: 'warm',
       intro: { beats: [
-        { motif: 'spark', text: '작업하는 동안,', ms: 2800 },
-        { motif: 'spark', text: '곁에서 반응하는 누군가가 있습니다.', ms: 3400 },
-        { motif: 'logo', text: 'odcs-web', sub: '데스크톱 컴패니언', ms: 3600 },
+        { motif: 'spark', text: '작업하는 동안,', ms: 2400 },
+        { motif: 'spark', text: '곁에서 반응하는 누군가가 있습니다.', ms: 3800 },
+        { motif: 'logo', text: 'odcs-web', sub: '데스크톱 컴패니언', ms: 4400 },
       ] },
       presentation: { slides: [
         { title: '아바타와 감정', body: 'sboard 마스코트나 여러 인간형 캐릭터로 나타나, 감정표현과 건드리기에 반응합니다.', img: 'feat-companion', ms: 6500 },
-        { title: 'LLM과 대화', body: 'LLM과 이어 두면 메시지로 이야기합니다. 고른 성격 태그가 말투에 묻어납니다.', ms: 5500 },
+        { title: 'LLM과 대화', body: 'LLM과 이어 두면 메시지로 이야기합니다. 고른 성격 태그가 말투에 묻어납니다.', ms: 4200 },
         { title: '어디서나 곁에', points: ['모던 대시보드의 dash 패널과 now 패널', '바탕 화면 위젯', '전용 페이지 /odcs'], img: 'feat-desktop', ms: 6500 },
       ] },
       tutorial: { host: 'odcs', done: '이제 컴패니언과 함께 지낼 수 있어요.', steps: [
@@ -262,7 +287,7 @@
     return state;
   }
 
-  const IIIX = { TEMPO, FADE, PARADIGMS, PARADIGM_IDS, COMPONENTS, HOST_FEATURE, LAUNCH_FEATURE, ANSWERS, PRODUCTIONS, CAP_LABELS,
+  const IIIX = { TEMPO, FADE, REDUCED_FADE, LOGO_SHOW, pace, PARADIGMS, PARADIGM_IDS, COMPONENTS, HOST_FEATURE, LAUNCH_FEATURE, ANSWERS, PRODUCTIONS, CAP_LABELS,
     emptyState, seen, needsOffer, tutorialFor, plan, pageFeatures, texts, applyChange };
   if (typeof module !== 'undefined' && module.exports) module.exports = IIIX;
   else root.IIIXModel = IIIX;

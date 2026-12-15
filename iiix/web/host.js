@@ -91,38 +91,49 @@
 
   /* ---------------- intro and presentation: the stage, embedded ---------------- */
   let stageOpen = false;
-  /** plays one intro or presentation; resolves 'done' or 'skip' */
+  /** plays an intro, a presentation, or both in one stage run ('both': no break between them, and a skip during the
+   *  intro moves on to the presentation); resolves 'done' or 'skip' */
   function play(prod, paradigm) {
-    if (!M.PRODUCTIONS[prod] || (paradigm !== 'intro' && paradigm !== 'presentation')) return Promise.resolve('skip');
+    if (!M.PRODUCTIONS[prod] || ['intro', 'presentation', 'both'].indexOf(paradigm) < 0) return Promise.resolve('skip');
     style();
     return new Promise(resolve => {
       stageOpen = true;
       const lang = root.I18N ? root.I18N.lang : '';
-      const ov = doc.createElement('div'); ov.className = 'iiix-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'IIIX · ' + _t(M.PARADIGMS[paradigm].label));
+      const label = paradigm === 'both' ? _t(M.PARADIGMS.intro.label) + ' · ' + _t(M.PARADIGMS.presentation.label) : _t(M.PARADIGMS[paradigm].label);
+      const ov = doc.createElement('div'); ov.className = 'iiix-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'IIIX · ' + label);
       const fr = doc.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-scripts'); // its own context: no access to the app, its storage or its session
-      fr.setAttribute('title', _t(M.PRODUCTIONS[prod].label) + ' · ' + _t(M.PARADIGMS[paradigm].label));
+      fr.setAttribute('title', _t(M.PRODUCTIONS[prod].label) + ' · ' + label);
       fr.src = `/iiix/stage?prod=${encodeURIComponent(prod)}&p=${paradigm}&lang=${encodeURIComponent(lang)}`;
       const skip = doc.createElement('button'); skip.className = 'iiix-skip'; skip.type = 'button'; skip.textContent = _t('건너뛰기 (Esc)');
       ov.append(fr, skip); doc.body.appendChild(ov);
-      let ended = false, readyT = null;
+      let ended = false, readyT = null, skipT = null;
       const end = how => {
         if (ended) return; ended = true; stageOpen = false;
-        clearTimeout(readyT); root.removeEventListener('message', onMsg); root.removeEventListener('keydown', onKey, true);
+        clearTimeout(readyT); clearTimeout(skipT); root.removeEventListener('message', onMsg); root.removeEventListener('keydown', onKey, true);
         fadeOut(ov, 1450);
-        change({ seen: { prod, paradigm } }).then(() => resolve(how));
+        const marks = paradigm === 'both' ? ['intro', 'presentation'] : [paradigm];
+        marks.reduce((p, pd) => p.then(() => change({ seen: { prod, paradigm: pd } })), Promise.resolve()).then(() => resolve(how));
+      };
+      // a skip goes to the stage: it moves from the intro to the presentation ('jump') or settles and ends ('skip'); if
+      // it does not answer in time, the host closes it
+      const askSkip = () => {
+        if (skipT) return;
+        try { fr.contentWindow.postMessage({ iiix: 'skip' }, '*'); } catch (er) { end('skip'); return; }
+        skipT = setTimeout(() => end('skip'), 2500);
       };
       const onMsg = e => {
         if (e.source !== fr.contentWindow || !e.data || typeof e.data.iiix !== 'string') return;
         if (e.data.iiix === 'ready') { clearTimeout(readyT); try { fr.focus(); } catch (er) { /* fine */ } }
+        else if (e.data.iiix === 'jump') { clearTimeout(skipT); skipT = null; }
         else if (e.data.iiix === 'done') end('done');
         else if (e.data.iiix === 'skip') end('skip');
       };
       // while the stage plays, keys belong to it, not to the app under it (ccws walks on window keys)
-      const onKey = e => { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); end('skip'); } };
+      const onKey = e => { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); askSkip(); } };
       root.addEventListener('message', onMsg);
       root.addEventListener('keydown', onKey, true);
-      skip.onclick = () => end('skip');
+      skip.onclick = () => askSkip();
       readyT = setTimeout(() => end('skip'), 15000); // the stage never came up (offline, blocked): back to the app
     });
   }
@@ -241,8 +252,7 @@
     });
     await change({ asked: { feature, answer: ans || 'skip' } });
     if (ans === 'watch') {
-      await play(feature, 'intro');
-      await play(feature, 'presentation');
+      await play(feature, 'both');
       if (tut) {
         const go = await card({ kicker: 'IIIX · ' + _t(p.label), title: _t('튜토리얼로 직접 해 볼까요?'), html: `<p>${esc(_t('소개한 기능을 실제 화면에서 한 단계씩 써 봅니다.'))}</p>`,
           buttons: [{ label: _t('나중에'), value: 'later' }, { label: _t('튜토리얼 시작'), value: 'go', primary: true }] });
@@ -251,7 +261,8 @@
     } else if (ans === 'tutorial') await tutorial(feature);
   }
 
-  /** a non-root instance's first visit: what this place is and what it can do here, then the solution's introduction on request */
+  /** a non-root instance's first visit: what this place is and what it can do here, then the solution's introduction on
+   *  request; resolves true when that introduction was played */
   async function collabGuide() {
     let me = null;
     try { me = await api('GET', '/api/whoami'); } catch (e) { /* the guide without the details */ }
@@ -271,15 +282,35 @@
       html: `<ul>${li.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p>${esc(_t('sboard 전체 소개(인트로와 프레젠테이션)를 볼까요?'))}</p>`,
       buttons: [{ label: _t('건너뛰기'), value: 'skip' }, { label: _t('볼게요'), value: 'watch', primary: true }],
     });
-    if (ans === 'watch') { await play('solution', 'intro'); await play('solution', 'presentation'); }
+    if (ans === 'watch') { await play('solution', 'both'); return true; }
+    return false;
+  }
+
+  /** right after the solution's introduction the page's own feature is not offered again (it was just introduced): only its
+   *  tutorial, if it has one here. Unanswered, the feature's own introduction is offered on a later visit. */
+  async function tutorialOnly(feature) {
+    const p = M.PRODUCTIONS[feature], tut = M.tutorialFor(feature, host, !INST);
+    if (!p || !tut) return;
+    const go = await card({ kicker: 'IIIX · ' + _t(p.label), title: _t('튜토리얼로 직접 해 볼까요?'), html: `<p>${esc(_t('소개한 기능을 실제 화면에서 한 단계씩 써 봅니다.'))}</p>`,
+      buttons: [{ label: _t('나중에'), value: 'later' }, { label: _t('튜토리얼 시작'), value: 'go', primary: true }] });
+    if (go === 'go') { await change({ asked: { feature, answer: 'tutorial' } }); await tutorial(feature); }
   }
 
   async function run(steps) {
-    for (const s of steps) {
-      if (s.do === 'run') await play(s.prod, s.paradigm);
-      else if (s.do === 'guide') await collabGuide();
+    let introduced = false; // the solution's introduction played in this run
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i], next = steps[i + 1];
+      if (s.do === 'run' && s.paradigm === 'intro' && next && next.do === 'run' && next.prod === s.prod && next.paradigm === 'presentation') {
+        await play(s.prod, 'both'); i++; // one stage run: no break between the intro and the presentation
+        if (s.prod === 'solution') introduced = true;
+      } else if (s.do === 'run') { await play(s.prod, s.paradigm); if (s.prod === 'solution') introduced = true; }
+      else if (s.do === 'guide') { if (await collabGuide()) introduced = true; }
       else if (s.do === 'mark') await change({ firstVisit: true });
-      else if (s.do === 'offer') { if (!offered.has(s.feature) && M.needsOffer(st, s.feature)) { offered.add(s.feature); await offer(s.feature); } }
+      else if (s.do === 'offer') {
+        if (offered.has(s.feature) || !M.needsOffer(st, s.feature)) continue;
+        offered.add(s.feature);
+        if (introduced) await tutorialOnly(s.feature); else await offer(s.feature);
+      }
     }
   }
 

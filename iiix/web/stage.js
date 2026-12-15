@@ -1,10 +1,15 @@
 /*
- * IIIX stage — plays one intro or presentation (shared/iiix.js PRODUCTIONS) in its own page, which the app pages embed
- * in a sandboxed frame (iiix/web/host.js). /iiix/stage?prod=<production>&p=intro|presentation&lang=<lang>
+ * IIIX stage — plays an intro, a presentation, or both in one run (shared/iiix.js PRODUCTIONS) in its own page, which the
+ * app pages embed in a sandboxed frame (iiix/web/host.js). /iiix/stage?prod=<production>&p=intro|presentation|both&lang=<lang>
  *
  * Both paradigms are passively interactive: the pointer leaves ink and a press makes a ripple, but nothing the user does
- * changes the timeline. Leaving early is the host's control (its skip button, or Esc, which the stage passes on).
- * Messages to the host (window.parent): { iiix: 'ready' | 'done' | 'skip', prod, p }.
+ * changes the timeline. Skipping is the host's control: its skip button or Esc sends { iiix: 'skip' } (Esc in the stage
+ * does the same); in a 'both' run a skip during the intro moves on to the presentation ('jump'), otherwise the stage
+ * settles quickly and ends ('skip').
+ * Messages to the host (window.parent): { iiix: 'ready' | 'jump' | 'done' | 'skip', prod, p }.
+ *
+ * Timing comes from IIIXModel.pace(): each item's length (its bar segment fills over exactly that time, from the same
+ * clock), its fade-in and its fade-out. Reduced motion keeps the same reading time and only drops the movement.
  *
  * Pace and feel follow the idea of a device's first start-up: the stage wakes from black, light gathers before the first
  * words, each line has the screen to itself for a long beat, the name gets a slow sweep of light, and it all settles back
@@ -15,12 +20,13 @@
   'use strict';
   const M = root.IIIXModel, _t = root._t || (s => s);
   const qs = new URLSearchParams(location.search);
-  const prodId = qs.get('prod'), para = qs.get('p') === 'presentation' ? 'presentation' : 'intro';
+  const prodId = qs.get('prod'), para = ['presentation', 'both'].indexOf(qs.get('p')) >= 0 ? qs.get('p') : 'intro';
   const prod = M && M.PRODUCTIONS[prodId];
   const tell = what => { try { root.parent.postMessage({ iiix: what, prod: prodId, p: para }, '*'); } catch (e) { /* no host */ } };
   const reduce = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // pace (shared/iiix.js): base lengths are stretched by TEMPO, and beats and slides crossfade over FADE ms
-  const TEMPO = reduce ? 1 : (M && M.TEMPO) || 1, FADE = reduce ? 0 : (M && M.FADE) || 1200;
+  // pace (shared/iiix.js pace()): base lengths are stretched by TEMPO; FADE is the long fade of the stage (waking, the
+  // end); reduced motion keeps the timing and uses short opacity-only fades
+  const TEMPO = reduce ? 1 : (M && M.TEMPO) || 1, FADE = reduce ? (M && M.REDUCED_FADE) || 450 : (M && M.FADE) || 1200;
   const slow = ms => Math.round(ms * TEMPO);
   document.documentElement.style.setProperty('--fade', FADE + 'ms');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -47,15 +53,18 @@
   // passive interaction: decoration only — the timeline below never reads it
   root.addEventListener('pointermove', e => { if (!reduce) ink.push({ x: e.clientX, y: e.clientY, life: 1 }); if (ink.length > 120) ink.shift(); });
   root.addEventListener('pointerdown', e => ripples.push({ x: e.clientX, y: e.clientY, life: 1 }));
-  root.addEventListener('keydown', e => { if (e.key === 'Escape') tell('skip'); });
+  root.addEventListener('keydown', e => { if (e.key === 'Escape') skipReq(); });
+  root.addEventListener('message', e => { if (e.source === root.parent && e.data && e.data.iiix === 'skip') skipReq(); });
 
   // motifs crossfade like the words above them: the one leaving fades out over FADE while the next fades in
-  const layers = []; // { name, start, len, dying }
-  function setMotif(name, len) {
+  const layers = []; // { name, start, lead, len, dying }
+  /** a motif over len ms (its drawing starts after lead ms); a run of beats with the same motif shares one, so the
+   *  caller gives the whole run's length and the drawing goes on developing under the next line */
+  function setMotif(name, len, lead) {
     const now = performance.now(), live = layers.find(l => !l.dying);
     if (live && live.name === name) return; // the same motif carries on through the next beat
     if (live) live.dying = now;
-    if (name) layers.push({ name, start: now, len, dying: 0 });
+    if (name) layers.push({ name, start: now, lead: lead || 0, len, dying: 0 });
   }
   const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (x * 6 - 15) + 10); // smootherstep: soft at both ends
   const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
@@ -205,9 +214,9 @@
         g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(q.x, q.y, 2.4, 0, Math.PI * 2); g.fill();
       }
     },
-    logo(p, now) {
-      drawSolid('icosa', W / 2, H * .5, Math.min(W, H) * .24, now / 9000, now / 7000, .2, .22 * ease(p / .4), true); // behind the name
-      drawStroke(ease(p / .7), W / 2, H * .72, Math.min(W * .5, 640), Math.min(H * .08, 60), 2.5);
+    logo(p, now) { // p starts once the name has come in (the layer's lead): the solid rises behind it, one stroke underlines it
+      drawSolid('icosa', W / 2, H * .5, Math.min(W, H) * .24, now / 9000, now / 7000, .2, .22 * ease(p / .35), true);
+      drawStroke(ease((p - .08) / .5), W / 2, H * .72, Math.min(W * .5, 640), Math.min(H * .08, 60), 2.5);
     },
   };
 
@@ -226,7 +235,7 @@
       if (l.dying && (reduce || now - l.dying >= FADE)) { layers.splice(i--, 1); continue; }
       const a = reduce ? 1 : ease((now - l.start) / FADE) * (l.dying ? 1 - ease((now - l.dying) / FADE) : 1);
       if (!MOTIFS[l.name] || a <= 0) continue;
-      g.save(); g.globalAlpha = a; MOTIFS[l.name](reduce ? 1 : Math.min(1, (now - l.start) / l.len), now); g.restore();
+      g.save(); g.globalAlpha = a; MOTIFS[l.name](reduce ? 1 : Math.max(0, Math.min(1, (now - l.start - l.lead) / l.len)), now); g.restore();
     }
     for (let i = ink.length - 1; i >= 0; i--) { const q = ink[i]; q.life -= .012; if (q.life <= 0) { ink.splice(i, 1); continue; } g.fillStyle = rgba(HI, q.life * .5); g.beginPath(); g.arc(q.x, q.y, 2 + q.life * 4, 0, Math.PI * 2); g.fill(); }
     for (let i = ripples.length - 1; i >= 0; i--) { const q = ripples[i]; q.life -= .009; if (q.life <= 0) { ripples.splice(i, 1); continue; } g.strokeStyle = rgba(HI, q.life * .8); g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, (1 - q.life) * 160, 0, Math.PI * 2); g.stroke(); }
@@ -235,27 +244,45 @@
   requestAnimationFrame(frame);
 
   /* ---------------- the timeline ---------------- */
-  const wait = ms => new Promise(r => setTimeout(r, reduce ? Math.min(ms, 2500) : ms));
-  const items = para === 'intro' ? prod.intro.beats : prod.presentation.slides;
-  bar.innerHTML = items.map(() => '<i><b></b></i>').join('');
-  const segs = [...bar.children];
-  function progress(i, ms) {
-    segs.forEach((s, k) => { s.classList.toggle('done', k < i); const b = s.firstChild; b.style.transition = 'none'; b.style.width = k < i ? '100%' : '0'; });
-    const b = segs[i] && segs[i].firstChild; if (!b) return;
-    void b.offsetWidth; b.style.transition = `width ${ms}ms linear`; b.style.width = '100%';
+  // waits can be cut short by a skip; the loop looks at `skipping` after each one
+  let cut = null, skipping = '', part = '';
+  const wait = ms => new Promise(r => { cut = r; setTimeout(r, Math.max(0, ms)); });
+  const parts = para === 'both' ? ['intro', 'presentation'] : [para];
+  function skipReq() {
+    if (skipping || part === 'between') return; // between the intro and the presentation the slides are already on their way
+    skipping = part === 'intro' && parts.length > 1 ? 'part' : 'all';
+    if (cut) cut();
   }
-  // a beat or slide fades out while the next fades in over it (both sit in the same grid cell of #scene)
-  function leave(el) {
+  // the progress bar: one segment per item, as wide as its length. A segment fills over its item's length (a composited
+  // transform, so a busy frame never holds it back) and is full a moment before the next item comes, never after.
+  const BAR_EARLY = 200;
+  let segs = [];
+  const fill = (b, len) => { b.style.transition = 'none'; b.style.transform = 'scaleX(0)'; void b.offsetWidth; b.style.transition = `transform ${Math.max(0, len - BAR_EARLY)}ms linear`; b.style.transform = 'scaleX(1)'; };
+  const full = sg => { sg.classList.add('done'); const b = sg.firstChild; b.style.transition = 'none'; b.style.transform = 'scaleX(1)'; };
+  function barFor(sched) {
+    bar.innerHTML = sched.map(() => '<i><b></b></i>').join('');
+    segs = [...bar.children];
+    segs.forEach((sg, k) => { sg.style.flex = String(sched[k].len); });
+  }
+  function progress(i, len) {
+    segs.forEach((sg, k) => { if (k < i) full(sg); });
+    if (segs[i]) fill(segs[i].firstChild, len);
+  }
+  // the item on screen leaves first (over its out time); the next comes in over most of that, never on top of it
+  function leave(el, out) {
     if (el.classList.contains('off')) return;
+    el.style.setProperty('--out', out + 'ms');
     el.classList.remove('on'); el.classList.add('off');
-    setTimeout(() => el.remove(), FADE + 300);
+    setTimeout(() => el.remove(), out + 300);
   }
-  function show(html, cls) {
+  function show(html, cls, sc) {
     const el = document.createElement('div'); el.className = cls; el.innerHTML = html;
-    [...scene.children].forEach(leave);
+    el.style.setProperty('--in', sc.in + 'ms');
+    const before = [...scene.children].filter(c => !c.classList.contains('off'));
+    before.forEach(c => leave(c, sc.out));
     turnStep();
     scene.appendChild(el);
-    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on')));
+    setTimeout(() => requestAnimationFrame(() => el.classList.add('on')), before.length && !reduce ? Math.round(sc.out * .6) : 0);
     return el;
   }
   const NODE = (name, sub, hub, delay) => `<div class="n${hub ? ' hub' : ''}" style="animation-delay:${slow(delay)}ms"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
@@ -267,13 +294,48 @@
       + `<div class="row">${NODE(_t('조장'), 'A', false, 600)}${NODE(_t('조장'), 'B', false, 750)}</div>${ARROW(1000)}`
       + `<div class="row">${NODE(_t('조원'), 'A1', false, 1200)}${NODE(_t('조원'), 'A2', false, 1300)}${NODE(_t('조원'), 'B1', false, 1400)}</div></div>`,
   };
-  function slideHtml(s, i) {
-    const kicker = `<div class="k">${esc(_t(prod.label))} · ${i + 1}/${items.length}</div>`;
+  function slideHtml(s, i, n) {
+    const kicker = `<div class="k">${esc(_t(prod.label))} · ${i + 1}/${n}</div>`;
     const text = `${kicker}<h1>${esc(_t(s.title))}</h1>${s.body ? `<p>${esc(_t(s.body))}</p>` : ''}`
       + (s.points ? `<ul>${s.points.map((p, k) => `<li style="animation-delay:${slow(500 + k * 700)}ms">${esc(_t(p))}</li>`).join('')}</ul>` : '')
       + (s.cta ? `<div class="go">${esc(_t('다음: 직접 해 보기'))} →</div>` : '');
     const vis = s.img ? `<img alt="" src="/about/img/${encodeURIComponent(s.img)}.webp">` : s.diagram && DIAGRAMS[s.diagram] ? DIAGRAMS[s.diagram]() : '';
     return vis ? `<div>${text}</div><div class="vis">${vis}</div>` : `<div>${text}</div>`;
+  }
+  // the slides' pictures load while the stage wakes (and during the intro of a 'both' run), so none pops in late
+  const pics = {};
+  if (parts.indexOf('presentation') >= 0 && typeof root.Image === 'function') for (const sl of prod.presentation.slides) if (sl.img && !pics[sl.img]) {
+    const im = new root.Image();
+    pics[sl.img] = new Promise(r => { im.onload = im.onerror = r; });
+    im.src = `/about/img/${encodeURIComponent(sl.img)}.webp`;
+  }
+  const picReady = name => !pics[name] ? null : Promise.race([pics[name], new Promise(r => setTimeout(r, 1500))]);
+
+  async function playPart(p) {
+    part = p;
+    const items = p === 'intro' ? prod.intro.beats : prod.presentation.slides, sched = M.pace(items, p, reduce);
+    barFor(sched);
+    for (let i = 0; i < items.length && !skipping; i++) {
+      const it = items[i], sc = sched[i];
+      if (p === 'presentation' && it.img && pics[it.img]) await picReady(it.img);
+      progress(i, sc.len);
+      if (p === 'intro') {
+        // a run of beats with the same motif shares one drawing that keeps developing until near the run's end
+        let run = sc.len; for (let k = i + 1; k < items.length && items[k].motif === it.motif; k++) run += sched[k].len;
+        const logo = it.motif === 'logo';
+        setMotif(it.motif, run * .9 - (logo ? sc.in : 0), logo ? sc.in : 0);
+        const line = logo ? esc(it.text) : esc(_t(it.text)); // the logo is a name
+        const el = show(`<div class="line">${line}</div>${it.sub ? `<div class="sub">${esc(_t(it.sub))}</div>` : ''}`, 'beat' + (logo ? ' logo' : ''), sc);
+        // the name's sweep of light starts once it has fully come in, and fits in the time left before it leaves
+        if (logo && !reduce) setTimeout(() => { el.style.setProperty('--shine', Math.round(Math.min(2800, (sc.len - sc.in) * .6)) + 'ms'); el.classList.add('lit'); }, Math.round(sc.out * .6) + sc.in);
+      } else {
+        setMotif(null);
+        show(slideHtml(it, i, items.length), 'slide' + (it.cta ? ' cta solo' : '') + (!it.img && !it.diagram && !it.cta ? ' solo' : ''), sc);
+      }
+      await wait(sc.len);
+    }
+    if (!skipping) segs.forEach(full);
+    return sched;
   }
 
   async function play() {
@@ -282,26 +344,29 @@
     setLight(1, FADE * 2);
     veil.classList.add('up');
     await wait(reduce ? 0 : Math.round(FADE * 1.2));
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i], ms = slow(it.ms || 4000);
-      progress(i, ms);
-      if (para === 'intro') {
-        setMotif(it.motif, ms * .85);
-        const line = it.motif === 'logo' ? esc(it.text) : esc(_t(it.text)); // the logo is a name
-        show(`<div class="line">${line}</div>${it.sub ? `<div class="sub">${esc(_t(it.sub))}</div>` : ''}`, 'beat' + (it.motif === 'logo' ? ' logo' : ''));
-      } else {
-        setMotif(null);
-        show(slideHtml(it, i), 'slide' + (it.cta ? ' cta solo' : '') + (!it.img && !it.diagram && !it.cta ? ' solo' : ''));
+    let last = { out: FADE * .55 };
+    for (let k = 0; k < parts.length; k++) {
+      if (skipping === 'all') break;
+      const sched = await playPart(parts[k]);
+      last = sched[sched.length - 1] || last;
+      if (k < parts.length - 1 && skipping !== 'all') {
+        // between the intro and the presentation: the name settles, the light dims a little, the slides begin
+        part = 'between';
+        if (skipping === 'part') { skipping = ''; tell('jump'); }
+        [...scene.children].forEach(c => leave(c, last.out)); setMotif(null); setLight(.6, FADE);
+        await wait(last.out + (reduce ? 150 : FADE * .5));
+        setLight(1, FADE * 1.5);
       }
-      await wait(ms);
     }
-    // a quiet ending: the last words and the motif fade away before the host closes the stage
-    segs.forEach(s => s.classList.add('done'));
-    [...scene.children].forEach(leave); setMotif(null); setLight(0, FADE * 1.5);
-    await wait(FADE + 400);
-    veil.classList.remove('up'); // back to black, then the host closes the stage
-    await wait(reduce ? 0 : FADE);
-    tell('done');
+    // the end: the last words and the motif fade away, the light goes, the screen returns to black, then the host closes
+    const quick = skipping === 'all', out = quick ? Math.min(600, last.out) : last.out;
+    skipping = ''; // the closing waits run in full
+    [...scene.children].forEach(c => leave(c, out)); setMotif(null); setLight(0, quick ? 600 : FADE * 1.5);
+    await wait(out + (quick ? 100 : 400));
+    if (quick) veil.style.transitionDuration = '600ms';
+    veil.classList.remove('up');
+    await wait(reduce ? 0 : quick ? 600 : Math.round(FADE * 1.6)); // the veil's own transition (stage.css), in full
+    tell(quick ? 'skip' : 'done');
   }
   play();
 })(typeof self !== 'undefined' ? self : window);
