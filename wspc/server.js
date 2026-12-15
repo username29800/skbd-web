@@ -1495,10 +1495,54 @@ module.exports = function mountWspc(ctx) {
   const page = (req, res, code) => {
     if (code && !instances[code]) return html(res, 404, instancePage(`instance ${code} does not exist or has ended.`));
     if (!mayEnter(req, code)) return html(res, 401, loginPage(code));
-    send(res, 200, fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+    let body = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+    if (code) body = body.replace('href="/wspc/manifest.webmanifest"', `href="/${code}/wspc/manifest.webmanifest"`); // each instance is its own app
+    send(res, 200, body, 'text/html; charset=utf-8');
   };
   route('GET', /^\/wspc\/?$/, (req, res) => page(req, res, null));
   route('GET', /^\/([a-z]+\d{4})\/wspc\/?$/, (req, res, m) => page(req, res, m[1]));
+
+  /* ---------------- installable app (PWA): manifest, service worker, icons ----------------
+   * Per page (/wspc, /<code>/wspc): its own manifest (id, start_url and scope = the page) and service worker (sw.js
+   * next to it, allowed the page's scope), so the root and each instance install as separate apps. They hold nothing
+   * private and browsers fetch the manifest without cookies, so they are served without a login, like the scripts. */
+  const PWA_THEME = '#2c4f8c', PWA_BG = '#142644';
+  const pwaManifest = code => {
+    const base = (code ? '/' + code : '') + '/wspc';
+    return {
+      id: base, name: code ? `wspc-web · ${code}` : 'wspc-web', short_name: code ? `wspc ${code}` : 'wspc',
+      description: 'sboard 워크스페이스 (wspc-web)', lang: 'ko', dir: 'ltr',
+      start_url: base, scope: base, display: 'standalone', orientation: 'any',
+      background_color: PWA_BG, theme_color: PWA_THEME,
+      icons: [
+        { src: '/wspc/web/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/wspc/web/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/wspc/web/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    };
+  };
+  const pwaRoutes = (re, codeOf) => {
+    route('GET', new RegExp(re + 'manifest\\.webmanifest$'), (req, res, m) => {
+      const code = codeOf(m);
+      if (code && !instances[code]) return send(res, 404, 'not found');
+      send(res, 200, JSON.stringify(pwaManifest(code)), 'application/manifest+json; charset=utf-8');
+    });
+    route('GET', new RegExp(re + 'sw\\.js$'), (req, res, m) => {
+      const code = codeOf(m);
+      if (code && !instances[code]) return send(res, 404, 'not found');
+      res.setHeader('Service-Worker-Allowed', (code ? '/' + code : '') + '/wspc');
+      send(res, 200, fs.readFileSync(path.join(WEB, 'sw.js'), 'utf8'), 'text/javascript; charset=utf-8');
+    });
+  };
+  pwaRoutes('^\\/wspc\\/', () => null);
+  pwaRoutes('^\\/([a-z]+\\d{4})\\/wspc\\/', m => m[1]);
+  route('GET', /^\/wspc\/web\/icons\/([a-z0-9-]+)\.png$/, (req, res, m) => {
+    const f = path.join(WEB, 'icons', m[1] + '.png');
+    if (!fs.existsSync(f)) return send(res, 404, 'not found');
+    const data = fs.readFileSync(f);
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+    res.end(data);
+  });
   const STATIC = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   route('GET', /^\/wspc\/web\/([a-z-]+)\.(js|css)$/, (req, res, m) => {
     const f = path.join(WEB, `${m[1]}.${m[2]}`);

@@ -356,11 +356,16 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 
 ## wspc-web (workspace-core)
 
-skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`, `console.js`)로 이루어지며, 의존성은 없습니다.
+skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`, `console.js`, 설치형 앱용 `pwa.js`·`sw.js`·`icons/`)로 이루어지며, 의존성은 없습니다.
 - 허브와 도구: 허브는 웹 데스크탑(테마 7종) 또는 플랫 웹 대시보드입니다. 도구 세 가지는 sboard 패드(비정형 데이터), 텍스트 편집기(정형 데이터), 공학·그래핑 계산기(연산·자동화)이고, 나머지 앱은 이들과 함께 쓰는 보조 도구입니다.
 
 - **활성화**: 서버 시작 시 `--wspc` 또는 `SB_WSPC=1`(`npm run start:wspc`). 실행 중에는 바꿀 수 없습니다. 꺼져 있으면 `/wspc` 경로가 없습니다(404). `/api/info`의 `wspc`로 확인합니다.
 - **페이지**: `/wspc`(루트), `/<코드>/wspc`(인스턴스; 비밀번호가 있으면 로그인 페이지). 정적 파일 `/wspc/web/*.js|css`, `/wspc/calc.js`; 공용 라이브러리 `/shared/(core|ui|raster|diff|exchange|shapes).js`.
+- **설치형 앱 (PWA)**: 페이지마다(`/wspc`, `/<코드>/wspc`, 아래 `<base>`) 따로 설치되는 앱입니다. 로그인 없이 서빙합니다(비밀 없음; 브라우저는 매니페스트를 쿠키 없이 받음).
+  - `GET <base>/manifest.webmanifest` (`application/manifest+json`): `id`·`start_url`·`scope` = `<base>`, `display: standalone`, `name` `wspc-web`(인스턴스는 `wspc-web · <코드>`), `theme_color` `#2c4f8c`, `background_color` `#142644`, 아이콘 192·512(`any`), 512(`maskable`). 없는 인스턴스는 404. 인스턴스 페이지는 `index.html`의 매니페스트 링크를 `/<코드>/wspc/manifest.webmanifest`로 바꿔 보냅니다.
+  - `GET <base>/sw.js` (`wspc/web/sw.js`, `Service-Worker-Allowed: <base>`): 캐시를 쓰지 않습니다. `<base>`, `<base>/` 페이지 이동만 네트워크로 보내고, 연결이 안 되면 503 오프라인 안내 페이지를 돌려줍니다. API·엔트리 파일·스크립트·다른 페이지는 건드리지 않습니다.
+  - `wspc/web/pwa.js`: 보안 컨텍스트(HTTPS, `http://localhost`)에서만 `<base>/sw.js`를 범위 `<base>`로 등록합니다. LAN의 평범한 HTTP에서는 아무것도 하지 않습니다.
+  - 아이콘 `GET /wspc/web/icons/<이름>.png` (`icon-192`, `icon-512`, `icon-maskable-512`, `apple-touch-icon` 180): `tools/make-icons.js`가 그려 커밋한 PNG. 실행 파일에도 포함됩니다.
 - **저장 구조** (`<data>/wspc/`):
   - `<ws>/workspace.json {id, name, owner, created}`, `<ws>/index.json`(인스턴스 인덱스 `{members: {코드|root: {added, by}}}`; 끝난 인스턴스는 읽을 때 빠짐)
   - `<ws>/folders/<fid>/folder.json {id, name, parent, by, perm?, plist?, chat?}`(루트 폴더 `root`; `chat: true`는 채팅용 `chat/` 폴더), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
