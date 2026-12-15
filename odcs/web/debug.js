@@ -148,8 +148,8 @@
       };
       const box = h('div', 'odcs-decay odcs-growth');
       O.GROWTH_MILESTONES.forEach((k, n) => box.append(field(k, _t('마일스톤 {0}', n + 1), _t('친밀도'), 1, O.INTIMACY_MAX - 1, 1)));
-      const RATE = { intEarly: _t('친밀도 증가율: 마일스톤 1 전'), intMid: _t('친밀도 증가율: 마일스톤 1–2'), intFast: _t('친밀도 증가율: 마일스톤 2–3'), intLate: _t('친밀도 증가율: 마일스톤 3부터'),
-        affMid: _t('호감도 증가율: 마일스톤 2–3'), affFast: _t('호감도 증가율: 마일스톤 3부터') };
+      const RATE = { int0: _t('친밀도 증가율: 마일스톤 1 전'), int1: _t('친밀도 증가율: 마일스톤 1–2'), int2: _t('친밀도 증가율: 마일스톤 2–3'), int3: _t('친밀도 증가율: 마일스톤 3부터'),
+        aff2: _t('호감도 증가율: 마일스톤 2–3'), aff3: _t('호감도 증가율: 마일스톤 3부터') };
       for (const k of O.GROWTH_RATES) box.append(field(k, RATE[k], '×', 0, g.rateMax, 0.05));
       s.append(box);
       const r = h('div', 'odcs-row end');
