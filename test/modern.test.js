@@ -709,6 +709,32 @@ function render(state) {
   assert.ok(body.classList.contains('dash-look-grass'), 'and come back with it');
   WM.setDashLook('flat');
   assert.ok(!body.classList.contains('dash-skeuo') && looks.every(o => !body.classList.contains('dash-look-' + o)), 'back to flat');
+  // the glass theme is Aero-like, in two kinds (prefs.dashboard.aero): clear (Windows 7-like, the default) or opaque (Vista-like)
+  same(WM.DASH_AERO, ['clear', 'opaque']);
+  assert.strictEqual(WM.dashPref().aero, 'clear', 'clear glass by default');
+  WM.setDashLook('glass');
+  assert.ok(body.classList.contains('dash-look-glass') && !body.classList.contains('dash-aero-opaque'), 'the clear glass has no class of its own');
+  assert.ok(!body.classList.contains('aero-refract'), 'no SVG refraction where the browser cannot take it');
+  WM.setPrefs('dashboard', { aero: 'opaque' });
+  assert.ok(body.classList.contains('dash-aero-opaque') && saved[saved.length - 1].dashboard.aero === 'opaque', 'the opaque glass: chosen and saved');
+  WM.setDashLook('frost');
+  assert.ok(!body.classList.contains('dash-aero-opaque'), 'the kind is the glass theme\'s alone');
+  WM.setDashLook('glass');
+  assert.ok(body.classList.contains('dash-aero-opaque'), 'and comes back with it');
+  WM.hub = 'modern'; WM.applyPrefs();
+  assert.ok(!body.classList.contains('dash-aero-opaque'), 'never on the modern hub');
+  WM.hub = 'dashboard';
+  WM.prefs.dashboard.aero = 'vista';
+  assert.strictEqual(WM.dashPref().aero, 'clear', 'an unknown kind is clear');
+  const fx = [], gid = doc.getElementById;
+  doc.getElementById = id => fx.find(x => x.id === id) || null;
+  const bodyAppend = body.append; body.append = function (...xs) { for (const x of xs) if (x.id === 'fd-aero-fx') fx.push(x); return bodyAppend.apply(this, xs); };
+  WM.fdAeroOk = true; WM.applyPrefs(); WM.applyPrefs();
+  assert.ok(body.classList.contains('aero-refract') && fx.length === 1 && /<filter id="fd-aero-refract"[^]*feDisplacementMap/.test(fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8')), 'where it can (Chromium), the refraction filter is put in the page once');
+  WM.setDashLook('metal');
+  assert.ok(!body.classList.contains('aero-refract'), 'and used by the glass theme only');
+  doc.getElementById = gid; body.append = bodyAppend; delete WM.fdAeroOk;
+  WM.setDashLook('flat');
   WM.setDashLook('neon');
   assert.strictEqual(WM.dashPref().look, 'flat', 'an unknown look is flat');
   WM.prefs.dashboard = { look: 'skeuo' };
@@ -778,6 +804,10 @@ function render(state) {
   for (const k of looks) assert.ok(css.includes('.hub-dash.dash-look-' + k + ' {') && css.includes('.ds-prev.look-' + k + ' {'), k + ' has its styles and a sample in the settings app');
   assert.ok(/\.hub-dash \.win\.dash-on \{[^}]*var\(--dw/.test(css), 'shown windows take the place the tiling gives them');
   assert.ok(/--sk-blur: blur\(/.test(css) && /backdrop-filter: var\(--sk-blur\)/.test(css), 'the glass themes blur what is behind them');
+  assert.ok(css.includes('.hub-dash.dash-look-glass.dash-aero-opaque {') && /\.hub-dash\.dash-look-glass\.aero-refract \{ --sk-blur: url\(#fd-aero-refract\)/.test(css), 'the glass: an opaque kind and the refraction');
+  const glassBlur = (css.match(/\.hub-dash\.dash-look-glass \{[^}]*--sk-blur: blur\((\d+)px\)/) || [])[1];
+  assert.ok(+glassBlur > 0 && +glassBlur <= 6, 'a weak blur behind the glass');
+  for (const k of ['dataset.aero', 'of aeroKinds()']) assert.strictEqual(fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8').split(k).length - 1 >= 2, true, 'the settings app and the settings panel both offer the glass kind: ' + k);
   assert.ok(/@media \(max-width: 640px\) \{[^\n]*\.dash-btn \.l \{ display: none; \}/.test(css), 'narrow screens keep only the buttons\' icons');
   assert.ok(!sels.some(s => s.includes('dash-skeuo') || s.includes('dash-look') || s.includes('.ds-')), 'the themes and the settings app hide nothing');
 }
