@@ -1,7 +1,7 @@
 /* wspc-web window manager: windows (move, resize, minimise, maximise, close, focus), four virtual desks, the
  * per-theme desktop chrome (KDE 3 Kicker panel, Plasma 4 translucent panel, vtwm/ctwm root menu + icon manager, CDE front
  * panel, AfterStep wharf, GNOME 2 top and bottom panels with script widgets, GNOME 3 top bar with the Activities
- * overview) and the alternative hubs: a flat web dashboard, and the modern dashboard (neumorphic surfaces in an sboard
+ * overview) and the alternative hubs: a flat web dashboard (a flat or a skeuomorphic look), and the modern dashboard (neumorphic surfaces in an sboard
  * colour theme over a wallpaper, translucent, with sliding panels, and three areas: the dashboard, the grid desktop and
  * the floating-mode desktop). Customisation dialogs, the dashboard home page, the
  * modern dashboard's look and the built-in panel widgets live in desk.js (WM.hooks). */
@@ -23,6 +23,9 @@
     // the modern dashboard hub: an sboard colour preset (shared/ui.js) and mode, the wallpaper (a graphic drawn in the
     // preset's colours, or an image), the opacity of its surfaces, the blur behind them and motion (panel and tile
     // transitions)
+    // the flat dashboard hub: its look — flat (the default) or skeuomorphic (textures, bevels, shadows, controls that look
+    // pressable; body.dash-skeuo), switched from the top bar
+    dashboard: { look: 'flat' },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
@@ -33,6 +36,12 @@
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
     /** the modern dashboard's settings (defaults + saved) */
     modPref() { return Object.assign({}, JSON.parse(JSON.stringify(PREFS.modern)), this.prefs.modern); },
+    /** the flat dashboard's settings (defaults + saved) */
+    dashPref() { return Object.assign({}, PREFS.dashboard, this.prefs.dashboard); },
+    /** the flat dashboard's look is skeuomorphic */
+    dashSkeuo() { return this.dashPref().look === 'skeuo'; },
+    /** switch the flat dashboard between the flat and the skeuomorphic look (kept with the other settings) */
+    setDashLook(look) { this.setPrefs('dashboard', { look: look === 'skeuo' ? 'skeuo' : 'flat' }); },
     /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
     dashLike() { return this.hub === 'dashboard' || this.hub === 'modern'; },
     /** the modern hub's areas (the dash panel moves between them; not kept: the hub opens on the dashboard):
@@ -55,6 +64,7 @@
       if (this.theme === 'plasma4') { b.setProperty('--p4-op', p.opacity); b.setProperty('--p4-acc', p.accent); }
       document.body.classList.toggle('p4-top', this.theme === 'plasma4' && p.pos === 'top');
       document.body.classList.toggle('p4-noglass', this.theme === 'plasma4' && !p.glass);
+      document.body.classList.toggle('dash-skeuo', this.hub === 'dashboard' && this.dashSkeuo());
       if (this.hooks.applied) this.hooks.applied(this.dashLike() ? this.hub : this.theme, p);
     },
 
@@ -806,10 +816,16 @@
       for (const l of this.launchers) side.append(item(l.icon, l.label, false, l.fn));
       const cur = this.dashCur;
       top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : _t('홈'))), $('div', 'dash-fill'), clock());
-      const sw = $('button', 'dash-btn', ('🖥 ' + _t('데스크톱'))); sw.title = _t('웹 데스크톱 허브로 전환'); sw.onclick = () => this.setHub('desktop');
-      const mo = $('button', 'dash-btn', ('◐ ' + _t('모던'))); mo.title = _t('모던 대시보드 허브로 전환'); mo.onclick = () => this.setHub('modern');
-      const lg = $('button', 'dash-btn', '🌐'); lg.title = _t('Display language'); lg.onclick = () => { const r = lg.getBoundingClientRect(); this.langMenu(r.left, r.bottom + 4); };
-      top.append(lg, mo, sw);
+      // the top bar's buttons: an icon and a label (the label hides on narrow screens; the title and the aria-label stay)
+      const tbtn = (cls, icon, label, title, fn) => { const b = $('button', 'dash-btn' + (cls ? ' ' + cls : ''), `<span class="i">${esc(icon)}</span>` + (label ? `<span class="l">${esc(label)}</span>` : '')); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
+      const sw = tbtn('', '🖥', _t('데스크톱'), _t('웹 데스크톱 허브로 전환'), () => this.setHub('desktop'));
+      const mo = tbtn('', '◐', _t('모던'), _t('모던 대시보드 허브로 전환'), () => this.setHub('modern'));
+      const lg = tbtn('', '🌐', '', _t('Display language'), () => { const r = lg.getBoundingClientRect(); this.langMenu(r.left, r.bottom + 4); });
+      // the look: a toggle between the flat and the skeuomorphic theme (aria-pressed: the skeuomorphic one is on)
+      const sk = this.dashSkeuo();
+      const lk = tbtn('dash-look' + (sk ? ' on' : ''), '▣', _t('입체'), sk ? _t('플랫 테마로 돌아가기') : _t('스큐어모피즘 테마 켜기'), () => this.setDashLook(sk ? 'flat' : 'skeuo'));
+      lk.setAttribute('aria-pressed', sk ? 'true' : 'false');
+      top.append(lk, lg, mo, sw);
       c.append(side, top);
     },
     /**

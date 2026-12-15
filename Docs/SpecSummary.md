@@ -495,7 +495,8 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
       - 투명·블러: 위 막대(알파 0.72 + 블러), 개요 배경(알파 0.62 + 블러 18 px), 대시, 메뉴, 포커스 없는 창의 제목 표시줄.
     - 테마를 바꾸면 창을 새 테마의 패널 밖으로 옮깁니다. 이전 테마 이름 `kde`는 `kde3`로 엽니다.
   - **대시보드 허브** (`WM.setHub('dashboard' | 'modern' | 'desktop')`, `desktop.hub`, 주소 `?hub=`는 저장하지 않고 우선; 둘 다 없거나 알 수 없는 값이면 기본 허브 `W.DEFAULT_HUB` = `modern`; `WM.dashLike()` = 플랫·모던 대시보드):
-    - `body.hub-dash`(테마 클래스 대신). 왼쪽 내비게이션 `.dash-side`(홈, 열린 창(× 닫기), 앱; 800 px 이하는 56 px 아이콘 띠), 위 막대 `.dash-top`(제목, 시계, "🖥 데스크톱").
+    - `body.hub-dash`(테마 클래스 대신). 왼쪽 내비게이션 `.dash-side`(홈, 열린 창(× 닫기), 앱; 800 px 이하는 56 px 아이콘 띠), 위 막대 `.dash-top`(제목, 시계, "▣ 입체"(모양 토글), 🌐(표시 언어), "◐ 모던", "🖥 데스크톱"; 단추는 아이콘 `.i`와 이름 `.l`, 640 px 이하는 이름을 감추고 `title`·`aria-label`로 남김).
+    - **모양** `prefs.dashboard = {look: 'flat' | 'skeuo'}`(기본 `flat`, 인스턴스 데이터 `desktop.prefs`에 다른 테마 설정과 함께 저장). `WM.dashPref()`, `WM.dashSkeuo()`, `WM.setDashLook(look)`(알 수 없는 값은 `flat`). `applyPrefs`가 플랫 대시보드 허브일 때만 `body.dash-skeuo`를 붙입니다. 위 막대의 `.dash-look` 단추가 토글이고 켜지면 `.on`, `aria-pressed="true"`. 스큐어모피즘 모양(`wspc.css`의 `.hub-dash.dash-skeuo …`)은 이미지 없이 CSS 그라데이션·그림자로 그린 재질입니다: 리넨 바탕, 바느질 선이 있는 가죽 사이드바, 헤어라인 금속 위 막대와 LCD 시계, 광택 단추(누르면 안쪽 그림자로 들어감), 오목한 검색 칸, 종이 카드, 금속 제목 표시줄. 크기와 배치는 플랫과 같고 아무것도 숨기지 않으며, `prefers-reduced-motion`이면 누를 때 움직이지 않습니다.
     - 창 하나(`dashCur`)만 `.dash-on`으로 내용 영역(`area()` = 사이드 폭 × 52 px 아래)을 CSS로 채웁니다. 창 위치·크기 값은 건드리지 않아 데스크탑으로 돌아가면 그대로입니다. 이동·크기 조절·최대화는 하지 않고, 최소화나 닫기는 홈으로 돌아갑니다.
     - 홈 `.dash-home`(`hooks.dashHome`): 엔트리 검색(이름·확장자·종류·폴더 경로, Enter = 첫 결과), 통계, 최근에 바뀐 엔트리 12개(`updated` 순), 도구 타일, 최상위 폴더, 종류별 수, 워크스페이스 목록(전환). 목록이 바뀌면 다시 그립니다(검색 칸에 입력 중일 때는 제외).
   - **모던 대시보드 허브** (alternative-2, `hub: 'modern'`, `body.hub-modern`): 타일링 창 관리자와 홈(`hooks.dashHome`, 플랫 대시보드와 같은 내용)을 보이고, 모양과 조작이 다릅니다.

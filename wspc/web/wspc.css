@@ -528,7 +528,10 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-btn { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; cursor: pointer; white-space: nowrap; }
 .dash-btn:hover { border-color: var(--dash-acc); color: var(--dash-acc); }
 .dash-btn.pri { background: var(--dash-acc); border-color: var(--dash-acc); color: #fff; }
-@media (max-width: 640px) { .dash-top .clock { display: none; } }
+.dash-btn .i { display: inline-block; }
+.dash-btn .i + .l { margin-left: 5px; }
+/* narrow screens: the top bar's buttons keep their icon (the label is in the title and the aria-label) */
+@media (max-width: 640px) { .dash-top .clock { display: none; } .dash-top { gap: 8px; padding: 0 10px; } .dash-btn { padding: 6px 9px; } .dash-btn .l { display: none; } }
 .dash-home { position: absolute; left: var(--dash-side); right: 0; top: 52px; bottom: 0; overflow: auto; padding: 20px 22px; color: #111827; z-index: 1; }
 .dash-home[hidden] { display: none; }
 .dash-search { width: 100%; max-width: 560px; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font-size: 14px; outline: none; margin-bottom: 18px; }
@@ -551,6 +554,91 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-app .g { font-size: 22px; }
 .dash-app:hover { border-color: var(--dash-acc); background: #eff6ff; }
 .dash-empty { color: #9ca3af; padding: 6px; }
+
+
+/* ---------- flat dashboard hub, skeuomorphic look (body.hub-dash.dash-skeuo; WM.prefs.dashboard.look = 'skeuo') ----------
+   The same layout as the flat look (sizes, the 800 px and 640 px variants), drawn as physical material: a linen desk, a
+   stitched leather side bar, a brushed-metal top bar with an LCD clock, paper cards, glossy buttons that sink when
+   pressed, recessed fields. All with CSS gradients and shadows (no images); text stays dark on light, light on dark. */
+.hub-dash.dash-skeuo { --dash-acc: #2f6fd6; --sk-ink: #2b2118; --sk-mute: #6e604f; --sk-paper: #fffdf6; --sk-line: #d6cab4; }
+.hub-dash.dash-skeuo #desktop {
+  background-color: #e8e1d2;
+  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.22) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-45deg, rgba(120,100,70,.07) 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.45), transparent 70%); }
+/* the side bar: dark leather, a stitched seam along its edge, engraved section labels */
+.hub-dash.dash-skeuo .dash-side {
+  background-color: #3d2b20;
+  background-image: repeating-linear-gradient(to bottom, rgba(236,214,176,.55) 0 6px, transparent 6px 11px),
+    radial-gradient(circle at 20% 15%, rgba(255,255,255,.06), transparent 40%),
+    radial-gradient(circle at 80% 70%, rgba(0,0,0,.18), transparent 45%),
+    linear-gradient(90deg, #4a3427, #3a291e 60%, #32231a);
+  background-size: 1px 100%, auto, auto, auto; background-position: right 7px top 0, 0 0, 0 0, 0 0; background-repeat: no-repeat;
+  color: #f0e4d2; border-right: 1px solid #1c120c; box-shadow: inset -1px 0 0 rgba(255,255,255,.08), 3px 0 8px rgba(40,25,10,.35); }
+.hub-dash.dash-skeuo .dash-brand { color: #fbf3e4; text-shadow: 0 -1px 0 rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.12); letter-spacing: .02em; }
+.hub-dash.dash-skeuo .dash-brand .i { color: #e8b866; text-shadow: 0 0 6px rgba(232,184,102,.45), 0 -1px 0 rgba(0,0,0,.6); }
+.hub-dash.dash-skeuo .dash-sec { color: #c9b496; text-shadow: 0 -1px 0 rgba(0,0,0,.55); }
+.hub-dash.dash-skeuo .dash-item { border: 1px solid transparent; text-shadow: 0 -1px 0 rgba(0,0,0,.5); }
+.hub-dash.dash-skeuo .dash-item:hover { background: rgba(0,0,0,.22); color: #fff; border-color: rgba(0,0,0,.25); box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.07); }
+.hub-dash.dash-skeuo .dash-item.on { color: #fff; border-color: #163f86; text-shadow: 0 -1px 0 rgba(0,0,0,.45);
+  background: linear-gradient(#7fb2ff, #3a7ee8 48%, #2766d4 52%, #3577e4);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 1px 2px rgba(0,0,0,.5); }
+.hub-dash.dash-skeuo .dash-x:hover { background: rgba(255,255,255,.22); box-shadow: inset 0 1px 2px rgba(0,0,0,.3); }
+/* the top bar: brushed metal; the title engraved; the clock a small LCD */
+.hub-dash.dash-skeuo .dash-top {
+  background-color: #d9d9d6;
+  background-image: repeating-linear-gradient(90deg, rgba(255,255,255,.18) 0 1px, transparent 1px 3px, rgba(0,0,0,.025) 3px 4px),
+    linear-gradient(#f6f6f4, #dcdcd8 55%, #c9c9c4);
+  border-bottom: 1px solid #8e8e88; box-shadow: inset 0 1px 0 #fff, 0 2px 5px rgba(0,0,0,.22); color: var(--sk-ink); }
+.hub-dash.dash-skeuo .dash-title { color: #2e2e2c; text-shadow: 0 1px 0 rgba(255,255,255,.85); }
+.hub-dash.dash-skeuo .dash-top .clock { color: #1f2d18; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 3px 9px; border-radius: 5px;
+  background: linear-gradient(#b4c39a, #cddbb4); border: 1px solid #6f7a60; box-shadow: inset 0 2px 4px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.8); text-shadow: 0 1px 0 rgba(255,255,255,.35); }
+/* glossy buttons that sink when pressed; the look toggle stays pressed while it is on */
+.hub-dash.dash-skeuo .dash-btn { color: #262624; border: 1px solid #8b8b86; border-radius: 7px; text-shadow: 0 1px 0 rgba(255,255,255,.8);
+  background: linear-gradient(#ffffff, #f1f1ef 48%, #dfdfdb 52%, #ececea);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0,0,0,.28); }
+.hub-dash.dash-skeuo .dash-btn:hover { color: #111; border-color: #5f7fb6; }
+.hub-dash.dash-skeuo .dash-btn:active, .hub-dash.dash-skeuo .dash-btn.on { transform: translateY(1px);
+  background: linear-gradient(#c9c9c5, #dadad6 55%, #e4e4e0); box-shadow: inset 0 2px 4px rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.75); }
+.hub-dash.dash-skeuo .dash-btn.on { border-color: #6c6c67; color: #1d3f78; }
+.hub-dash.dash-skeuo .dash-btn:focus-visible { outline: 2px solid var(--dash-acc); outline-offset: 2px; }
+/* the home page: a recessed search field, embossed plaques, paper cards */
+.hub-dash.dash-skeuo .dash-home { color: var(--sk-ink); }
+.hub-dash.dash-skeuo .dash-search { background: #fffef9; color: var(--sk-ink); border: 1px solid #a89c87; border-radius: 9px;
+  box-shadow: inset 0 2px 4px rgba(70,50,20,.22), 0 1px 0 rgba(255,255,255,.8); }
+.hub-dash.dash-skeuo .dash-search:focus { border-color: var(--dash-acc); box-shadow: inset 0 2px 4px rgba(70,50,20,.22), 0 0 0 3px rgba(47,111,214,.25); }
+.hub-dash.dash-skeuo .dash-stat { border: 1px solid #c4b79e; border-radius: 10px; background: linear-gradient(#fffdf6, #efe7d6);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 4px rgba(70,50,20,.2), 0 0 0 1px rgba(255,255,255,.4); }
+.hub-dash.dash-skeuo .dash-stat .n { color: #3a2c1e; text-shadow: 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .dash-stat .k { color: var(--sk-mute); }
+.hub-dash.dash-skeuo .dash-card { border: 1px solid var(--sk-line); border-radius: 6px;
+  background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,0) 40px), var(--sk-paper);
+  box-shadow: 0 1px 1px rgba(70,50,20,.12), 0 4px 10px rgba(70,50,20,.16), inset 0 0 30px rgba(220,200,160,.12); }
+.hub-dash.dash-skeuo .dash-card h3 { color: #4a3b2a; padding-bottom: 7px; border-bottom: 1px solid #e3d8c3; box-shadow: 0 1px 0 #fff; text-shadow: 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .dash-card h3 a { color: #24589f; }
+.hub-dash.dash-skeuo .dash-row:hover { background: #f1e9d8; box-shadow: inset 0 1px 2px rgba(70,50,20,.12); }
+.hub-dash.dash-skeuo .dash-row .meta, .hub-dash.dash-skeuo .dash-empty { color: #85765f; }
+.hub-dash.dash-skeuo .dash-tag { color: #3f3426; border: 1px solid #c3b597; background: linear-gradient(#fbf6ea, #e7dcc4); box-shadow: inset 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .dash-app { color: var(--sk-ink); border: 1px solid #b9ac93; border-radius: 10px; background: linear-gradient(#ffffff, #f3eee3 55%, #e6ddca);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgba(70,50,20,.22); text-shadow: 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .dash-app .g { filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
+.hub-dash.dash-skeuo .dash-app:hover { border-color: #7d95c0; background: linear-gradient(#ffffff, #eef2fa 55%, #dfe6f3); }
+.hub-dash.dash-skeuo .dash-app:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(70,50,20,.28); background: linear-gradient(#e3dccd, #efe9dc); }
+/* the window in the content area: a brushed-metal title bar, glossy round buttons; the body stays a plain sheet */
+.hub-dash.dash-skeuo .win.dash-on { background: #fff; box-shadow: inset 1px 0 0 rgba(0,0,0,.08); }
+.hub-dash.dash-skeuo .win .tb { color: #2e2e2c; text-shadow: 0 1px 0 rgba(255,255,255,.85); border-bottom: 1px solid #9a9a94;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.16) 0 1px, transparent 1px 3px), linear-gradient(#f2f2f0, #d6d6d2); box-shadow: inset 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .win .tb .btns button { color: #333; border: 1px solid #8b8b86; border-radius: 12px;
+  background: linear-gradient(#fff, #ececea 48%, #d8d8d4 52%, #e7e7e4); box-shadow: inset 0 1px 0 #fff, 0 1px 1px rgba(0,0,0,.25); }
+.hub-dash.dash-skeuo .win .tb .btns button:hover { border-color: #5f7fb6; background: linear-gradient(#fff, #eef2fa 48%, #dbe3f2 52%, #e8edf7); }
+.hub-dash.dash-skeuo .win .tb .btns button:active { transform: translateY(1px); box-shadow: inset 0 2px 3px rgba(0,0,0,.3); }
+/* menus: a raised panel */
+.hub-dash.dash-skeuo .menu { border: 1px solid #a69a84; border-radius: 8px; background: linear-gradient(#fffdf7, #f2ebdc);
+  box-shadow: inset 0 1px 0 #fff, 0 10px 24px rgba(50,35,15,.3); color: var(--sk-ink); }
+.hub-dash.dash-skeuo .menu div:hover { color: #fff; text-shadow: 0 -1px 0 rgba(0,0,0,.35); background: linear-gradient(#7fb2ff, #3577e4); }
+.hub-dash.dash-skeuo .menu div.head { background: transparent; color: var(--sk-mute); text-shadow: 0 1px 0 #fff; }
+@media (max-width: 800px) { .hub-dash.dash-skeuo .dash-side { background-position: right 5px top 0, 0 0, 0 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .hub-dash.dash-skeuo .dash-btn:active, .hub-dash.dash-skeuo .dash-btn.on, .hub-dash.dash-skeuo .dash-app:active, .hub-dash.dash-skeuo .win .tb .btns button:active { transform: none; } }
 
 /* ---------- calculator: keypad, registers, graph, scripts ---------- */
 .calc { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #f4f5f8; }
