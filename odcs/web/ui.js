@@ -7,7 +7,9 @@
  *       call(method, path, body)    a JSON request with this instance's header; throws { message, status, code }
  *     Settings (⚙, full mode): the state, the decay rates (decayEditor), the reach-out (reachEditor: 먼저 말 걸기), the avatar and the name, the self and the personality (personaEditor: 자아 as
  *     free text, 성격 as keyword tags — the preset ones of shared/odcs.js PERSONALITY and the user's own), the LLM, the
- *     chat log and the reset. The setup offers the same persona editor, folded, as an optional part.
+ *     chat log and the reset. The setup offers the same persona editor, folded, as an optional part, and the temper
+ *     preset (기질: the sensitivity and tendency of the companion's levels, shared/odcs.js "temper"; standard by
+ *     default, set value by value in the debug panel).
  *   SBOdcsUI.mount(el, store, { mode, openFull, toast }) -> { destroy() }
  *       mode  full    the dedicated page and the workspace window: the window (창문), the panel, the prompt field,
  *                     the messenger and the settings
@@ -51,6 +53,11 @@
   const LEVEL_NAMES = () => Object.assign(MOOD_NAMES(), STATUS_NAMES(), EMOTION_NAMES());
   const GROUP_NAMES = () => ({ mood: _t('기분'), status: _t('상태'), emotion: _t('정서') });
   const GENDER_NAMES = () => ({ female: _t('여성'), male: _t('남성') });
+  /** the temper presets' names and what each does (shared/odcs.js TEMPER_PRESETS) */
+  const TEMPER_NAMES = () => ({ standard: _t('보통'), sensitive: _t('예민함'), steady: _t('무던함'), optimistic: _t('낙천적'), pessimistic: _t('비관적'), affectionate: _t('정이 많음'), custom: _t('직접 조정') });
+  const TEMPER_NOTES = () => ({ standard: _t('일이 생긴 만큼 그대로 반응해요.'), sensitive: _t('기분과 정서가 크게 흔들리고, 쉽게 긴장하고 당황해요.'),
+    steady: _t('웬만한 일에는 기분과 정서가 잘 움직이지 않아요.'), optimistic: _t('좋은 일은 크게 받아들이고, 무슨 일이든 밝은 쪽으로 기울어요.'),
+    pessimistic: _t('걱정거리는 크게 받아들이고, 무슨 일이든 어두운 쪽으로 기울어요.'), affectionate: _t('친근함과 공감, 책임감이 더 쉽게 움직여요.') });
   /** the avatars to pick from for a gender: the mascot, then each humanoid look drawn for that gender ([id, kind, look, label]) */
   const LOOK_NAMES = () => ({ classic: _t('인간형 아바타'), street: _t('인간형 · 스트리트'), pastel: _t('인간형 · 파스텔') });
   const AVATAR_CHOICES = g => { const N = LOOK_NAMES(); return [['mascot', 'mascot', null, _t('sboard 마스코트')]].concat(O.HUMAN_LOOKS[g === 'male' ? 'male' : 'female'].map(l => ['human:' + l, 'human', l, N[l]])); };
@@ -373,13 +380,16 @@
   /* ---------------- the setup (the first use) ---------------- */
   function setupView(host, S, onDone) {
     const box = h('div', 'odcs-setup');
-    const st = { gender: null, avatar: 'mascot', name: '' }; // avatar: a choice id (AVATAR_CHOICES)
+    const st = { gender: null, avatar: 'mascot', name: '', temper: 'standard' }; // avatar: a choice id (AVATAR_CHOICES); temper: a preset id
     box.innerHTML = `<h3>${esc(_t('처음 만나는 컴패니언'))}</h3>
       <p class="odcs-p">${esc(_t('컴패니언은 이 워크스페이스의 odcs 폴더에 살면서 이야기를 나누고, 패널로 감정을 주고받을 수 있어요.'))}</p>
       <label class="odcs-field">${esc(_t('이름'))} <input data-name maxlength="${O.NAME_MAX}" placeholder="sbo"></label>
       <fieldset class="odcs-field"><legend>${esc(_t('아바타의 성별'))}</legend><div class="odcs-seg" data-g></div>
         <p class="odcs-note">${esc(_t('성별은 처음 한 번만 정해요. 나중에 바꾸려면 컴패니언 데이터와 메시지 기록을 초기화해야 해요.'))}</p></fieldset>
       <fieldset class="odcs-field"><legend>${esc(_t('아바타'))}</legend><div class="odcs-pick" data-a></div></fieldset>
+      <fieldset class="odcs-field"><legend>${esc(_t('기질 (민감도와 경향성)'))}</legend><div class="odcs-seg" data-t></div>
+        <p class="odcs-note" data-tn></p>
+        <p class="odcs-note">${esc(_t('기분·상태·정서 값이 일마다 얼마나 크게, 어느 쪽으로 움직일지 정해요. 값마다 디버그 패널에서 조정할 수 있어요.'))}</p></fieldset>
       <details class="odcs-more" data-p><summary>${esc(_t('자아와 성격 (선택)'))}</summary>
         <p class="odcs-note">${esc(_t('나중에 설정(⚙)에서 바꿀 수 있어요.'))}</p></details>
       <p class="odcs-err" data-err hidden></p>`;
@@ -387,11 +397,13 @@
     const pe = personaEditor(null); q('[data-p]').append(pe.el);
     const G = GENDER_NAMES();
     for (const g of O.GENDERS) { const b = btn('', esc(G[g]), G[g], () => { st.gender = g; draw(); }); b.dataset.v = g; q('[data-g]').append(b); }
+    const TN = TEMPER_NAMES();
+    for (const id of O.TEMPER_PRESET_IDS) { const b = btn('', esc(TN[id]), TN[id], () => { st.temper = id; draw(); }); b.dataset.v = id; q('[data-t]').append(b); }
     const go = btn('odcs-btn main', esc(_t('시작하기')), _t('시작하기'), async () => {
       if (!st.gender) { err(_t('아바타의 성별을 골라 주세요')); return; }
       go.disabled = true;
       const ch = AVATAR_CHOICES(st.gender).find(c => c[0] === st.avatar) || AVATAR_CHOICES(st.gender)[0];
-      const body = { name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: ch[1], look: ch[2] || 'classic' };
+      const body = { name: q('[data-name]').value.trim() || 'sbo', gender: st.gender, avatar: ch[1], look: ch[2] || 'classic', temper: st.temper };
       if (!pe.empty()) body.persona = pe.get();
       try { await S.setup(body); if (onDone) onDone(); }
       catch (e) { err(e.message); go.disabled = false; }
@@ -399,6 +411,8 @@
     const err = m => { const p = q('[data-err]'); p.hidden = false; p.textContent = m; };
     function draw() {
       for (const b of q('[data-g]').children) { b.classList.toggle('on', b.dataset.v === st.gender); b.setAttribute('aria-pressed', b.dataset.v === st.gender ? 'true' : 'false'); }
+      for (const b of q('[data-t]').children) { b.classList.toggle('on', b.dataset.v === st.temper); b.setAttribute('aria-pressed', b.dataset.v === st.temper ? 'true' : 'false'); }
+      q('[data-tn]').textContent = TEMPER_NOTES()[st.temper] || '';
       const pick = q('[data-a]'); pick.innerHTML = '';
       const g = st.gender || 'female', list = AVATAR_CHOICES(g);
       if (!list.some(c => c[0] === st.avatar)) st.avatar = 'mascot'; // a look the other gender has
@@ -871,5 +885,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, actIn, actOut, lifeCue, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, actIn, actOut, lifeCue, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES, TEMPER_NAMES, TEMPER_NOTES };
 })(typeof self !== 'undefined' ? self : this);

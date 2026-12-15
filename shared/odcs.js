@@ -29,7 +29,8 @@
  *                  persona: { identity, traits: [PERSONALITY id], custom: [tag] },
  *                  expression, state: { companion: { mood, status, emotion, intimacy, affinity }, user: { ... } },
  *                  settings: { decay: { mood, userMood, status, userStatus, emotion, userEmotion, intimacy, affinity }, reach: { on, min, max },
- *                              sleep: { max }, growth: { m1, m2, m3, int0, int1, int2, int3, aff2, aff3 } },
+ *                              sleep: { max }, growth: { m1, m2, m3, int0, int1, int2, int3, aff2, aff3 },
+ *                              temper: { sens: { <level>: x }, tend: { <level>: +y } } },
  *                  life: { sleep: { at, wakeAt, until } | null, act: DAILY id | '', woke: WAKE_HOW | '' },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt, userAt, reachAt, reachRun,
  *                           ateAt, actAt, wokeAt, wokeLog },
@@ -274,7 +275,7 @@
     return { format: 'skbd', version: DOC_VERSION, kind: KIND, app: 'sboard', savedAt: t,
       companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', look: 'classic' }, persona: blankPersona(), expression: 'smile',
         state: { companion: side('companion'), user: side('user') },
-        settings: { decay: Object.assign({}, DECAY_DEFAULT), reach: Object.assign({}, REACH_DEFAULT), sleep: Object.assign({}, SLEEP_DEFAULT), growth: Object.assign({}, GROWTH_DEFAULT) },
+        settings: { decay: Object.assign({}, DECAY_DEFAULT), reach: Object.assign({}, REACH_DEFAULT), sleep: Object.assign({}, SLEEP_DEFAULT), growth: Object.assign({}, GROWTH_DEFAULT), temper: presetTemper('standard') },
         life: blankLife(),
         marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0, userAt: 0, reachAt: 0, reachRun: 0,
           ateAt: 0, actAt: 0, wokeAt: 0, wokeLog: 0 },
@@ -309,12 +310,16 @@
 
   /* ---------------- events ---------------- */
   /** apply deltas: d = { companion: {<level>: delta…}, user: {…}, aff, int, caff, cint, uaff, uint } (levels named
-   *  flat, any of LEVELS) */
+   *  flat, any of LEVELS). A change of one of the companion's own levels goes through its temper first (temperDelta:
+   *  × the level's sensitivity + its tendency); the user's side is taken as it is. */
   function apply(doc, d, ev, note) {
-    const st = doc.companion.state;
+    const st = doc.companion.state, T = temperOf(doc);
     for (const who of ['companion', 'user']) {
       const md = d[who] || {};
-      for (const k of LEVELS) if (md[k]) { const g = st[who][GROUP_OF[k]]; g[k] = clamp(g[k] + md[k], 0, LEVEL_MAX); settled(doc, who, k); }
+      for (const k of LEVELS) if (md[k]) {
+        const g = st[who][GROUP_OF[k]], dv = who === 'companion' ? temperDelta(T, k, md[k]) : md[k];
+        g[k] = clamp(g[k] + dv, 0, LEVEL_MAX); settled(doc, who, k);
+      }
     }
     const ci = (d.cint != null ? d.cint : d.int) || 0, ui = (d.uint != null ? d.uint : d.int) || 0;
     const ca = (d.caff != null ? d.caff : d.aff) || 0, ua = (d.uaff != null ? d.uaff : d.aff) || 0;
@@ -366,7 +371,8 @@
   function cleanSettings(x) {
     const d = isObj(x) && isObj(x.decay) ? x.decay : {}, out = {};
     for (const k of DECAY_KEYS) { const v = Number(d[k]); out[k] = d[k] != null && d[k] !== '' && Number.isFinite(v) && v >= 0 && v <= DECAY_MAX[k] ? rateOf(v) : DECAY_DEFAULT[k]; }
-    return { decay: out, reach: cleanReach(isObj(x) ? x.reach : null), sleep: cleanSleep(isObj(x) ? x.sleep : null), growth: cleanGrowth(isObj(x) ? x.growth : null) };
+    return { decay: out, reach: cleanReach(isObj(x) ? x.reach : null), sleep: cleanSleep(isObj(x) ? x.sleep : null), growth: cleanGrowth(isObj(x) ? x.growth : null),
+      temper: cleanTemper(isObj(x) ? x.temper : null) };
   }
   /** the reach-out settings read from storage (먼저 말 걸기): { on, min, max } in minutes, min <= max; anything out of
    *  range falls back to the defaults (never fails) */
@@ -381,10 +387,11 @@
    *  keep the current ones (cur) */
   function checkSettings(b, cur) {
     const shape = `{ ${DECAY_KEYS.map(k => k + '?').join(', ')} }`, rshape = '{ on?, min?, max? }';
-    if (!isObj(b)) throw fail(`settings is { decay?: ${shape}, reach?: ${rshape}, sleep?: { max? }, growth?: { m1?, m2?, m3?, <rate>? } }`);
-    for (const k of Object.keys(b)) if (['decay', 'reach', 'sleep', 'growth'].indexOf(k) < 0) throw fail('unknown setting: ' + String(k).slice(0, 40));
+    if (!isObj(b)) throw fail(`settings is { decay?: ${shape}, reach?: ${rshape}, sleep?: { max? }, growth?: { m1?, m2?, m3?, <rate>? }, temper?: { preset?, sens?, tend? } }`);
+    for (const k of Object.keys(b)) if (['decay', 'reach', 'sleep', 'growth', 'temper'].indexOf(k) < 0) throw fail('unknown setting: ' + String(k).slice(0, 40));
     const out = cleanSettings(cur);
     if (b.growth != null) out.growth = checkGrowth(b.growth, out.growth);
+    if (b.temper != null) out.temper = checkTemper(b.temper, out.temper);
     if (b.sleep != null) {
       if (!isObj(b.sleep)) throw fail('sleep is { max? }');
       for (const k of Object.keys(b.sleep)) {
@@ -494,6 +501,91 @@
     if (!(out.m1 < out.m2 && out.m2 < out.m3)) throw fail('the milestones of intimacy go up: growth.m1 < growth.m2 < growth.m3');
     return out;
   }
+  /* ---------------- temper (민감도와 경향성) ----------------
+   * The companion has, for each of its own levels (the six moods, the three status areas and the four emotion
+   * areas, each on its own), a sensitivity and a tendency (settings.temper):
+   *   sens   민감도, a multiplier (곱연산): how strongly an event moves that level          default x1, 0-5
+   *   tend   경향성, an offset (합연산, 보정): added to every change an event makes to it   default 0, -20 to 20
+   * Every change an event makes to one of the companion's levels (apply: emotes, touches, talk, visits, meals, the
+   * daily activities, waking up, …) becomes  change x sens + tend  before it lands (temperDelta). The tendency is
+   * added only when the event moves that level (a level the event leaves alone stays), so a level leans its way
+   * with every event that touches it: tend +2 on happy makes every rise 2 bigger and every fall 2 smaller (a fall
+   * of 1 becomes a rise of 1). Time (decay), sleep's recovery and the debug panel's hand-set values are not events
+   * and are not changed. The user's side has no temper (it is what the companion reads of the user).
+   * A preset (TEMPER_PRESETS) fills both at once: chosen when the companion is set up (POST …/odcs/setup
+   * { temper }), and in the debug panel, where every value can also be set by hand. The document keeps only the
+   * values; temperPreset names the preset they match ('custom' when none). Companions saved before it are standard
+   * (x1, +0: nothing changes). */
+  const TEMPER_SENS_MAX = 5, TEMPER_TEND_MAX = 20;
+  /** the presets: only the values that differ from x1 / +0 */
+  const TEMPER_PRESETS = Object.freeze({
+    standard: { sens: {}, tend: {} },
+    // 예민함: moods and emotions swing more, a little more flustered and tense
+    sensitive: { sens: { happy: 1.5, calm: 1.5, tension: 1.5, hope: 1.5, esteem: 1.5, self: 1.5, consciousness: 1.2, hunger: 1.2, condition: 1.2,
+      embarrassment: 1.5, friendliness: 1.5, empathy: 1.5, responsibility: 1.5 }, tend: { tension: 1, embarrassment: 1 } },
+    // 무던함: little moves it
+    steady: { sens: { happy: 0.6, calm: 0.6, tension: 0.6, hope: 0.6, esteem: 0.6, self: 0.6, consciousness: 0.8, hunger: 0.8, condition: 0.8,
+      embarrassment: 0.6, friendliness: 0.6, empathy: 0.6, responsibility: 0.6 }, tend: { calm: 0.5 } },
+    // 낙천적: good things count more, every change leans bright
+    optimistic: { sens: { happy: 1.2, hope: 1.2, tension: 0.8 }, tend: { happy: 1.5, hope: 1.5, esteem: 1, tension: -1 } },
+    // 비관적: worries count more, every change leans dark
+    pessimistic: { sens: { tension: 1.2, happy: 0.8, hope: 0.8 }, tend: { happy: -1.5, hope: -1.5, esteem: -1, tension: 1 } },
+    // 정이 많음: closeness and care move it more
+    affectionate: { sens: { friendliness: 1.3, empathy: 1.3, responsibility: 1.2, happy: 1.1 }, tend: { friendliness: 1, empathy: 1, responsibility: 0.5 } },
+  });
+  const TEMPER_PRESET_IDS = Object.keys(TEMPER_PRESETS);
+  const okSens = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= TEMPER_SENS_MAX;
+  const okTend = v => typeof v === 'number' && Number.isFinite(v) && v >= -TEMPER_TEND_MAX && v <= TEMPER_TEND_MAX;
+  /** a preset's full values: { sens: { <every level>: x }, tend: { <every level>: y } } */
+  function presetTemper(id) {
+    const p = TEMPER_PRESETS[id] || TEMPER_PRESETS.standard, out = { sens: {}, tend: {} };
+    for (const k of LEVELS) { out.sens[k] = p.sens[k] != null ? p.sens[k] : 1; out.tend[k] = p.tend[k] != null ? p.tend[k] : 0; }
+    return out;
+  }
+  /** the temper read from storage: a value missing or out of range is standard (x1, +0) alone (never fails) */
+  function cleanTemper(x) {
+    const t = isObj(x) ? x : {}, out = presetTemper('standard');
+    const num = v => v != null && v !== '' ? Number(v) : NaN;
+    for (const part of ['sens', 'tend']) {
+      const src = isObj(t[part]) ? t[part] : {}, ok = part === 'sens' ? okSens : okTend;
+      for (const k of LEVELS) { const v = num(src[k]); if (ok(v)) out[part][k] = rateOf(v); }
+    }
+    return out;
+  }
+  /** the preset these values are (or 'custom') */
+  function temperPreset(t) {
+    const c = cleanTemper(t);
+    for (const id of TEMPER_PRESET_IDS) { const p = presetTemper(id); if (LEVELS.every(k => p.sens[k] === c.sens[k] && p.tend[k] === c.tend[k])) return id; }
+    return 'custom';
+  }
+  /** the temper sent by a client ({ preset?, sens?: { <level>? }, tend?: { <level>? } }, over cur): the preset first
+   *  sets every value, then sens and tend change the ones they name. Unknown or out of range is an error. */
+  function checkTemper(b, cur) {
+    const shape = '{ preset?, sens?: { <level>: 0-' + TEMPER_SENS_MAX + ' }, tend?: { <level>: -' + TEMPER_TEND_MAX + ' to ' + TEMPER_TEND_MAX + ' } }';
+    if (typeof b === 'string') b = { preset: b };
+    if (!isObj(b)) throw fail('temper is ' + shape);
+    for (const k of Object.keys(b)) if (['preset', 'sens', 'tend'].indexOf(k) < 0) throw fail('unknown temper setting: ' + String(k).slice(0, 40));
+    let out = cleanTemper(cur);
+    if (b.preset != null) {
+      if (TEMPER_PRESET_IDS.indexOf(b.preset) < 0) throw fail('temper.preset is ' + TEMPER_PRESET_IDS.join(' / '));
+      out = presetTemper(b.preset);
+    }
+    for (const part of ['sens', 'tend']) {
+      if (b[part] == null) continue;
+      if (!isObj(b[part])) throw fail(`temper.${part} is { <level>: number }`);
+      for (const k of Object.keys(b[part])) {
+        if (LEVELS.indexOf(k) < 0) throw fail(`unknown level in temper.${part}: ` + String(k).slice(0, 40));
+        const v = b[part][k];
+        if (part === 'sens' ? !okSens(v) : !okTend(v)) throw fail(part === 'sens' ? `temper.sens.${k} (a sensitivity) is a number from 0 to ${TEMPER_SENS_MAX}` : `temper.tend.${k} (a tendency) is a number from -${TEMPER_TEND_MAX} to ${TEMPER_TEND_MAX}`);
+        out[part][k] = rateOf(v);
+      }
+    }
+    return out;
+  }
+  /** the temper in force */
+  const temperOf = doc => cleanTemper(doc && doc.companion && doc.companion.settings && doc.companion.settings.temper);
+  /** a change d of the companion's level k after its temper t */
+  const temperDelta = (t, k, d) => d * t.sens[k] + t.tend[k];
   /** the rates in force: { <DECAY_KEYS> } */
   const decayRates = doc => cleanSettings(doc && doc.companion && doc.companion.settings).decay;
   /** how long a rate takes to close half the distance to rest, in its own unit (hours or days); Infinity when off */
@@ -1195,8 +1287,9 @@
    * debugView(doc, t) reads what the state leads to (no change): the resting points, the emote answer's state and
    * bond, how a touch on each spot would land now, the decay rates and their half-lives, the carried decay time and
    * the touch-talk gate. debugSet(doc, b, t) changes the document by hand (POST …/odcs/debug); b may hold
-   *   settings  { decay?: { <DECAY_KEYS>? }, reach?: { on?, min?, max? }, sleep?: { max? }, growth?: { <GROWTH_KEYS>? } }
-   *             as the companion settings (growth: the intimacy milestones and the growth rates, see "growth")
+   *   settings  { decay?: { <DECAY_KEYS>? }, reach?: { on?, min?, max? }, sleep?: { max? }, growth?: { <GROWTH_KEYS>? },
+   *             temper?: { preset?, sens?, tend? } } as the companion settings (growth: the intimacy milestones and the
+   *             growth rates, see "growth"; temper: the sensitivity and tendency of each level, see "temper")
    *   state     { companion|user: { mood?|status?|emotion?: { <area>: 0-200 }, intimacy?: 0-5000, affinity?: 0-2000 } }
    *             values to set
    *   rest      'companion' | 'user' | 'both'      every level (mood, status, emotion) straight to its resting point
@@ -1226,6 +1319,7 @@
         next: reachNext(doc), left: reachNext(doc) ? Math.max(0, reachNext(doc) - t) : null },
       life: lifeView(doc, t),
       growth: growthView(doc),
+      temper: { settings: temperOf(doc), preset: temperPreset(temperOf(doc)), presets: TEMPER_PRESET_IDS, sensMax: TEMPER_SENS_MAX, tendMax: TEMPER_TEND_MAX },
       decay: { rates, defaults: DECAY_DEFAULT, max: DECAY_MAX, units: Object.fromEntries(DECAY_KEYS.map(k => [k, DECAY_UNIT[k] === DAY ? 'day' : 'hour'])), halfLife: hl, lag: cleanLag(c.decayLag) },
       limits: { level: LEVEL_MAX, mood: LEVEL_MAX, intimacy: INTIMACY_MAX, affinity: AFFINITY_MAX, fond: EMOTE_FOND, cool: EMOTE_COOL, touchTalk: TOUCH_TALK, reach: { min: REACH_MIN, max: REACH_MAX, sleep: REACH_SLEEP, run: REACH_RUN } },
     };
@@ -1449,6 +1543,7 @@
     PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, REST_LO, REST_HI, V1_MOOD_SCALE, sum, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
     DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, DECAY_RATE_OF, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
     GROWTH_DEFAULT, GROWTH_KEYS, GROWTH_MILESTONES, GROWTH_RATES, GROWTH_RATE_MAX, cleanGrowth, checkGrowth, growthOf, intimacyStage, growIntimacy, affinityRate,
+    TEMPER_PRESETS, TEMPER_PRESET_IDS, TEMPER_SENS_MAX, TEMPER_TEND_MAX, presetTemper, cleanTemper, checkTemper, temperPreset, temperOf, temperDelta,
     DEBUG_MARKS, debugView, debugSet, touchHow,
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,
     TOUCH, TOUCH_ANY, TOUCH_HOW_LEVELS, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,

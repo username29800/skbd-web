@@ -14,6 +14,8 @@
  *   증가율과 마일스톤  the growth settings (shared/odcs.js "growth"): intimacy's three milestones, the intimacy growth
  *                 rate of each of the four stretches and the affinity growth rate from milestones 2 and 3, and where
  *                 each side stands now (its stretch, the rates in force, the next milestone)
+ *   민감도와 경향성  the companion's temper (shared/odcs.js "temper"): each of its 13 levels' sensitivity (×) and
+ *                 tendency (+), the preset they match, and a preset to load into the fields
  *   파생 값        what the state leads to: the emote answer's state, its face overlay (flustered / drowsy) and bond,
  *                 how a touch on each spot lands now,
  *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown),
@@ -82,7 +84,7 @@
       al.append(ab, document.createTextNode(' ' + _t('자동 새로 고침')));
       head.append(al, btn('odcs-ic', '⟳', _t('새로 고침'), () => load()));
       rootEl.append(head);
-      drawState(c); drawDecay(c); drawGrowth(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
+      drawState(c); drawDecay(c); drawGrowth(c); drawTemper(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
       rootEl.scrollTop = keep;
     }
 
@@ -164,6 +166,45 @@
         s.append(h('p', 'odcs-note', esc(_t('{0}: 구간 {1} · 친밀도 ×{2} · 호감도 ×{3} · 다음 마일스톤 {4}', who === 'companion' ? c.name : _t('나'), x.stage, x.intimacyRate, x.affinityRate, x.next == null ? '—' : x.next))));
       }
       s.append(h('p', 'odcs-note', esc(_t('친밀도가 오를 때마다 지금 구간의 증가율을 곱해요(0이면 그 구간에서 멈춤). 호감도는 친밀도가 마일스톤 2에 닿아야 오르고, 그 전에는 시간이 지나도 600 아래에서 다시 오르지 않아요.'))));
+    }
+
+    /* 민감도와 경향성: the companion's temper, level by level */
+    function drawTemper(c) {
+      const s = sec(_t('민감도와 경향성')), tv = view.temper, cur = tv.settings, TN = UI.TEMPER_NAMES(), M = UI.LEVEL_NAMES(), G = UI.GROUP_NAMES(), inputs = { sens: {}, tend: {} };
+      // the preset: picking one fills the fields (nothing is saved until 저장)
+      const pr = h('div', 'odcs-row'), sel = h('select');
+      sel.setAttribute('aria-label', _t('프리셋'));
+      for (const id of tv.presets) { const o = h('option', '', esc(TN[id] || id)); o.value = id; sel.append(o); }
+      const fill = t => { for (const k of O.LEVELS) { inputs.sens[k].value = String(t.sens[k]); inputs.tend[k].value = String(t.tend[k]); } };
+      pr.append(h('span', '', esc(_t('지금: {0}', TN[tv.preset] || tv.preset))), sel,
+        btn('odcs-btn', esc(_t('프리셋 불러오기')), _t('프리셋 불러오기'), () => fill(O.presetTemper(sel.value))));
+      sel.value = tv.preset === 'custom' ? 'standard' : tv.preset;
+      s.append(pr);
+      const t = h('table', 'odcs-dbg-kv odcs-temper'), hr = h('tr');
+      hr.append(h('th', '', ''), h('th', '', esc(_t('민감도 (×)'))), h('th', '', esc(_t('경향성 (+)'))));
+      t.append(hr);
+      const num = (part, k, min, max, step, label) => {
+        const i = h('input'); i.type = 'number'; i.min = String(min); i.max = String(max); i.step = String(step); i.value = String(cur[part][k]);
+        i.setAttribute('aria-label', label); inputs[part][k] = i; return i;
+      };
+      for (const g of O.GROUP_KEYS) {
+        const gr = h('tr'); gr.append(h('th', 'odcs-bars-g', esc(G[g]))); t.append(gr);
+        for (const k of O.GROUPS[g]) {
+          const tr = h('tr'), a = h('td'), b = h('td');
+          a.append(num('sens', k, 0, tv.sensMax, 0.05, _t('{0} 민감도', M[k])));
+          b.append(num('tend', k, -tv.tendMax, tv.tendMax, 0.1, _t('{0} 경향성', M[k])));
+          tr.append(h('th', '', esc(M[k])), a, b); t.append(tr);
+        }
+      }
+      s.append(t);
+      const r = h('div', 'odcs-row end');
+      r.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => fill(O.presetTemper('standard'))),
+        btn('odcs-btn main', esc(_t('민감도·경향성 저장')), _t('민감도·경향성 저장'), async () => {
+          const out = { sens: {}, tend: {} };
+          for (const k of O.LEVELS) { out.sens[k] = Number(inputs.sens[k].value); out.tend[k] = Number(inputs.tend[k].value); }
+          const x = await send({ settings: { temper: out } }); if (x) opts.toast(_t('저장했어요'));
+        }));
+      s.append(r, h('p', 'odcs-note', esc(_t('컴패니언의 기분·상태·정서 값이 이벤트로 바뀔 때마다 변화량 × 민감도 + 경향성만큼 움직여요. 경향성은 그 값을 움직이는 이벤트에만 더해지고, 시간에 따른 감쇄와 잠의 회복, 여기서 직접 정한 값에는 적용되지 않아요. 사용자 쪽 값에는 적용되지 않아요.'))));
     }
 
     /* 파생 값: what the state leads to */

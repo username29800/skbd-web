@@ -27,16 +27,19 @@
  *
  * API (all under /wspc/api/ws/<ws>/odcs; the caller must be a member of the workspace):
  *   GET    …/odcs                   { companion, chat: [last 100], llm } (the day's first visit moves the state)
- *   POST   …/odcs/setup { name?, gender, avatar?, look?, persona? }   the first-use setup (409 once done; look: a
+ *   POST   …/odcs/setup { name?, gender, avatar?, look?, persona?, temper? }   the first-use setup (409 once done; look: a
  *                                   humanoid look drawn for that gender, shared/odcs.js HUMAN_LOOKS — classic by
- *                                   default; persona: as below, optional)
+ *                                   default; persona: as below, optional; temper: the preset of the companion's
+ *                                   sensitivity and tendency, shared/odcs.js TEMPER_PRESET_IDS — standard by default,
+ *                                   or { preset?, sens?, tend? } as in settings)
  *   POST   …/odcs/reset { confirm: 'reset' }         companion data and chat log start over (setup again after)
  *   POST   …/odcs/avatar { kind?, look?, name? }    change the avatar (look: any humanoid look drawn for the gender) (the gender stays: reset to change it; no customization, an old client's human is ignored)
  *   POST   …/odcs/persona { identity?, traits?, custom? }   the companion's self (자아, natural language) and
  *                                   personality (성격, keyword tags: traits from shared/odcs.js PERSONALITY, custom ones
  *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
  *   POST   …/odcs/settings { decay?: { mood?, userMood?, status?, userStatus?, emotion?, userEmotion?, intimacy?,
- *                                   affinity? }, reach?: { on?, min?, max? }, sleep?: { max? } }   the decay rates (shared/odcs.js decay:
+ *                                   affinity? }, reach?: { on?, min?, max? }, sleep?: { max? }, growth?: { … },
+ *                                   temper?: { preset?, sens?: { <level>: 0-5 }, tend?: { <level>: -20 to 20 } } }   the decay rates (shared/odcs.js decay:
  *                                   mood, status and emotion in % per hour, 0-50; intimacy and affinity in % per day,
  *                                   0-10; 0 is off) and the reach-out (먼저 말 걸기: on, and the range of its random
  *                                   interval in whole minutes, 1-1440, min <= max) and the longest sleep (재우기: whole
@@ -281,12 +284,14 @@ module.exports = function mountOdcs(ctx, wx) {
     if (r.doc.companion.setup) throw bad('the companion is already set up: reset it to set it up again', 'conflict');
     if (O.GENDERS.indexOf(b.gender) < 0) throw bad('gender must be ' + O.GENDERS.join(' / '));
     const persona = b.persona != null ? O.checkPersona(b.persona, null) : null;
+    const temper = b.temper != null ? O.checkTemper(b.temper, null) : null;
     const c = r.doc.companion;
     c.setup = { gender: b.gender, at: now() };
     if (b.name != null && O.cleanName(b.name)) c.name = O.cleanName(b.name);
     if (b.look != null && O.lookOf(b.gender, b.look) !== b.look) throw bad(`look must be one of ${O.HUMAN_LOOKS[b.gender].join(' / ')} for ${b.gender}`);
     c.avatar = { kind: b.avatar === 'human' ? 'human' : 'mascot', look: O.lookOf(b.gender, b.look) };
-    O.apply(r.doc, {}, 'setup', b.gender);
+    if (temper) c.settings.temper = temper;
+    O.apply(r.doc, {}, 'setup', `${b.gender}, temper ${O.temperPreset(c.settings.temper)}`);
     if (persona) { c.persona = persona; O.personaChanged(r.doc); }
     O.visit(r.doc);
     send(res, 201, { companion: companionOut(saveCompanion(w, a, r)) });
@@ -320,7 +325,7 @@ module.exports = function mountOdcs(ctx, wx) {
     if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
       O.decay(r.doc); c.settings = next;
       const d = next.decay, rc = next.reach, g = next.growth;
-      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min; growth ${g.m1}/${g.m2}/${g.m3}`);
+      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min; growth ${g.m1}/${g.m2}/${g.m3}; temper ${O.temperPreset(next.temper)}`);
       if (!O.isAsleep(r.doc)) O.noteUser(r.doc, now()); // the next reach-out is drawn from the new range (asleep: from the wake-up)
     }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });

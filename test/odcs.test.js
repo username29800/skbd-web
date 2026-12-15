@@ -82,6 +82,7 @@ function model() {
   personas();
   decays();
   growths();
+  tempers();
   reaches();
   lifes();
   chatActs();
@@ -362,6 +363,51 @@ function chatActs() {
   console.log('ok interactions in the chat log (비 LLM 상호작용 기록)');
 }
 /** growth (친밀도 마일스톤과 호감도): intimacy rises by stages, affinity only from the second milestone */
+function tempers() {
+  // the companion's temper: each level's sensitivity (×) and tendency (+) on every change an event makes to it
+  const std = O.presetTemper('standard');
+  assert.ok(O.LEVELS.every(k => std.sens[k] === 1 && std.tend[k] === 0) && Object.keys(std.sens).length === 13, 'standard: x1, +0 for all 13 levels');
+  assert.deepStrictEqual(O.TEMPER_PRESET_IDS, ['standard', 'sensitive', 'steady', 'optimistic', 'pessimistic', 'affectionate']);
+  for (const id of O.TEMPER_PRESET_IDS) assert.strictEqual(O.temperPreset(O.presetTemper(id)), id, id);
+  assert.strictEqual(O.temperPreset(O.checkTemper({ sens: { happy: 2 } }, null)), 'custom');
+  // old companions (no temper) read as standard and nothing changes
+  { const old = O.blank(); delete old.companion.settings.temper; const n = O.normalize(old), h = n.companion.state.companion.mood.happy;
+    assert.deepStrictEqual(n.companion.settings.temper, std, 'saved before: standard');
+    O.apply(n, { companion: { happy: 10 } }); assert.strictEqual(n.companion.state.companion.mood.happy, h + 10, 'standard: the change as it is'); }
+  // change x sens + tend, per level; levels the event leaves alone stay; the user's side is taken as it is
+  const d = O.blank(), st = d.companion.state;
+  d.companion.settings.temper = O.checkTemper({ sens: { happy: 2, tension: 0.5, hunger: 0 }, tend: { happy: 1, empathy: 3, tension: -2 } }, null);
+  const c0 = JSON.parse(JSON.stringify(st.companion)), u0 = JSON.parse(JSON.stringify(st.user));
+  O.apply(d, { companion: { happy: 5, tension: 4, hunger: -30, calm: 3 }, user: { happy: 5 } });
+  assert.deepStrictEqual([st.companion.mood.happy, st.companion.mood.tension, st.companion.status.hunger, st.companion.mood.calm, st.companion.emotion.empathy, st.user.mood.happy],
+    [c0.mood.happy + 11, c0.mood.tension + 0, c0.status.hunger, c0.mood.calm + 3, c0.emotion.empathy, u0.mood.happy + 5], '5x2+1, 4x0.5-2, x0, x1, untouched, user as is');
+  O.apply(d, { companion: { happy: -3 } });
+  assert.strictEqual(st.companion.mood.happy, c0.mood.happy + 11 - 5, 'a fall: -3x2+1');
+  O.apply(d, { companion: { tension: -1 } });
+  assert.strictEqual(st.companion.mood.tension, c0.mood.tension - 2.5, 'the tendency adds to a fall too: -1x0.5-2');
+  // through the events: a sensitive companion moves more on the same emote than a steady one
+  const moved = id => { const x = O.blank(); x.companion.settings.temper = O.presetTemper(id); const h = x.companion.state.companion.mood.happy; O.emote(x, 'smile'); return Math.round((x.companion.state.companion.mood.happy - h) * 10) / 10; };
+  assert.deepStrictEqual([moved('steady'), moved('standard'), moved('sensitive'), moved('optimistic'), moved('pessimistic')], [4.8, 8, 12, 11.1, 4.9]);
+  // time and the debug panel's hand-set values are not events
+  { const x = O.blank(); x.companion.settings.temper = O.checkTemper({ tend: { happy: 5 } }, null);
+    O.debugSet(x, { state: { companion: { mood: { happy: 50 } } } }); assert.strictEqual(x.companion.state.companion.mood.happy, 50, 'a value set by hand stays as set'); }
+  // checked strictly when sent, cleaned quietly when read
+  for (const b of [{ preset: 'grumpy' }, { sens: { happy: 6 } }, { sens: { happy: -1 } }, { tend: { calm: 21 } }, { tend: { mood: 1 } }, { sens: 2 }, { mood: {} }, 3])
+    assert.throws(() => O.checkTemper(b, null), /temper|level/, JSON.stringify(b));
+  assert.deepStrictEqual(O.checkTemper('optimistic', null), O.presetTemper('optimistic'), 'a preset id alone');
+  assert.deepStrictEqual(O.checkTemper({ preset: 'steady', tend: { hope: 2 } }, null).tend.hope, 2, 'the preset first, then the values named');
+  assert.strictEqual(O.checkTemper({ tend: { hope: 2 } }, O.presetTemper('sensitive')).sens.happy, 1.5, 'values left out keep the current ones');
+  { const c = O.cleanTemper({ sens: { happy: 9, calm: '1.5', tension: 'x' }, tend: { hope: -30, esteem: 2 } });
+    assert.deepStrictEqual([c.sens.happy, c.sens.calm, c.sens.tension, c.tend.hope, c.tend.esteem], [1, 1.5, 1, 0, 2], 'out of range: standard alone'); }
+  assert.throws(() => O.checkSettings({ temper: { sens: { happy: 7 } } }, null), /sensitivity/);
+  assert.strictEqual(O.checkSettings({ temper: { preset: 'sensitive' } }, null).temper.sens.happy, 1.5, 'through the settings');
+  // the debug view
+  const v = O.debugView(d);
+  assert.deepStrictEqual([v.temper.preset, v.temper.settings.sens.happy, v.temper.presets.length, v.temper.sensMax, v.temper.tendMax], ['custom', 2, 6, 5, 20]);
+  assert.deepStrictEqual(O.debugSet(d, { settings: { temper: { preset: 'standard' } } }), ['settings']);
+  assert.strictEqual(O.debugView(d).temper.preset, 'standard');
+}
+
 function growths() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000, G = O.GROWTH_DEFAULT;
   const fresh = (int, aff) => { const d = O.blank(); d.companion.marks.lastDecay = t0; for (const w of ['companion', 'user']) Object.assign(d.companion.state[w], { intimacy: int, affinity: aff }); return d; };
@@ -413,7 +459,7 @@ function decays() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000;
   const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; return d; };
   // the defaults: moods 4 %/h, status 3 %/h, emotion 8 %/h (each side its own), intimacy and affinity 0.1 %/day (very slow)
-  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT });
+  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard') });
   assert.deepStrictEqual(O.DECAY_DEFAULT, { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 });
   // moods: toward rest, both ways
   let d = fresh(); Object.assign(d.companion.state.companion.mood, { happy: 200, tension: 0 });
@@ -458,7 +504,7 @@ function decays() {
   assert.ok(Math.abs(O.halfLife(4) - 16.98) < 0.01 && O.halfLife(0) === Infinity);
   // the settings: storage falls back, a client's bad rate is an error
   assert.deepStrictEqual(O.cleanSettings({ decay: { mood: 999, userMood: -1, status: 'x', emotion: 20, intimacy: 'x', affinity: 0.5 } }).decay, Object.assign({}, O.DECAY_DEFAULT, { emotion: 20, affinity: 0.5 }));
-  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT, growth: O.GROWTH_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
+  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard') }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 10, userStatus: 1 } }, null).decay, Object.assign({}, O.DECAY_DEFAULT, { mood: 10, userStatus: 1 }), 'rates left out stay');
   for (const b of [null, { decay: 3 }, { decay: { mood: 51 } }, { decay: { status: 51 } }, { decay: { userEmotion: -1 } }, { decay: { intimacy: 11 } }, { decay: { mood: -1 } }, { decay: { mood: '5' } }, { decay: { speed: 1 } }])
     assert.throws(() => O.checkSettings(b, null), /decay|settings/, JSON.stringify(b));
@@ -499,7 +545,7 @@ function reaches() {
   assert.deepStrictEqual(O.REACH_DEFAULT, { on: true, min: 30, max: 120 });
   assert.deepStrictEqual(O.cleanSettings({ reach: { on: false, min: 5, max: 10 } }).reach, { on: false, min: 5, max: 10 });
   for (const r of [{ min: 0, max: 10 }, { min: 20, max: 10 }, { min: 5, max: 2000 }, { on: 'yes' }, 3]) assert.deepStrictEqual(O.cleanSettings({ reach: r }).reach, O.REACH_DEFAULT, JSON.stringify(r));
-  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT });
+  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard') });
   assert.deepStrictEqual(O.checkSettings({ reach: { on: false } }, { decay: { mood: 9 }, reach: { min: 5, max: 6 } }).reach, { on: false, min: 5, max: 6 }, 'the rest stays');
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 9 } }, { reach: { min: 5, max: 6 } }).reach, { on: true, min: 5, max: 6 }, 'a decay change keeps the range');
   for (const b of [{ reach: 1 }, { reach: { min: 0 } }, { reach: { max: 1441 } }, { reach: { min: 2.5 } }, { reach: { min: 60, max: 30 } }, { reach: { on: 1 } }, { reach: { every: 5 } }, { nope: {} }])
@@ -1487,6 +1533,19 @@ async function main() {
     r = await M('POST', base + '/setup', { gender: 'female', avatar: 'human', look: 'pastel', persona: { identity: '새로 온 아이', traits: ['shy'] } });
     assert.deepStrictEqual([r.status, r.data.companion.setup.gender, r.data.companion.avatar], [201, 'female', { kind: 'human', look: 'pastel' }], 'a new gender after the reset, with her look');
     assert.deepStrictEqual(r.data.companion.persona, { identity: '새로 온 아이', traits: ['shy'], custom: [] }, 'the setup can set the persona too');
+    assert.deepStrictEqual(r.data.companion.settings.temper, O.presetTemper('standard'), 'no temper chosen: standard');
+    // the temper preset at setup (민감도와 경향성), then by hand in the debug panel
+    await M('POST', base + '/reset', { confirm: 'reset' });
+    assert.strictEqual((await M('POST', base + '/setup', { gender: 'female', temper: 'grumpy' })).status, 400, 'an unknown preset fails the setup');
+    assert.strictEqual((await M('GET', base)).data.companion.setup, null, '…and sets nothing up');
+    r = await M('POST', base + '/setup', { gender: 'female', temper: 'optimistic' });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.temper], [201, O.presetTemper('optimistic')]);
+    assert.ok(r.data.companion.log.some(l => l.ev === 'setup' && /temper optimistic/.test(l.d)), 'the setup line names it');
+    r = await M('POST', base + '/debug', { settings: { temper: { sens: { empathy: 2 }, tend: { calm: -1 } } } });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.temper.sens.empathy, r.data.companion.settings.temper.tend.calm, r.data.companion.settings.temper.tend.happy, r.data.view.temper.preset], [200, 2, -1, 1.5, 'custom']);
+    assert.strictEqual((await M('POST', base + '/settings', { temper: { tend: { calm: 40 } } })).status, 400, 'out of range');
+    r = await M('POST', base + '/settings', { temper: { preset: 'standard' } });
+    assert.deepStrictEqual([r.status, r.data.companion.settings.temper, /temper standard/.test(r.data.companion.log.slice(-1)[0].d)], [200, O.presetTemper('standard'), true]);
 
     // the browser views' data layer (odcs/web/ui.js store) against this server: one store, every view
     global.self = global; global.SBOdcs = O; global._t = s => s;
