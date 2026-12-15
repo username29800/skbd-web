@@ -40,8 +40,8 @@ button, input, select, textarea { font: inherit; }
 .toolbar .grow { flex: 1; }
 /* a window whose ribbon (its app's menu / tool bar, class ribbon) is hidden: the modern dock's window icons (wm.js setRibbon) */
 .win.no-ribbon .ribbon { display: none !important; }
-/* the ribbon as dropdown menus (wm.js rbBuild / rbOpen): only the modern dashboard hub shows the group strip and hides the
-   grouped buttons; every other hub keeps the bar as the app drew it */
+/* the ribbon as dropdown menus (wm.js rbBuild / rbOpen): the modern and the flat dashboard hubs show the group strip and
+   hide the grouped buttons; the web desktop keeps the bar as the app drew it */
 .rb-strip { display: none; }
 .hub-modern .ribbon > .rb-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .hub-modern .ribbon > [data-rg], .hub-modern .ribbon > .sep { display: none !important; }
@@ -49,6 +49,13 @@ button, input, select, textarea { font: inherit; }
   background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .hub-modern .ribbon .rb-g:hover, .hub-modern .ribbon .rb-g:focus-visible { background: rgba(110, 130, 170, .16); outline: none; }
 .hub-modern .ribbon .rb-g.open { background: rgba(110, 130, 170, .26); }
+.hub-dash .ribbon > .rb-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.hub-dash .ribbon > [data-rg], .hub-dash .ribbon > .sep { display: none !important; }
+.hub-dash .ribbon .rb-g { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 2px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.hub-dash .ribbon .rb-g:hover, .hub-dash .ribbon .rb-g:focus-visible { background: #eff6ff; color: #2563eb; outline: none; }
+.hub-dash .ribbon .rb-g.open { background: #dbeafe; color: #1d4ed8; }
+.hub-dash .rb-menu { border-radius: 8px; --mo-acc: #2563eb; }
 .rb-g .rb-car { font-size: 10px; opacity: .65; transition: transform .15s; }
 .rb-g.open .rb-car { transform: rotate(180deg); }
 .rb-menu { position: fixed; z-index: 60000; min-width: 190px; max-width: min(340px, calc(100vw - 12px)); overflow-y: auto; padding: 5px;
@@ -492,13 +499,13 @@ table.grid tr:hover td { background: #f3f6fc; }
 .chat-chips .chip b { cursor: pointer; color: #c0392b; margin-left: 4px; }
 .btn.small { padding: 0 5px; font-size: 11px; }
 
-/* ---------- flat dashboard hub: side navigation, top bar, home cards; one window fills the content area ---------- */
-.hub-dash { --dash-side: 220px; --dash-acc: #2563eb; }
-@media (max-width: 800px) { .hub-dash { --dash-side: 56px; } .dash-side .l, .dash-side .dash-x, .dash-sec { display: none !important; } .dash-item { justify-content: center; } }
+/* ---------- flat dashboard hub: the now panel (top), the dock (bottom), the dash and settings panels (they slide in
+   between the two), the home cards; one or two windows fill the area between the now panel and the dock ---------- */
+.hub-dash { --dash-side: 0px; --fd-now: 52px; --fd-dock: 56px; --dash-acc: #2563eb; }
 .hub-dash #desktop { background: #f3f5f8; }
 .hub-dash .icon-layer { display: none; }
 .hub-dash .win { display: none; }
-.hub-dash .win.dash-on { display: flex; left: var(--dx, var(--dash-side)) !important; top: var(--dy, 52px) !important; width: var(--dw, calc(100vw - var(--dash-side))) !important; height: var(--dh, calc(100vh - 52px)) !important;
+.hub-dash .win.dash-on { display: flex; left: var(--dx, 0px) !important; top: var(--dy, var(--fd-now)) !important; width: var(--dw, 100vw) !important; height: var(--dh, calc(100vh - var(--fd-now) - var(--fd-dock))) !important;
   border: 0; border-radius: 0; box-shadow: none; background: #fff; }
 .hub-dash .win .tb { height: 36px; padding: 0 12px; background: #fff; color: #111827; border-bottom: 1px solid #e5e7eb; font-weight: 600; }
 .hub-dash .win .tb .btns button { width: 28px; height: 24px; border: 0; border-radius: 6px; background: #f3f4f6; color: #374151; font-size: 13px; }
@@ -508,8 +515,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash .menu div { margin: 0 4px; border-radius: 6px; }
 .hub-dash .menu div:hover { background: #eff6ff; color: var(--dash-acc); }
 .hub-dash .menu div.head { background: transparent; color: #6b7280; font-size: 11px; }
-.dash-side { position: absolute; left: 0; top: 0; bottom: 0; width: var(--dash-side); display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; overflow-y: auto;
-  background: #111827; color: #d1d5db; font-size: 13px; }
+.dash-side { background: #111827; color: #d1d5db; font-size: 13px; }
 .dash-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; font-weight: 800; font-size: 16px; color: #fff; }
 .dash-brand .i { color: #60a5fa; }
 .dash-sec { padding: 12px 10px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }
@@ -521,8 +527,8 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-x { visibility: hidden; padding: 0 4px; border-radius: 4px; }
 .dash-item:hover .dash-x { visibility: visible; }
 .dash-x:hover { background: rgba(255,255,255,.2); }
-.dash-top { position: absolute; left: var(--dash-side); right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 18px; background: #fff; border-bottom: 1px solid #e5e7eb; color: #111827; }
-.dash-title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-top { position: absolute; left: 0; right: 0; top: 0; height: var(--fd-now); display: flex; align-items: center; gap: 12px; padding: 0 18px; background: #fff; border-bottom: 1px solid #e5e7eb; color: #111827; }
+.dash-title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dash-fill { flex: 1; }
 .dash-top .clock { color: #6b7280; white-space: nowrap; }
 .dash-btn { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; cursor: pointer; white-space: nowrap; }
@@ -532,7 +538,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-btn .i + .l { margin-left: 5px; }
 /* narrow screens: the top bar's buttons keep their icon (the label is in the title and the aria-label) */
 @media (max-width: 640px) { .dash-top .clock { display: none; } .dash-top { gap: 8px; padding: 0 10px; } .dash-btn { padding: 6px 9px; } .dash-btn .l { display: none; } }
-.dash-home { position: absolute; left: var(--dash-side); right: 0; top: 52px; bottom: 0; overflow: auto; padding: 20px 22px; color: #111827; z-index: 1; }
+.dash-home { position: absolute; left: 0; right: 0; top: var(--fd-now); bottom: var(--fd-dock); overflow: auto; padding: 20px 22px; color: #111827; z-index: 1; }
 .dash-home[hidden] { display: none; }
 .dash-search { width: 100%; max-width: 560px; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font-size: 14px; outline: none; margin-bottom: 18px; }
 .dash-search:focus { border-color: var(--dash-acc); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
@@ -555,6 +561,68 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-app:hover { border-color: var(--dash-acc); background: #eff6ff; }
 .dash-empty { color: #9ca3af; padding: 6px; }
 
+/* ---------- flat dashboard hub: the panels (wm.js renderDash, fdDash; desk.js dashPanel) ---------- */
+.fd-now { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; }
+.fd-tip { min-width: 0; color: #6b7280; font-size: 12.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fd-now-r { display: flex; align-items: center; gap: 6px; }
+.dash-btn.fd-nbtn { min-width: 32px; padding: 4px 8px; }
+.fd-dock { position: absolute; left: 0; right: 0; bottom: 0; height: var(--fd-dock); display: flex; align-items: center; gap: 6px; padding: 0 10px;
+  background: #fff; border-top: 1px solid #e5e7eb; color: #111827; }
+.fd-dwins { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding: 4px 2px; }
+.dash-btn.fd-dbtn { flex: none; min-width: 40px; height: 38px; font-size: 16px; }
+.dash-btn.fd-dwin { flex: none; max-width: 190px; height: 38px; display: inline-flex; align-items: center; position: relative; }
+.dash-btn.fd-dwin .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dash-btn.on { background: var(--dash-acc); border-color: var(--dash-acc); color: #fff; }
+.dash-btn.fd-dwin.vis { box-shadow: inset 0 -3px 0 var(--dash-acc); }
+.dash-btn.fd-dwin.min { opacity: .62; }
+.dash-btn.fd-dwin.noribbon::after { content: ''; position: absolute; left: 10px; right: 10px; top: 3px; height: 2px; border-radius: 2px; background: currentColor; opacity: .55; }
+.fd-dempty { color: #9ca3af; font-size: 12.5px; padding: 0 6px; white-space: nowrap; }
+.fd-scrim { position: absolute; left: 0; right: 0; top: var(--fd-now); bottom: var(--fd-dock); z-index: 4; background: rgba(15, 23, 42, .28); opacity: 0; transition: opacity .2s; }
+.fd-scrim.open { opacity: 1; }
+.fd-panel { position: absolute; top: var(--fd-now); bottom: var(--fd-dock); z-index: 5; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px));
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .25); transition: transform .2s ease; }
+.fd-panel.left { left: 0; transform: translateX(-105%); }
+.fd-panel.right { right: 0; width: min(340px, calc(100vw - 32px)); transform: translateX(105%); }
+.fd-panel.open { transform: none; }
+.fd-phead { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 8px 16px; font-size: 15px; }
+.fd-pclose { width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 18px; cursor: pointer; }
+.fd-pclose:hover { background: rgba(127, 127, 127, .2); }
+.fd-pbody { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 16px; display: flex; flex-direction: column; gap: 2px; }
+.fd-panel.dash-side .fd-phead { color: #fff; }
+.fd-panel .dash-x { visibility: visible; opacity: .7; }
+.fd-apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 2px 2px 4px; }
+.fd-app { display: grid; justify-items: center; gap: 3px; padding: 8px 4px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(255, 255, 255, .04);
+  color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; min-width: 0; }
+.fd-app .g { font-size: 20px; }
+.fd-app .l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-app:hover { border-color: var(--dash-acc); background: rgba(37, 99, 235, .25); color: #fff; }
+.fd-empty { padding: 6px 10px; opacity: .65; }
+.fd-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px; }
+.fd-seg button { flex: 1 1 auto; padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; font: inherit; font-size: 12.5px; cursor: pointer; }
+.fd-seg button.on { background: var(--dash-acc); border-color: var(--dash-acc); color: #fff; }
+.fd-panel.dash-side .fd-seg button { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .18); color: inherit; }
+.fd-panel.dash-side .fd-seg button.on { background: var(--dash-acc); border-color: var(--dash-acc); color: #fff; }
+.fd-set { background: #fff; color: #111827; font-size: 13px; border-left: 1px solid #e5e7eb; }
+.fd-looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px; }
+.fd-look { display: grid; gap: 4px; padding: 5px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827; font: inherit; font-size: 12px; cursor: pointer; text-align: center; min-width: 0; }
+.fd-look .ds-prev { height: 40px; }
+.fd-look .l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-look.on { border-color: var(--dash-acc); box-shadow: 0 0 0 2px rgba(37, 99, 235, .25); font-weight: 700; }
+.fd-walls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 2px; }
+.fd-wall { display: grid; gap: 3px; padding: 4px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827; font: inherit; font-size: 11px; cursor: pointer; min-width: 0; }
+.fd-wall i { display: block; height: 30px; border-radius: 5px; }
+.fd-wall span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-wall.on { border-color: var(--dash-acc); box-shadow: 0 0 0 2px rgba(37, 99, 235, .25); }
+.fd-pbtn { margin: 6px 2px 0; padding: 7px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; }
+.fd-pbtn:hover:not(:disabled) { border-color: var(--dash-acc); color: var(--dash-acc); }
+.fd-pbtn:disabled { opacity: .5; cursor: default; }
+.fd-pbtn.pri { margin-top: 14px; background: var(--dash-acc); border-color: var(--dash-acc); color: #fff; text-align: center; }
+.fd-pbtn.pri:hover { color: #fff; filter: brightness(1.08); }
+.fd-hint { margin: 0 4px 6px; color: #6b7280; font-size: 12px; }
+.fd-set .dash-sec { color: #6b7280; }
+/* narrow screens: the dock's windows keep their icon (the name is in the title and the aria-label); no tip */
+@media (max-width: 640px) { .fd-tip { visibility: hidden; } .dash-btn.fd-dwin .l { display: none; } .dash-btn.fd-dwin { min-width: 40px; justify-content: center; } .fd-dock { gap: 4px; padding: 0 6px; } }
+@media (prefers-reduced-motion: reduce) { .fd-panel, .fd-scrim { transition: none; } }
 
 /* ---------- flat dashboard hub: two tiled windows (wm.js dashLayout: --dx --dy --dw --dh) ---------- */
 .hub-dash .win.dash-sel .tb { box-shadow: inset 0 -2px 0 var(--dash-acc); }
@@ -648,6 +716,18 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-skeuo .dash-x:hover { background: rgba(255,255,255,.22); }
 .hub-dash.dash-skeuo .dash-top { background: var(--sk-top); color: var(--sk-top-fg); border-bottom: 1px solid var(--sk-top-edge); box-shadow: var(--sk-top-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
 .hub-dash.dash-skeuo .dash-title { color: var(--sk-top-fg); text-shadow: var(--sk-top-ts); }
+.hub-dash.dash-skeuo .fd-tip { color: var(--sk-top-fg); opacity: .78; text-shadow: var(--sk-top-ts); }
+.hub-dash.dash-skeuo .fd-dock { background: var(--sk-top); color: var(--sk-top-fg); border-top: 1px solid var(--sk-top-edge); box-shadow: var(--sk-top-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .fd-dempty { color: var(--sk-top-fg); opacity: .75; }
+.hub-dash.dash-skeuo .dash-btn.on { background: var(--sk-on); color: var(--sk-on-fg); border-color: var(--sk-on-edge); text-shadow: var(--sk-on-ts, none); }
+.hub-dash.dash-skeuo .dash-btn.fd-dwin.vis { box-shadow: inset 0 -3px 0 var(--sk-on-edge), 0 1px 2px rgba(0,0,0,.28); }
+.hub-dash.dash-skeuo .fd-panel.dash-side .fd-phead { color: var(--sk-side-hi); text-shadow: var(--sk-side-ts); }
+.hub-dash.dash-skeuo .fd-app { border-color: var(--sk-side-edge); background: var(--sk-side-hover); color: var(--sk-side-fg); }
+.hub-dash.dash-skeuo .fd-set { background: var(--sk-plaque, var(--sk-card)); color: var(--sk-ink); border-left: 1px solid var(--sk-card-edge); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .fd-set .dash-sec, .hub-dash.dash-skeuo .fd-hint { color: var(--sk-mute); text-shadow: none; }
+.hub-dash.dash-skeuo .fd-set .fd-phead { color: var(--sk-head); }
+.hub-dash.dash-skeuo .ribbon .rb-g:hover, .hub-dash.dash-skeuo .ribbon .rb-g:focus-visible, .hub-dash.dash-skeuo .ribbon .rb-g.open { background: var(--sk-row-hover); color: inherit; }
+.hub-dash.dash-skeuo .rb-menu { background: var(--sk-menu); color: var(--sk-menu-fg); border-color: var(--sk-card-edge); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
 .hub-dash.dash-skeuo .dash-top .clock { color: var(--sk-clock-fg); background: var(--sk-clock-bg); padding: 3px 9px; border-radius: 5px; border: 1px solid var(--sk-clock-edge, rgba(0,0,0,.35));
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; box-shadow: inset 0 2px 4px rgba(0,0,0,.3), 0 1px 0 rgba(255,255,255,.4); }
 .hub-dash.dash-skeuo .dash-btn, .hub-dash.dash-skeuo .dash-app, .hub-dash.dash-skeuo .win .tb .btns button {

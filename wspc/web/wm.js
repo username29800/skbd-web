@@ -106,7 +106,7 @@
         if (this.theme !== 'gnome3' || this.hub !== 'desktop' || e.pointerType !== 'mouse') return;
         if (e.clientX <= 1 && e.clientY <= 1) { if (!this.hot) { this.hot = true; this.toggleOverview(); } } else if (e.clientX > 8 || e.clientY > 8) this.hot = false;
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } if (e.key === 'Escape' && this.moPanel) this.moClose(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } if (e.key === 'Escape' && this.moPanel) this.moClose(); if (e.key === 'Escape' && this.fdPanel && this.hub === 'dashboard') this.fdClose(); });
       this.setTheme(this.theme);
     },
     setTheme(t) {
@@ -134,7 +134,7 @@
       if (!HUBS[h]) h = 'desktop';
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
       if (this.hub === 'dashboard' && h !== 'dashboard') { for (const w of this.wins.filter(x => x.dashOnly)) this.close(w); for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
-      this.hub = h; this.closeMenu(); this.moPanel = null; this.moHid = { now: false, dock: false };
+      this.hub = h; this.closeMenu(); this.moPanel = null; clearTimeout(this.fdTimer); this.fdPanel = null; this.fdShut = false; this.moHid = { now: false, dock: false };
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.applyPrefs(); this.changed(); this.fitMax();
@@ -235,7 +235,7 @@
     /** usable area for windows (panels excluded) */
     area() {
       const W = innerWidth, H = innerHeight;
-      if (this.hub === 'dashboard') { const side = W <= 800 ? 56 : 220; return { x: side, y: 52, w: W - side, h: H - 52 }; }
+      if (this.hub === 'dashboard') return { x: 0, y: this.FD_NOW_H, w: W, h: H - this.FD_NOW_H - this.FD_DOCK_H }; // between the now panel and the dock
       if (this.hub === 'modern') { const b = this.moBands(); return { x: 0, y: b.top, w: W, h: H - b.top - b.bottom }; } // between the now panel and the dock
       if (this.theme === 'kde3') { const ph = Math.round(38 * this.pref().scale); return { x: 0, y: 0, w: W, h: H - ph }; }
       if (this.theme === 'plasma4') return this.pref().pos === 'top' ? { x: 0, y: 40, w: W, h: H - 40 } : { x: 0, y: 0, w: W, h: H - 40 };
@@ -745,6 +745,7 @@
     tick() {
       const c = this.chrome.querySelector('.clock'); if (c) c.textContent = this.clockText();
       const tip = this.hub === 'modern' && this.chrome.querySelector('.mo-now-msg.tip'); if (tip) tip.textContent = this.moTip(); // a new line each minute
+      const ft = this.hub === 'dashboard' && this.chrome.querySelector('.fd-tip'); if (ft) ft.textContent = this.fdTip();
     },
     clockText() {
       // dates in the display language (Intl): "12월 13일 (일)", "Sun, Dec 13", ...
@@ -904,34 +905,165 @@
       return live;
     },
     killWidget(live) { for (const t of live.timers) clearInterval(t); try { if (live.inst && live.inst.destroy) live.inst.destroy(); } catch (e) { /* the widget's own problem */ } },
-    /** flat dashboard hub: side navigation (home, open windows, apps, the dashboard settings app), a top bar, and the
-     *  home page or the tiled windows (one or two, dashLayout) */
+    /**
+     * Flat dashboard hub: four panels around the home page or the tiled windows (one or two, dashLayout). They follow
+     * the modern dashboard's panels (now, dock, dash, settings) but are their own implementation (fd*, .fd-*), drawn
+     * flat (or in the chosen skeuomorphic theme) and made for this hub's work:
+     *  - top — the now panel (.dash-top.fd-now): the selected window's icon and name (else the workspace's name), a
+     *    short tip about the flat dashboard (FD_TIPS, a new one each minute), the clock, and the selected window's
+     *    minimise and close. It stays put (unlike the modern hub's, it does not slide away).
+     *  - bottom — the dock (.fd-dock): ☰ (the dash panel), ⌂ home, the open windows (icon and name; icons only at
+     *    640 px and below; the selected one .on, the other one on screen .vis, a minimised one .min), ⚙ (the settings
+     *    panel). A click on another window brings it up (into the pair); on the selected one it hides or shows that
+     *    app's ribbon; a right click (or a long press) opens its menu: ribbon, minimise, close.
+     *  - left — dash (fdDash): home, the open windows (× closes), the apps, the workspaces, the dashboard settings app,
+     *    the other hubs.
+     *  - right — settings (desk.js hooks.dashPanel): the theme, the window layout, the glass themes' backdrop, the
+     *    display language, and the full settings app.
+     * The side panels slide in between the now panel and the dock over a scrim; a click on the scrim, × or Escape
+     * closes them; a redraw while one is open keeps it open, and its scroll position. The windows' area is between the
+     * now panel and the dock (area()).
+     */
+    FD_NOW_H: 52, FD_DOCK_H: 56,
+    FD_TIPS: [
+      _t('팁: 창은 두 개까지 나란히 보여요. 두 창 사이의 손잡이를 끌면 비율이 바뀌어요.'),
+      _t('팁: 왼쪽 아래 ☰는 앱, 열린 창, 워크스페이스가 있는 dash 패널을 열어요.'),
+      _t('팁: 오른쪽 아래 ⚙에서 테마와 창 배치를 바로 바꿀 수 있어요.'),
+      _t('팁: 독에서 선택된 창의 아이콘을 누르면 그 앱의 리본이 숨거나 다시 보여요.'),
+      _t('팁: 독의 창 아이콘을 오른쪽 클릭하거나 길게 누르면 최소화·닫기 메뉴가 열려요.'),
+      _t('팁: 앱의 리본은 기능별로 묶여 있어요. 그룹 이름을 누르면 메뉴가 열려요.'),
+      _t('팁: Esc 키로 열려 있는 옆 패널을 닫을 수 있어요.'),
+    ],
+    fdTip() { return this.FD_TIPS[Math.floor(Date.now() / 60000) % this.FD_TIPS.length]; },
+    fdPanel: null,
     renderDash(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
       this.homeEl.hidden = !!this.dashCur;
-      const side = $('nav', 'dash-side'), top = $('div', 'dash-top');
-      const item = (icon, label, on, fn, extra) => { const d = $('div', 'dash-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = fn; if (extra) d.append(extra); return d; };
-      side.append($('div', 'dash-brand', '<span class="i">◆</span><span class="l">wspc</span>'), item('⌂', _t('홈'), !this.dashCur, () => this.dashShow(null) || this.changed()));
-      if (this.wins.length) side.append($('div', 'dash-sec', `<span class="l">${_t('열린 창')}</span>`));
-      // the open windows: the selected one marked, the other one on screen too (.vis)
-      for (const w of this.wins) { const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); }; const d = item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x); if (this.dashCur && w !== this.dashCur && this.dashPair.includes(w)) d.classList.add('vis'); side.append(d); }
-      side.append($('div', 'dash-sec', `<span class="l">${_t('앱')}</span>`));
-      for (const l of this.launchers) side.append(item(l.icon, l.label, false, l.fn));
-      if (this.hooks.dashSettings) side.append(item('⚙', _t('대시보드 설정'), false, () => this.hooks.dashSettings()));
       const cur = this.dashCur;
-      top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : _t('홈'))), $('div', 'dash-fill'), clock());
-      // the top bar's buttons: an icon and a label (the label hides on narrow screens; the title and the aria-label stay)
-      const tbtn = (cls, icon, label, title, fn) => { const b = $('button', 'dash-btn' + (cls ? ' ' + cls : ''), `<span class="i">${esc(icon)}</span>` + (label ? `<span class="l">${esc(label)}</span>` : '')); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b; };
-      const sw = tbtn('', '🖥', _t('데스크톱'), _t('웹 데스크톱 허브로 전환'), () => this.setHub('desktop'));
-      const mo = tbtn('', '◐', _t('모던'), _t('모던 대시보드 허브로 전환'), () => this.setHub('modern'));
-      const lg = tbtn('', '🌐', '', _t('Display language'), () => { const r = lg.getBoundingClientRect(); this.langMenu(r.left, r.bottom + 4); });
-      // the dashboard settings app (themes, window layout, the glass themes' backdrop)
-      const set = this.hooks.dashSettings ? tbtn('dash-set', '⚙', _t('설정'), _t('대시보드 설정 열기'), () => this.hooks.dashSettings()) : null;
-      if (set) top.append(set);
-      top.append(lg, mo, sw);
-      c.append(side, top);
+      const btn = (cls, icon, label, title, fn, on) => {
+        const b = $('button', 'dash-btn' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span>` + (label ? `<span class="l">${esc(label)}</span>` : ''));
+        b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b;
+      };
+
+      // top: the now panel
+      const now = $('div', 'dash-top fd-now'), right = $('div', 'fd-now-r');
+      now.setAttribute('role', 'region'); now.setAttribute('aria-label', _t('now 패널'));
+      const title = $('div', 'dash-title', cur ? `<span class="i">${esc(cur.icon)}</span> ${esc(cur.title)}` : `<span class="i">◆</span> ${esc(st && st.ws ? st.ws : 'wspc')}`);
+      title.title = cur ? cur.title : (st && st.ws) || 'wspc';
+      const tip = $('div', 'fd-tip', esc(this.fdTip()));
+      right.append(clock());
+      if (cur) right.append(btn('fd-nbtn', '_', '', _t('창 최소화'), () => this.minimize(cur)), btn('fd-nbtn', '×', '', _t('창 닫기'), () => this.close(cur)));
+      now.append(title, tip, right);
+      c.append(now);
+
+      // bottom: the dock
+      const dock = $('div', 'fd-dock'), wins = $('div', 'fd-dwins');
+      dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', _t('독'));
+      const dname = w => w.title + (w.min ? (' (' + _t('최소화됨') + ')') : '') + (w.ribbonOff ? (' · ' + _t('리본 숨김')) : '');
+      for (const w of this.wins) {
+        const shown = !!cur && this.dashPair.includes(w);
+        const d = btn('fd-dwin' + (shown && w !== cur ? ' vis' : '') + (w.min ? ' min' : '') + (w.ribbonOff ? ' noribbon' : ''), w.icon, w.title, dname(w), () => {
+          if (w !== cur || w.min) return this.focus(w);
+          if (!this.hasRibbon(w)) return;
+          this.setRibbon(w);
+          d.classList.toggle('noribbon', !!w.ribbonOff); d.title = dname(w); d.setAttribute('aria-label', dname(w));
+        }, w === cur);
+        if (w === cur) d.setAttribute('aria-current', 'true');
+        const menu = (x, y) => this.menu(x, y, [
+          ...(this.hasRibbon(w) ? [{ label: (w.ribbonOff ? '▤  ' + _t('리본 보이기') : '▭  ' + _t('리본 숨기기')), fn: () => { this.setRibbon(w); this.renderChrome(); } }] : []),
+          ...(w.min ? [{ label: '▢  ' + _t('보이기'), fn: () => this.focus(w) }] : [{ label: '_  ' + _t('창 최소화'), fn: () => this.minimize(w) }]),
+          { label: '×  ' + _t('창 닫기'), fn: () => this.close(w) }], w.title);
+        d.addEventListener('contextmenu', e => { e.preventDefault(); menu(e.clientX, e.clientY); });
+        let hold = null;
+        d.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; hold = setTimeout(() => { hold = 'done'; const r = d.getBoundingClientRect(); menu(r.left, r.top - 8); }, 550); });
+        const stop = () => { if (hold && hold !== 'done') clearTimeout(hold); };
+        d.addEventListener('pointerup', stop); d.addEventListener('pointercancel', stop); d.addEventListener('pointerleave', stop);
+        d.addEventListener('click', e => { if (hold === 'done') { hold = null; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+        wins.append(d);
+      }
+      if (!this.wins.length) wins.append($('span', 'fd-dempty', _t('열린 창이 없습니다')));
+      dock.append(btn('fd-dbtn', '☰', '', _t('dash — 앱, 열린 창, 워크스페이스, 허브'), () => this.fdToggle('left'), this.fdPanel === 'left'),
+        btn('fd-dbtn', '⌂', '', _t('홈'), () => { this.fdClose(); this.dashShow(null); this.changed(); }, !cur), wins,
+        btn('fd-dbtn', '⚙', '', _t('설정 — 테마, 창 배치, 배경, 언어'), () => this.fdToggle('right'), this.fdPanel === 'right'));
+      c.append(dock);
       this.dashLayout();
       this.dashSplitter(c);
+
+      // left / right: the side panels
+      if (!this.fdPanel) return;
+      const side = this.fdPanel, scrim = $('div', 'fd-scrim'), pnl = $(side === 'left' ? 'nav' : 'div', 'fd-panel ' + side + (side === 'left' ? ' dash-side' : ' fd-set')), pbody = $('div', 'fd-pbody');
+      pnl.setAttribute('aria-label', side === 'left' ? 'dash' : _t('설정'));
+      scrim.onclick = () => this.fdClose();
+      const head = $('div', 'fd-phead', `<b>${side === 'left' ? '◆ dash' : ('⚙ ' + esc(_t('설정')))}</b>`);
+      const x = $('button', 'fd-pclose', '×'); x.type = 'button'; x.title = _t('닫기'); x.setAttribute('aria-label', _t('닫기')); x.onclick = () => this.fdClose();
+      head.append(x); pnl.append(head, pbody);
+      if (side === 'left') this.fdDash(pbody, st);
+      else if (this.hooks.dashPanel) this.hooks.dashPanel(pbody);
+      c.append(scrim, pnl);
+      if (this.fdScroll) pbody.scrollTop = this.fdScroll;
+      pbody.addEventListener('scroll', () => { this.fdScroll = pbody.scrollTop; });
+      const open = () => { pnl.classList.add('open'); scrim.classList.add('open'); };
+      if (this.fdShut) return; // sliding out
+      if (this.fdOpening) { this.fdOpening = false; void pnl.offsetWidth; requestAnimationFrame(open); } else open();
+    },
+    /** the flat dashboard's dash panel: home, the open windows, the apps, the workspaces, the settings app, the hubs */
+    fdDash(body, st) {
+      const item = (icon, label, on, fn, extra) => {
+        const d = $('div', 'dash-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`);
+        d.title = label; d.tabIndex = 0; d.setAttribute('role', 'button');
+        d.onclick = () => { this.fdClose(); fn(); };
+        d.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); d.onclick(); } };
+        if (extra) d.append(extra); return d;
+      };
+      const sec = t => $('div', 'dash-sec', `<span class="l">${esc(t)}</span>`);
+      body.append(item('⌂', _t('홈'), !this.dashCur, () => { this.dashShow(null); this.changed(); }));
+      if (this.wins.length) {
+        body.append(sec(_t('열린 창')));
+        for (const w of this.wins) {
+          const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); };
+          const d = item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x);
+          if (this.dashCur && w !== this.dashCur && this.dashPair.includes(w)) d.classList.add('vis');
+          body.append(d);
+        }
+      }
+      body.append(sec(_t('앱')));
+      const grid = $('div', 'fd-apps');
+      for (const l of this.launchers) { const a = $('button', 'fd-app', `<span class="g">${esc(l.icon)}</span><span class="l">${esc(l.label)}</span>`); a.type = 'button'; a.title = l.label; a.onclick = () => { this.fdClose(); l.fn(); }; grid.append(a); }
+      body.append(grid);
+      if (this.hooks.workspaces) {
+        body.append(sec(_t('워크스페이스')));
+        const list = $('div', 'fd-wslist');
+        const draw = () => {
+          list.innerHTML = '';
+          const ws = this.fdWs;
+          if (!ws) { list.append($('div', 'fd-empty', (_t('불러오는 중') + '…'))); return; }
+          if (ws.error) { list.append($('div', 'fd-empty', _t('목록을 불러오지 못했습니다'))); return; }
+          const here = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
+          for (const w of ws) { const on = w.id === here; list.append(item(on ? '●' : '○', w.name, on, () => { if (!on) this.hooks.useWorkspace(w.id); })); }
+        };
+        draw();
+        body.append(list);
+        if (this.fdOpening || !this.fdWs) // read again each time the panel opens
+          Promise.resolve(this.hooks.workspaces()).then(l => { this.fdWs = l; }, () => { this.fdWs = { error: true }; }).then(() => { if (body.isConnected) draw(); });
+      }
+      if (this.hooks.dashSettings) { body.append(sec(_t('설정'))); body.append(item('⚙', _t('대시보드 설정'), false, () => this.hooks.dashSettings())); }
+      body.append(sec(_t('허브')));
+      const hubs = $('div', 'fd-seg');
+      for (const h of Object.keys(HUBS)) { const b = $('button', h === this.hub ? 'on' : '', esc(HUB_KO[h])); b.type = 'button'; b.setAttribute('aria-pressed', h === this.hub ? 'true' : 'false'); b.onclick = () => { if (h !== this.hub) { this.fdPanel = null; this.setHub(h); } }; hubs.append(b); }
+      body.append(hubs);
+    },
+    fdToggle(side) {
+      if (this.fdPanel === side && !this.fdShut) return this.fdClose();
+      clearTimeout(this.fdTimer); this.fdShut = false;
+      if (this.fdPanel !== side) this.fdScroll = 0;
+      this.fdOpening = this.fdPanel !== side; this.fdPanel = side; this.renderChrome();
+    },
+    fdClose() {
+      if (!this.fdPanel || this.fdShut) return;
+      this.fdShut = true;
+      const p = this.chrome && this.chrome.querySelector('.fd-panel'), s = this.chrome && this.chrome.querySelector('.fd-scrim');
+      if (p) p.classList.remove('open'); if (s) s.classList.remove('open');
+      this.fdTimer = setTimeout(() => { this.fdShut = false; this.fdPanel = null; this.renderChrome(); }, 220);
     },
     /**
      * Modern dashboard hub: four sliding popup panels over the wallpaper, around the home page or the tiled windows.
