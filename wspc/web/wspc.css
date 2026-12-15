@@ -689,8 +689,9 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ds-prev.look-notepad i { background: #3a2416; border-right: 1px dashed rgba(236,214,176,.6); }
 .ds-prev.look-notepad b { background: linear-gradient(#6b4630, #4a2f1f); }
 .ds-prev.look-notepad u { background: repeating-linear-gradient(transparent 0 5px, rgba(80,130,200,.45) 5px 6px), #fff59d; border-top: 3px solid #6b3a26; }
-.ds-prev.look-glass { background: linear-gradient(165deg, #a8d8ef, #23628f); }
-.ds-prev.look-glass i, .ds-prev.look-glass b, .ds-prev.look-glass u { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.55); }
+.ds-prev.look-glass { background: repeating-linear-gradient(118deg, transparent 0 14px, rgba(255,255,255,.14) 14px 20px, transparent 20px 34px), linear-gradient(165deg, #a8d8ef, #23628f); }
+.ds-prev.look-glass i, .ds-prev.look-glass b, .ds-prev.look-glass u { background: linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.18) 48%, rgba(255,255,255,.06) 52%, rgba(255,255,255,.22)), rgba(196,222,244,.3); border-color: rgba(255,255,255,.8); box-shadow: inset 0 1px 0 #fff; }
+.dash-aero-opaque .ds-prev.look-glass i, .dash-aero-opaque .ds-prev.look-glass b, .dash-aero-opaque .ds-prev.look-glass u { background: linear-gradient(rgba(255,255,255,.3), rgba(255,255,255,.1) 49%, rgba(255,255,255,0) 50%), rgba(12,20,32,.75); border-color: rgba(255,255,255,.35); }
 .ds-prev.look-frost { background: linear-gradient(165deg, #a8d8ef, #23628f); }
 .ds-prev.look-frost i, .ds-prev.look-frost b, .ds-prev.look-frost u { background: rgba(255,255,255,.6); border-color: rgba(255,255,255,.8); }
 .ds-prev.look-wood { background: repeating-linear-gradient(92deg, rgba(60,30,10,.15) 0 2px, transparent 2px 7px), linear-gradient(90deg, #a8703f, #b97f4a); }
@@ -709,6 +710,8 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ds-seg button { padding: 6px 14px; border: 0; border-left: 1px solid #d1d5db; background: #fff; color: #111827; cursor: pointer; }
 .ds-seg button:first-child { border-left: 0; }
 .ds-seg button.on { background: var(--dash-acc, #2563eb); color: #fff; }
+.ds-sub { margin: 12px 0 6px; font-size: 12.5px; font-weight: 600; }
+.ds-seg { max-width: 100%; flex-wrap: wrap; }
 .ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
 .ds-note { color: #374151; font-size: 12px; }
 .ds-btn { padding: 5px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; cursor: pointer; }
@@ -843,24 +846,78 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-tb: linear-gradient(#6f4a33, #4a2f1f); --sk-tb-fg: #fbefdc; --sk-tb-edge: #24150c; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.5);
   --sk-win-sh: 0 3px 12px rgba(0,0,0,.45); --sk-grip: #d2bb9c; --sk-menu: linear-gradient(#fffbe3, #f6eab8); --sk-menu-fg: #2f2a1c; }
 
-/* glass: clear panes over the backdrop (desk.js applyWallpaper); every pane that holds text blurs the backdrop behind it */
+/* glass: an Aero-like (Frutiger Aero) glass over the backdrop chosen in the settings (desk.js applyWallpaper), in two
+   kinds (prefs.dashboard.aero): clear — translucent, sky-tinted glass with dark text on a white glow (Windows 7-like,
+   the default) — and opaque (body.dash-aero-opaque) — deep smoky glass with a hard gloss line and white text
+   (Vista-like). A weak blur with strong saturation, a gloss, diagonal light streaks and bright lens edges stand in for
+   refraction everywhere; where the browser takes an SVG filter in backdrop-filter (Chromium: body.aero-refract, wm.js
+   fdAeroFx), the backdrop is also bent through #fd-aero-refract. */
 .hub-dash.dash-look-glass {
-  --sk-desk: linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c); --sk-blur: blur(14px) saturate(1.25);
-  --sk-side: linear-gradient(rgba(255,255,255,.16), rgba(255,255,255,.05)), rgba(10,20,35,.14);
-  --sk-side-fg: #ffffff; --sk-side-hi: #ffffff; --sk-side-mute: rgba(255,255,255,.82); --sk-side-ts: 0 1px 2px rgba(0,0,0,.6); --sk-side-edge: rgba(255,255,255,.45); --sk-side-hover: rgba(255,255,255,.16);
-  --sk-side-sh: inset -1px 0 0 rgba(255,255,255,.2);
-  --sk-on: rgba(255,255,255,.32); --sk-on-fg: #fff; --sk-on-edge: rgba(255,255,255,.85); --sk-on-ts: 0 1px 2px rgba(0,0,0,.55);
-  --sk-top: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.06)), rgba(10,20,35,.14);
-  --sk-top-fg: #fff; --sk-top-ts: 0 1px 2px rgba(0,0,0,.6); --sk-top-edge: rgba(255,255,255,.45); --sk-top-sh: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 10px rgba(0,0,0,.15);
-  --sk-clock-bg: rgba(255,255,255,.18); --sk-clock-fg: #fff; --sk-clock-edge: rgba(255,255,255,.5);
-  --sk-btn: linear-gradient(rgba(255,255,255,.32), rgba(255,255,255,.12)); --sk-btn-fg: #fff; --sk-btn-edge: rgba(255,255,255,.6); --sk-btn-hi: rgba(255,255,255,.5); --sk-btn-press: rgba(255,255,255,.08); --sk-btn-ts: 0 1px 2px rgba(0,0,0,.55);
-  --sk-ink: #ffffff; --sk-mute: rgba(255,255,255,.82); --sk-head: #ffffff; --sk-link: #e0f0ff; --sk-line: rgba(255,255,255,.35); --sk-line-hi: transparent; --sk-row-hover: rgba(255,255,255,.15); --sk-emboss: 0 1px 2px rgba(0,0,0,.55);
-  --sk-field: rgba(255,255,255,.18); --sk-field-edge: rgba(255,255,255,.6);
-  --sk-card: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.05) 45%), rgba(10,20,35,.12);
-  --sk-card-edge: rgba(255,255,255,.45); --sk-card-sh: inset 0 1px 0 rgba(255,255,255,.4), 0 6px 18px rgba(0,0,0,.18); --sk-radius: 12px;
-  --sk-tb: linear-gradient(rgba(255,255,255,.22), rgba(255,255,255,.08)), rgba(10,20,35,.3); --sk-tb-fg: #fff; --sk-tb-edge: rgba(255,255,255,.45); --sk-tb-ts: 0 1px 2px rgba(0,0,0,.6);
-  --sk-win-sh: 0 8px 24px rgba(0,0,0,.35); --sk-grip: rgba(255,255,255,.85); --sk-menu: rgba(25,35,50,.55); --sk-menu-fg: #fff; }
-.hub-dash.dash-look-glass .dash-home { text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+  --aero-tint: rgba(196, 222, 244, .38); --aero-tint-card: rgba(236, 245, 253, .62); --aero-tint-menu: rgba(240, 247, 253, .84);
+  --aero-gloss: linear-gradient(rgba(255,255,255,.42), rgba(255,255,255,.12) 46%, rgba(255,255,255,.04) 54%, rgba(255,255,255,.16));
+  --aero-streak: repeating-linear-gradient(118deg, transparent 0 46px, rgba(255,255,255,.09) 46px 66px, transparent 66px 94px, rgba(255,255,255,.06) 94px 100px, transparent 100px 172px);
+  --aero-edge: inset 0 0 0 1px rgba(255,255,255,.55), inset 0 1px 0 rgba(255,255,255,.85), inset 0 -10px 16px -12px rgba(255,255,255,.55);
+  --aero-glow: 0 0 2px #fff, 0 0 10px rgba(255,255,255,.95);
+  --aero-glass: var(--aero-gloss), var(--aero-streak), var(--aero-tint);
+  --sk-desk: linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c); --sk-blur: blur(5px) saturate(1.8) brightness(1.06);
+  --sk-side: var(--aero-glass); --sk-side-fg: #0f2236; --sk-side-hi: #061424; --sk-side-mute: #29425c; --sk-side-ts: var(--aero-glow);
+  --sk-side-edge: rgba(255,255,255,.6); --sk-side-hover: rgba(255,255,255,.32); --sk-side-sh: var(--aero-edge), 4px 0 16px rgba(0,0,0,.18);
+  --sk-on: radial-gradient(ellipse at 50% 110%, rgba(120,205,255,.85), transparent 70%), linear-gradient(rgba(255,255,255,.62), rgba(255,255,255,.24) 48%, rgba(255,255,255,.1) 52%, rgba(255,255,255,.32));
+  --sk-on-fg: #061424; --sk-on-edge: rgba(255,255,255,.95); --sk-on-ts: var(--aero-glow);
+  --sk-top: var(--aero-glass); --sk-top-fg: #0f2236; --sk-top-ts: var(--aero-glow); --sk-top-edge: rgba(255,255,255,.6);
+  --sk-top-sh: var(--aero-edge), 0 2px 14px rgba(0,0,0,.2);
+  --sk-clock-bg: rgba(255,255,255,.4); --sk-clock-fg: #0f2236; --sk-clock-edge: rgba(255,255,255,.75);
+  --sk-btn: linear-gradient(rgba(255,255,255,.5), rgba(255,255,255,.2) 48%, rgba(255,255,255,.08) 52%, rgba(255,255,255,.26)); --sk-btn-fg: #0f2236; --sk-btn-edge: rgba(255,255,255,.75);
+  --sk-btn-hi: rgba(255,255,255,.8); --sk-btn-press: linear-gradient(rgba(120,205,255,.35), rgba(255,255,255,.12)); --sk-btn-ts: var(--aero-glow);
+  --sk-ink: #10233a; --sk-mute: #34506c; --sk-head: #061424; --sk-link: #0b4f9c; --sk-line: rgba(16,35,58,.16); --sk-line-hi: rgba(255,255,255,.6);
+  --sk-row-hover: rgba(255,255,255,.4); --sk-emboss: 0 1px 0 rgba(255,255,255,.7);
+  --sk-field: rgba(255,255,255,.55); --sk-field-edge: rgba(255,255,255,.85);
+  --sk-card: var(--aero-gloss), var(--aero-streak), var(--aero-tint-card); --sk-card-edge: rgba(255,255,255,.7);
+  --sk-card-sh: var(--aero-edge), 0 8px 22px rgba(0,0,0,.2); --sk-radius: 10px;
+  --sk-tb: var(--aero-glass); --sk-tb-fg: #0f2236; --sk-tb-edge: rgba(255,255,255,.6); --sk-tb-ts: var(--aero-glow);
+  --sk-win-sh: 0 0 0 1px rgba(255,255,255,.55), 0 10px 28px rgba(0,0,0,.35); --sk-grip: rgba(255,255,255,.9);
+  --sk-menu: var(--aero-gloss), var(--aero-tint-menu); --sk-menu-fg: #10233a; }
+/* opaque: the same glass, tinted deep and smoky, with a hard gloss line at half height and white text */
+.hub-dash.dash-look-glass.dash-aero-opaque {
+  --aero-tint: rgba(12, 20, 32, .74); --aero-tint-card: rgba(16, 26, 40, .8); --aero-tint-menu: rgba(18, 28, 42, .9);
+  --aero-gloss: linear-gradient(rgba(255,255,255,.3), rgba(255,255,255,.12) 49.5%, rgba(255,255,255,0) 50%, rgba(255,255,255,.07));
+  --aero-edge: inset 0 0 0 1px rgba(255,255,255,.28), inset 0 1px 0 rgba(255,255,255,.5), inset 0 -10px 16px -12px rgba(120,200,255,.35);
+  --aero-glow: 0 1px 2px rgba(0,0,0,.85), 0 0 8px rgba(0,0,0,.45);
+  --sk-blur: blur(6px) saturate(1.5) brightness(.95);
+  --sk-side-fg: #eef6ff; --sk-side-hi: #ffffff; --sk-side-mute: #a9c0d8; --sk-side-edge: rgba(255,255,255,.3); --sk-side-hover: rgba(255,255,255,.12);
+  --sk-on: radial-gradient(ellipse at 50% 110%, rgba(70,190,255,.95), transparent 72%), linear-gradient(rgba(255,255,255,.34), rgba(255,255,255,.1) 49.5%, rgba(255,255,255,0) 50%, rgba(80,190,255,.25));
+  --sk-on-fg: #ffffff; --sk-on-edge: rgba(130,215,255,.95);
+  --sk-top-fg: #ffffff; --sk-top-edge: rgba(0,0,0,.6);
+  --sk-clock-bg: rgba(0,0,0,.4); --sk-clock-fg: #e6f4ff; --sk-clock-edge: rgba(255,255,255,.25);
+  --sk-btn: linear-gradient(rgba(255,255,255,.22), rgba(255,255,255,.07) 49.5%, rgba(255,255,255,0) 50%, rgba(255,255,255,.1)), rgba(20,32,48,.55); --sk-btn-fg: #f2f8ff; --sk-btn-edge: rgba(255,255,255,.3);
+  --sk-btn-hi: rgba(255,255,255,.35); --sk-btn-press: linear-gradient(rgba(70,190,255,.35), rgba(0,0,0,.3));
+  --sk-ink: #eef6ff; --sk-mute: #a9c0d8; --sk-head: #ffffff; --sk-link: #8fd3ff; --sk-line: rgba(255,255,255,.18); --sk-line-hi: transparent;
+  --sk-row-hover: rgba(255,255,255,.1); --sk-emboss: 0 1px 2px rgba(0,0,0,.7);
+  --sk-field: rgba(0,0,0,.35); --sk-field-edge: rgba(255,255,255,.3);
+  --sk-card-edge: rgba(255,255,255,.28); --sk-card-sh: var(--aero-edge), 0 8px 22px rgba(0,0,0,.35);
+  --sk-tb-fg: #ffffff; --sk-tb-edge: rgba(0,0,0,.6);
+  --sk-win-sh: 0 0 0 1px rgba(0,0,0,.55), 0 0 0 2px rgba(255,255,255,.18), 0 12px 30px rgba(0,0,0,.5); --sk-grip: rgba(160,220,255,.9);
+  --sk-menu-fg: #eef6ff; }
+.hub-dash.dash-look-glass .dash-home { text-shadow: var(--aero-glow); }
+.hub-dash.dash-look-glass .dash-home .dash-card, .hub-dash.dash-look-glass .dash-home .dash-stat { text-shadow: none; }
+/* the windows sit in a thin glass frame, as Aero windows do */
+.hub-dash.dash-look-glass .win.dash-on { background: var(--aero-glass); border: 1px solid var(--sk-side-edge); border-radius: 9px; padding: 0 5px 5px;
+  backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-look-glass .win.dash-on .tb { background: transparent; border-bottom: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.hub-dash.dash-look-glass .win.dash-on .body { border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 0 0 2px rgba(255,255,255,.35); }
+.hub-dash.dash-look-glass .win.dash-sel .tb { box-shadow: none; }
+.hub-dash.dash-look-glass .win.dash-sel { box-shadow: var(--sk-win-sh), 0 0 0 2px var(--sk-on-edge); }
+/* the panels' lens edges: a bright rim along the top of the dock and the bottom of the now panel */
+.hub-dash.dash-look-glass .fd-dock { box-shadow: var(--aero-edge), 0 -2px 14px rgba(0,0,0,.2); }
+.hub-dash.dash-look-glass .dash-btn.on { box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 0 10px var(--sk-on-edge); }
+/* where the browser bends the backdrop through an SVG filter (Chromium) */
+.hub-dash.dash-look-glass.aero-refract { --sk-blur: url(#fd-aero-refract) blur(4px) saturate(1.8) brightness(1.06); }
+.hub-dash.dash-look-glass.dash-aero-opaque.aero-refract { --sk-blur: url(#fd-aero-refract) blur(5px) saturate(1.5) brightness(.95); }
+@media (prefers-reduced-transparency: reduce) {
+  .hub-dash.dash-look-glass { --aero-tint: rgba(214, 232, 247, .94); --aero-tint-card: rgba(240, 247, 253, .96); --sk-blur: none; }
+  .hub-dash.dash-look-glass.dash-aero-opaque { --aero-tint: rgba(14, 22, 34, .97); --aero-tint-card: rgba(18, 28, 42, .97); }
+  .hub-dash.dash-look-glass.aero-refract, .hub-dash.dash-look-glass.dash-aero-opaque.aero-refract { --sk-blur: none; }
+}
 
 /* frost: the whole UI translucent and blurred, the windows too (their bodies stay light enough to read) */
 .hub-dash.dash-look-frost {
