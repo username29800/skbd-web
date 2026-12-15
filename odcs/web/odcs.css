@@ -207,3 +207,7 @@ body.odcs-page { margin: 0; height: 100vh; display: flex; flex-direction: column
 .odcs-dbg-weights { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
 .odcs-full .odcs-life, .odcs-widget .odcs-life { flex-basis: 100%; }
 .odcs-dash .odcs-panel { flex-wrap: nowrap; }
+/* interactions in the messenger (비 LLM 상호작용 기록): the input and the result, quieter than words */
+.odcs-m.act .txt { padding: 4px 10px; font-size: 12.5px; }
+.odcs-m.me.act .txt { background: transparent; color: inherit; border: 1px solid var(--od-me); }
+.odcs-m.it.act .txt { background: transparent; border: 1px solid var(--od-it); }

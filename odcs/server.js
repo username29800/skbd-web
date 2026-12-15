@@ -5,7 +5,8 @@
  * the companion lives in the workspace's odcs folder (a folder named "odcs" under the root folder, marked odcs: true,
  * made on first use) as two entries of that instance (meta.odcs + meta.odcsBy):
  *   companion-<instance>.skbd   type data, the companion document (shared/odcs.js): setup, avatar, state, marks
- *   chat-<instance>.sbml        type data, the chat log (<m sender t x>text</m>)
+ *   chat-<instance>.sbml        type data, the chat log (<m sender t x>text</m>, and app events: the ones the LLM
+ *                               answers, and every interaction outside the LLM with its input and result, ev="act")
  * Both are written atomically and keep no history (like the ccws vault and the desktop layouts); approval, commit, pad,
  * moving out and forking are refused, and only their creator (and the root and the workspace owner, who hold every
  * permission in a workspace) reach them through the entry routes.
@@ -53,7 +54,7 @@
  *   POST   …/odcs/act { emote } | { touch: region | true } | { poke: true }
  *                       | { life: 'sleep' | 'wake' | 'eat' | 'daily' | 'call' }   the daily-life interactions (일상
  *                                   인터랙션, shared/odcs.js "daily life": 재우기 / 깨우기 / 식사하기 / 일상 / 말 걸기)
- *                                   -> { expression, life }; a call also { reply (its emote answer), talk, event? }:
+ *                                   -> { expression, life, acts }; a call also { reply (its emote answer), talk, event? }:
  *                                   with an LLM ready, the call goes to the chat log as an app event and /talk asks
  *                                   the LLM for a line on how the companion is
  *                       -> { expression, reply (an emote: the humanoid's own emote back, shared/odcs.js emoteAct), how, region, talk, event }
@@ -236,6 +237,18 @@ module.exports = function mountOdcs(ctx, wx) {
     if (p.kind === 'call') Object.assign(o, { state: p.reply.state, emote: p.reply.emote, emoteIcon: p.reply.icon, over: p.reply.over });
     return o;
   };
+  /** write interactions to the chat log (shared/odcs.js "interactions in the chat log"): a wake-up on its own not yet
+   *  written goes first (wakeAct), then list (entries of actEvent, or an LLM event); each t is kept increasing. -> the
+   *  entries written (the chat log is saved only when there are some) */
+  function record(w, a, doc, list) {
+    const pend = doc.companion.setup ? O.wakeAct(doc) : null, all = (pend ? [pend] : []).concat((list || []).filter(Boolean));
+    if (!all.length) return [];
+    const chat = loadChat(w, a);
+    let t = chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0;
+    for (const e of all) { e.t = Math.max(Number(e.t) || now(), t); t = e.t + 1; chat.msgs.push(e); }
+    saveChat(w, a, chat);
+    return all;
+  }
   const needSetup = doc => { if (!doc.companion.setup) throw bad('set the companion up first (POST …/odcs/setup)', 'conflict'); };
   const busy = new Set(); // one message at a time per instance and workspace
   // the dice of a touch's LLM answer: Math.random, or a fixed number from SB_ODCS_TOUCH_DICE (0 = every chance wins,
@@ -257,8 +270,9 @@ module.exports = function mountOdcs(ctx, wx) {
   }
 
   odRoute('GET', '', (req, res, { a, w }) => {
-    const r = loadCompanion(w, a), chat = loadChat(w, a);
-    if (r.doc.companion.setup) { O.visit(r.doc); saveCompanion(w, a, r); }
+    const r = loadCompanion(w, a);
+    if (r.doc.companion.setup) { O.visit(r.doc); record(w, a, r.doc); saveCompanion(w, a, r); }
+    const chat = loadChat(w, a);
     send(res, 200, { companion: companionOut(r.doc), chat: chat.msgs.slice(-100), more: chat.msgs.length > 100, llm: llmPublic(a),
       emotes: Object.keys(O.EMOTES).map(k => ({ id: k, icon: O.EMOTES[k].icon })) });
   });
@@ -314,12 +328,14 @@ module.exports = function mountOdcs(ctx, wx) {
   /* the debug panel: everything outside the LLM, read and set by hand (only this instance's own companion) */
   odRoute('GET', '\\/debug', (req, res, { a, w }) => {
     const r = loadCompanion(w, a);
-    if (r.doc.companion.setup) { O.decay(r.doc); saveCompanion(w, a, r); }
-    send(res, 200, { companion: companionOut(r.doc), view: O.debugView(r.doc) });
+    let acts = [];
+    if (r.doc.companion.setup) { O.decay(r.doc); acts = record(w, a, r.doc); saveCompanion(w, a, r); }
+    send(res, 200, { companion: companionOut(r.doc), view: O.debugView(r.doc), acts });
   });
   odRoute('POST', '\\/debug', (req, res, { a, w, b }) => {
     const r = loadCompanion(w, a); needSetup(r.doc);
     const out = {};
+    let log = null;
     if (b.emote != null || b.touch != null || b.reach != null || b.life != null) {
       if (Object.keys(b).length !== 1) throw bad('a debug emote, touch, reach-out or daily-life interaction comes alone');
       if (b.life != null) {
@@ -327,35 +343,36 @@ module.exports = function mountOdcs(ctx, wx) {
         const p = act ? O.daily(r.doc, { act }) : O.life(r.doc, kind, { rnd: dice, llm: false }); // never through the LLM
         out.result = { expression: p.expr, life: lifeOut(p) };
         if (p.reply) out.result.reply = p.reply;
+        log = O.actEvent(p.kind, p);
       } else if (b.reach != null) {
         if (b.reach !== true) throw bad('reach is true');
         const p = O.reach(r.doc, { force: true, llm: false }); // now, and never through the LLM
         out.result = { expression: p.expr, reach: { kind: p.kind, why: p.why, emote: p.emote, icon: p.icon } };
-      } else if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out.result = { expression: e.expr, reply: e.reply }; }
+        if (p.kind === 'emote') log = O.actEvent('reach', p);
+      } else if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out.result = { expression: e.expr, reply: e.reply }; log = O.actEvent('emote', e, 0, String(b.emote)); }
       else {
         if (b.touch !== true && typeof b.touch !== 'string') throw bad('touch is a spot of the avatar (a string) or true');
         const p = O.touch(r.doc, b.touch === true ? null : b.touch, { llm: false }); // never through the LLM
         out.result = { expression: p.expr, how: p.how, region: p.region };
+        log = O.actEvent('touch', p);
       }
     } else out.did = O.debugSet(r.doc, b);
+    out.acts = record(w, a, r.doc, [log]); // the panel's interactions go to the chat log too, as the panel would
     saveCompanion(w, a, r);
     send(res, 200, Object.assign(out, { companion: companionOut(r.doc), view: O.debugView(r.doc) }));
   });
   odRoute('POST', '\\/act', (req, res, { a, w, b }) => {
     const r = loadCompanion(w, a); needSetup(r.doc);
-    let out;
-    if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out = { expression: e.expr, reply: e.reply }; }
+    let out, log = null, ev = null; // log: the interaction's entry in the chat log; ev: the event the LLM will answer
+    if (b.emote != null) { const e = O.emoteAct(r.doc, String(b.emote), dice); out = { expression: e.expr, reply: e.reply }; log = O.actEvent('emote', e, 0, String(b.emote)); }
     else if (b.touch != null || b.poke) {
       if (b.touch != null && b.touch !== true && typeof b.touch !== 'string') throw bad('touch is a spot of the avatar (a string) or true');
       const key = w.id + ' ' + who(a), llm = !busy.has(key) && llmPublic(a).ready;
       const p = O.touch(r.doc, b.touch == null ? null : b.touch, { llm, rnd: dice });
       out = { expression: p.expr, how: p.how, region: p.region, talk: p.talk };
-      if (p.talk) { // the companion will answer in words: the touch goes to the log as an app event, /talk asks the LLM
-        const chat = loadChat(w, a), t = Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0);
-        out.event = O.touchEvent(p, t);
-        chat.msgs.push(out.event); saveChat(w, a, chat);
-        r.doc.companion.marks.talkAt = t;
-      }
+      // the companion will answer in words: the touch goes to the log as an app event, /talk asks the LLM;
+      // otherwise the touch and how it landed go to the log as an interaction
+      if (p.talk) ev = O.touchEvent(p, 0); else log = O.actEvent('touch', p);
     } else if (b.life != null) {
       if (O.LIFE_KINDS.indexOf(b.life) < 0) throw bad('life is ' + O.LIFE_KINDS.join(' / '));
       const key = w.id + ' ' + who(a);
@@ -363,14 +380,13 @@ module.exports = function mountOdcs(ctx, wx) {
       out = { expression: p.expr, life: lifeOut(p) };
       if (p.kind === 'call') { // 말 걸기: the answer to an empty emote; with an LLM, a line on how it is (/talk)
         Object.assign(out, { reply: p.reply, talk: p.talk });
-        if (p.talk) {
-          const chat = loadChat(w, a), t = Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0);
-          out.event = O.callEvent(p, t);
-          chat.msgs.push(out.event); saveChat(w, a, chat);
-          r.doc.companion.marks.talkAt = t;
-        }
+        if (p.talk) ev = O.callEvent(p, 0);
       }
+      if (!ev) log = O.actEvent(p.kind, p);
     } else throw bad('act is { emote }, { touch }, { poke: true } or { life }');
+    const acts = record(w, a, r.doc, [log, ev]);
+    out.acts = acts.filter(x => x !== ev);
+    if (ev) { out.event = ev; r.doc.companion.marks.talkAt = ev.t; }
     send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
   });
   /** the companion may speak first (the open page calls this when marks.reachAt comes) */
@@ -380,13 +396,11 @@ module.exports = function mountOdcs(ctx, wx) {
     const p = O.reach(r.doc, { t, llm: !busy.has(key) && llmPublic(a).ready, rnd: dice });
     const out = { kind: p.kind, next: p.next, in: p.next ? Math.max(0, p.next - t) : null };
     if (p.why) out.why = p.why;
+    // an emote of its own goes to the log as an interaction; the LLM speaking first goes as an app event (/talk asks it)
+    const log = p.kind === 'emote' ? O.actEvent('reach', p, t) : null, ev = p.kind === 'talk' ? O.reachEvent(p, t) : null;
     if (p.kind === 'emote') Object.assign(out, { emote: p.emote, icon: p.icon, expression: p.expr });
-    if (p.kind === 'talk') { // the LLM speaks first: the reach-out goes to the log as an app event, /talk asks the LLM
-      const chat = loadChat(w, a), te = Math.max(t, chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0);
-      out.event = O.reachEvent(p, te);
-      chat.msgs.push(out.event); saveChat(w, a, chat);
-      r.doc.companion.marks.talkAt = te;
-    }
+    out.acts = record(w, a, r.doc, [log, ev]).filter(x => x !== ev);
+    if (ev) { out.event = ev; r.doc.companion.marks.talkAt = ev.t; }
     send(res, 200, Object.assign(out, { companion: companionOut(saveCompanion(w, a, r)) }));
   });
   odRoute('GET', '\\/chat', (req, res, { a, w }) => {
@@ -408,11 +422,12 @@ module.exports = function mountOdcs(ctx, wx) {
     O.decay(r0.doc); O.awake(r0.doc); // asleep: the message is not sent (409, code asleep)
     busy.add(key);
     try {
+      const acts = record(w, a, r0.doc); // a wake-up on its own goes before the message
       const chat = loadChat(w, a), sent = { sender: 'user', t: Math.max(now(), chat.msgs.length ? chat.msgs[chat.msgs.length - 1].t + 1 : 0), text };
       chat.msgs.push(sent); saveChat(w, a, chat);
       O.message(r0.doc); saveCompanion(w, a, r0);
       const { reply, error } = await answer(a, w, r0.doc, chat.msgs, sent.t);
-      send(res, 200, { sent, reply, error, companion: companionOut(loadCompanion(w, a).doc) });
+      send(res, 200, { sent, reply, error, acts, companion: companionOut(loadCompanion(w, a).doc) });
     } finally { busy.delete(key); }
   });
   /** the LLM's answer to the touch that /act (or the reach-out that /reach) said it would answer (once, within TOUCH_TALK.pending) */

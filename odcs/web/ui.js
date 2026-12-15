@@ -83,6 +83,30 @@
     if (l.kind === 'call') return l.emoteIcon || '';
     return '';
   }
+  /** an interaction in the chat log (shared/odcs.js "interactions in the chat log", and the LLM's touch and call
+   *  events): what was done (actIn: the user's side) and what came of it (actOut: the companion's side) */
+  const LIFE_ICONS = { sleep: '💤', wake: '☀️', eat: '🍚', daily: '🎲', call: '👋' };
+  const emoteText = id => { const e = O.EMOTES[id]; return e ? `${e.icon} ${EMOTE_NAMES()[id] || id}` : ''; };
+  function actIn(m) {
+    if (m.ev === 'touch' || m.kind === 'touch') return '☝ ' + _t('건드리기: {0}', SPOT_NAMES()[m.region || m.in] || m.region || m.in);
+    if (m.ev === 'call') return '👋 ' + LIFE_NAMES().call;
+    if (m.kind === 'emote') return emoteText(m.in);
+    return `${LIFE_ICONS[m.kind] || ''} ${LIFE_NAMES()[m.kind] || m.kind}`.trim();
+  }
+  function actOut(m) {
+    if (m.ev === 'touch') return touchLine(m.how, m.region);
+    if (m.ev === 'call') return m.emote ? emoteText(m.emote) : '';
+    switch (m.kind) {
+      case 'emote': return m.emote ? emoteText(m.emote) : (O.EMOTES[m.in] || {}).icon || '';
+      case 'touch': return touchLine(m.out, m.in) || '☝';
+      case 'sleep': return lifeLine({ kind: 'sleep' }) + (m.n ? ' · ' + _t('최대 {0}분', m.n) : '');
+      case 'wake': return lifeLine({ kind: 'wake', how: m.out }) + (m.n ? ' · ' + _t('{0}분 잤어요', m.n) : '');
+      case 'eat': return lifeLine({ kind: 'eat', full: { companion: m.out === 'full' } });
+      case 'daily': { const d = O.DAILY[m.out]; return d ? lifeLine({ kind: 'daily', act: m.out, icon: d.icon, emoteIcon: m.emote ? O.EMOTES[m.emote].icon : '' }) : '🎲'; }
+      case 'call': case 'reach': return m.emote ? emoteText(m.emote) : '';
+    }
+    return '';
+  }
   /** a sleeping companion (shared/odcs.js asleep): its sleep, or null (also once the wake-up time has passed) */
   const sleepOf = c => (c && c.life && c.life.sleep && c.life.sleep.wakeAt > Date.now() ? c.life.sleep : null);
   /** an error's words for the user (a sleeping companion's 409 in the user's language) */
@@ -130,7 +154,7 @@
       if (S.busy || (typeof document !== 'undefined' && document.hidden)) { later(REACH_RETRY); return; }
       let r;
       try { r = take(await call('POST', '/reach', {})); } catch (e) { clearTimeout(reachT); later(REACH_RETRY); return; }
-      S.emit('state');
+      S.emit('state'); S.acts(r.acts);
       if (r.kind === 'emote') S.emit('react', { expr: r.expression, emote: r.emote, answer: { icon: r.icon, emote: r.emote, expr: r.expression }, reach: true });
       else if (r.kind === 'talk' && r.event) await S.talk(r.event);
       return r;
@@ -157,16 +181,24 @@
     S.settings = async body => { take(await call('POST', '/settings', body)); S.emit('state'); };
     /** the debug panel (odcs/web/debug.js): read -> { companion, view }; change (shared/odcs.js debugSet, or { emote } /
      *  { touch } without the LLM) -> { companion, view, did | result }. Every view of the store follows. */
-    S.debugGet = async () => { const r = take(await call('GET', '/debug')); S.emit('state'); return r; };
+    S.debugGet = async () => { const r = take(await call('GET', '/debug')); S.emit('state'); S.acts(r.acts); return r; };
     S.debug = async body => {
       const r = take(await call('POST', '/debug', body));
-      S.emit('state');
+      S.emit('state'); S.acts(r.acts);
       if (r.result) S.emit('react', { expr: r.result.expression, how: r.result.how, region: r.result.region, emote: body.emote, answer: r.result.reply || null, life: r.result.life || null });
       return r;
     };
+    /** interactions the server wrote to the chat log (…/act, …/reach, …/debug, …/chat: acts): the messenger shows them
+     *  (event 'acts': only the messenger is drawn again, so the avatar and its bubble keep going) */
+    S.acts = (list, before) => {
+      if (!S.data || !Array.isArray(list) || !list.length) return;
+      const chat = S.data.chat, at = before ? chat.indexOf(before) : -1;
+      if (at >= 0) chat.splice(at, 0, ...list); else chat.push(...list);
+      S.emit('acts');
+    };
     S.act = async body => {
       const r = take(await call('POST', '/act', body));
-      S.emit('state'); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null, life: r.life || null });
+      S.emit('state'); S.acts(r.acts); S.emit('react', { expr: r.expression, how: r.how, region: r.region, emote: body.emote, answer: r.reply || null, life: r.life || null });
       if (r.talk && r.event) await S.talk(r.event);
       return r;
     };
@@ -193,6 +225,7 @@
       try {
         const r = take(await call('POST', '/chat', { text }));
         Object.assign(mine, r.sent, { pending: false });
+        S.acts(r.acts, mine); // a wake-up on its own, written before the message
         if (r.reply) { S.data.chat.push(r.reply); S.unread++; }
         if (r.error) { mine.failed = r.error.message; S.emit('error', r.error); }
         S.emit('state');
@@ -729,11 +762,10 @@
       if (S.data.more) list.append(btn('odcs-older', esc(_t('이전 메시지 더 보기')), _t('이전 메시지 더 보기'), async () => { try { await S.older(); } catch (e) { opts.toast(e.message); } }));
       if (!msgs.length) list.append(h('div', 'odcs-empty', esc(_t('{0}에게 말을 걸어 보세요.', c.name))));
       let day = '';
-      const SP = SPOT_NAMES();
       for (const m of msgs) {
         const d = new Date(m.t).toDateString();
         if (d !== day) { day = d; list.append(h('div', 'odcs-day', esc(new Date(m.t).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })))); }
-        if (m.sender === 'event') { list.append(h('div', 'odcs-ev', esc(m.ev === 'reach' ? '💬 ' + _t('먼저 말 걸기') : m.ev === 'call' ? '👋 ' + _t('말 걸기') : '☝ ' + _t('건드리기: {0}', SP[m.region] || m.region)) + ` <span class="tm">${esc(fmtTime(m.t))}</span>`)); continue; }
+        if (m.sender === 'event') { list.append(...eventRows(m, c)); continue; }
         const me = m.sender === 'user', row = h('div', 'odcs-m ' + (me ? 'me' : 'it') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : ''));
         row.innerHTML = `${me ? '' : `<span class="who">${esc(c.name)}</span>`}<div class="txt"></div><span class="tm">${esc(m.pending ? _t('보내는 중') + '…' : fmtTime(m.t))}</span>${m.failed ? `<span class="fail">${esc(_t('답장을 받지 못했어요: {0}', m.failed))}</span>` : ''}`;
         row.querySelector('.txt').textContent = m.text;
@@ -743,6 +775,20 @@
       requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
       box.addEventListener('click', e => e.stopPropagation());
       return box;
+    }
+    /** an app event in the messenger: the input on the user's side and the result on the companion's (an interaction,
+     *  or a touch or a call the LLM answers next); the LLM's reach-out keeps its one line */
+    function eventRows(m, c) {
+      const tm = `<span class="tm">${esc(fmtTime(m.t))}</span>`, rows = [];
+      if (m.ev === 'reach' || (m.ev === 'act' && m.kind === 'reach')) rows.push(h('div', 'odcs-ev', esc('💬 ' + _t('먼저 말 걸기')) + (m.ev === 'reach' ? ' ' + tm : '')));
+      else if (m.ev === 'act' && m.by === 'companion') rows.push(h('div', 'odcs-ev', esc(m.kind === 'wake' ? '☀️ ' + _t('스스로 일어났어요') : _t('컴패니언'))));
+      else { const r = h('div', 'odcs-m me act', `<div class="txt"></div>${tm}`); r.querySelector('.txt').textContent = actIn(m); rows.push(r); }
+      const out = m.ev === 'reach' ? '' : actOut(m);
+      if (out) {
+        const r = h('div', 'odcs-m it act', `<span class="who">${esc(c.name)}</span><div class="txt"></div>${m.ev === 'act' && m.by === 'companion' ? tm : ''}`);
+        r.querySelector('.txt').textContent = out; rows.push(r);
+      }
+      return rows;
     }
     function setChat(on) { chatOpen = on; if (on) S.read(); draw(); const i = root.querySelector('.odcs-in'); if (i && on) i.focus(); }
 
@@ -803,6 +849,7 @@
       if (ev === 'error' && x && x.code === 'asleep') { opts.toast(errText(x)); }
       if (ev === 'error' && x && x.code === 'refused') { opts.toast(_t('LLM이 이 메시지에는 답하지 않았어요.')); }
       if (ev === 'state' || ev === 'llm') return;
+      if (ev === 'acts') { const o = root.querySelector('.odcs-chat'); if (o && av) o.replaceWith(chatView()); return; } // only the messenger
       if (root.querySelector('.odcs-sheet-back') && ev !== 'all') return; // keep an open sheet
       const focused = document.activeElement && root.contains(document.activeElement) && document.activeElement.classList.contains('odcs-in');
       draw();
@@ -824,5 +871,5 @@
     return api;
   }
 
-  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, lifeCue, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
+  root.SBOdcsUI = { store, mount, confirmSheet, decayEditor, reachEditor, sleepEditor, DAILY_NAMES, LIFE_NAMES, lifeLine, actIn, actOut, lifeCue, errText, halfText, EMOTE_NAMES, MOOD_NAMES, STATUS_NAMES, EMOTION_NAMES, LEVEL_NAMES, GROUP_NAMES, TRAIT_NAMES, SPOT_NAMES, DECAY_NAMES };
 })(typeof self !== 'undefined' ? self : this);
