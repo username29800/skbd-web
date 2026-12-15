@@ -356,7 +356,7 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 
 ## wspc-web (workspace-core)
 
-skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`, `console.js`, 설치형 앱용 `pwa.js`·`sw.js`·`icons/`)로 이루어지며, 의존성은 없습니다.
+skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니다. 서버 모듈 `wspc/server.js`와 웹 데스크탑 `wspc/web/`(`index.html`, `wspc.css`, `wm.js`, `app.js`, `explorer.js`, `editor.js`, `syntax.js`, `tools.js`, `apps.js`, `desk.js`, `console.js`, 통합 계층 `sliss.js`, 설치형 앱용 `pwa.js`·`sw.js`·`icons/`)로 이루어지며, 의존성은 없습니다.
 - 허브와 도구: 허브는 웹 데스크탑(테마 7종) 또는 플랫 웹 대시보드입니다. 도구 세 가지는 sboard 패드(비정형 데이터), 텍스트 편집기(정형 데이터), 공학·그래핑 계산기(연산·자동화)이고, 나머지 앱은 이들과 함께 쓰는 보조 도구입니다.
 
 - **활성화**: 서버 시작 시 `--wspc` 또는 `SB_WSPC=1`(`npm run start:wspc`). 실행 중에는 바꿀 수 없습니다. 꺼져 있으면 `/wspc` 경로가 없습니다(404). `/api/info`의 `wspc`로 확인합니다.
@@ -368,9 +368,9 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 아이콘 `GET /wspc/web/icons/<이름>.png` (`icon-192`, `icon-512`, `icon-maskable-512`, `apple-touch-icon` 180): `tools/make-icons.js`가 그려 커밋한 PNG. 실행 파일에도 포함됩니다.
 - **저장 구조** (`<data>/wspc/`):
   - `<ws>/workspace.json {id, name, owner, created}`, `<ws>/index.json`(인스턴스 인덱스 `{members: {코드|root: {added, by}}}`; 끝난 인스턴스는 읽을 때 빠짐)
-  - `<ws>/folders/<fid>/folder.json {id, name, parent, by, perm?, plist?, chat?}`(루트 폴더 `root`; `chat: true`는 채팅용 `chat/` 폴더), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
+  - `<ws>/folders/<fid>/folder.json {id, name, parent, by, perm?, plist?, chat?, concealed?}`(루트 폴더 `root`; `chat: true`는 채팅용 `chat/` 폴더), `<ws>/folders/<fid>/entries/<eid>/`: `content.<ext>`, `meta.skbd` 또는 `meta.sbml`, `versions/<n>.sbml`(diff), `versions/<n>.snap`(n이 16의 배수일 때와 0의 본문 스냅샷)
   - `<ws>/snippets/<이름>.sbml`(공용), `<ws>/instances/<코드|root>/snippets/`, `<ws>/instances/<코드|root>/data/<key>.json`(인스턴스 데이터: `clipboard`, `templates`, `editor`, `syntax`, `calc`(레지스터·기록·스크립트), `desktop` `{theme, hub, prefs}`, `widget-<key>`(GNOME 2 패널 위젯 데이터))
-  - 엔트리 메타 `{id, name, type, ext, created, updated, by, stamp, latest, head, size, perm, plist, chat?, hidden?, pw?}`. `chat: 'channel'`은 채팅 채널 엔트리입니다.
+  - 엔트리 메타 `{id, name, type, ext, created, updated, by, stamp, latest, head, size, perm, plist, chat?, hidden?, pw?, concealed?}`. `chat: 'channel'`은 채팅 채널 엔트리입니다. `hidden`(채팅에서 숨긴 채널, 목록에서 빠짐)과 `concealed`(wspc-sliss의 숨기기: 목록에는 나오고 탐색기가 감춤)는 다릅니다.
   - 엔트리 id(`e` + 10자리 16진)는 전체에서 고유해서 역할 범위의 단위가 됩니다. `canvas:<eid>` 태그는 `GET /api/roles`에 `kind: 'entry'`로 나옵니다.
 - **이름 표기** (`notationOf`, `resolveName`): 워크스페이스·폴더·엔트리는 캔버스에 대응하는 단위이고, id 말고도 종류 접두가 붙은 표기를 씁니다.
   - `ws:<이름>`, `fd:<이름>++<워크스페이스 이름>`(이 워크스페이스에 같은 이름의 폴더가 또 있으면 `+<상위 폴더 경로>`, 루트 바로 아래면 끝에 `+`), `en:<이름.확장자>++<워크스페이스 이름>+<폴더>+<하위 폴더>…`(루트 폴더 아래 경로).
@@ -462,7 +462,8 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - `POST .../from-pad {approval, stamp, message}`는 그 캔버스의 현재 상태(`canvasStateDoc`)를 새 버전으로 커밋합니다. 버전 간 차이는 상태 `.sbml` 문서의 줄 diff입니다(세그먼트와 소스가 각각 한 줄).
 - **기타 API** (`/wspc/api/…`):
   - 워크스페이스: `GET info`, `GET|POST ws`, `GET ws/<ws>`(폴더·범위 안 엔트리·멤버), `POST ws/<ws>/members {code}`, `DELETE ws/<ws>/members/<code>`
-  - 폴더: `POST ws/<ws>/folders {name, parent}`, `POST ws/<ws>/folders/<fid> {name?, parent?}`(순환 금지), `DELETE ws/<ws>/folders/<fid>`(빈 폴더만)
+  - 폴더: `POST ws/<ws>/folders {name, parent}`, `POST ws/<ws>/folders/<fid> {name?, parent?, hidden?}`(순환 금지; `hidden: true|false`는 `concealed`를 켜고 끔, 루트·desktop 폴더는 403), `DELETE ws/<ws>/folders/<fid>`(빈 폴더만)
+  - 엔트리 `POST …/entries/<eid>`는 `{name?, folder?}` 말고도 `{touch: true}`(`updated`를 지금으로; 버전·stamp는 그대로)와 `{hidden: true|false}`(메타 `concealed: '1'`을 쓰거나 지움)를 받습니다. 모두 `sys/canvas`가 필요합니다. 숨기기는 표시만 바꾸고 권한·읽기에는 영향이 없습니다.
   - 엔트리: `POST ws/<ws>/entries {folder, type, name, ext?, body | b64 | 필드}`(캔버스는 `width, height` 또는 `fromCanvas`; 엔트리 참조는 `workspace, entry, title`, 폴더 참조는 `workspace, target, title`(대상 폴더 — `folder`는 엔트리를 둘 폴더), 링크는 `url, title`, 코멘트는 `text`), `POST ws/<ws>/entries/<eid> {name?, folder?}`, `DELETE ws/<ws>/entries/<eid>`
   - 포크(복사+붙여넣기): `POST ws/<대상 ws>/fork {kind: entry|folder, id, from?, folder?, name?}` → 201. `from`은 원본 워크스페이스(기본 대상 ws; 다른 ws의 폴더는 꼭 줌), `folder`는 대상 폴더(id 또는 `fd:`/`ws:` 표기, 기본 루트). 엔트리 사본은 원본의 head 본문이 버전 0이 되고 기록은 복사하지 않으며 `forkOf`, `forkVer`를 남깁니다(cloudObj는 파일 그대로, `sha256` 유지). 폴더 포크는 그 아래에서 읽을 수 있는 폴더·엔트리를 새 id로 복사하고(`forkOf` 기록), 채팅 채널·ccws 엔트리·읽을 수 없는 엔트리는 빼며 그 수를 `skipped`로 돌려줍니다. `chat/`, `ccws` 폴더는 복사하지 않고, 그 폴더 안으로도 포크하지 않습니다. 사본의 권한 모드는 `inherit`. 대상 폴더에 같은 이름이 있으면 ` (2)`, ` (3)`…을 붙입니다. 권한: 원본마다 `sync/read`, 대상 폴더에 `sys/canvas`(만들기와 같음). 두 워크스페이스의 멤버면 워크스페이스를 넘나들 수 있고, 워크스페이스 소유자 권한은 그 워크스페이스에서만 적용됩니다(워크스페이스마다 actor를 따로 씀). 폴더를 자기 자신이나 그 아래로는 포크하지 않습니다(400). 세션 모드에서 사본이 범위 밖이면 만든 인스턴스의 범위에 사본(엔트리 또는 최상위 폴더)을 넣습니다.
   - 이동(잘라내기+붙여넣기)은 위의 `POST …/entries/<eid> {folder}`, `POST ws/<ws>/folders/<fid> {parent}`를 씁니다(같은 워크스페이스 안).
@@ -631,6 +632,25 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 활성 컨텍스트는 채널별로 메모리에만 있습니다(`ctx → {user, nick, joined, seen}`). 다른 인스턴스의 컨텍스트로 보내면 403, 없거나 끝난 컨텍스트는 410(`gone`)입니다. 10분 넘게 소식이 없는 컨텍스트는 다음 입장 때 정리합니다.
   - 식별자 표기는 `[nick-inst:ctx]`입니다.
   - 이전 단일 채널 기록 `<ws>/chat/log.jsonl`은 `chat/` 폴더를 만들 때 채널 `general`로 옮기고(첨부는 이름만 본문에 남김) `log.jsonl.migrated`로 이름을 바꿉니다.
+
+
+### wspc-sliss (system-level integration solution suite, `wspc/web/sliss.js`)
+
+앱과 wspc-web 시스템 사이의 정보 교환(파일을 열고 저장할 경로, 보기, 입력)을 맡는 통합 계층입니다. 대응하는 기본 구현(`W.formBasic`, 편집기의 열기·포크 대화상자와 그림·PDF 뷰어, 계산기의 엔트리 내보내기, 채팅의 엔트리 넣기 메뉴, 탐색기)과 따로 있고, 켜져 있으면(기본값) 앱이 기본 구현보다 먼저 씁니다. ccws-web 페이지는 sliss.js를 싣지 않아 기본 구현을 그대로 씁니다.
+
+- **켜고 끄기·테마**: sliss launcher 앱(🧩, 런처 `sliss`)의 스위치. 인스턴스 데이터 `sliss` `{on, theme}`(워크스페이스마다; `W.useWorkspace` 뒤에 다시 읽음). 테마 `auto`(호스트의 `.dark` 또는 배경 밝기를 따라 light/dark), `light`, `dark`, `glass`. 통합이 먼저라 호스트의 시각 효과와 다를 수 있습니다.
+- **임베딩**: 각 컴포넌트는 호출한 앱의 창 본문 위에 잠시 겹쳐 나타납니다(`area`: `full` 전체, `bottom` 아래 58%, `right` 오른쪽, `center` 가운데 카드). 호스트는 `host`(창, 그 안의 요소, 이벤트)로 지정하거나, 지정하지 않으면 마지막으로 누르거나 입력한 창(그 창에서 연 메뉴·리본 메뉴 포함)입니다. 창 밖(대시보드 패널, 홈 화면)에서 불리면 작은 창 하나를 따로 엽니다. Esc·×로 닫고(취소), 호스트 창이 닫히면 함께 취소됩니다. `embed: 요소`는 겹치지 않고 그 요소 안에 그립니다(미리 보기 칸, 편집기 칸).
+- **universal input form** `W.sliss.form({host, title, fields, ok, width, area, process})` → 값 객체 | `null`. `W.form(title, fields, okLabel, width)`가 sliss가 켜져 있으면 이것을 부릅니다. 필드 형식: `text`·`textarea`·`number`·`password`·`color`·`select`(옵션은 배열 또는 함수)·`checks`·`note`, `file`(버튼·끌어 놓기·미리 보기; `multiple`, `read: 'text'|'b64'`, `import: true`면 `folder` 또는 `folderField`의 폴더에 올려 새 엔트리 id를 돌려줌), `entry`(universal subsession explorer로 고름; `multi`, `types`, `filter`), `folder`. `required`, 필드별 `process(value, values)`와 폼의 `process(values)`(오류를 던지면 폼에 표시하고 닫지 않음; 돌려준 값이 결과). 기본 구현 `W.formBasic`은 `entry`·`folder`를 목록 선택으로 보입니다.
+- **universal subsession explorer** `W.sliss.explorer({host, area, embed, mode, multi, features, folder, types, filter, title, name, ext, formats})`
+  - `mode`: `browse`(파일 작업; `null`), `open`(엔트리 고르기 → meta, `multi`면 배열), `save`(폴더와 이름 → `{folder, name, ext?, format?}`), `folder`(→ `{folder}`). 취소는 `null`.
+  - `features`(호출한 앱이 켤 기능만): `multi`, `open`, `openWith`, `copy`, `cut`, `paste`, `fork`(즉시 포크: 새 이름과 형식을 받아 기록 없는 독립 엔트리; 같은 형식은 `POST /fork`, 텍스트 계열에서 형식을 바꾸면 head 본문으로 `POST /entries`), `move`, `rename`, `history`(탐색기 안에서 버전 보기, head 옮기기), `touch`(타임스탬프 새로 고침), `download`, `new`(폴더, 엔트리 형식별, 파일 올리기 — `W.createEntry`, `W.uploadFile`), `delete`, `hide`(숨기기/보이기), `perm`(`W.permDialog`), `preview`(오른쪽 universal viewer). 기본값: `browse` 전부, `open` `preview`, `save`·`folder` `new`.
+  - 경로 표시, 상위 폴더, 검색(입력하면 워크스페이스 전체 경로에서), 👁 숨긴 항목 보기. 여러 항목 선택(Ctrl/Shift/체크 상자, Ctrl+A), 키보드(↑↓ Enter Backspace Delete F2 Ctrl+C/X/V), 오른쪽 클릭 메뉴. 자체 클립보드 `W.sliss.clip {op, ws, items}`(한 항목이면 기본 탐색기의 `W.exClip`에도 넣고, 비었으면 `W.exClip`을 붙여넣음; 붙여넣기는 항목마다 `W.exPaste`). `open`·`save`·`folder`에서 고른 폴더는 다음 호출의 시작 폴더(`W.sliss.lastFolder`)가 됩니다.
+  - 기본 탐색기도 `concealed` 항목을 감추고 툴바 👁로 보입니다.
+- **universal viewer** `W.sliss.viewer({host, area, embed, eid, version, file, features})` → `{done, close}`. `features`: `download`, `openWith`.
+  - 엔트리: 그림 `<img>`(raw), PDF `<iframe>`(raw; 브라우저 PDF 뷰어), HTML·SVG는 본문을 받아 **빈 `sandbox` 속성의 iframe `srcdoc`**(스크립트·폼·같은 출처 없음)과 소스 탭으로 보이고 raw 주소를 쓰지 않습니다. 마크다운(`W.markdown` + 소스), 캔버스(`W.drawCanvasDoc`), 코멘트, 링크(http/https만 새 탭, `noopener`), 엔트리·폴더 참조(대상 경로와 열기), 그 밖의 텍스트는 이스케이프한 `<pre>`(200만 자까지). cloudObj는 열지 않고 크기·sha256과 내려받기 안내·버튼.
+  - 외부 파일(올리지 않은 `File`): pdf·그림은 그 형식의 Blob URL(닫을 때 해제), HTML·SVG는 위와 같은 격리 iframe, 텍스트는 앞 4 MiB, 알 수 없는 형식은 앞 8 KiB가 텍스트이면 텍스트로, 아니면 안내만.
+- **sliss launcher** (`W.apps.sliss`): 스위치와 테마, 세 컴포넌트를 따로 여는 타일 — 탐색기(browse), 뷰어(엔트리나 외부 파일을 골라 보기), 입력 폼(텍스트·마크다운·외부 파일을 엔트리로 가져오기).
+- **앱 연결 (sliss가 켜져 있을 때)**: `W.form` → 입력 폼(탐색기의 새 엔트리 대화상자 포함; 엔트리·폴더 참조는 `entry`·`folder` 필드), 편집기 📂 열기 → 탐색기 `open`(편집기 창에 임베딩), 편집기 ⑂ 포크·엔트리로 저장 → 탐색기 `save`, 편집기의 그림·PDF 칸 → universal viewer, 계산기 엔트리 내보내기 → 탐색기 `save`, 채팅 엔트리 넣기 → 탐색기 `open`(`multi`).
 
 ## ccws-web (cumulative collaborative workspace)
 

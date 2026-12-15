@@ -205,5 +205,11 @@
     "rename this canvas": ["이 캔버스 이름 바꾸기", "このキャンバスの名前を変更", "renombrar este lienzo", "renommer ce canevas", "diese Leinwand umbenennen", "renomear esta tela"],
     "ccws light / dark theme of the pad": ["패드의 ccws 라이트 / 다크 테마", "パッドの ccws ライト／ダークテーマ", "tema claro / oscuro ccws del pad", "thème clair / sombre ccws du pad", "ccws-Hell-/Dunkelthema des Pads", "tema claro / escuro ccws do pad"],
     "keep the canvases in the object": ["캔버스를 객체에 저장", "キャンバスをオブジェクトに保存", "guardar los lienzos en el objeto", "enregistrer les canevas dans l’objet", "die Leinwände im Objekt speichern", "salvar as telas no objeto"],
+    // wspc-sliss (sliss.js)
+    "sliss launcher": ["sliss 런처", "sliss ランチャー", "lanzador sliss", "lanceur sliss", "sliss-Starter", "inicializador sliss"],
+    "sliss": ["sliss", "sliss", "sliss", "sliss", "sliss", "sliss"],
+    "universal viewer": ["유니버설 뷰어", "ユニバーサルビューア", "visor universal", "visionneuse universelle", "Universalbetrachter", "visualizador universal"],
+    "universal subsession explorer": ["유니버설 서브세션 탐색기", "ユニバーサル・サブセッション・エクスプローラー", "explorador universal de subsesiones", "explorateur universel de sous-sessions", "universeller Subsession-Explorer", "explorador universal de subsessões"],
+    "universal input form": ["유니버설 입력 폼", "ユニバーサル入力フォーム", "formulario de entrada universal", "formulaire de saisie universel", "universelles Eingabeformular", "formulário de entrada universal"],
   });
 })(typeof self !== 'undefined' ? self.I18N : typeof global !== 'undefined' ? global.I18N : null);

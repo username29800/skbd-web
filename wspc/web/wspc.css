@@ -1299,3 +1299,91 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .mo-desk-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .mo-desk-row button { flex: 1 1 auto; border: 0; border-radius: 12px; padding: 8px 10px; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s); font-family: inherit; font-size: 12px; cursor: pointer; }
 .mo-desk-row button:hover { color: var(--mo-acc); }
+
+/* ---------- wspc-sliss (sliss.js): components embedded in the caller's window ----------
+ * Integration first: the look is sliss's own (light, dark or glass), picked from the host or the launcher's setting. */
+.sliss { position: absolute; z-index: 40; box-sizing: border-box; font: 13px/1.4 system-ui, sans-serif; color: var(--sl-fg); }
+.sliss *, .sliss *::before, .sliss *::after { box-sizing: border-box; }
+.sliss-t-light { --sl-bg: #fbfcfe; --sl-fg: #1d2330; --sl-dim: #6b7385; --sl-line: #d6dbe6; --sl-acc: #2f6fde; --sl-sel: #dce8fd; --sl-field: #fff; --sl-shade: rgba(20, 26, 40, .28); }
+.sliss-t-dark { --sl-bg: #1f232b; --sl-fg: #e6e9ef; --sl-dim: #9aa3b5; --sl-line: #3a404d; --sl-acc: #6ea2ff; --sl-sel: #2d3d5c; --sl-field: #2a2f39; --sl-shade: rgba(0, 0, 0, .45); }
+.sliss-t-glass { --sl-bg: rgba(244, 247, 252, .82); --sl-fg: #182030; --sl-dim: #556078; --sl-line: rgba(120, 135, 165, .35); --sl-acc: #2a66d8; --sl-sel: rgba(90, 140, 240, .22); --sl-field: rgba(255, 255, 255, .7); --sl-shade: rgba(30, 40, 60, .2); }
+.sliss-t-glass .sliss-card, .sliss-t-glass.sliss-inline { backdrop-filter: blur(14px) saturate(1.3); }
+.sliss-full, .sliss-center { width: 100%; height: 100%; }
+.sliss-full .sliss-card { width: 100%; height: 100%; }
+.sliss-bottom { left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; pointer-events: none; }
+.sliss-bottom .sliss-card { width: 100%; height: 58%; pointer-events: auto; border-top: 1px solid var(--sl-line); box-shadow: 0 -6px 18px var(--sl-shade); }
+.sliss-right { height: 100%; width: 100%; display: flex; justify-content: flex-end; pointer-events: none; }
+.sliss-right .sliss-card { width: min(440px, 62%); height: 100%; pointer-events: auto; border-left: 1px solid var(--sl-line); box-shadow: -6px 0 18px var(--sl-shade); }
+.sliss-center { display: flex; align-items: center; justify-content: center; background: var(--sl-shade); padding: 10px; }
+.sliss-center .sliss-card { max-height: 100%; border: 1px solid var(--sl-line); border-radius: 8px; box-shadow: 0 10px 30px var(--sl-shade); }
+.sliss-card { display: flex; flex-direction: column; background: var(--sl-bg); overflow: auto; }
+.sliss-inline { position: static; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: var(--sl-bg); border: 1px solid var(--sl-line); border-radius: 4px; overflow: auto; }
+.sliss-own { padding: 0 !important; }
+.sliss-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--sl-line); font-weight: 600; flex: none; }
+.sliss-head .sliss-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sliss-x { border: 0; background: none; color: var(--sl-dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.sliss-x:hover { color: var(--sl-fg); }
+.sliss-btn { border: 1px solid var(--sl-line); background: var(--sl-field); color: var(--sl-fg); border-radius: 4px; padding: 3px 9px; cursor: pointer; font: inherit; white-space: nowrap; }
+.sliss-btn:hover:not(:disabled) { border-color: var(--sl-acc); }
+.sliss-btn:disabled { opacity: .5; cursor: default; }
+.sliss-btn.on { background: var(--sl-sel); border-color: var(--sl-acc); }
+.sliss-primary { background: var(--sl-acc); border-color: var(--sl-acc); color: #fff; }
+.sliss input, .sliss select, .sliss textarea { font: inherit; color: var(--sl-fg); background: var(--sl-field); border: 1px solid var(--sl-line); border-radius: 4px; padding: 4px 6px; }
+.sliss-form { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.sliss-field { display: flex; flex-direction: column; gap: 3px; }
+.sliss-field > span { color: var(--sl-dim); font-size: 12px; }
+.sliss-field.drop { outline: 2px dashed var(--sl-acc); outline-offset: 2px; }
+.sliss-checks { border: 1px solid var(--sl-line); border-radius: 4px; display: flex; flex-direction: column; gap: 2px; }
+.sliss-note { margin: 0; color: var(--sl-dim); }
+.sliss-err { color: #d23b3b; min-height: 1em; }
+.sliss-pickrow { display: flex; gap: 6px; align-items: center; }
+.sliss-picked { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sl-dim); }
+.sliss-prev { height: 220px; margin-top: 4px; }
+.sliss-foot { display: flex; gap: 6px; align-items: center; justify-content: flex-end; padding: 6px 10px; border-top: 1px solid var(--sl-line); flex: none; }
+.sliss-form .sliss-foot { border: 0; padding: 4px 0 0; }
+.sliss-foot .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sliss-foot .sliss-name { flex: 1; min-width: 120px; }
+.sliss-foot .sliss-ext { width: 70px; }
+.sliss-dim { color: var(--sl-dim); }
+.sliss-msg { color: var(--sl-dim); padding: 6px 8px; }
+.sliss-info { color: var(--sl-dim); font-size: 12px; padding: 4px 10px; flex: none; }
+.sliss-bar { display: flex; gap: 6px; align-items: center; padding: 4px 10px; flex: none; flex-wrap: wrap; }
+.sliss-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: 4px 10px 10px; }
+.sliss-img { max-width: 100%; max-height: 100%; object-fit: contain; align-self: center; background: repeating-conic-gradient(#e7e9ee 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+.sliss-frame { flex: 1; width: 100%; min-height: 240px; border: 1px solid var(--sl-line); background: #fff; }
+.sliss-fill { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.sliss-code { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; background: var(--sl-field); border: 1px solid var(--sl-line); border-radius: 4px; padding: 8px; overflow: auto; }
+.sliss-md { padding: 4px 2px; overflow: auto; }
+.sliss-canvas { max-width: 100%; border: 1px solid var(--sl-line); background: #fff; align-self: flex-start; }
+.sliss-comment { margin: 6px 0; padding: 8px 12px; border-left: 3px solid var(--sl-acc); background: var(--sl-field); }
+.sliss-tabs { display: flex; gap: 4px; margin-bottom: 6px; flex: none; }
+.sliss-tabbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sliss-ex .sliss-nav { display: flex; gap: 6px; align-items: center; padding: 6px 10px; flex: none; }
+.sliss-crumbs { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sliss-crumbs a { cursor: pointer; color: var(--sl-acc); }
+.sliss-sep { color: var(--sl-dim); margin: 0 4px; }
+.sliss-q { width: 34%; min-width: 120px; }
+.sliss-acts { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 10px 6px; flex: none; }
+.sliss-acts .sliss-btn { padding: 2px 7px; font-size: 12px; }
+.sliss-main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--sl-line); }
+.sliss-list { flex: 1; min-width: 0; overflow: auto; outline: none; }
+.sliss-side { width: 42%; max-width: 420px; border-left: 1px solid var(--sl-line); overflow: hidden; display: flex; flex-direction: column; }
+.sliss-side .sliss-inline { border: 0; border-radius: 0; }
+.sliss-grid { width: 100%; border-collapse: collapse; }
+.sliss-grid th { text-align: left; font-weight: 500; color: var(--sl-dim); font-size: 12px; padding: 4px 6px; position: sticky; top: 0; background: var(--sl-bg); border-bottom: 1px solid var(--sl-line); }
+.sliss-grid td { padding: 3px 6px; white-space: nowrap; cursor: default; user-select: none; }
+.sliss-grid tr.sel td { background: var(--sl-sel); }
+.sliss-grid tr.hid td, .sliss-grid tr.cut td { opacity: .55; }
+.sliss-grid tr.off td { opacity: .4; }
+.sliss-tag { font-size: 11px; color: var(--sl-dim); border: 1px solid var(--sl-line); border-radius: 3px; padding: 0 3px; }
+.sliss-histlist { max-height: 40%; overflow: auto; }
+.sliss-histview { flex: 1; min-height: 220px; display: flex; padding: 6px; }
+.sliss-list:has(.sliss-histview) { display: flex; flex-direction: column; }
+.sliss-launch { padding: 14px 18px; }
+.sliss-launch h3 { margin: 0 0 4px; }
+.sliss-switch { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.sliss-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+.sliss-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px; border: 1px solid #ccd3e0; border-radius: 8px; background: #f7f9fc; cursor: pointer; font: inherit; }
+.sliss-tile:hover { border-color: #2f6fde; }
+.sliss-tile .sliss-ti { font-size: 26px; }
+.sliss-tile .muted { font-size: 12px; }

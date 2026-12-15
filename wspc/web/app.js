@@ -113,7 +113,18 @@
     },
     /** fields: [{ name, label, type?: text|select|textarea|number|file|password|color|note|checks, options?, value? }] -> Promise<values | null>
      *  (a note is a line of explanation, not a field; checks = check boxes over options, value and result: an array) */
+    /** A dialog of fields -> their values | null. The universal input form of wspc-sliss answers it while sliss is on
+     *  (embedded in the calling window); otherwise W.formBasic, a dialog window of its own. */
     form(title, fields, okLabel, width) {
+      if (W.sliss && W.sliss.on()) return W.sliss.form({ title, fields, ok: okLabel, width });
+      return W.formBasic(title, fields, okLabel, width);
+    },
+    /** the default input form: field types text · textarea · number · password · color · select · checks · note · file,
+     *  and entry / folder as a list of the workspace's entries / folders */
+    formBasic(title, fields, okLabel, width) {
+      fields = fields.map(fd => fd.type === 'entry' ? Object.assign({}, fd, { type: 'select', options: [{ value: '', label: '—' }].concat(W.listing.entries.filter(e => !fd.types || fd.types.includes(e.type)).map(e => ({ value: e.id, label: `${W.folderPath(e.folder)} / ${e.name}.${e.ext}` }))) })
+        : fd.type === 'folder' ? Object.assign({}, fd, { type: 'select', options: W.listing.folders.map(f => ({ value: f.id, label: W.folderPath(f.id) })) })
+        : typeof fd.options === 'function' ? Object.assign({}, fd, { options: fd.options() }) : fd);
       return new Promise(resolve => {
         let done = false;
         const win = WM.open({ title, icon: '✎', width: width || 420, height: Math.min(600, 120 + fields.reduce((h, fd) => h + (fd.type === 'note' ? 22 + 18 * Math.ceil(fd.label.length / ((width || 420) / 8)) : fd.type === 'textarea' ? 120 : fd.type === 'checks' ? 34 + 24 * fd.options.length : 62), 0)), onClose: () => { if (!done) resolve(null); } });
@@ -159,6 +170,7 @@
       const launch = (icon, label, short, fn) => ({ icon, label, short: _t(short), key: short, fn: () => fn() }); // key: the untranslated short name
       WM.init([
         launch('🗂', _t('Workspace explorer'), 'explorer', () => W.apps.explorer()),
+        launch('🧩', _t('sliss launcher'), 'sliss', () => W.apps.sliss ? W.apps.sliss() : W.toast(_t('wspc-sliss를 불러오지 못했습니다'))),
         launch('✎', _t('Text editor (scratch)'), 'editor', () => W.apps.editor({ scratch: true })),
         launch('∑', _t('Calculator & graph'), 'calc', () => W.apps.calc()),
         launch('☁', _t('Word cloud'), 'cloud', () => W.apps.cloud()),
