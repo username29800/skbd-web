@@ -11,6 +11,7 @@
 | 워크스페이스 (wspc-web, 시작 시 선택) | `wspc/server.js`, `wspc/web/`, `shared/diff.js` | `npm run start:wspc` → `http://localhost:8080/wspc` |
 | 가상 워크스페이스 (ccws-web, wspc-web과 함께) | `ccws/server.js`, `ccws/web/`, `shared/ccws.js` | `http://localhost:8080/ccws` (또는 `/space`) |
 | 데스크톱 컴패니언 (odcs-web, wspc-web과 함께) | `odcs/server.js`, `odcs/web/`, `shared/odcs.js`, `wspc/web/companion.js` | `http://localhost:8080/odcs`, 모던 대시보드의 dash·now 패널과 바탕 화면 위젯 |
+| 소개와 튜토리얼 (IIIX, 모든 화면에서) | `shared/iiix.js`, `iiix/server.js`, `iiix/web/` (`stage.html`·`stage.js`·`stage.css`, `host.js`), `shared/i18n-iiix.js` | 처음 접속·처음 쓰는 기능에서 저절로, 패드 settings → IIIX 안내, wspc-web 워크스페이스 설정 |
 | LLM 연동 (MCP 서버, 의존성 없음) | `mcp/server.js` | `claude mcp add sboard -- node <경로>/mcp/server.js` |
 | 단일 실행 파일 빌더 | `tools/build-exe.js`, `tools/sea-pe.js` | `npm run build:exe` → `dist/sboard-<os>-<arch>[.exe]` (저장소에는 넣지 않음, `dist/`·`build/`는 gitignore). 테스트: `npm run test:exe`(선택, 실행 파일을 만들어 서버·MCP로 실행해 봄) |
 | 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
@@ -931,6 +932,29 @@ wspc-web과 함께 켜지는 데스크톱 컴패니언(`odcs/server.js`, `odcs/w
 - **디버그 패널**(`odcs/web/debug.js`, `SBOdcsDebug.mount(el, store, {toast})`, 페이지와 wspc 창이 같이 씀): 위에서부터 상태 값(양쪽 기분 6·상태 3·정서 4영역과 친밀도·호감도를 묶음 제목 아래 나눠 보이는 슬라이더와 숫자 칸, 바꾸면 바로 `{state}`; 쉬는 값과 남은 감쇄 시간 표시, "쉬는 값으로"), 시간에 따른 감쇄(같은 `decayEditor`, 시뮬레이션 +1시간/+6시간/+1일/+7일/+30일 → `{advance}`), 증가율과 마일스톤(마일스톤 1–3, 친밀도 구간 배율 4개, 호감도 배율 2개, 기본값·"증가 설정 저장" → `{settings:{growth}}`, 양쪽의 지금 구간·배율·다음 마일스톤), 민감도와 경향성(지금 프리셋 이름 또는 직접 조정, 프리셋 고르기와 "프리셋 불러오기"(칸만 채움), 묶음 제목 아래 13영역마다 민감도(×, 0–5)·경향성(+, −20–20) 숫자 칸, 기본값·"민감도·경향성 저장" → `{settings:{temper}}`), 파생 값(감정표현 상태, 표정 덧씌움, 유대, 자리별 건드리기 반응, 터치 대화 조건, 먼저 말 걸기: 꺼짐/쉬는 중/남은 시간, 범위, drive, 이유 → 감정표현, LLM 확률, asleep, 성격 태그), 표정과 표식(표정 고르기, 표식 숫자와 "0으로"; userAt·reachAt은 시각으로), 이벤트 실행(감정표현·건드리기 단추와 "💬 먼저 말 걸기" `{reach: true}`, LLM 없음), 이벤트 기록("기록 지우기"). 5초마다 새로 읽음("자동 새로 고침" 체크, 칸에 초점이 있으면 건너뜀).
 - **설정**: `prefs.modern.companionDash`(`top` | `bottom` | `off`, 기본 `top`), `prefs.modern.companionNow`(기본 `true`) — 모던 설정 패널의 "컴패니언" 절.
 - 표시 언어: `shared/i18n-odcs.js`(카탈로그 `i18n-odcs`, `i18n-odcs-en`).
+
+## IIIX (Interactive Immersive Introduction eXperience)
+
+sboard 솔루션(skbd-web, skbd-session, wspc-web, ccws-web, odcs-web)과 그 컴포넌트를 처음 쓰는 사람에게 소개와 튜토리얼을 보여 주는 모듈입니다. 몇 가지 **패러다임**과, 그 위에 컴포넌트마다 만든 **연출(production)**의 조합입니다. 모델과 흐름은 `shared/iiix.js`(UMD: node `module.exports`, 브라우저 `IIIXModel`), 서버는 `iiix/server.js`(wspc-web과 관계없이 항상 마운트), 화면 쪽은 `iiix/web/`.
+
+| 패러다임 | 맥락 | 상호작용 | 초점 |
+|---|---|---|---|
+| 인트로 (`intro`) | 스테이지 (`/iiix/stage`, 앱과 분리된 페이지를 `sandbox="allow-scripts"` iframe으로 앱 화면 위에 임베딩) | passive: 포인터가 잉크·물결을 남기지만 진행 시간은 바뀌지 않음 | 몰입감, 분위기 |
+| 프레젠테이션 (`presentation`) | 스테이지 (같은 방식) | passive, 슬라이드가 시간에 맞춰 넘어감 | 제품 전체 소개, 사용 예시, 사용 유도(마지막 CTA) |
+| 튜토리얼 (`tutorial`) | 앱 안 (`host.js`: 코치 카드 + 실제 컨트롤을 감싸는 링) | 필수: 단계마다 사용자의 입력이 있어야 넘어감 | 개별 기능을 실제 문제에 쓸 수 있는 상태 |
+
+- **연출** (`PRODUCTIONS`): `solution`(전체) + 다섯 컴포넌트. 각자 `label`, `mood`(스테이지 색), `intro.beats`(`{motif, text, sub?, ms}`; motif: `stroke` 한 획, `flip` 화면 넘김, `tree` 계층, `grid` 엔트리 격자, `castle` 성채, `spark` 컴패니언, `logo`), `presentation.slides`(`{title, body?, points?, img?, diagram?, cta?, ms}`; `img`는 `about/img/<이름>.webp`, `diagram`은 `solution` | `session`), `tutorial`(`{host, root?, done, steps}`).
+- **튜토리얼 단계**: `target`+`on`(`press`: 그 요소의 pointerup·click·Enter, `input`), `keys`(페이지 어디서든 그 키), `signal`(앱이 알리는 이벤트: `launch:<런처 short>`, `wspc:open`, `wspc:commit`, `session:create`), `when`(그 선택자가 있을 때만 보이는 단계). 대상을 찾지 못하면 약 1.5초 뒤(앱 이벤트·키 단계는 8초 뒤) "다음"이 나타남. 실행 화면: skbd-web → 패드(드로어, 획, commit, FLIP, docs), skbd-session → wspc-web 루트(콘솔 열기, ⚙ 설정 탭, 인스턴스 만들기), wspc-web → wspc-web(탐색기, 엔트리 열기, 커밋, 채팅), ccws-web → ccws(걷기, 점프, 가방, 사용), odcs-web → odcs(건드리기, 감정표현, 아바타 누르기).
+- **흐름** (`plan(state, {features})` → `run` | `guide` | `mark` | `offer` 목록):
+  - 루트 인스턴스의 첫 접속: 전체(`solution`) 인트로와 프레젠테이션을 바로 재생, 그다음 그 화면의 기능을 확인.
+  - 루트가 아닌 인스턴스의 첫 접속: **협업 환경 안내** 카드(`/api/whoami`로 인스턴스 코드·이름, 할 수 있는 일(capability), 세션 모드면 역할과 상위 인스턴스, wspc-web이면 워크스페이스 설명) 뒤에 "sboard 전체 소개를 볼까요?"를 물음. 어떤 IIIX도 묻지 않고 실행하지 않음.
+  - 그 뒤 처음 쓰는 기능마다 "처음 쓰는 기능이에요: …, 인트로와 프레젠테이션을 볼까요?"(볼게요 / 튜토리얼만 / 건너뛰기)를 한 번 묻고, 본 뒤 그 화면에서 할 수 있는 튜토리얼을 제안. 화면의 기능은 `pageFeatures(host, sessionMode)`(패드 skbd-web, wspc wspc-web, ccws ccws-web, odcs odcs-web, 세션 모드면 skbd-session 추가), 그리고 wspc-web 런처(`LAUNCH_FEATURE`: pad·original pad → skbd-web, companion·companion debug → odcs-web, console → skbd-session; `IIIX.use(short)`).
+  - 자동 실행은 최상위 페이지에서만 합니다(wspc 창 속 패드처럼 다른 sboard 페이지에 들어 있는 화면은 바깥 페이지가 맡음).
+- **끄기**: wspc-web이 켜져 있으면 워크스페이스 설정(⚙)의 "IIIX 안내" 절에서 **현재 인스턴스**의 IIIX를 끔(`disabled`). 꺼지면 첫 접속 안내와 기능별 확인이 저절로 뜨지 않으며, 다른 인스턴스에는 영향이 없습니다. "IIIX 안내 목록 열기"(패드는 settings → IIIX 안내)에서는 언제든 모든 인트로·프레젠테이션·튜토리얼을 재생. "IIIX 기록 지우기"는 처음 접속한 상태로 되돌림(끄기 설정은 유지).
+- **API**: `GET /iiix/api/state` → `{enabled, root, inst, wspc, sessionMode, firstVisit, seen: {prod: {paradigm: 시각}}, asked: {feature: watch|tutorial|skip}, disabled}`(호출한 인스턴스 것; `X-SB-Instance`). `POST /iiix/api/state` 본문 `{firstVisit: true}` | `{seen: {prod, paradigm}}` | `{asked: {feature, answer}}` | `{disabled: bool}` | `{reset: true}`; 인스턴스는 자기 상태만 바꿈, `disabled`는 wspc-web이 꺼져 있으면 409, 잘못된 값은 400. `GET /iiix/stage?prod=&p=intro|presentation&lang=`, `GET /iiix/web/<이름>.js|css`(공개, 인스턴스 데이터 없음).
+- **저장**: `<data>/iiix/<root|코드>.json`, 인스턴스가 끝나면 함께 지움. `SB_IIIX=0`(off/false/no)이면 서버 전체에서 자동 실행이 꺼짐(`enabled: false`, 목록은 그대로); 스크린샷 스크립트가 씀.
+- **스테이지 ↔ 앱**: 스테이지는 `{iiix: 'ready'|'done'|'skip', prod, p}`를 `postMessage`로 알리고, 앱은 자기 iframe에서 온 메시지만 받음. 재생 중 앱의 키 입력은 막고(Esc = 건너뛰기), "건너뛰기 (Esc)" 단추를 둠. 15초 안에 스테이지가 뜨지 않으면 앱으로 돌아감. `prefers-reduced-motion`이면 움직임과 길이를 줄임.
+- 표시 언어: `shared/i18n-iiix.js`(카탈로그 `i18n-iiix`: 단추·질문·이름, 일곱 언어; `i18n-iiix-story`: 연출과 안내 문장, 주요 언어). 테스트: `test/iiix.test.js`.
 
 ## 표시 언어 (`shared/i18n.js`)
 

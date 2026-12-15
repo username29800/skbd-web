@@ -80,6 +80,7 @@
           else body.diff = SBDiff.toSBML({ entry: eid, from: base.version, to: base.version + 1, hunks: SBDiff.diffText(base.body, next) });
           const r = await W.wsApi('POST', `/entries/${eid}/commit`, body, false, true);
           W.refresh();
+          if (root.IIIX) root.IIIX.signal('wspc:commit'); // a tutorial step may wait for it
           return r;
         } catch (e) {
           if (e.code === 'approval' && attempt < 3) { await new Promise(r => setTimeout(r, 400 * (attempt + 1))); continue; }
@@ -167,7 +168,7 @@
 
     /* ---------- boot ---------- */
     async boot() {
-      const launch = (icon, label, short, fn) => ({ icon, label, short: _t(short), key: short, fn: () => fn() }); // key: the untranslated short name
+      const launch = (icon, label, short, fn) => ({ icon, label, short: _t(short), key: short, fn: () => { const r = fn(); if (root.IIIX) root.IIIX.use(short); return r; } }); // key: the untranslated short name; IIIX: the first use of a component asks for its introduction
       WM.init([
         launch('🗂', _t('Workspace explorer'), 'explorer', () => W.apps.explorer()),
         launch('🧩', _t('sliss launcher'), 'sliss', () => W.apps.sliss ? W.apps.sliss() : W.toast(_t('wspc-sliss를 불러오지 못했습니다'))),

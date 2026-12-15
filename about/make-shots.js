@@ -524,7 +524,7 @@ async function main() {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-shots-browser-'));
   const kids = [];
   try {
-    const srv = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--wspc'], { env: Object.assign({}, process.env, { PORT: String(PORT), SB_DATA: data }), stdio: ['ignore', 'ignore', 'inherit'] });
+    const srv = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--wspc'], { env: Object.assign({}, process.env, { PORT: String(PORT), SB_DATA: data, SB_IIIX: '0' }), stdio: ['ignore', 'ignore', 'inherit'] });
     kids.push(srv);
     for (let k = 0; k < 50; k++) { try { if ((await fetch(BASE + '/api/info')).ok) break; } catch (e) { /* starting */ } await sleep(150); }
     const mcp = spawn(process.execPath, [path.join(ROOT, 'mcp', 'server.js')], { env: Object.assign({}, process.env, { SB_URL: BASE }), stdio: ['pipe', 'pipe', 'ignore'] });

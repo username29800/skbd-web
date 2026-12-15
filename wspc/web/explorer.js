@@ -37,6 +37,7 @@
   W.openEntry = async function (eid, opts, via, depth) {
     opts = opts || {}; depth = depth || 0;
     const e = W.entry(eid); if (!e) return W.toast(_t('엔트리를 찾을 수 없거나 범위 밖입니다'));
+    if (window.IIIX) window.IIIX.signal('wspc:open'); // a tutorial step may wait for it
     const app = via || (e.chat === 'channel' ? 'chat' : ASSOC[e.type]) || 'editor';
     const ref = async () => SBExchange.parseXML((await W.wsApi('GET', `/entries/${e.id}`)).body).children.find(c => c.name === 'ref' || c.name === 'link').attrs;
     try {
@@ -433,6 +434,7 @@ W.createEntry = async function (type, folder, opts) {
         };
         pad.append($('p', 'muted', _t('지원 형식 파일이 최소 크기 이상이면 올릴 때 일반 엔트리와 cloudObj(내려받기 전용) 중에서 고르고, 최대 크기를 넘으면 sys/destructive 권한으로 일반 엔트리로만 올립니다. 지원되지 않는 형식은 크기와 관계없이(최대 크기까지) cloudObj가 됩니다. 모든 워크스페이스에 적용됩니다.')));
       }
+      if (window.IIIX) pad.append(window.IIIX.settingsSection()); // IIIX on or off for this instance
       pad.append($('h3', '', _t('desktop theme')));
       const sel = $('select'); for (const k of Object.keys(WM.THEMES)) { const o = $('option'); o.value = k; o.textContent = WM.THEMES[k]; if (k === WM.theme) o.selected = true; sel.append(o); }
       sel.onchange = () => { WM.setTheme(sel.value); WM.onTheme(sel.value); };

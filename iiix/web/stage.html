@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IIIX · sboard</title>
+<link rel="stylesheet" href="/iiix/web/stage.css">
+</head>
+<!-- IIIX stage: the separate implementation and context that plays the intro and presentation paradigms. The app pages
+     embed it in a sandboxed frame (iiix/web/host.js); it tells them when it is done through postMessage. -->
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+<main id="scene" aria-live="polite"></main>
+<div id="bar" aria-hidden="true"></div>
+<script src="/shared/i18n.js"></script>
+<script src="/shared/i18n-iiix.js"></script>
+<script src="/shared/iiix.js"></script>
+<script src="/iiix/web/stage.js"></script>
+</body>
+</html>

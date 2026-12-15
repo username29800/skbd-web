@@ -1,0 +1,266 @@
+/*
+ * IIIX (Interactive Immersive Introduction eXperience) — the model, shared by the server (iiix/server.js checks the
+ * requests against it), the app pages (iiix/web/host.js runs it) and the stage (iiix/web/stage.js plays it).
+ *
+ * IIIX introduces the sboard solution (skbd-web, skbd-session, wspc-web, ccws-web, odcs-web) and each of its components
+ * to someone who uses them for the first time. It is a few PARADIGMS, and per component a PRODUCTION: the staging made
+ * for that component on top of the paradigms.
+ *
+ *   intro          immersion and atmosphere over information. Non-interactive or passively interactive: input (the
+ *                  pointer drawing ink, a click making a ripple) never changes where it goes. A separate implementation
+ *                  and context (the stage page, /iiix/stage, in its own sandboxed frame) embedded in the app screen.
+ *   presentation   a one-way introduction of the product: the whole picture and examples of use, ending on a call to
+ *                  use it. Passively interactive, timed; also played on the stage, embedded in the app screen.
+ *   tutorial       makes the user at home with one service or app: runs in the app itself, every step waits for the
+ *                  user's own input on the real UI (a press, a key, an app event), so at the end they can use the
+ *                  feature for real work.
+ *
+ * Flow (plan()): the first visit of the root instance plays the solution's intro and presentation; after that, the first
+ * use of each feature (component) asks whether to play its intro and presentation (and offers its tutorial). The first
+ * visit of a non-root instance shows the guide to the sboard collaboration environment, and every IIIX run, the
+ * solution's intro included, is asked first. With wspc-web on, the workspace settings turn IIIX off for the current
+ * instance (state.disabled): nothing runs or asks by itself then; the IIIX menu still plays anything on request.
+ *
+ * Text: the keys are Korean (the catalog shared/i18n-iiix.js translates them); pages call _t on them when shown.
+ */
+(function (root) {
+  'use strict';
+
+  const PARADIGMS = Object.freeze({
+    intro: { id: 'intro', label: '인트로', context: 'stage', interaction: 'passive', focus: 'immersion' },
+    presentation: { id: 'presentation', label: '프레젠테이션', context: 'stage', interaction: 'passive', focus: 'overview' },
+    tutorial: { id: 'tutorial', label: '튜토리얼', context: 'app', interaction: 'required', focus: 'practice' },
+  });
+  const PARADIGM_IDS = Object.keys(PARADIGMS);
+
+  /** the solution's components = the features whose first use asks for their introduction */
+  const COMPONENTS = ['skbd-web', 'skbd-session', 'wspc-web', 'ccws-web', 'odcs-web'];
+  /** the page a host runs on -> the feature it is */
+  const HOST_FEATURE = { pad: 'skbd-web', wspc: 'wspc-web', ccws: 'ccws-web', odcs: 'odcs-web' };
+  /** wspc-web launchers (their untranslated short names) that start another component's feature */
+  const LAUNCH_FEATURE = { pad: 'skbd-web', 'original pad': 'skbd-web', companion: 'odcs-web', 'companion debug': 'odcs-web', console: 'skbd-session' };
+  /** answers to "play the introduction of this feature?" */
+  const ANSWERS = ['watch', 'tutorial', 'skip'];
+
+  /*
+   * Productions. intro.beats: { motif, text, sub?, ms } — the stage draws the motif (stroke, flip, tree, grid, castle,
+   * spark, logo) under the line. presentation.slides: { title, body?, points?, img? (about/img/<img>.webp), diagram?
+   * (solution | session), cta?, ms }. tutorial: { host, root?, steps, done } — a step waits for
+   *   target + on   'press' (pointerup / click / Enter on the element) or 'input' on the element matched by the selector
+   *   keys          a keydown of one of these keys anywhere on the page
+   *   signal        an app event the page reports (IIIX.signal), e.g. launch:<launcher>, wspc:open, wspc:commit
+   * when: the step is shown only while this selector matches (e.g. a closed drawer to open first).
+   */
+  const PRODUCTIONS = {
+    solution: {
+      label: 'sboard 솔루션', mood: 'dawn',
+      intro: { beats: [
+        { motif: 'stroke', text: '한 획에서 시작합니다.', ms: 3200 },
+        { motif: 'flip', text: '손으로 쓴 생각이 화면 위로 넘어가고,', ms: 3200 },
+        { motif: 'tree', text: '여러 사람의 자리가 하나의 흐름으로 이어지고,', ms: 3400 },
+        { motif: 'grid', text: '모든 것이 함께 쓰는 문서가 되며,', ms: 3200 },
+        { motif: 'castle', text: '마침내 함께 걷는 공간이 됩니다.', ms: 3600 },
+        { motif: 'logo', text: 'sboard', sub: '함께 쓰는 손글씨에서, 함께 머무는 작업 공간까지', ms: 4200 },
+      ] },
+      presentation: { slides: [
+        { title: 'sboard 솔루션', body: '손글씨 판서에서 시작해 워크스페이스와 가상 공간까지, 다섯 시스템이 같은 서버와 같은 권한 체계 위에서 움직입니다.', diagram: 'solution', ms: 7000 },
+        { title: 'skbd-web · 판서', body: '패드에 손으로 쓰고 commit으로 서버에 저장한 뒤, FLIP으로 출력 화면에 올립니다.', img: 'feat-pad', ms: 6000 },
+        { title: 'skbd-session · 역할', body: '진행자, 조장, 조원처럼 인스턴스를 계층으로 묶고, 역할로 권한과 범위를 정합니다.', diagram: 'session', ms: 6500 },
+        { title: 'wspc-web · 워크스페이스', body: '문서, 캔버스, 채팅, 도구가 모두 엔트리가 되고, 커밋할 때마다 버전이 남습니다.', img: 'feat-dashboard', ms: 6000 },
+        { title: 'ccws-web · 성채', body: '아바타로 성채를 걸으며 층마다 도구를 놓고 함께 씁니다.', img: 'feat-ccws-floor', ms: 6000 },
+        { title: 'odcs-web · 컴패니언', body: '워크스페이스 곁에서 반응하고, LLM과 이어 두면 대화하는 데스크톱 컴패니언입니다.', img: 'feat-companion', ms: 6000 },
+        { title: '이렇게 써 보세요', points: ['수업: 교사는 루트 패드로 판서하고, 모둠은 인스턴스로 함께 씁니다.', '회의: 워크스페이스에 안건 문서를 두고 채팅과 판서로 정리합니다.', '프로젝트: 성채의 층마다 팀 도구를 놓고 현상금 게시판으로 일을 나눕니다.'], ms: 8000 },
+        { title: '지금 바로 시작하세요', body: '처음 여는 기능마다 짧은 소개와 직접 해 보는 튜토리얼이 기다립니다.', cta: true, ms: 5000 },
+      ] },
+      tutorial: null,
+    },
+    'skbd-web': {
+      label: 'skbd-web (판서)', mood: 'ink',
+      intro: { beats: [
+        { motif: 'stroke', text: '펜 끝이 닿는 순간,', ms: 3000 },
+        { motif: 'flip', text: '모두의 화면이 넘어갑니다.', ms: 3200 },
+        { motif: 'logo', text: 'skbd-web', sub: 'sboard 판서', ms: 3600 },
+      ] },
+      presentation: { slides: [
+        { title: '쓰고, 보내고, 넘기기', body: '캔버스에 쓰고 commit으로 서버에 보낸 뒤, FLIP으로 출력 화면을 갱신합니다.', img: 'feat-pad', ms: 6500 },
+        { title: '출력 화면', body: '/display는 루트 인스턴스가 넘긴 마지막 상태를 크게 보여 줍니다.', img: 'feat-display', ms: 6000 },
+        { title: '도구와 히스토리', points: ['draw, line, shape, text로 쓰고 그리기', 'segment로 그림 조각을 옮기고 합치기', 'history로 언제든 이전 리비전으로 돌아가기'], img: 'feat-calc', ms: 7000 },
+        { title: '첫 판서를 남겨 보세요', body: '튜토리얼에서 한 획을 쓰고 commit과 FLIP까지 직접 해 봅니다.', cta: true, ms: 4500 },
+      ] },
+      tutorial: { host: 'pad', done: '이제 패드로 판서하고 공유할 수 있어요.', steps: [
+        { text: '캔버스 아래 손잡이를 눌러 버튼 드로어를 여세요.', target: '#b-drawer', on: 'press', when: 'body.drawer-closed' },
+        { text: '캔버스에 아무거나 한 획 써 보세요.', target: '#pad', on: 'press' },
+        { text: 'commit을 눌러 쓴 것을 서버에 저장하세요.', target: '#b-commit', on: 'press' },
+        { text: 'FLIP을 눌러 출력 화면을 마지막 커밋 상태로 갱신하세요.', target: '#b-flip', on: 'press' },
+        { text: '? docs를 눌러 패드 안내를 열어 보세요. 도구마다 자세한 설명이 있습니다.', target: '#b-docs', on: 'press' },
+      ] },
+    },
+    'skbd-session': {
+      label: 'skbd-session (역할)', mood: 'dusk',
+      intro: { beats: [
+        { motif: 'tree', text: '한 사람의 판서가,', ms: 3000 },
+        { motif: 'tree', text: '조의 판서가 되고, 반 전체의 흐름이 됩니다.', ms: 3600 },
+        { motif: 'logo', text: 'skbd-session', sub: '역할로 묶는 협업', ms: 3600 },
+      ] },
+      presentation: { slides: [
+        { title: '세션 모드', body: '루트 인스턴스가 세션 모드를 켜면, 인스턴스의 역할이 권한과 범위를 정합니다.', diagram: 'session', ms: 6500 },
+        { title: '역할과 범위', points: ['역할은 권한(capability)과 범위(canvas 태그)로 이루어집니다.', '상위 인스턴스가 직속 하위 인스턴스에게 역할을 줍니다.', '범위는 캔버스, 워크스페이스, 폴더, 엔트리를 가리킬 수 있습니다.'], ms: 7500 },
+        { title: '루트 콘솔', body: 'wspc-web의 인스턴스와 권한 콘솔에서 인스턴스, 역할, 범위를 한눈에 관리합니다.', img: 'feat-console', ms: 6000 },
+      ] },
+      tutorial: { host: 'wspc', root: true, done: '이제 역할과 인스턴스로 협업 구조를 짤 수 있어요.', steps: [
+        { text: '런처에서 🛡 인스턴스와 권한 콘솔을 여세요.', signal: 'launch:console' },
+        { text: '⚙ 설정 탭을 눌러 세션 모드와 새 인스턴스의 권한을 확인하세요.', target: '[data-t="set"]', on: 'press' },
+        { text: '👥 인스턴스 탭에서 인스턴스를 하나 만들어 보세요.', signal: 'session:create' },
+      ] },
+    },
+    'wspc-web': {
+      label: 'wspc-web (워크스페이스)', mood: 'sky',
+      intro: { beats: [
+        { motif: 'grid', text: '흩어진 문서와 판서와 대화가,', ms: 3200 },
+        { motif: 'grid', text: '한곳에 모입니다.', ms: 3000 },
+        { motif: 'logo', text: 'wspc-web', sub: 'sboard 워크스페이스', ms: 3600 },
+      ] },
+      presentation: { slides: [
+        { title: '모든 것이 엔트리', body: '텍스트, 마크다운, 캔버스, 이미지, PDF, 링크와 채팅 채널까지 폴더 안의 엔트리로 다룹니다.', img: 'feat-explorer', ms: 6500 },
+        { title: '커밋과 버전', body: '편집은 커밋으로 남고, 히스토리와 diff로 언제든 되돌아갑니다.', img: 'feat-editor', ms: 6000 },
+        { title: '허브와 도구', points: ['모던 대시보드, 웹 데스크톱, 대시보드 허브', '계산기와 그래프, 워드 클라우드, 다이어그램, 데이터 변환', '워크스페이스 채팅과 판서 임베드'], img: 'theme-hub-modern', ms: 7500 },
+        { title: '첫 엔트리를 만들어 보세요', body: '튜토리얼에서 탐색기로 엔트리를 열고 커밋까지 해 봅니다.', cta: true, ms: 4500 },
+      ] },
+      tutorial: { host: 'wspc', done: '이제 워크스페이스에서 문서를 만들고 함께 고칠 수 있어요.', steps: [
+        { text: '런처에서 🗂 워크스페이스 탐색기를 여세요.', signal: 'launch:explorer' },
+        { text: '탐색기에서 엔트리 하나를 열어 보세요. 없다면 새 엔트리를 만드세요.', signal: 'wspc:open' },
+        { text: '내용을 고친 뒤 커밋해 버전을 남겨 보세요.', signal: 'wspc:commit' },
+        { text: '런처에서 💬 워크스페이스 채팅을 열어 보세요.', signal: 'launch:chat' },
+      ] },
+    },
+    'ccws-web': {
+      label: 'ccws-web (성채)', mood: 'night',
+      intro: { beats: [
+        { motif: 'castle', text: '성문이 열립니다.', ms: 3000 },
+        { motif: 'castle', text: '층마다 도구가 놓인 성채에서,', ms: 3200 },
+        { motif: 'logo', text: 'ccws-web', sub: '함께 걷는 작업 공간', ms: 3600 },
+      ] },
+      presentation: { slides: [
+        { title: '층은 워크스페이스', body: '성채의 층마다 워크스페이스가 있고, 엘리베이터로 오갑니다.', img: 'feat-ccws-floor', ms: 6000 },
+        { title: '가방과 도구', body: '계산기, 스케치보드, 텍스트패드, 대화용 거울을 가방에서 꺼내 바닥에 놓고 함께 씁니다.', img: 'feat-ccws-bag', ms: 6500 },
+        { title: '게시판과 상점', points: ['퀘스트, 현상금, 메모 게시판으로 일을 나눕니다.', '상점에서 장식과 특수 오브젝트를 삽니다.', '거울 조각으로 다른 사람을 채팅에 초대합니다.'], img: 'feat-ccws-bounty', ms: 7500 },
+      ] },
+      tutorial: { host: 'ccws', done: '이제 성채를 돌아다니며 도구를 함께 쓸 수 있어요.', steps: [
+        { text: '←, → (또는 h, l) 키로 걸어 보세요. 휴대폰에서는 🎮 버튼 UI를 쓰세요.', keys: ['ArrowLeft', 'ArrowRight', 'h', 'l'] },
+        { text: '↑ (또는 k) 키로 점프하세요.', keys: ['ArrowUp', 'k'] },
+        { text: 'b 키로 가방을 여세요.', keys: ['b'] },
+        { text: '가방을 닫고(Esc) 오브젝트 앞에서 f 키로 사용해 보세요.', keys: ['f'] },
+      ] },
+    },
+    'odcs-web': {
+      label: 'odcs-web (컴패니언)', mood: 'warm',
+      intro: { beats: [
+        { motif: 'spark', text: '작업하는 동안,', ms: 2800 },
+        { motif: 'spark', text: '곁에서 반응하는 누군가가 있습니다.', ms: 3400 },
+        { motif: 'logo', text: 'odcs-web', sub: '데스크톱 컴패니언', ms: 3600 },
+      ] },
+      presentation: { slides: [
+        { title: '아바타와 감정', body: 'sboard 마스코트나 여러 인간형 캐릭터로 나타나, 감정표현과 건드리기에 반응합니다.', img: 'feat-companion', ms: 6500 },
+        { title: 'LLM과 대화', body: 'LLM과 이어 두면 메시지로 이야기합니다. 고른 성격 태그가 말투에 묻어납니다.', ms: 5500 },
+        { title: '어디서나 곁에', points: ['모던 대시보드의 dash 패널과 now 패널', '바탕 화면 위젯', '전용 페이지 /odcs'], img: 'feat-desktop', ms: 6500 },
+      ] },
+      tutorial: { host: 'odcs', done: '이제 컴패니언과 함께 지낼 수 있어요.', steps: [
+        { text: '☝ 건드리기 버튼을 눌러 컴패니언을 건드려 보세요.', target: '.odcs-poke', on: 'press' },
+        { text: '감정표현 버튼 하나를 눌러 보세요.', target: '.odcs-emote', on: 'press' },
+        { text: '창문 속 아바타를 직접 눌러 보세요.', target: '.odcs-win', on: 'press' },
+      ] },
+    },
+  };
+
+  /** the collaboration guide shown on a non-root instance's first visit (its facts come from /api/whoami) */
+  const CAP_LABELS = { 'sync/read': '캔버스 읽기', 'sync/write': '커밋', 'sys/segment': '그림 조각 편집', 'sys/canvas': '캔버스 만들기', 'sys/destructive': '삭제와 인스턴스 종료' };
+
+  /* ---------------- state and flow ---------------- */
+  /** an empty per-instance state (the server keeps one per instance: data/iiix/<root|code>.json) */
+  const emptyState = () => ({ firstVisit: null, seen: {}, asked: {}, disabled: false });
+  const seen = (state, prod, paradigm) => !!(state && state.seen && state.seen[prod] && state.seen[prod][paradigm]);
+  /** does the first use of this feature still ask for its introduction? */
+  function needsOffer(state, feature) {
+    if (!PRODUCTIONS[feature] || COMPONENTS.indexOf(feature) < 0) return false;
+    if (state.asked && state.asked[feature]) return false;
+    return !(seen(state, feature, 'intro') && seen(state, feature, 'presentation'));
+  }
+  /** the tutorial of a feature, if it runs on this host (and for this instance: some need the root) */
+  function tutorialFor(feature, host, isRoot) {
+    const p = PRODUCTIONS[feature], t = p && p.tutorial;
+    if (!t || t.host !== host || (t.root && !isRoot)) return null;
+    return t;
+  }
+  /**
+   * What IIIX does by itself when a page opens: a list of { do: 'run', prod, paradigm } | { do: 'guide', guide: 'collab' }
+   * | { do: 'mark', firstVisit: true } | { do: 'offer', feature }.
+   *   state: the instance's state from GET /iiix/api/state ({ enabled, root, firstVisit, seen, asked, disabled })
+   *   ctx:   { features: [feature ids in use on this page, in order] }
+   */
+  function plan(state, ctx) {
+    const out = [];
+    if (!state || state.enabled === false || state.disabled) return out;
+    if (!state.firstVisit) {
+      if (state.root) out.push({ do: 'run', prod: 'solution', paradigm: 'intro' }, { do: 'run', prod: 'solution', paradigm: 'presentation' });
+      else out.push({ do: 'guide', guide: 'collab' }); // the guide asks before it plays the solution's introduction
+      out.push({ do: 'mark', firstVisit: true });
+    }
+    const done = new Set();
+    for (const f of (ctx && ctx.features) || []) if (!done.has(f) && needsOffer(state, f)) { done.add(f); out.push({ do: 'offer', feature: f }); }
+    return out;
+  }
+  /** the features a page uses when it opens: its own, and skbd-session while session mode is on */
+  function pageFeatures(host, sessionMode) {
+    const f = [HOST_FEATURE[host]].filter(Boolean);
+    if (sessionMode && f.indexOf('skbd-session') < 0) f.push('skbd-session');
+    return f;
+  }
+
+  /** every text the productions and the guide show (the catalog must hold each; the tests check it) */
+  function texts() {
+    const out = new Set();
+    const add = s => { if (s) out.add(s); };
+    for (const k in PARADIGMS) add(PARADIGMS[k].label);
+    for (const k in CAP_LABELS) add(CAP_LABELS[k]);
+    for (const id in PRODUCTIONS) {
+      const p = PRODUCTIONS[id];
+      add(p.label);
+      for (const b of p.intro.beats) { if (b.motif !== 'logo') add(b.text); add(b.sub); }
+      for (const s of p.presentation.slides) { add(s.title); add(s.body); (s.points || []).forEach(add); }
+      if (p.tutorial) { add(p.tutorial.done); p.tutorial.steps.forEach(s => add(s.text)); }
+    }
+    return [...out];
+  }
+
+  /** checks a state change request (POST /iiix/api/state) and applies it to a state; returns the state */
+  function applyChange(state, b) {
+    state = Object.assign(emptyState(), state || {});
+    const bad = m => { const e = new Error(m); e.code = 'bad'; throw e; };
+    if (b.reset === true) return Object.assign(emptyState(), { disabled: !!state.disabled });
+    if (b.firstVisit === true && !state.firstVisit) state.firstVisit = Date.now();
+    if (b.seen != null) {
+      const { prod, paradigm } = b.seen || {};
+      if (!PRODUCTIONS[prod]) bad('unknown production: ' + prod);
+      if (PARADIGM_IDS.indexOf(paradigm) < 0) bad('unknown paradigm: ' + paradigm);
+      if (paradigm === 'tutorial' && !PRODUCTIONS[prod].tutorial) bad(prod + ' has no tutorial');
+      state.seen = Object.assign({}, state.seen);
+      state.seen[prod] = Object.assign({}, state.seen[prod], { [paradigm]: Date.now() });
+    }
+    if (b.asked != null) {
+      const { feature, answer } = b.asked || {};
+      if (COMPONENTS.indexOf(feature) < 0) bad('unknown feature: ' + feature);
+      if (ANSWERS.indexOf(answer) < 0) bad('answer must be one of ' + ANSWERS.join(', '));
+      state.asked = Object.assign({}, state.asked, { [feature]: answer });
+    }
+    if (b.disabled != null) {
+      if (typeof b.disabled !== 'boolean') bad('disabled must be true or false');
+      state.disabled = b.disabled;
+    }
+    return state;
+  }
+
+  const IIIX = { PARADIGMS, PARADIGM_IDS, COMPONENTS, HOST_FEATURE, LAUNCH_FEATURE, ANSWERS, PRODUCTIONS, CAP_LABELS,
+    emptyState, seen, needsOffer, tutorialFor, plan, pageFeatures, texts, applyChange };
+  if (typeof module !== 'undefined' && module.exports) module.exports = IIIX;
+  else root.IIIXModel = IIIX;
+})(typeof self !== 'undefined' ? self : globalThis);

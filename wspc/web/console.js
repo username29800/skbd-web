@@ -66,7 +66,7 @@
       }
       const v = await W.form(_t('새 인스턴스'), fields, _t('만들기'));
       if (!v) return;
-      await act(async () => { const r = await W.api('POST', '/api/instances', { name: v.name || undefined, parent: v.parent || undefined, role: v.role || undefined }); W.toast(_t('인스턴스 {0}를 만들었습니다 — 패드: /{1}', r.code, r.code), 5000); });
+      await act(async () => { const r = await W.api('POST', '/api/instances', { name: v.name || undefined, parent: v.parent || undefined, role: v.role || undefined }); W.toast(_t('인스턴스 {0}를 만들었습니다 — 패드: /{1}', r.code, r.code), 5000); if (window.IIIX) window.IIIX.signal('session:create'); });
     }
     async function rename(i) { const n = await W.ask(_t('{0} 이름', i.code), _t('이름'), i.name || ''); if (n != null) act(() => W.api('POST', `/api/instances/${i.code}`, { name: n }), _t('이름을 바꿨습니다')); }
     async function role(i) {
