@@ -13,10 +13,44 @@
   };
   const keywordsFor = ext => ext === 'md' ? KEYWORDS.md : ext === 'html' || ext === 'htm' ? KEYWORDS.html : ext === 'xml' || ext === 'svg' || ext === 'sbml' ? KEYWORDS.xml : ['txt', 'skbd'].includes(ext) ? [] : KEYWORDS.code;
 
+  /* ---------- line wrapping (pure: measured by width(text) in px) ----------
+   * wrapLine: where the visual rows of one line start (columns, [0] when it fits). A row ends after its last space
+   * when it has one (a long word breaks anywhere); spaces that do not fit hang at the end of the row.
+   * breakHtml: a highlighted line (flat spans of escaped text) with a newline before each of those columns. */
+  function wrapLine(s, width, avail) {
+    const starts = [0];
+    if (!(avail > 0) || width(s) <= avail) return starts;
+    let a = 0;
+    while (a < s.length && width(s.slice(a)) > avail) {
+      let lo = a + 1, hi = s.length; // the longest piece from a that fits (one character at least)
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (width(s.slice(a, m)) <= avail) lo = m; else hi = m - 1; }
+      let e = lo;
+      if (e < s.length && /\s/.test(s[e])) { while (e < s.length && /\s/.test(s[e])) e++; } // hanging spaces
+      else { const sp = Math.max(s.lastIndexOf(' ', e - 1), s.lastIndexOf('\t', e - 1)); if (sp > a && sp + 1 < e && /\S/.test(s.slice(a, sp))) e = sp + 1; }
+      if (e < s.length && /[\udc00-\udfff]/.test(s[e])) e += e > a + 1 ? -1 : 1; // not between the halves of a surrogate pair
+      if (e >= s.length) break;
+      starts.push(e); a = e;
+    }
+    return starts;
+  }
+  function breakHtml(html, cols) {
+    if (!cols.length) return html;
+    let out = '', n = 0, k = 0, i = 0;
+    while (i < html.length) {
+      if (html[i] === '<') { const j = html.indexOf('>', i); out += html.slice(i, j + 1); i = j + 1; continue; }
+      if (k < cols.length && n === cols[k]) { out += '\n'; k++; continue; }
+      let len = 1;
+      if (html[i] === '&') { const j = html.indexOf(';', i); if (j > i && j - i < 10) len = j - i + 1; } // an entity is one character
+      out += html.slice(i, i + len); i += len; n++;
+    }
+    return out;
+  }
+  W.wrapLine = wrapLine; W.breakHtml = breakHtml;
+
   /* ================= text editor component ================= */
   class TextEditor {
     constructor(host, text, opts) {
-      this.o = opts || {}; this.readOnly = !!this.o.readOnly;
+      this.o = opts || {}; this.readOnly = !!this.o.readOnly; this.wrap = !!this.o.wrap;
       this.lines = String(text || '').split('\n');
       this.cursors = [{ l: 0, c: 0, al: null, ac: null, dir: 1, ow: false }];
       this.undoStack = []; this.redoStack = []; this.branches = []; this.ghost = null; this.ac = null;
@@ -25,6 +59,13 @@
       this.ime = $('textarea', 'ime'); this.ime.spellcheck = false; this.ime.setAttribute('autocapitalize', 'off');
       this.sc.append(this.ln, this.ov, this.ime); ed.append(this.gut, this.sc); host.append(ed);
       this.measureCtx = document.createElement('canvas').getContext('2d');
+      ed.classList.toggle('wrap', this.wrap);
+      // wrapped rows follow the pane's width: lay out again when it changes (window resize, pane divider, side panel)
+      if (typeof ResizeObserver === 'function') {
+        let queued = false;
+        this.ro = new ResizeObserver(() => { if (!this.wrap || queued) return; queued = true; requestAnimationFrame(() => { queued = false; if (this.wrap && this.sc.clientWidth !== this.laidW && this.el.isConnected) this.render(); }); });
+        this.ro.observe(this.sc);
+      }
       this.bind(); this.render();
     }
     /* ---------- text <-> positions ---------- */
@@ -42,13 +83,49 @@
     }
     selectedText() { const t = this.getText(); return this.cursors.map(k => { const s = this.sel(k); return s ? t.slice(s[0], s[1]) : ''; }).filter(Boolean).join('\n'); }
     font() { return getComputedStyle(this.ln).font; }
-    xOf(l, c) { this.measureCtx.font = this.font(); return 8 + this.measureCtx.measureText(this.lines[l].slice(0, c)).width; }
-    colAt(l, x) {
-      const s = this.lines[l]; this.measureCtx.font = this.font();
-      let best = 0, bd = Infinity;
-      for (let c = 0; c <= s.length; c++) { const d = Math.abs(8 + this.measureCtx.measureText(s.slice(0, c)).width - x); if (d < bd) { bd = d; best = c; } else if (d > bd + 40) break; }
+    /* ---------- visual rows: one per line, or several when line wrapping is on and a line is wider than the pane ---------- */
+    setWrap(on) { this.wrap = !!on; this.el.classList.toggle('wrap', this.wrap); this.wkey = null; this.render(); }
+    layout() {
+      const n = this.lines.length, g = this.ghost && this.cursors.length === 1 ? this.primary.l : -1; // a snippet overlay's line stays one row
+      let avail = 0;
+      if (this.wrap) {
+        avail = this.sc.clientWidth - 20; // the lines' padding and room for the caret
+        const font = this.font(), key = avail + '|' + font;
+        if (key !== this.wkey || !this.wcache || this.wcache.size > 20000) { this.wkey = key; this.wcache = new Map(); }
+        this.measureCtx.font = font;
+      }
+      const width = t => this.measureCtx.measureText(t).width;
+      this.segs = new Array(n); this.rowStart = new Array(n + 1);
+      let r = 0;
+      for (let i = 0; i < n; i++) {
+        const s = this.lines[i];
+        let st = [0];
+        if (avail > 40 && i !== g && s.length) { st = this.wcache.get(s); if (!st) { st = wrapLine(s, width, avail); this.wcache.set(s, st); } }
+        this.segs[i] = st; this.rowStart[i] = r; r += st.length;
+      }
+      this.rowStart[n] = r; this.laidOut = this.lines; this.laidW = this.sc.clientWidth;
+    }
+    /** the columns where line l's rows start */
+    seg(l) { if (this.laidOut !== this.lines || !this.segs) this.layout(); return this.segs[l] || [0]; }
+    /** which of line l's rows holds column c (a column at a row break begins the next row) */
+    segAt(l, c) { const st = this.seg(l); let k = st.length - 1; while (k > 0 && st[k] > c) k--; return k; }
+    rowOf(l, c) { this.seg(l); return this.rowStart[l] + this.segAt(l, c); }
+    rows() { this.seg(0); return this.rowStart[this.lines.length]; }
+    /** visual row r -> line l and its row k */
+    rowLine(r) { this.seg(0); let lo = 0, hi = this.lines.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.rowStart[m] <= r) lo = m; else hi = m - 1; } return { l: lo, k: Math.max(0, Math.min(r - this.rowStart[lo], this.segs[lo].length - 1)) }; }
+    yOf(l, c) { return 4 + this.rowOf(l, c) * 20; }
+    xOf(l, c) { const a = this.seg(l)[this.segAt(l, c)]; this.measureCtx.font = this.font(); return 8 + this.measureCtx.measureText(this.lines[l].slice(a, c)).width; }
+    /** the column of line l nearest to x on its row k */
+    colAt(l, x, k) {
+      const s = this.lines[l], st = this.seg(l); k = Math.max(0, Math.min(st.length - 1, k || 0));
+      const a = st[k], b = k + 1 < st.length ? st[k + 1] - 1 : s.length; // a wrapped row's last place is before its break
+      this.measureCtx.font = this.font();
+      let best = a, bd = Infinity;
+      for (let c = a; c <= b; c++) { const d = Math.abs(8 + this.measureCtx.measureText(s.slice(a, c)).width - x); if (d < bd) { bd = d; best = c; } else if (d > bd + 40) break; }
       return best;
     }
+    /** a point in the lines box -> { l, c } */
+    hit(y, x) { const p = this.rowLine(Math.max(0, Math.min(this.rows() - 1, Math.floor((y - 4) / 20)))); return { l: p.l, c: this.colAt(p.l, x, p.k) }; }
     /* ---------- edits (all cursors at once, as offset edits applied in order) ---------- */
     snapshot() { return { text: this.getText(), cursors: this.cursors.map(k => Object.assign({}, k)), branches: JSON.stringify(this.branches) }; }
     pushUndo() { this.undoStack.push(this.snapshot()); if (this.undoStack.length > 300) this.undoStack.shift(); this.redoStack = []; }
@@ -113,7 +190,7 @@
       for (const k of this.cursors) {
         if (shift && k.al == null) { k.al = k.l; k.ac = k.c; }
         if (!shift) { const s = this.sel(k); if (s && (dl || dc)) { const p = this.pos(dc < 0 || dl < 0 ? s[0] : s[1]); k.l = p.l; k.c = p.c; k.al = k.ac = null; continue; } k.al = k.ac = null; }
-        if (dl) { const x = this.xOf(k.l, k.c); k.l = Math.max(0, Math.min(this.lines.length - 1, k.l + dl)); k.c = this.colAt(k.l, x); }
+        if (dl) { const x = this.xOf(k.l, k.c), q = this.rowLine(Math.max(0, Math.min(this.rows() - 1, this.rowOf(k.l, k.c) + dl))); k.l = q.l; k.c = this.colAt(q.l, x, q.k); } // by visual rows
         if (dc) {
           let o = this.off(k.l, k.c); const t = this.getText();
           if (word) { if (dc < 0) { o--; while (o > 0 && !WORD.test(t[o])) o--; while (o > 0 && WORD.test(t[o - 1])) o--; } else { while (o < t.length && !WORD.test(t[o])) o++; while (o < t.length && WORD.test(t[o])) o++; } }
@@ -124,7 +201,7 @@
       this.lastGroup = null; this.closeAc(); this.dedupe(); this.render();
     }
     home(end, shift) { this.ghost = null; for (const k of this.cursors) { if (shift && k.al == null) { k.al = k.l; k.ac = k.c; } if (!shift) k.al = k.ac = null; const ind = this.lines[k.l].match(/^\s*/)[0].length; k.c = end ? this.lines[k.l].length : (k.c === ind ? 0 : ind); } this.render(); }
-    addCursorVertical(d) { const p = this.primary, l = p.l + d; if (l < 0 || l >= this.lines.length) return; const n = this.cur(l, this.colAt(l, this.xOf(p.l, p.c))); n.dir = p.dir; n.ow = p.ow; this.cursors.push(n); this.dedupe(); this.render(); }
+    addCursorVertical(d) { const p = this.primary, r = this.rowOf(p.l, p.c) + d; if (r < 0 || r >= this.rows()) return; const q = this.rowLine(r), n = this.cur(q.l, this.colAt(q.l, this.xOf(p.l, p.c), q.k)); n.dir = p.dir; n.ow = p.ow; this.cursors.push(n); this.dedupe(); this.render(); }
     addNextOccurrence() {
       const p = this.primary, t = this.getText(); let s = this.sel(p);
       if (!s) { let a = this.off(p.l, p.c), b = a; while (a > 0 && WORD.test(t[a - 1])) a--; while (b < t.length && WORD.test(t[b])) b++; if (a === b) return; const A = this.pos(a), B = this.pos(b); p.al = A.l; p.ac = A.c; p.l = B.l; p.c = B.c; this.render(); return; }
@@ -151,7 +228,7 @@
       if (!this.acEl) { this.acEl = $('div', 'ac'); this.sc.append(this.acEl); }
       const a = this.ac, p = this.primary;
       this.acEl.innerHTML = a.list.map(([k, kind], i) => `<div class="${i === a.i ? 'on' : ''}" data-i="${i}">${esc(k)}<small>${kind}</small></div>`).join('');
-      this.acEl.style.left = this.xOf(p.l, p.c) + 'px'; this.acEl.style.top = (4 + (p.l + 1) * 20) + 'px';
+      this.acEl.style.left = this.xOf(p.l, p.c) + 'px'; this.acEl.style.top = (this.yOf(p.l, p.c) + 20) + 'px';
       this.acEl.onmousedown = e => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); this.ac.i = +d.dataset.i; this.acceptAc(); } };
     }
     closeAc() { this.ac = null; if (this.acEl) { this.acEl.remove(); this.acEl = null; } }
@@ -201,8 +278,9 @@
     changed() { this.render(); if (this.o.onChange) this.o.onChange(); }
     render() {
       const g = this.ghost && this.cursors.length === 1 ? this.primary : null, gl = g ? this.ghost.text.split('\n') : null;
+      this.layout();
       let html = '', st = null;
-      const lang = this.o.lang, HL = W.Syntax && W.Syntax.highlight, curL = this.primary.l;
+      const lang = this.o.lang, HL = W.Syntax && W.Syntax.highlight, curL = this.primary.l, segs = this.segs;
       for (let i = 0; i < this.lines.length; i++) {
         const s = this.lines[i];
         let hl = null;
@@ -210,32 +288,39 @@
         if (g && g.l === i) {
           html += `<div class="ln">${esc(s.slice(0, g.c))}<span class="ghost">${esc(gl[0])}</span>${gl.length > 1 ? '' : esc(s.slice(g.c))}</div>`;
           for (let j = 1; j < gl.length; j++) html += `<div class="ghostline">${esc(gl[j])}${j === gl.length - 1 ? '<span style="font-style:normal;color:#111">' + esc(s.slice(g.c)) + '</span>' : ''}</div>`;
-        } else html += `<div class="ln${i === curL ? ' cur' : ''}">${(hl ? hl.html : esc(s)) || ' '}</div>`;
+        } else html += `<div class="ln${i === curL ? ' cur' : ''}">${breakHtml(hl ? hl.html : esc(s), segs[i].slice(1)) || ' '}</div>`; // wrapped: a newline starts each further row
       }
       this.ln.innerHTML = html;
       const extra = gl ? gl.length - 1 : 0;
-      this.gut.innerHTML = this.lines.map((_, i) => `<div>${i + 1}</div>`).join('') + '<div></div>'.repeat(extra);
+      this.gut.innerHTML = segs.map((x, i) => `<div${x.length > 1 ? ` style="height:${x.length * 20}px"` : ''}>${i + 1}</div>`).join('') + '<div></div>'.repeat(extra);
       // overlays: branch bands, selections, carets
+      const top = l => 4 + this.rowStart[l] * 20, w = (l, a, b) => this.measureCtx.measureText(this.lines[l].slice(a, b)).width;
       let ov = '';
-      for (const b of this.branches) { ov += `<div class="brband${b.merge ? ' merge' : ''}" style="top:${4 + b.start * 20}px;height:${(b.end - b.start + 1) * 20}px" title="${esc(b.names[b.active])}"></div>`; }
+      for (const b of this.branches) { ov += `<div class="brband${b.merge ? ' merge' : ''}" style="top:${top(b.start)}px;height:${(this.rowStart[Math.min(b.end + 1, this.lines.length)] - this.rowStart[b.start]) * 20}px" title="${esc(b.names[b.active])}"></div>`; }
+      this.measureCtx.font = this.font();
       for (const k of this.cursors) {
         const s = this.sel(k);
         if (s) {
           const A = this.pos(s[0]), B = this.pos(s[1]);
           for (let l = A.l; l <= B.l; l++) {
-            const x1 = l === A.l ? this.xOf(l, A.c) : 8, x2 = l === B.l ? this.xOf(l, B.c) : this.xOf(l, this.lines[l].length) + 6;
-            ov += `<div class="selr" style="left:${x1}px;top:${4 + l * 20}px;width:${Math.max(2, x2 - x1)}px"></div>`;
+            const from = l === A.l ? A.c : 0, to = l === B.l ? B.c : this.lines[l].length, rs = segs[l];
+            for (let j = 0; j < rs.length; j++) { // one band per visual row the selection touches
+              const a = rs[j], last = j === rs.length - 1, e = last ? this.lines[l].length : rs[j + 1];
+              if (to < a || (!last && from >= e) || (j > 0 && to === a && l === B.l)) continue;
+              const lo = Math.max(from, a), hi = Math.min(to, e);
+              const x1 = 8 + w(l, a, lo), x2 = 8 + w(l, a, hi) + (last && l !== B.l ? 6 : 0);
+              ov += `<div class="selr" style="left:${x1}px;top:${4 + (this.rowStart[l] + j) * 20}px;width:${Math.max(2, x2 - x1)}px"></div>`;
+            }
           }
         }
-        const gshift = g && k === g ? 0 : 0;
-        ov += `<div class="caret${k.dir < 0 ? ' rev' : ''}${k.ow ? ' ow' : ''}${k !== this.primary ? ' sec' : ''}" style="left:${this.xOf(k.l, k.c) + gshift}px;top:${5 + k.l * 20}px"></div>`;
+        ov += `<div class="caret${k.dir < 0 ? ' rev' : ''}${k.ow ? ' ow' : ''}${k !== this.primary ? ' sec' : ''}" style="left:${this.xOf(k.l, k.c)}px;top:${this.yOf(k.l, k.c) + 1}px"></div>`;
       }
       this.ov.innerHTML = ov;
-      const p = this.primary;
-      this.ime.style.left = this.xOf(p.l, p.c) + 'px'; this.ime.style.top = (4 + p.l * 20) + 'px';
+      const p = this.primary, py = this.yOf(p.l, p.c);
+      this.ime.style.left = this.xOf(p.l, p.c) + 'px'; this.ime.style.top = py + 'px';
       // keep the primary caret in view
-      const top = 4 + p.l * 20, sc = this.sc;
-      if (top < sc.scrollTop) sc.scrollTop = top - 4; else if (top + 24 > sc.scrollTop + sc.clientHeight) sc.scrollTop = top + 24 - sc.clientHeight;
+      const sc = this.sc;
+      if (py < sc.scrollTop) sc.scrollTop = py - 4; else if (py + 24 > sc.scrollTop + sc.clientHeight) sc.scrollTop = py + 24 - sc.clientHeight;
       this.gut.style.transform = `translateY(${-sc.scrollTop}px)`;
       if (this.o.onCursor) this.o.onCursor();
     }
@@ -248,14 +333,13 @@
         if (e.target.closest('.ac')) return;
         e.preventDefault();
         const r = this.ln.getBoundingClientRect();
-        const l = Math.max(0, Math.min(this.lines.length - 1, Math.floor((e.clientY - r.top - 4) / 20)));
-        const c = this.colAt(l, e.clientX - r.left);
+        const { l, c } = this.hit(e.clientY - r.top, e.clientX - r.left);
         this.ghost = null;
         if (e.altKey) { const n = this.cur(l, c); n.dir = this.primary.dir; this.cursors.push(n); }
         else if (e.shiftKey) { const p = this.primary; if (p.al == null) { p.al = p.l; p.ac = p.c; } p.l = l; p.c = c; }
         else { this.cursors = [this.cur(l, c)]; this.cursors[0].dir = 1; const k = this.cursors[0]; k.al = l; k.ac = c; }
         this.closeAc(); this.lastGroup = null; this.render(); this.focus();
-        const mv = ev => { const L = Math.max(0, Math.min(this.lines.length - 1, Math.floor((ev.clientY - r.top - 4 + this.sc.scrollTop - this.sc.scrollTop) / 20))); const p = this.primary; p.l = L; p.c = this.colAt(L, ev.clientX - r.left); this.render(); };
+        const mv = ev => { const q = this.hit(ev.clientY - r.top, ev.clientX - r.left), p = this.primary; p.l = q.l; p.c = q.c; this.render(); };
         const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
         addEventListener('mousemove', mv); addEventListener('mouseup', up);
       });
@@ -296,6 +380,7 @@
       if (ctrl && alt && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(); return this.addCursorVertical(k === 'ArrowUp' ? -1 : 1); }
       if (alt && k.toLowerCase() === 'r') { stop(); const t = ctrl ? this.cursors : [this.primary]; const d = -this.primary.dir; for (const c of t) c.dir = d; W.toast((ctrl ? _t('모든 커서') : _t('현재 커서')) + ': ' + (d > 0 ? _t('순방향') : _t('역방향')) + (' ' + _t('입력'))); return this.render(); }
       if (k === 'Insert') { stop(); const t = alt ? [this.primary] : this.cursors; const v = !this.primary.ow; for (const c of t) c.ow = v; W.toast((alt ? _t('현재 커서') : _t('모든 커서')) + ': ' + (v ? _t('덮어쓰기') : _t('삽입'))); return this.render(); }
+      if (alt && !ctrl && !shift && e.code === 'KeyZ') { stop(); if (this.o.onWrap) this.o.onWrap(); else this.setWrap(!this.wrap); return; } // line wrapping
       if (ctrl && k.toLowerCase() === 'd') { stop(); return this.addNextOccurrence(); }
       if (ctrl && k.toLowerCase() === 'a') { stop(); const L = this.lines.length - 1; this.cursors = [Object.assign(this.cur(L, this.lines[L].length), { al: 0, ac: 0 })]; return this.render(); }
       if (ctrl && k.toLowerCase() === 'z') { stop(); return shift ? this.redo() : this.undo(); }
@@ -415,7 +500,7 @@
        it through save(); the colour theme is fixed to bound.theme (light / dark still switch). opts.store: where the
        editor preferences live (default: the instance data) */
     const S = opts.store || W, bound = opts.bound || null;
-    const prefs = Object.assign({ theme: 'paper', dark: false, side: false }, await S.load('editor', {}));
+    const prefs = Object.assign({ theme: 'paper', dark: false, side: false, wrap: false }, await S.load('editor', {}));
     if (bound) prefs.theme = bound.theme || 'ccws';
     const savePrefs = () => S.save('editor', prefs);
     const win = WM.open({ title: _t('text editor'), icon: bound ? bound.icon || '📜' : '✎', width: 980, height: 600 });
@@ -568,7 +653,7 @@
         d.side = $('div', 'side'); d.side.style.display = prefs.side ? '' : 'none';
         box.append(host, d.side); l.body.append(box);
         d.lang = d.bound && prefs.lang != null ? (prefs.lang && W.Syntax.byName(prefs.lang)) || null : W.Syntax.forExt(d.ext()); // a bound entry keeps the language picked for it
-        d.ed = new TextEditor(host, d.base.body, { ext: d.ext(), lang: d.lang, snippets: () => d.snips, onChange: () => { setHead(l); updateUI(); renderSide(d); }, onCursor: () => { if (active === l || lastDoc === d) updateStatus(); }, onSave: () => commit(d) });
+        d.ed = new TextEditor(host, d.base.body, { ext: d.ext(), lang: d.lang, wrap: !!prefs.wrap, onWrap: toggleWrap, snippets: () => d.snips, onChange: () => { setHead(l); updateUI(); renderSide(d); }, onCursor: () => { if (active === l || lastDoc === d) updateStatus(); }, onSave: () => commit(d) });
         d.ed.ime.addEventListener('focus', () => { activate(l); lastDoc = d; });
         W.editors.add(d.ed);
         d.destroy = () => W.editors.delete(d.ed);
@@ -690,7 +775,7 @@
       new: [_t('파일'), ('📄 ' + _t('새로 만들기'))], open: [_t('파일'), ('📂 ' + _t('열기') + '…')], fork: [_t('파일'), ('⑂ ' + _t('포크') + '…')], commit: [_t('파일'), ('⬆ ' + _t('커밋 (Ctrl+S)'))], reload: [_t('파일'), ('⟳ ' + _t('다시 불러오기'))], diff: [_t('파일'), ('⇩ ' + _t('마지막 변경 diff 받기'))],
       history: [_t('기록'), ('🕘 ' + _t('변경 이력'))], undo: [_t('기록'), ('◀ ' + _t('커밋 되돌리기'))], redo: [_t('기록'), ('▶ ' + _t('커밋 다시 실행'))],
       split: [_t('창'), ('◫ ' + _t('분할') + '…')], embed: [_t('창'), ('⚒ ' + _t('새 칸에 넣기') + '…')],
-      lang: [_t('보기'), (_t('문법 강조') + '…')], theme: [_t('보기'), ('🎨 ' + _t('색 테마') + '…')], dark: [_t('보기')], side: [_t('보기'), ('≡ ' + _t('사이드 패널'))],
+      lang: [_t('보기'), (_t('문법 강조') + '…')], theme: [_t('보기'), ('🎨 ' + _t('색 테마') + '…')], dark: [_t('보기')], side: [_t('보기'), ('≡ ' + _t('사이드 패널'))], wrap: [_t('보기'), ('↩ ' + _t('줄 바꿈') + ' (Alt+Z)')],
       branch: [_t('편집'), ('⎇ ' + _t('줄 분기 (Ctrl+B)'))], snippet: [_t('편집'), ('✂ ' + _t('스니펫 오버레이') + '…')], tpl: [_t('편집'), ('⟨⟩ ' + _t('마크업 템플릿 (Ctrl+Shift+M)'))], help: [_t('편집'), ('? ' + _t('편집기 단축키'))],
     };
     const B = (key, label, fn, title) => {
@@ -736,6 +821,9 @@
     }
     B('dark', '◐', () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); updateUI(); }, _t('dark / light mode'));
     B('side', '≡', () => { prefs.side = !prefs.side; savePrefs(); for (const d of docs()) if (d.side) d.side.style.display = prefs.side ? '' : 'none'; updateUI(); }, _t('side panel: branches, clipboards, snippets'));
+    /** line wrapping: long lines fold at the pane's edge (display only, the text keeps its lines); one setting for every document */
+    function toggleWrap() { prefs.wrap = !prefs.wrap; savePrefs(); for (const d of docs()) if (d.ed) d.ed.setWrap(prefs.wrap); updateUI(); const d = doc(); if (d && d.ed) d.ed.focus(); }
+    B('wrap', '↩', toggleWrap, _t('줄 바꿈: 긴 줄을 창 너비에서 접어 보이기 (Alt+Z)'));
     sep();
     B('branch', '⎇', () => { const d = doc(); if (d && d.ed) d.ed.branch(); }, _t('Ctrl+B: branch the selected lines in place'));
     B('snippet', '✂', e => { const d = doc(); if (!d || !d.ed) return; if (!d.snips.length) return W.toast(_t('텍스트 스니펫이 없습니다')); menuAt(e, d.snips.map(x => ({ label: x.name, fn: () => d.ed.startGhost(x.text) })), _t('snippet overlay')); }, _t('snippet overlay'));
@@ -747,7 +835,7 @@
       for (const k of ['branch', 'snippet', 'tpl', 'lang']) btns[k].disabled = !text;
       btns.commit.disabled = !d || (!!d.meta && !text) ; btns.fork.disabled = !d;
       btns.dark.textContent = prefs.dark ? '☀' : '◐'; btns.dark.title = prefs.dark ? _t('light mode') : _t('dark mode'); btns.dark.dataset.rl = prefs.dark ? ('☀ ' + _t('라이트 모드로')) : ('◐ ' + _t('다크 모드로'));
-      btns.side.classList.toggle('on', !!prefs.side);
+      btns.side.classList.toggle('on', !!prefs.side); btns.wrap.classList.toggle('on', !!prefs.wrap);
       btns.lang.textContent = text ? `${d.lang ? d.lang.name : _t('plain text')} ▾` : (_t('문법') + ' ▾'); btns.lang.dataset.rl = text ? (_t('문법 강조: {0}', d.lang ? d.lang.name : _t('plain text')) + '…') : (_t('문법 강조') + '…');
       WM.setTitle(win, d ? `${bound ? '' : '✎ '}${d.title()}${d.dirty() ? ' ●' : ''}` : _t('text editor'));
       updateStatus();
@@ -763,7 +851,7 @@
       const h = WM.open({ title: _t('editor keys'), icon: '?', width: 560, height: 520 });
       h.body.innerHTML = `<div class="pad"><table class="grid">${[
         ['📄 / 📂 / ⑂', _t('새 문서 / 엔트리 열기 / 다른 엔트리로 포크 (다른 이름으로 저장하고 그 엔트리에서 계속)')], [('◫ ' + _t('분할 · ⚒ 넣기')), _t('pane 나누기 / 새 pane에 탐색기·도구 넣기 · pane 경계를 끌어 크기 조절')],
-        [(_t('문법') + ' ▾ · 🎨 · ◐'), _t('문법 강조 규칙 / 색 테마 / 다크·라이트 모드')],
+        [(_t('문법') + ' ▾ · 🎨 · ◐'), _t('문법 강조 규칙 / 색 테마 / 다크·라이트 모드')], ['↩ · Alt+Z', _t('줄 바꿈 켜고 끄기 (긴 줄을 창 너비에서 접어 보임, 설정에 기억)')],
         ['Alt+click / Ctrl+Alt+↑↓', _t('커서 추가 (다중 커서)')], ['Ctrl+D', _t('다음 같은 단어에 커서 추가')], ['Esc', _t('커서 하나로')],
         ['Alt+R / Ctrl+Alt+R', _t('현재 커서 / 모든 커서 입력 방향 전환 (순방향 ↔ 역방향)')], ['Insert / Alt+Insert', _t('모든 커서 / 현재 커서 덮어쓰기 토글')],
         [_t('Tab · Enter (목록)'), _t('자동완성 선택 (규칙 파일의 키워드, 문서 안 심볼, 스니펫)')], ['Ctrl+Shift+C / Ctrl+Shift+1…0', _t('클립보드 저장 / n번 붙여넣기')],

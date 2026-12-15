@@ -542,7 +542,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 툴바는 활성 pane의 문서(없으면 마지막 문서)에 작용합니다.
   - 열기 위치: 지금 pane이 비었거나 저장 안 한 내용이 없으면 그 pane, 아니면 오른쪽으로 나눈 새 pane입니다. 이미 열린 엔트리는 그 pane으로 갑니다.
   - 포크: 현재 텍스트(바이너리·캔버스는 현재 본문)로 같은 종류의 새 엔트리를 만들고, 그 pane을 새 엔트리로 바꿉니다. 스크래치 문서에서는 "엔트리로 저장"이고, 확장자로 종류를 정합니다. 참조·링크·코멘트는 포크하지 않습니다.
-  - 설정은 인스턴스 데이터 `editor {theme, dark, side}`에 저장합니다. 🎨 메뉴는 기본 테마, 구분선, IDE 컬러스킴(`THEMES[k].ide`), 구분선, `🖍 sboard 색 테마 ▸`, 구분선, 모드 전환 순입니다.
+  - 설정은 인스턴스 데이터 `editor {theme, dark, side, wrap}`에 저장합니다(`wrap` 기본 `false`; ↩ 단추·`Alt+Z`, 리본 `보기` 그룹의 체크 항목). 🎨 메뉴는 기본 테마, 구분선, IDE 컬러스킴(`THEMES[k].ide`), 구분선, `🖍 sboard 색 테마 ▸`, 구분선, 모드 전환 순입니다.
   - sboard 색 테마(선택): `theme`이 `sb:<프리셋 키>`이면 `SBUI.editorScheme(key, dark)`의 색을 씁니다(`Syntax.scheme`, `themeLabel` → "sboard · neon", `sboardKey`). 없는 프리셋이나 SBUI가 없는 곳에서는 Paper로 돌아갑니다. 하위 메뉴는 `/api/themes`로 사용자 지정 프리셋을 읽은 뒤 분위기별(머리줄 `— 따뜻함 · warm —`)로 보여 주고, sboard 테마를 쓰는 중이면 `↩ 편집기 기본 테마로 (Paper)`가 붙습니다. 저장된 테마가 `sb:my-…`이면 에디터를 열 때 사용자 지정 프리셋을 읽어 다시 적용합니다.
   - `editorScheme`의 역할: 세컨더리 → 배경(`surface` 단계), 거터(`bg` 단계), 조용한 토큰(comment, meta, punctuation; operator는 fg+액센트). 액센트 → 구조 토큰(keyword 0°, function +35°, heading 0°, tag −25°, type −55°, builtin +70°, link +100° 색상 회전), 커서, 선택 영역. 포인트 → 값 토큰(number 0°, constant +25°, string −80°, attr +45°, emphasis −30°, variable +60°). 토큰은 배경 위 4.5:1(조용한 토큰 3:1), 본문 7:1까지 밝기를 맞춥니다.
 - **문법 강조** (`syntax.js`):
@@ -564,6 +564,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - 다중 클립보드: 10칸, 인스턴스 데이터 `clipboard`
   - 제자리 분기: 줄 범위별 변형 목록, 세션 한정
   - 마크업 템플릿: `$1…$9`, `$@`, `$*`, `$#`, `[[ … $_ … ]]`. 사용자 템플릿은 인스턴스 데이터 `templates`
+  - 줄 바꿈(`TextEditor.wrap`, `setWrap`, 표시만): `layout()`이 줄마다 화면 행의 시작 열(`segs[l]`)과 행 번호(`rowStart`)를 셈합니다. 폭은 pane의 `.scroll` 너비 − 20px, `wrapLine(줄, 폭 함수, 폭)`이 공백 뒤에서 끊고(맞지 않는 공백은 행 끝에 매달림, 공백 없는 긴 단어는 아무 곳, 서로게이트 쌍은 나누지 않음, 결과는 폭·글꼴별 캐시), `breakHtml`이 강조된 줄 HTML의 그 열 앞에 `\n`을 넣어 `white-space: pre`로 행을 나눕니다(엔티티는 한 글자). 캐럿·선택·분기 띠·자동완성·IME 위치는 행 기준(`xOf`/`yOf`/`rowOf`/`rowLine`/`hit`), ↑↓·PageUp/Down·Ctrl+Alt+↑↓는 화면 행 단위입니다. 행 경계의 열은 다음 행의 시작에 놓입니다. 스니펫 오버레이 줄은 접지 않습니다. `ResizeObserver`로 너비가 바뀌면 다시 셈하고, `.ed.wrap`은 가로 스크롤을 숨기고 스크롤바 자리를 고정합니다(`scrollbar-gutter: stable`).
 - **나머지 도구**:
   - 워드클라우드: 크기 = min + (max−min)·(f/fmax)^k, 나선 배치
   - 다이어그램·지식 그래프: `|op|` 구문, `@t`·`#시나리오` 접두, `//` 주석, 힘 기반 배치 + 중심 인력, 시간 슬라이더·재생, 시나리오별 색과 필터
@@ -633,7 +634,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 | `calc` | 공학용·그래핑 계산기 | `data.calc` (레지스터, ans, 각도, 기록, 스크립트) |
 | `convert` | 데이터 변환 | `data.convert` (입력 칸들) |
 | `sketch` | sboard 패드, ccws 모드 (`?ccws=light|dark&only=ob_<id>_&canvas=ob_<id>_<n>`) | `<canvas>` × n, `data.pad {cfg, canvas}` (패드 설정 전체 — `cfg.themeMode`가 ccws 라이트/다크 — 와 마지막 캔버스) |
-| `textpad` | 텍스트 편집기, ccws 모드 (`opts.bound`, 테마 `ccws`) | `<text>`, `data.editor {dark, side, lang}`, `data.textEdits [{by, n, t}]` (맵 위 저장 기록, 최근 30개: 저장한 인스턴스와 그 저장의 상태 번호) |
+| `textpad` | 텍스트 편집기, ccws 모드 (`opts.bound`, 테마 `ccws`) | `<text>`, `data.editor {dark, side, wrap, lang}`, `data.textEdits [{by, n, t}]` (맵 위 저장 기록, 최근 30개: 저장한 인스턴스와 그 저장의 상태 번호) |
 | `mirror` | 채팅 (`opts.mirror`, 라이트 테마) | `<channel id key name/>` 참조, `data.broken` (깨진 거울) |
 | `shard` | 채팅 (초대) | `data.shard {id, token, name}` |
 | `note` / `lantern` / `crate` | 쪽지 / 랜턴 / 상자 | `data.text` / `data.lit` / `data.text` |

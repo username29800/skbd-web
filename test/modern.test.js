@@ -455,6 +455,7 @@ function render(state) {
   const src = f => fs.readFileSync(path.join(WEB, f), 'utf8').replace(/\$\{_t\('([^']*)'\)\}/g, '$1').replace(/_t\(('[^']*')\)/g, '$1');
   const has = (f, ...gs) => { for (const g of gs) assert.ok(src(f).includes(g), `${f} declares the ribbon group ${g}`); };
   has('editor.js', "['파일'", "['기록'", "['창'", "['보기'", "['편집'", "dataset.rg = '버전'");
+  has('editor.js', "wrap: ['보기'", "btns.wrap.classList.toggle('on'"); // line wrapping: a checkable item of the View menu
   has('explorer.js', "'이동'", "'새로 만들기'", "'항목'", "'창'", "'워크스페이스'");
   has('apps.js', "rg: '패드'", "'이동'", "'페이지'", "dataset.rg = '채널'");
   has('tools.js', 'data-rg="보기"', 'data-rg="설정"', 'data-rg="내보내기"', 'data-rg="텍스트"', 'data-rg="그리기"', 'data-rg="그래프"', 'data-rg="시간"');
