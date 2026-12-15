@@ -84,6 +84,7 @@ function model() {
   growths();
   reaches();
   lifes();
+  chatActs();
   // the day's first visit, then nothing more that day
   const v = O.blank(), t0 = Date.UTC(2026, 0, 5, 3);
   assert.strictEqual(O.visit(v, t0), 'joy');
@@ -303,10 +304,62 @@ function lifes() {
   // its app event: stored in the chat log, read back, and the LLM reads a note (never the user's words)
   cl = O.call(fresh(), { t: t0, llm: true });
   const ev = O.callEvent(cl, t0 + 5);
-  assert.deepStrictEqual(ev, { sender: 'event', t: t0 + 5, ev: 'call', how: 'calm', text: '' });
+  assert.deepStrictEqual(ev, { sender: 'event', t: t0 + 5, ev: 'call', how: 'calm', emote: cl.reply.emote, text: '' });
   assert.deepStrictEqual(O.decodeChat(O.encodeChat([ev, { sender: 'event', t: 9, ev: 'call', how: '"><x', text: '' }])), [ev, { sender: 'event', t: 9, ev: 'call', how: 'calm', text: '' }]);
   assert.deepStrictEqual(O.history([ev], 'Mo'), [{ sender: 'event', event: 'call', note: O.CALL_NOTE }]);
   assert.ok(/event "call"/.test(O.RULES) && O.LIFE_KINDS.indexOf('call') >= 0);
+}
+/** 비 LLM 상호작용 기록: every interaction outside the LLM leaves one entry (input and result) in the chat log */
+function chatActs() {
+  const t0 = Date.UTC(2026, 0, 5, 3), MIN = 60000;
+  const fresh = kind => { const d = O.blank(); d.companion.marks.lastDecay = t0; d.companion.setup = { gender: 'female', at: t0 }; d.companion.avatar.kind = kind || 'human'; return d; };
+  const seq = xs => () => (xs.length ? xs.shift() : 0.5);
+  // each kind from what it returned
+  let d = fresh();
+  const em = O.emoteAct(d, 'smile', seq([0.1]));
+  const a = O.actEvent('emote', em, t0, 'smile');
+  assert.deepStrictEqual(a, { sender: 'event', t: t0, ev: 'act', kind: 'emote', by: 'user', in: 'smile', out: em.reply.state, emote: em.reply.emote, x: em.expr, n: 0, text: '' });
+  const mascot = O.actEvent('emote', O.emoteAct(fresh('mascot'), 'love'), t0, 'love');
+  assert.deepStrictEqual([mascot.in, mascot.out, mascot.emote, mascot.x], ['love', '', '', O.EMOTES.love.expr], 'the mascot answers with the emote\'s face only');
+  const tc = O.actEvent('touch', O.touch(fresh(), 'head', { t: t0 }), t0);
+  assert.deepStrictEqual([tc.kind, tc.in, O.TOUCH_HOWS.indexOf(tc.out) >= 0, tc.by], ['touch', 'head', true, 'user']);
+  d = fresh();
+  const sl = O.actEvent('sleep', O.life(d, 'sleep', { t: t0, rnd: seq([0.9]) }), t0);
+  assert.deepStrictEqual([sl.kind, sl.n, sl.by], ['sleep', 90, 'user'], 'the longest sleep in minutes');
+  const wk = O.actEvent('wake', O.life(d, 'wake', { t: t0 + 30 * MIN }), t0 + 30 * MIN);
+  assert.deepStrictEqual([wk.out, wk.n, wk.by], ['user', 30, 'user'], 'woken by the user after 30 minutes');
+  assert.strictEqual(O.wakeAct(d), null, 'woken by the user: already written');
+  const et = O.actEvent('eat', O.life(fresh(), 'eat', { t: t0 }), t0);
+  assert.deepStrictEqual([et.kind, et.out], ['eat', 'meal']);
+  const dy = O.actEvent('daily', O.daily(fresh(), { t: t0, act: 'read' }), t0);
+  assert.deepStrictEqual([dy.out, dy.emote, dy.x], ['read', 'thinking', 'serious']);
+  const cl = O.life(fresh(), 'call', { t: t0, rnd: seq([0.1]) }), ca = O.actEvent('call', cl, t0);
+  assert.deepStrictEqual([ca.out, ca.emote, ca.x], [cl.reply.state, cl.reply.emote, cl.reply.expr]);
+  d = fresh(); d.companion.marks.reachAt = t0 - 1;
+  const rp = O.reach(d, { t: t0, force: true, llm: false, rnd: seq([0.5]) }), ra = O.actEvent('reach', rp, t0);
+  assert.deepStrictEqual([ra.kind, ra.by, ra.out, ra.emote], ['reach', 'companion', rp.why, rp.emote], 'a reach-out of its own');
+  // waking up on its own: written once
+  d = fresh(); O.life(d, 'sleep', { t: t0, rnd: seq([0.9]) });
+  O.decay(d, t0 + 100 * MIN);
+  const wa = O.wakeAct(d);
+  assert.deepStrictEqual([wa.kind, wa.by, wa.out, wa.t], ['wake', 'companion', 'time', t0 + 90 * MIN]);
+  assert.strictEqual(O.wakeAct(d), null, 'once');
+  assert.strictEqual(O.decode(O.encode(d)).companion.marks.wokeLog, t0 + 90 * MIN, 'the mark is kept');
+  // stored and read back; anything unknown is dropped or cleaned
+  const all = [{ sender: 'user', t: 1, text: 'hi' }, a, mascot, tc, sl, wk, et, dy, ca, ra, wa];
+  assert.deepStrictEqual(O.decodeChat(O.encodeChat(all)), all.map(m => m.sender === 'user' ? Object.assign({ x: undefined }, m) : m));
+  const odd = O.decodeChat(O.encodeChat([{ sender: 'event', t: 5, ev: 'act', kind: 'emote', in: '"><x', out: 'nope', emote: 'dragon', x: 'weird', n: -4 }, { sender: 'event', t: 6, ev: 'act', kind: 'dance' }]));
+  assert.deepStrictEqual(odd, [{ sender: 'event', t: 5, ev: 'act', kind: 'emote', by: 'user', in: '', out: '', emote: '', x: '', n: 0, text: '' }], 'cleaned; an unknown kind is left out');
+  assert.ok(!/<m [^>]*kind="dance"/.test(O.encodeChat([{ sender: 'event', t: 6, ev: 'act', kind: 'dance' }])));
+  // the LLM reads them as interactions (already answered), at most ACT_HISTORY of them
+  const h = O.history([a, { sender: 'user', t: 2, text: '안녕' }], 'Mo');
+  assert.deepStrictEqual(h, [{ sender: 'event', event: 'interaction', note: O.actNote(a) }, { sender: 'user', message: '안녕' }]);
+  assert.ok(/emote "smile"/.test(h[0].note) && /event "interaction"/.test(O.RULES));
+  for (const x of all.slice(1)) assert.ok(typeof O.actNote(x) === 'string' && O.actNote(x).length > 10, x.kind);
+  const many = Array.from({ length: 30 }, (x, i) => Object.assign({}, a, { t: i })).concat([{ sender: 'user', t: 99, text: 'hi' }]);
+  const hm = O.history(many, 'Mo');
+  assert.deepStrictEqual([hm.length, hm.filter(x => x.event === 'interaction').length, hm[hm.length - 1].message], [O.ACT_HISTORY + 1, O.ACT_HISTORY, 'hi'], 'the newest few only');
+  console.log('ok interactions in the chat log (비 LLM 상호작용 기록)');
 }
 /** growth (친밀도 마일스톤과 호감도): intimacy rises by stages, affinity only from the second milestone */
 function growths() {
@@ -1159,7 +1212,9 @@ async function main() {
       assert.deepStrictEqual([r.status, r.data.kind, r.data.companion.marks.reachRun, r.data.companion.log.slice(-1)[0].ev], [200, 'emote', 1, 'reach'], 'its time: not close enough to talk, so an emote');
       assert.ok(O.EMOTES[r.data.emote] && r.data.icon === O.EMOTES[r.data.emote].icon && r.data.expression === r.data.companion.expression);
       assert.ok(r.data.next > Date.now() && r.data.event === undefined);
-      assert.strictEqual((await M('GET', base + '/chat')).data.chat.length, chatN, 'an emote writes nothing to the chat'); }
+      const ch = (await M('GET', base + '/chat')).data.chat, last = ch[ch.length - 1];
+      assert.deepStrictEqual([ch.length, last.ev, last.kind, last.by, last.out, last.emote, r.data.acts.length], [chatN + 1, 'act', 'reach', 'companion', r.data.companion.log.slice(-1)[0].d.split('(')[1].replace(')', ''), r.data.emote, 1],
+        'an emote of its own goes to the chat log as an interaction (no LLM event)'); }
     r = await M('POST', base + '/debug', { reach: true });
     assert.deepStrictEqual([r.status, r.data.result.reach.kind], [200, 'emote'], 'the debug button: now, never through the LLM');
     assert.ok(r.data.view.reach && r.data.view.reach.settings.min === 5);
@@ -1168,6 +1223,28 @@ async function main() {
     assert.deepStrictEqual([(await M('POST', base + '/reach', {})).data.kind, r.data.companion.settings.reach.on], ['off', false]);
     await M('POST', base + '/settings', { reach: O.REACH_DEFAULT });
     for (const p of ['/odcs/debug', `/${member}/odcs/debug`, '/odcs/web/debug.js']) assert.strictEqual((await root('GET', p)).status, 200, p);
+    // 비 LLM 상호작용 기록: every interaction outside the LLM goes to the chat log with its input and result
+    { const lastAct = async () => { const ch = (await M('GET', base + '/chat')).data.chat; return ch[ch.length - 1]; };
+      r = await M('POST', base + '/act', { emote: 'thanks' });
+      assert.deepStrictEqual([r.data.acts.length, r.data.acts[0].kind, r.data.acts[0].in, r.data.acts[0].x], [1, 'emote', 'thanks', r.data.expression]);
+      assert.deepStrictEqual(await lastAct(), r.data.acts[0], 'stored as answered');
+      r = await M('POST', base + '/act', { life: 'eat' });
+      assert.deepStrictEqual([r.data.acts[0].kind, (await lastAct()).kind], ['eat', 'eat']);
+      r = await M('POST', base + '/debug', { life: 'read' });
+      assert.deepStrictEqual([r.data.acts[0].kind, r.data.acts[0].out, (await lastAct()).out], ['daily', 'read', 'read'], 'the debug panel\'s too');
+      r = await M('POST', base + '/debug', { settings: { decay: O.DECAY_DEFAULT } });
+      assert.deepStrictEqual(r.data.acts, [], 'setting values by hand is not an interaction');
+      r = await M('POST', base + '/act', { life: 'sleep' });
+      assert.deepStrictEqual([r.data.acts[0].kind, r.data.acts[0].n > 0], ['sleep', true]);
+      // it wakes up on its own while nobody looks: written when the state is next read (a visit, a message, an act)
+      const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')), n = Date.now();
+      d.companion.life.sleep = { at: n - 60000, wakeAt: n - 1000, until: n - 1000 }; fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d));
+      r = await M('POST', base + '/act', { emote: 'smile' });
+      assert.deepStrictEqual(r.data.acts.map(m => [m.kind, m.by, m.out || m.in]), [['wake', 'companion', 'time'], ['emote', 'user', 'smile']], 'the wake-up first');
+      await M('GET', base);
+      const ch = (await M('GET', base + '/chat')).data.chat;
+      assert.deepStrictEqual(ch.slice(-2).map(m => m.kind), ['wake', 'emote']);
+      assert.strictEqual(ch.filter(m => m.kind === 'wake' && m.by === 'companion').length, 1, 'once'); }
 
     // the panel
     const happy0 = r.data.companion.state.user.mood.happy;
@@ -1276,7 +1353,9 @@ async function main() {
     const log = JSON.parse(call.body.messages[0].content).log;
     assert.deepStrictEqual(log.slice(-2), [{ sender: 'user', message: '안녕?' }, { sender: 'user', message: '오늘 기분 어때?' }], 'sender + message log');
     r = await M('GET', base + '/chat');
-    assert.deepStrictEqual(r.data.chat.map(m => [m.sender, m.text]), [['user', '안녕?'], ['user', '오늘 기분 어때?'], ['companion', '반가워요!']]);
+    assert.deepStrictEqual(r.data.chat.filter(m => m.sender !== 'event').map(m => [m.sender, m.text]), [['user', '안녕?'], ['user', '오늘 기분 어때?'], ['companion', '반가워요!']]);
+    assert.ok(r.data.chat.filter(m => m.sender === 'event').every(m => m.ev === 'act'), 'the interactions before it are in the log too');
+    assert.ok(log.filter(x => x.event === 'interaction').length <= O.ACT_HISTORY && log.every(x => x.sender !== 'event' || x.event === 'interaction'), 'the LLM reads them as interactions');
     const chatMeta = (await metas(M)).find(m => m.odcs === 'chat');
     assert.ok(chatMeta && chatMeta.ext === 'sbml', 'the chat log is an .sbml entry');
     assert.ok(O.isChatDoc(fs.readFileSync(path.join(fdir, chatMeta.id, 'content.sbml'), 'utf8')));
@@ -1316,7 +1395,8 @@ async function main() {
     assert.deepStrictEqual(JSON.parse(call.body.messages[0].content).log.slice(-1), [{ sender: 'event', event: 'touch', region: 'head', reaction: 'welcome', note: O.TOUCH_NOTES.head }], 'the touch is an app event, not user text');
     assert.strictEqual((await M('POST', base + '/talk', {})).status, 409, 'answered once');
     r = await M('GET', base + '/chat');
-    assert.deepStrictEqual(r.data.chat.slice(-2).map(m => [m.sender, m.region || m.text]), [['event', 'head'], ['companion', '반가워요!']]);
+    assert.deepStrictEqual(r.data.chat.slice(-3).map(m => [m.sender, m.ev, m.region || m.in || m.text]), [['event', 'touch', 'head'], ['event', 'act', 'cheek'], ['companion', undefined, '반가워요!']],
+      'the touch the LLM answers is its event; the touch in its cooldown an interaction; the answer comes when it comes');
     // no LLM ready: no talk, however close (the cooldown and the run of touches cleared first)
     const fresh = () => { const d = O.decode(fs.readFileSync(path.join(fdir, comp.id, 'content.skbd'), 'utf8')); Object.assign(d.companion.marks, { touchTalkAt: 0, pokeAt: 0 }); fs.writeFileSync(path.join(fdir, comp.id, 'content.skbd'), O.encode(d)); };
     fresh();
@@ -1495,6 +1575,13 @@ async function main() {
     lr = await S.life('call');
     assert.deepStrictEqual([lr.life.kind, lr.talk, S.data.chat.slice(-2).map(m => m.ev || m.sender), reacts.map(x => x.life ? x.life.kind : !!x.touch)], ['call', true, ['call', 'companion'], ['call', true]]);
     assert.strictEqual(global.SBOdcsUI.lifeLine(reacts[0].life), lr.reply.icon);
+    // the messenger keeps every interaction: the wake-up on its own, and an emote (input and result)
+    assert.ok(S.data.chat.some(m => m.ev === 'act' && m.kind === 'wake' && m.by === 'companion' && m.out === 'early'), 'the wake-up on its own is in the log');
+    { const evs = [], n = S.data.chat.length, off = S.on(ev => evs.push(ev));
+      await S.act({ emote: 'smile' }); off();
+      const last = S.data.chat[S.data.chat.length - 1];
+      assert.deepStrictEqual([S.data.chat.length, last.kind, last.in, evs.indexOf('acts') >= 0 && evs.indexOf('acts') < evs.indexOf('react')], [n + 1, 'emote', 'smile', true], 'shown before the bubble');
+      assert.ok(global.SBOdcsUI.actIn(last).includes(O.EMOTES.smile.icon) && global.SBOdcsUI.actOut(last).length > 0); }
   } finally {
     srv.kill(); llm.srv.close();
     fs.rmSync(data, { recursive: true, force: true });
