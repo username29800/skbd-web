@@ -23,25 +23,40 @@
     // the modern dashboard hub: an sboard colour preset (shared/ui.js) and mode, the wallpaper (a graphic drawn in the
     // preset's colours, or an image), the opacity of its surfaces, the blur behind them and motion (panel and tile
     // transitions)
-    // the flat dashboard hub: its look — flat (the default) or skeuomorphic (textures, bevels, shadows, controls that look
-    // pressable; body.dash-skeuo), switched from the top bar
-    dashboard: { look: 'flat' },
+    // the flat dashboard hub (its settings app, desk.js hooks.dashSettings): the look — flat (the default) or one of the
+    // skeuomorphic themes (DASH_LOOKS; body.dash-skeuo dash-look-<k>); how two tiled windows share the content area
+    // (split: auto | row (side by side) | col (one above the other), ratio: the first window's share); the backdrop
+    // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit })
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' } },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
+  /** the flat dashboard's skeuomorphic themes (flat is the plain look); an earlier single look 'skeuo' opens as metal */
+  const DASH_LOOKS = {
+    metal: _t('금속'), notepad: _t('가죽 표지 노란 노트'), glass: _t('투명한 유리'), frost: _t('반투명한 유리'),
+    wood: _t('목제 테이블'), paper: _t('흰 종이'), grass: _t('풀숲'),
+  };
+  const DASH_LOOK_ALIAS = { skeuo: 'metal' };
+
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
     /** the modern dashboard's settings (defaults + saved) */
     modPref() { return Object.assign({}, JSON.parse(JSON.stringify(PREFS.modern)), this.prefs.modern); },
-    /** the flat dashboard's settings (defaults + saved) */
-    dashPref() { return Object.assign({}, PREFS.dashboard, this.prefs.dashboard); },
-    /** the flat dashboard's look is skeuomorphic */
-    dashSkeuo() { return this.dashPref().look === 'skeuo'; },
-    /** switch the flat dashboard between the flat and the skeuomorphic look (kept with the other settings) */
-    setDashLook(look) { this.setPrefs('dashboard', { look: look === 'skeuo' ? 'skeuo' : 'flat' }); },
+    /** the flat dashboard's settings (defaults + saved; the look checked: an unknown one is flat) */
+    dashPref() {
+      const p = Object.assign({}, JSON.parse(JSON.stringify(PREFS.dashboard)), this.prefs.dashboard);
+      p.look = DASH_LOOK_ALIAS[p.look] || p.look; if (!DASH_LOOKS[p.look]) p.look = 'flat';
+      if (['auto', 'row', 'col'].indexOf(p.split) < 0) p.split = 'auto';
+      p.ratio = Math.max(0.15, Math.min(0.85, +p.ratio || 0.5));
+      return p;
+    },
+    /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
+    dashSkeuo() { return this.dashPref().look !== 'flat'; },
+    /** pick the flat dashboard's look: flat or a key of DASH_LOOKS (kept with the other settings) */
+    setDashLook(look) { look = DASH_LOOK_ALIAS[look] || look; this.setPrefs('dashboard', { look: DASH_LOOKS[look] ? look : 'flat' }); },
     /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
     dashLike() { return this.hub === 'dashboard' || this.hub === 'modern'; },
     /** the modern hub's areas (the dash panel moves between them; not kept: the hub opens on the dashboard):
@@ -64,7 +79,9 @@
       if (this.theme === 'plasma4') { b.setProperty('--p4-op', p.opacity); b.setProperty('--p4-acc', p.accent); }
       document.body.classList.toggle('p4-top', this.theme === 'plasma4' && p.pos === 'top');
       document.body.classList.toggle('p4-noglass', this.theme === 'plasma4' && !p.glass);
-      document.body.classList.toggle('dash-skeuo', this.hub === 'dashboard' && this.dashSkeuo());
+      const look = this.hub === 'dashboard' ? this.dashPref().look : 'flat';
+      document.body.classList.toggle('dash-skeuo', look !== 'flat');
+      for (const k of Object.keys(DASH_LOOKS)) document.body.classList.toggle('dash-look-' + k, look === k);
       if (this.hooks.applied) this.hooks.applied(this.dashLike() ? this.hub : this.theme, p);
     },
 
@@ -116,9 +133,10 @@
     setHub(h, quiet) {
       if (!HUBS[h]) h = 'desktop';
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
+      if (this.hub === 'dashboard' && h !== 'dashboard') { for (const w of this.wins.filter(x => x.dashOnly)) this.close(w); for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.hub = h; this.closeMenu(); this.moPanel = null; this.moHid = { now: false, dock: false };
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
-      else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on'); }
+      else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.applyPrefs(); this.changed(); this.fitMax();
       for (const w of this.wins) if (w.onResize) w.onResize();
       if (this.onHub && !quiet) this.onHub(h);
@@ -129,10 +147,90 @@
       if (this.hub === 'modern') return this.tileShow(win);
       this.dashCur = win || null;
       if (!win) this.focused = null; // so picking the same window again shows it
-      if (win) { win.min = false; win.el.classList.remove('hidden'); }
-      for (const w of this.wins) w.el.classList.toggle('dash-on', w === this.dashCur);
+      if (win) { win.min = false; win.el.classList.remove('hidden'); this.dashPut(win); }
+      this.dashLayout();
       if (this.homeEl) { this.homeEl.hidden = !!this.dashCur; if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
-      if (win && win.onResize) setTimeout(() => win.onResize(), 0);
+    },
+
+    /* ---------- flat dashboard: a tiling window manager for at most two windows ----------
+     * dashPair holds the windows on screen (one, or two in order: the first takes the left or the top part). Showing a
+     * window that is not there takes a free place, or the place of the one that is not selected (it stays open: the side
+     * navigation brings it back). Closing or minimising a shown window gives the whole area to the other one, which
+     * becomes the selected one. The split follows prefs.dashboard: split auto (side by side when the area is wider than
+     * tall, else one above the other; always stacked at 640 px and below), row or col, and ratio (15-85 %, the handle
+     * between the two). Windows are placed through CSS variables (--dx --dy --dw --dh) and keep their own geometry for
+     * the web desktop. The home page shows when no window is selected (the pair is kept for later). */
+    dashPair: [], DASH_MAX: 2, DASH_GAP: 8,
+    /** put a window in the pair (the selected one keeps its place) */
+    dashPut(win) {
+      this.dashPair = this.dashPair.filter(w => this.wins.includes(w) && !w.min);
+      if (this.dashPair.includes(win)) return;
+      if (this.dashPair.length < this.DASH_MAX) { this.dashPair.push(win); return; }
+      const keep = this.focused && this.dashPair.includes(this.focused) && this.focused !== win ? this.focused : null;
+      const out = this.dashPair.filter(w => w !== keep).sort((a, b) => (a.used || 0) - (b.used || 0))[0];
+      this.dashPair[this.dashPair.indexOf(out)] = win;
+    },
+    /** a window was closed or minimised: the other shown window takes the area and the selection (none left: the home
+     *  page); returns whether the window was shown */
+    dashDrop(win) {
+      const had = this.dashPair.includes(win);
+      this.dashPair = this.dashPair.filter(w => w !== win && this.wins.includes(w) && !w.min);
+      if (this.dashCur && !this.dashPair.includes(this.dashCur)) this.dashCur = this.dashPair[0] || null;
+      return had;
+    },
+    /** the split's direction now: row (side by side) or col (one above the other) */
+    dashDir() {
+      const p = this.dashPref(), a = this.area();
+      if (innerWidth <= 640) return 'col';
+      if (p.split === 'row' || p.split === 'col') return p.split;
+      return a.w >= a.h ? 'row' : 'col';
+    },
+    /** the rectangles of the shown windows, in dashPair's order */
+    dashRects() {
+      const a = this.area(), n = this.dashPair.length, G = this.DASH_GAP;
+      if (n < 2) return n ? [a] : [];
+      const r = this.dashPref().ratio;
+      if (this.dashDir() === 'row') { const w1 = Math.round((a.w - G) * r); return [{ x: a.x, y: a.y, w: w1, h: a.h }, { x: a.x + w1 + G, y: a.y, w: a.w - w1 - G, h: a.h }]; }
+      const h1 = Math.round((a.h - G) * r); return [{ x: a.x, y: a.y, w: a.w, h: h1 }, { x: a.x, y: a.y + h1 + G, w: a.w, h: a.h - h1 - G }];
+    },
+    /** place the shown windows (none while the home page is up); a window whose place changed is told (onResize) */
+    dashLayout() {
+      this.dashPair = this.dashPair.filter(w => this.wins.includes(w) && !w.min);
+      const home = !this.dashCur, rects = home ? [] : this.dashRects(), two = rects.length === 2;
+      for (const w of this.wins) {
+        const i = home ? -1 : this.dashPair.indexOf(w), r = i >= 0 ? rects[i] : null;
+        w.el.classList.toggle('dash-on', !!r);
+        w.el.classList.toggle('dash-sel', !!r && two && w === this.dashCur);
+        w.el.classList.toggle('dash-frame', !!r && two && w !== this.dashCur && !!(w.body && w.body.querySelector && w.body.querySelector('iframe')));
+        w.dashRect = r;
+        if (!r) { w.dashKey = null; continue; }
+        const s = w.el.style, key = `${r.x},${r.y},${r.w},${r.h}`;
+        s.setProperty('--dx', r.x + 'px'); s.setProperty('--dy', r.y + 'px'); s.setProperty('--dw', r.w + 'px'); s.setProperty('--dh', r.h + 'px');
+        if (w.dashKey !== key) { w.dashKey = key; if (w.onResize) setTimeout(() => w.onResize(), 0); }
+      }
+    },
+    /** the handle between two shown windows: dragging it changes the split (15-85 %, kept in prefs.dashboard.ratio) */
+    dashSplitter(c) {
+      if (!this.dashCur || this.dashPair.length !== 2) return;
+      const a = this.area(), G = this.DASH_GAP, row = this.dashDir() === 'row', first = this.dashRects()[0];
+      const h = $('div', 'dash-split ' + (row ? 'row' : 'col'));
+      const place = f => Object.assign(h.style, row ? { left: (f.x + f.w) + 'px', top: a.y + 'px', width: G + 'px', height: a.h + 'px' } : { left: a.x + 'px', top: (f.y + f.h) + 'px', width: a.w + 'px', height: G + 'px' });
+      place(first);
+      h.title = _t('끌어서 나누는 비율 바꾸기'); h.setAttribute('role', 'separator'); h.setAttribute('aria-orientation', row ? 'vertical' : 'horizontal');
+      h.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
+        document.body.classList.add('dash-dragging');
+        let ratio = this.dashPref().ratio;
+        const mv = ev => {
+          ratio = Math.max(0.15, Math.min(0.85, row ? (ev.clientX - a.x - G / 2) / (a.w - G) : (ev.clientY - a.y - G / 2) / (a.h - G)));
+          this.prefs.dashboard = Object.assign({}, this.prefs.dashboard, { ratio }); // live; saved on release
+          this.dashLayout(); place(this.dashRects()[0]);
+        };
+        const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); document.body.classList.remove('dash-dragging'); this.setPrefs('dashboard', { ratio }); };
+        h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+      });
+      c.append(h);
     },
     /** usable area for windows (panels excluded) */
     area() {
@@ -166,6 +264,7 @@
       const a = this.area(), n = this.wins.length;
       const w = Math.min(o.width || 640, a.w - 20), h = Math.min(o.height || 440, a.h - 20);
       const win = { id: 'w' + Math.random().toString(36).slice(2, 8), title: o.title || 'window', icon: o.icon || '▢', desk: this.desk, min: false, max: false, onClose: o.onClose, data: o.data || {} };
+      if (o.dashOnly) win.dashOnly = true; // the flat dashboard's own window (its settings app): closed when the hub changes
       if (o.noRibbon) win.noRibbon = true; // the window has no ribbon at all, not even a framed page's (see hasRibbon)
       const el = win.el = $('div', 'win');
       this.ribbonWatch();
@@ -356,14 +455,16 @@
     close(win) {
       if (win.onClose && win.onClose() === false) return;
       win.el.remove(); this.wins = this.wins.filter(w => w !== win);
-      if (this.tiles) { this.tileRemove(win); if (this.hub === 'modern' && !this.moFloat()) { this.focused = this.dashCur; this.changed(); return; } }
+      if (this.tiles) { if (this.hub !== 'modern') this.tileDrop(win); else { this.tileRemove(win); if (!this.moFloat()) { this.focused = this.dashCur; this.changed(); return; } } }
+      if (this.hub === 'dashboard' && this.dashDrop(win)) { this.focused = null; if (this.dashCur) this.focus(this.dashCur); else this.dashShow(null); this.dashLayout(); this.changed(); return; } // the other shown window takes the area
       if (this.dashLike() && !this.moFloat() && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
       else if (this.focused === win) { this.focused = null; const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
     },
     minimize(win) {
       win.min = true; win.el.classList.add('hidden'); if (this.focused === win) this.focused = null;
-      if (this.tiles) { this.tileRemove(win); if (this.hub === 'modern' && !this.moFloat()) { this.focused = this.dashCur; this.changed(); return; } }
+      if (this.tiles) { if (this.hub !== 'modern') this.tileDrop(win); else { this.tileRemove(win); if (!this.moFloat()) { this.focused = this.dashCur; this.changed(); return; } } }
+      if (this.hub === 'dashboard' && this.dashDrop(win)) { if (this.dashCur) this.focus(this.dashCur); else this.dashShow(null); this.dashLayout(); this.changed(); return; }
       if (this.dashLike() && !this.moFloat() && this.dashCur === win) this.dashShow(null);
       if (this.moFloat() && !this.focused) { const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
@@ -803,7 +904,8 @@
       return live;
     },
     killWidget(live) { for (const t of live.timers) clearInterval(t); try { if (live.inst && live.inst.destroy) live.inst.destroy(); } catch (e) { /* the widget's own problem */ } },
-    /** flat dashboard hub: side navigation (home, open windows, apps), a top bar, and the home page or one window */
+    /** flat dashboard hub: side navigation (home, open windows, apps, the dashboard settings app), a top bar, and the
+     *  home page or the tiled windows (one or two, dashLayout) */
     renderDash(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
       this.homeEl.hidden = !!this.dashCur;
@@ -811,9 +913,11 @@
       const item = (icon, label, on, fn, extra) => { const d = $('div', 'dash-item' + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span><span class="l">${esc(label)}</span>`); d.title = label; d.onclick = fn; if (extra) d.append(extra); return d; };
       side.append($('div', 'dash-brand', '<span class="i">◆</span><span class="l">wspc</span>'), item('⌂', _t('홈'), !this.dashCur, () => this.dashShow(null) || this.changed()));
       if (this.wins.length) side.append($('div', 'dash-sec', `<span class="l">${_t('열린 창')}</span>`));
-      for (const w of this.wins) { const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); }; side.append(item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x)); }
+      // the open windows: the selected one marked, the other one on screen too (.vis)
+      for (const w of this.wins) { const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); }; const d = item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x); if (this.dashCur && w !== this.dashCur && this.dashPair.includes(w)) d.classList.add('vis'); side.append(d); }
       side.append($('div', 'dash-sec', `<span class="l">${_t('앱')}</span>`));
       for (const l of this.launchers) side.append(item(l.icon, l.label, false, l.fn));
+      if (this.hooks.dashSettings) side.append(item('⚙', _t('대시보드 설정'), false, () => this.hooks.dashSettings()));
       const cur = this.dashCur;
       top.append($('div', 'dash-title', cur ? `${esc(cur.icon)} ${esc(cur.title)}` : esc(st && st.ws ? st.ws : _t('홈'))), $('div', 'dash-fill'), clock());
       // the top bar's buttons: an icon and a label (the label hides on narrow screens; the title and the aria-label stay)
@@ -821,12 +925,13 @@
       const sw = tbtn('', '🖥', _t('데스크톱'), _t('웹 데스크톱 허브로 전환'), () => this.setHub('desktop'));
       const mo = tbtn('', '◐', _t('모던'), _t('모던 대시보드 허브로 전환'), () => this.setHub('modern'));
       const lg = tbtn('', '🌐', '', _t('Display language'), () => { const r = lg.getBoundingClientRect(); this.langMenu(r.left, r.bottom + 4); });
-      // the look: a toggle between the flat and the skeuomorphic theme (aria-pressed: the skeuomorphic one is on)
-      const sk = this.dashSkeuo();
-      const lk = tbtn('dash-look' + (sk ? ' on' : ''), '▣', _t('입체'), sk ? _t('플랫 테마로 돌아가기') : _t('스큐어모피즘 테마 켜기'), () => this.setDashLook(sk ? 'flat' : 'skeuo'));
-      lk.setAttribute('aria-pressed', sk ? 'true' : 'false');
-      top.append(lk, lg, mo, sw);
+      // the dashboard settings app (themes, window layout, the glass themes' backdrop)
+      const set = this.hooks.dashSettings ? tbtn('dash-set', '⚙', _t('설정'), _t('대시보드 설정 열기'), () => this.hooks.dashSettings()) : null;
+      if (set) top.append(set);
+      top.append(lg, mo, sw);
       c.append(side, top);
+      this.dashLayout();
+      this.dashSplitter(c);
     },
     /**
      * Modern dashboard hub: four sliding popup panels over the wallpaper, around the home page or the tiled windows.

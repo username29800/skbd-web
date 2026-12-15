@@ -2,7 +2,8 @@
  *   KDE 3 control centre (UI element scale, how much the panel shows), Plasma 4 panel & desktop settings (detail level,
  *   panel position, translucency, accent), GNOME 2 appearance (wallpaper) and script panel widgets, the flat dashboard
  *   home page, and the workspace status the panels show. Settings live in the instance data "desktop"
- *   { theme, hub, prefs: { kde3, plasma4, gnome2 } }.
+ *   { theme, hub, prefs: { kde3, plasma4, gnome2, modern, dashboard } }; the flat dashboard's settings app (themes,
+ *   window layout, the glass themes' backdrop) is here too.
  *
  * GNOME 2 panel widgets are small scripts: the body of function (el, api) { ... }. They run in this page with this
  * instance's identity (like any app here) and are stored per instance, so only this instance can change them.
@@ -64,6 +65,11 @@ api.every(1000, () => {
   async function applyWallpaper() {
     const d = WM.desktop; if (!d) return;
     if (WM.hub === 'modern') return setWall(d, mo().wallpaper || PREFS_MO.wallpaper, wp => graphicCss(wp.value, moPalette()), moPalette().bg);
+    if (WM.hub === 'dashboard') { // the flat dashboard: only the glass themes show a backdrop; the others draw their own desk
+      const dp = WM.dashPref();
+      if (DASH_GLASS.indexOf(dp.look) < 0) { d.style.background = ''; return; }
+      return setWall(d, dp.backdrop || WM.PREFS.dashboard.backdrop, wp => (DASH_BACKDROPS[wp.value] || DASH_BACKDROPS.lake).css, '#1d3550');
+    }
     if (WM.hub !== 'desktop' || WM.theme !== 'gnome2') { d.style.background = ''; return; }
     return setWall(d, g2().wallpaper || { kind: 'preset', value: 'tango' }, wp => (WALLPAPERS[wp.value] || WALLPAPERS.tango).css, '#2b4f80');
   }
@@ -311,6 +317,76 @@ api.every(1000, () => {
     };
   }
 
+  /* ---------- the flat dashboard's settings app (flat dashboard only: WM.hooks.dashSettings) ----------
+   * One window (dashOnly: it closes when another hub is picked) with three parts, all kept in prefs.dashboard:
+   * the theme (flat or one of the seven skeuomorphic themes, WM.DASH_LOOKS), the window layout (how two tiled windows
+   * share the area: split auto | row | col, the ratio back to half), and the backdrop behind the two glass themes (a
+   * preset, a colour, an image entry of this workspace or an image address, and how the image fits). */
+  const DASH_GLASS = ['glass', 'frost'];
+  const DASH_BACKDROPS = {
+    lake: { label: _t('호수'), css: 'radial-gradient(ellipse at 20% 15%, rgba(255,255,255,.55), transparent 45%), linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c)' },
+    sunset: { label: _t('노을'), css: 'radial-gradient(circle at 70% 72%, #ffe29a 0, #ffb36b 12%, transparent 40%), linear-gradient(#2c2f5e 0, #8a4f86 42%, #e8845f 72%, #f6c37a)' },
+    aurora: { label: _t('오로라'), css: 'radial-gradient(ellipse at 30% 30%, rgba(80,240,170,.55), transparent 50%), radial-gradient(ellipse at 75% 20%, rgba(160,110,255,.5), transparent 45%), linear-gradient(#071428, #0d2a3f 60%, #10202c)' },
+    forest: { label: _t('숲'), css: 'radial-gradient(ellipse at 50% -10%, rgba(255,250,210,.6), transparent 50%), linear-gradient(#b9d99a 0, #5e9a4b 35%, #2f6235 70%, #1b3a22)' },
+    bokeh: { label: _t('밤거리 불빛'), css: 'radial-gradient(circle at 15% 30%, rgba(255,200,90,.7) 0 4%, transparent 9%), radial-gradient(circle at 70% 60%, rgba(255,120,150,.6) 0 5%, transparent 11%), radial-gradient(circle at 45% 80%, rgba(110,190,255,.6) 0 4%, transparent 10%), radial-gradient(circle at 85% 20%, rgba(255,240,170,.55) 0 3%, transparent 8%), linear-gradient(#141826, #262a3e)' },
+    blossom: { label: _t('꽃잎'), css: 'radial-gradient(circle at 25% 25%, rgba(255,255,255,.8), transparent 30%), radial-gradient(circle at 80% 70%, rgba(255,170,200,.7), transparent 40%), linear-gradient(135deg, #fde3ec, #f5b5cb 50%, #d98aa8)' },
+  };
+  let dashSetWin = null;
+  function dashSettings() {
+    if (WM.hub !== 'dashboard') return null;
+    if (dashSetWin && WM.wins.includes(dashSetWin)) { WM.restore(dashSetWin); return dashSetWin; }
+    dashSetWin = WM.open({ title: _t('대시보드 설정'), icon: '⚙', width: 560, height: 620, dashOnly: true, noRibbon: true,
+      content: body => { body.classList.add('ds-body'); drawDashSettings(body); } });
+    return dashSetWin;
+  }
+  function drawDashSettings(body) {
+    const p = WM.dashPref(), set = patch => WM.setPrefs('dashboard', patch); // redrawn by hooks.applied
+    const top = body.scrollTop;
+    body.innerHTML = '';
+    const sec = (title, hint) => { const s = $('section', 'ds-sec'); s.append($('h3', '', esc(title))); if (hint) s.append($('p', 'ds-hint', esc(hint))); body.append(s); return s; };
+    // the theme: flat, then the skeuomorphic themes (each tile a small sample of the look)
+    const th = sec(_t('테마'), _t('플랫 대시보드의 모양이에요. 스큐어모피즘 테마는 실제 재질처럼 보여요.')), grid = $('div', 'ds-looks');
+    grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', _t('테마'));
+    for (const [k, label] of [['flat', _t('플랫 (기본)')]].concat(Object.entries(WM.DASH_LOOKS))) {
+      const b = $('button', 'ds-look' + (p.look === k ? ' on' : ''), `<span class="ds-prev look-${k}"><i></i><b></b><u></u></span><span class="l">${esc(label)}</span>`);
+      b.type = 'button'; b.dataset.look = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.look === k ? 'true' : 'false');
+      b.onclick = () => WM.setDashLook(k);
+      grid.append(b);
+    }
+    th.append(grid);
+    // the window layout: at most two windows side by side or one above the other
+    const ly = sec(_t('창 배치'), _t('창은 두 개까지 함께 보여요. 두 창 사이의 손잡이를 끌면 나누는 비율이 바뀌어요.')), seg = $('div', 'ds-seg');
+    for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
+    ly.append(seg);
+    const rr = $('div', 'ds-row'), reset = $('button', 'ds-btn', esc(_t('비율을 반반으로 되돌리기')));
+    reset.type = 'button'; reset.disabled = Math.abs(p.ratio - 0.5) < 0.005; reset.onclick = () => set({ ratio: 0.5 });
+    rr.append($('span', 'ds-note', esc(_t('지금 비율: {0}% / {1}%', Math.round(p.ratio * 100), 100 - Math.round(p.ratio * 100)))), reset);
+    ly.append(rr, $('p', 'ds-hint', esc(_t('자동은 넓은 화면에서 좌우로, 높은 화면에서 위아래로 나눠요. 폭이 640 px 이하이면 늘 위아래로 놓여요.'))));
+    // the glass themes' backdrop
+    const bd = Object.assign({ kind: 'preset', value: 'lake', fit: 'cover' }, p.backdrop);
+    const gs = sec(_t('유리 테마 배경'), _t('투명한 유리·반투명한 유리 테마에서 뒤에 보이는 배경이에요.') + (DASH_GLASS.indexOf(p.look) < 0 ? ' ' + _t('지금 테마에서는 보이지 않아요.') : ''));
+    const walls = $('div', 'ds-walls');
+    for (const [k, v] of Object.entries(DASH_BACKDROPS)) {
+      const t = $('button', 'ds-wall' + (bd.kind === 'preset' && bd.value === k ? ' on' : ''), `<i style="background:${v.css.replace(/"/g, "'")}"></i><span>${esc(v.label)}</span>`);
+      t.type = 'button'; t.dataset.backdrop = k; t.onclick = () => set({ backdrop: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
+    }
+    gs.append(walls);
+    const imgs = W.listing ? W.listing.entries.filter(e => e.type === 'image') : [];
+    const f = $('div', 'ds-form');
+    f.innerHTML = `<label><span>${_t('단색')}</span><input type="color" data-c value="${bd.kind === 'color' && /^#[0-9a-f]{6}$/i.test(bd.value) ? bd.value : '#3a6f9c'}"></label>
+      <label><span>${_t('이미지 엔트리')}</span><select data-e><option value="">— ${_t('고르기')} —</option>${imgs.map(e => `<option value="${e.id}"${bd.kind === 'entry' && bd.value === e.id ? ' selected' : ''}>${esc(e.name + '.' + e.ext)}</option>`).join('')}</select></label>
+      <label><span>${_t('이미지 주소')}</span><span class="ds-inline"><input data-u placeholder="${_t('https://… 또는 data:image')}/…" value="${bd.kind === 'url' ? esc(bd.value) : ''}"><button type="button" class="ds-btn" data-ua>${_t('적용')}</button></span></label>
+      <label><span>${_t('맞춤')}</span><select data-f>${[['cover', _t('채우기')], ['contain', _t('맞추기')], ['tile', _t('바둑판')], ['center', _t('가운데')]].map(([v, l]) => `<option value="${v}"${bd.fit === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    gs.append(f);
+    const q = sel => f.querySelector(sel);
+    if (!imgs.length) q('[data-e]').disabled = true;
+    q('[data-c]').onchange = () => set({ backdrop: { kind: 'color', value: q('[data-c]').value, fit: bd.fit } });
+    q('[data-e]').onchange = () => { if (q('[data-e]').value) set({ backdrop: { kind: 'entry', value: q('[data-e]').value, fit: q('[data-f]').value } }); };
+    q('[data-ua]').onclick = () => { const u = q('[data-u]').value.trim(); if (!/^(https?:|data:image\/)/i.test(u)) return W.toast(_t('http(s) 주소나 data:image 주소를 넣으세요')); set({ backdrop: { kind: 'url', value: u, fit: q('[data-f]').value } }); };
+    q('[data-f]').onchange = () => set({ backdrop: Object.assign({}, bd, { fit: q('[data-f]').value }) });
+    body.scrollTop = top;
+  }
+
   /* ---------- dashboard home ---------- */
   let dashQuery = '', workspaces = null;
   const ago = t => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? _t('방금') : s < 3600 ? _t('{0}분 전', Math.floor(s / 60)) : s < 86400 ? _t('{0}시간 전', Math.floor(s / 3600)) : _t('{0}일 전', Math.floor(s / 86400)); };
@@ -373,8 +449,9 @@ api.every(1000, () => {
       load: (key, def) => W.load('widget-' + String(key).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), def),
       save: (key, value) => W.save('widget-' + String(key).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), value),
     }),
-    applied: () => { if (WM.hub === 'modern') { applyModern(); loadCustomThemes(); } else clearModern(); applyWallpaper(); },
+    applied: () => { if (WM.hub === 'modern') { applyModern(); loadCustomThemes(); } else clearModern(); applyWallpaper(); if (dashSetWin && WM.wins.includes(dashSetWin)) drawDashSettings(dashSetWin.body); },
     dashHome,
+    dashSettings,
     modernSettings,
     // the modern hub's dash panel: the workspaces to move to
     workspaces: () => W.api('GET', '/wspc/api/ws').then(l => l.map(w => ({ id: w.id, name: w.name, meta: _t('멤버 {0}', w.members) }))),
@@ -388,5 +465,5 @@ api.every(1000, () => {
     if (WM.dashLike() && WM.homeEl && !WM.homeEl.hidden) { const a = document.activeElement, typing = a && a.classList && a.classList.contains('dash-search'); if (!typing) dashHome(WM.homeEl); }
     WM.renderChrome(); // panels that show the workspace status
   });
-  Object.assign(W, { BUILTIN_WIDGETS, WALLPAPERS, MODERN_GRAPHICS: GRAPHICS });
+  Object.assign(W, { BUILTIN_WIDGETS, WALLPAPERS, MODERN_GRAPHICS: GRAPHICS, DASH_BACKDROPS });
 })(window);
