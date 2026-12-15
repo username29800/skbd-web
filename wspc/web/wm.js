@@ -28,8 +28,9 @@
     // (split: auto | row (side by side) | col (one above the other), ratio: the first window's share); the backdrop
     // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit }); pro: the
     // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries); aero: the glass theme's
-    // kind — clear (translucent, Windows 7-like) or opaque (smoky, Vista-like)
-    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear' },
+    // kind — clear (translucent, Windows 7-like) or opaque (smoky, Vista-like); hide: the now panel and dock shrink to a
+    // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn)
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
@@ -56,6 +57,7 @@
       if (['auto', 'row', 'col'].indexOf(p.split) < 0) p.split = 'auto';
       p.ratio = Math.max(0.15, Math.min(0.85, +p.ratio || 0.5));
       p.pro = p.pro === true;
+      p.hide = p.hide !== false;
       if (DASH_AERO.indexOf(p.aero) < 0) p.aero = 'clear';
       return p;
     },
@@ -84,6 +86,10 @@
     fdPro() { return this.hub === 'dashboard' && this.dashPref().pro; },
     /** turn the flat dashboard's pro mode on or off (off: the windows kept for other workspaces come back, minimised) */
     setDashPro(on) { if (!on) this.fdUnstash(); this.fdPalClose(); this.setPrefs('dashboard', { pro: !!on }); },
+    /** the now panel and dock may shrink: the setting, or always in pro mode (only on the flat dashboard hub) */
+    fdHideOn() { const p = this.dashPref(); return this.hub === 'dashboard' && (p.pro || p.hide); },
+    /** turn the panels' hiding on or off (off: a shrunk panel comes back at once; pro mode keeps it on whatever this is) */
+    setDashHide(on) { this.setPrefs('dashboard', { hide: !!on }); },
     /** pick the flat dashboard's look: flat or a key of DASH_LOOKS (kept with the other settings) */
     setDashLook(look) { look = DASH_LOOK_ALIAS[look] || look; this.setPrefs('dashboard', { look: DASH_LOOKS[look] ? look : 'flat' }); },
     /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
@@ -115,6 +121,11 @@
       const aero = look === 'glass' ? this.dashPref().aero : null;
       document.body.classList.toggle('dash-aero-opaque', aero === 'opaque');
       document.body.classList.toggle('aero-refract', !!aero && this.fdAeroFx());
+      // hiding off (and not in pro mode): a shrunk panel comes back; the chrome is drawn again right after (setPrefs)
+      if (this.hub === 'dashboard' && this.fdMin && (this.fdMin.now || this.fdMin.dock) && !this.fdHideOn()) {
+        this.fdMin = { now: false, dock: false };
+        document.body.classList.remove('fd-now-min', 'fd-dock-min');
+      }
       if (this.hooks.applied) this.hooks.applied(this.dashLike() ? this.hub : this.theme, p);
     },
 
@@ -988,7 +999,7 @@
     fdBarMin(which, min, e) {
       min = !!min;
       if (!this.fdMin || this.hub !== 'dashboard') this.fdMin = { now: false, dock: false };
-      if (this.hub !== 'dashboard' || this.fdMin[which] === min || (min && !this.fdWins().length)) return;
+      if (this.hub !== 'dashboard' || this.fdMin[which] === min || (min && (!this.fdWins().length || !this.fdHideOn()))) return;
       this.fdMin = Object.assign({}, this.fdMin, { [which]: min });
       document.body.classList.toggle('fd-' + which + '-min', min);
       if (min) this.fdAway = Object.assign({}, this.fdAway, { [which]: !(e && this.fdIn(this.fdBarRect(which), e.clientX, e.clientY)) });

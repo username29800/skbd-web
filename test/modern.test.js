@@ -901,6 +901,30 @@ function render(state) {
   dispatch(doc, 'input', chrome.querySelector('.fd-now'), {});
   assert.strictEqual(st(), 'nd', 'a key on a panel is not outside');
 
+  // the hiding can be turned off (prefs.dashboard.hide, on by default); pro mode keeps it on
+  assert.ok(WM.dashPref().hide === true && WM.fdHideOn(), 'hiding is on by default');
+  WM.fdBarAll(true);
+  WM.setDashHide(false);
+  assert.ok(WM.prefs.dashboard.hide === false && st() === 'nd' && !body.classList.contains('fd-now-min') && !body.classList.contains('fd-dock-min'), 'turned off: the shrunk panels come back at once');
+  draw();
+  assert.ok(a.dashRect.y === NOW && a.dashRect.h === H - NOW - DOCK, 'and the window goes back between the full panels');
+  dispatch(doc, 'click', chrome.querySelector('.fd-now').querySelector('.dash-title'), { clientY: 20 });
+  dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 }); dispatch(doc, 'keydown', a.el, { key: 'x' }); dispatch(doc, 'input', a.el, {});
+  WM.fdBarAll(true);
+  assert.strictEqual(st(), 'nd', 'off: no click, key or input shrinks a panel');
+  WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { pro: true });
+  assert.ok(WM.fdHideOn(), 'pro mode: always on');
+  dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 });
+  assert.strictEqual(st(), 'ND', 'pro mode shrinks the panels even with the setting off');
+  WM.applyPrefs();
+  assert.strictEqual(st(), 'ND', 'and drawing the settings again keeps them shrunk');
+  WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { pro: false }); WM.applyPrefs();
+  assert.strictEqual(st(), 'nd', 'pro mode off with the setting off: they come back');
+  WM.setDashHide(true);
+  assert.ok(WM.fdHideOn() && st() === 'nd', 'turned on again: nothing shrinks until the next click');
+  const deskSrc = fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8');
+  assert.ok(/if \(p\.pro\) hide\.disabled = true; else hide\.onclick = \(\) => WM\.setDashHide\(!p\.hide\)/.test(deskSrc) && /const hideOn = p\.pro \|\| p\.hide/.test(deskSrc), 'the settings panel: a switch, shown on and fixed in pro mode');
+
   // no window, another hub
   WM.fdBarAll(true);
   WM.close(a); draw();
