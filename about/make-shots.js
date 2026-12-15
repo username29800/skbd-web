@@ -7,6 +7,8 @@
  * Set SB_BROWSER to the browser executable when it is not found. [filter] keeps only the shots whose name contains it
  * (several: comma-separated, e.g. node about/make-shots.js theme-pad,feat-pad,feat-display,theme-editor-sb).
  * Nothing touches the real data directory.
+ * SB_SHOTS_HOLD=1: seed the sample content, then keep the server running (no browser, no shots) to look around by hand;
+ * SB_SHOTS_PORT fixes its port. Ctrl+C ends it and removes the temp data.
  */
 'use strict';
 const { spawn } = require('child_process');
@@ -17,7 +19,7 @@ const readline = require('readline');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'img');
-const PORT = 18600 + Math.floor(Math.random() * 300), CDP_PORT = PORT + 1000;
+const PORT = +process.env.SB_SHOTS_PORT || 18600 + Math.floor(Math.random() * 300), CDP_PORT = PORT + 1000;
 const BASE = `http://127.0.0.1:${PORT}`;
 const FILTERS = (process.argv[2] || '').split(',').map(f => f.trim()).filter(Boolean);
 const keep = name => !FILTERS.length || FILTERS.some(f => name.includes(f));
@@ -139,6 +141,30 @@ async function seed(mcpCall) {
 
   // instances for the console
   for (const name of ['minji', 'jun', 'team-b']) ok(await mcpCall('sboard_instance', { action: 'create', name }));
+
+  // odcs-web: the root's companion in this workspace (pastel look), with a few interactions in its chat log
+  await api('POST', `${B}/odcs/setup`, { gender: 'female', name: '하루', avatar: 'human', look: 'pastel', persona: { self: '작업실을 지키는 밝은 조수', traits: ['warm', 'playful'] } });
+  for (const b of [{ emote: 'smile' }, { life: 'call' }, { touch: 'head' }, { emote: 'love' }]) await api('POST', `${B}/odcs/act`, b);
+
+  // the modern hub's grid desktop: widgets, two entries of the desktop folder and the companion
+  const dk = await api('GET', `${B}/desktops`);
+  const desk = dk.desktops[0] || (await api('POST', `${B}/desktops`, { name: 'desktop 1' })).desktop, folder = dk.folder || (await api('GET', `${B}/desktops`)).folder;
+  const todo = await api('POST', `${B}/entries`, { type: 'markdown', name: 'todo', ext: 'md', body: '# 오늘 할 일\n- 3주차 판서 정리\n- 팀 A 결과 검토\n', folder: folder.id });
+  const ref = await api('POST', `${B}/entries`, { type: 'link', name: 'physics-ref', url: 'https://example.com/physics', folder: folder.id });
+  const doc = desk.doc;
+  Object.assign(doc.desktop, { cols: 11, rows: 6 });
+  doc.desktop.items = [
+    { id: 'w1', kind: 'widget', widget: 'clock', x: 0, y: 0, w: 3, h: 1 },
+    { id: 'w2', kind: 'widget', widget: 'memo', opts: { text: '목요일 3교시 · 포물선 운동\n실험 영상 준비하기' }, x: 0, y: 1, w: 3, h: 2 },
+    { id: 'w3', kind: 'widget', widget: 'status', x: 0, y: 3, w: 3, h: 2 },
+    { id: 'w4', kind: 'widget', widget: 'recent', x: 3, y: 0, w: 3, h: 4 },
+    { id: 'w5', kind: 'widget', widget: 'app', opts: { app: 'calc' }, x: 6, y: 0, w: 1, h: 1 },
+    { id: 'w6', kind: 'widget', widget: 'app', opts: { app: 'editor' }, x: 6, y: 1, w: 1, h: 1 },
+    { id: 'i1', kind: 'entry', entry: todo.id, x: 6, y: 3, w: 1, h: 1 },
+    { id: 'i2', kind: 'entry', entry: ref.id, x: 6, y: 4, w: 1, h: 1 },
+    { id: 'w7', kind: 'widget', widget: 'companion', x: 8, y: 0, w: 3, h: 5 },
+  ];
+  await api('POST', `${B}/desktops/${desk.id}`, { doc });
   return { ws, codeEntry: js.id };
 }
 
@@ -187,11 +213,12 @@ const PAD_THEMES = Object.keys(globalThis.SBUI.THEMES); // every built-in sboard
 const SB_ED_THEMES = ['ember', 'sboard', 'neon', 'forest', 'paper']; // sboard presets in the text editor (opt-in), one per mood
 const ED_THEMES = ['paper', 'ocean', 'forest', 'ember', 'mono', 'solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin'];
 const DESK_THEMES = ['kde3', 'plasma4', 'twm', 'cde', 'afterstep', 'gnome2', 'gnome3'];
+const DASH_LOOKS = ['flat', 'metal', 'notepad', 'glass', 'frost', 'wood', 'paper', 'grass']; // the flat dashboard's looks (wspc/web/wm.js DASH_LOOKS)
 const want = prefix => !FILTERS.length || FILTERS.some(f => prefix.includes(f) || f.includes(prefix));
 
 async function shots(P, s) {
-  // wspc-web features are shot in the modern dashboard hub (the default), one app alone in a full-width tile, in a fixed
-  // look (sboard preset, light, aurora wallpaper); theme-hub-* show the hubs themselves
+  // wspc-web features are shot in the modern dashboard hub (the default), one app alone in a full-width tile of the
+  // dashboard area, in a fixed look (sboard preset, light, aurora wallpaper); theme-hub-* and theme-dash-* show the hubs
   const dash = '/wspc?hub=modern';
   const MODERN = { theme: 'sboard', mode: 'light', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true };
   const look = (m) => `WM.setPrefs('modern', ${JSON.stringify(Object.assign({}, MODERN, m || {}))}); await new Promise(r => setTimeout(r, 300));`;
@@ -214,11 +241,40 @@ async function shots(P, s) {
   }
   if (want('feat-display')) { await P.go('/display', 1800); await P.shot('feat-display', null, 0.75); }
 
-  // wspc-web features, modern dashboard hub
-  if (want('feat-') || want('theme-editor') || want('theme-hub')) { await P.go(dash); await P.js(look()); }
+  // wspc-web features, modern dashboard hub: the dashboard area with one app alone in a full-width tile
+  if (want('feat-') || want('theme-editor') || want('theme-hub') || want('lang-')) { await P.go(dash); await P.js(look()); }
+  const area = a => `WM.setArea('${a}'); await new Promise(r => setTimeout(r, 1200));`;
+  if (want('feat-dashboard')) { // the dashboard area: workspace home, the now panel (with the companion's face) and the dock
+    await P.go(dash);
+    await P.js(`${alone} ${area('dash')}`);
+    await P.shot('feat-dashboard');
+  }
+  if (want('feat-desktop')) { // the grid desktop: widgets, entries and the companion widget
+    await P.go(dash);
+    await P.js(`${alone} ${area('desk')} await new Promise(r => setTimeout(r, 1500));`);
+    await P.shot('feat-desktop');
+    await P.js(area('dash'));
+  }
+  if (want('feat-float')) { // the floating mode: title bars again, three windows snapped (left half, two quarters)
+    await P.go(dash);
+    await P.js(`${alone} ${area('float')} ${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} ${openApp('cloud')}
+      const [a, b, c] = WM.wins.slice(-3); WM.snap(a, 'l'); WM.snap(b, 'tr'); WM.snap(c, 'br');
+      const q = sel => c.el.querySelector(sel); q('[data-t]').value = ${JSON.stringify(CLOUD_TEXT)}; q('[data-t]').dispatchEvent(new Event('input', { bubbles: true })); q('[data-run]').click();
+      await new Promise(r => setTimeout(r, 1500));`);
+    await P.shot('feat-float');
+    await P.js(`${alone} ${area('dash')}`);
+  }
+  if (want('feat-sliss')) { // the universal subsession explorer inside the editor's window (open), a file picked
+    await P.go(dash);
+    await P.js(`${alone} ${openApp('editor', { eid: s.codeEntry })} const win = WM.wins[WM.wins.length - 1];
+      WSPC.sliss.explorer({ host: win, mode: 'open', title: '엔트리 열기', features: ['preview', 'new'] }); await new Promise(r => setTimeout(r, 1200));
+      const row = [...document.querySelectorAll('.sliss-grid tr')].find(r => /week3-plan/.test(r.textContent)); if (row) row.click(); await new Promise(r => setTimeout(r, 900));`);
+    await P.shot('feat-sliss');
+  }
+  if (want('feat-companion')) { await P.go('/odcs', 2500); await P.shot('feat-companion'); await P.go(dash); }
   if (want('feat-explorer')) {
     await P.go(dash);
-    await P.js(`${lastWin} const row = [...win.querySelectorAll('tr')].find(r => /week3-plan/.test(r.textContent)); if (row) row.click(); await new Promise(r => setTimeout(r, 500));`);
+    await P.js(`${alone} ${openApp('explorer')} ${lastWin} const row = [...win.querySelectorAll('tr')].find(r => /week3-plan/.test(r.textContent)); if (row) row.click(); await new Promise(r => setTimeout(r, 500));`);
     await P.shot('feat-explorer');
   }
   if (want('feat-editor') || want('theme-editor')) {
@@ -267,23 +323,35 @@ async function shots(P, s) {
     await P.js(`${alone} ${openApp('console')} await new Promise(r => setTimeout(r, 1000));`);
     await P.shot('feat-console');
   }
-  if (want('feat-dashboard')) { // the modern dashboard's home page (open windows wait as pills in the bar)
+  // the hubs: the modern dashboard tiling two windows (light), the same in dark with the settings panel open, the flat
+  // dashboard with two windows, then the flat dashboard's home in each of its looks (flat and seven skeuomorphic themes)
+  if (want('theme-hub') || want('theme-dash')) {
     await P.go(dash);
-    await P.js(`${openApp('editor', { eid: s.codeEntry })} await WSPC.apps.calc(); await new Promise(r => setTimeout(r, 500));
-      WM.dashShow(null); WM.changed(); await new Promise(r => setTimeout(r, 900));`);
-    await P.shot('feat-dashboard');
-  }
-  // the hubs: the modern dashboard tiling three windows (light), the same in dark with the look panel open, the flat dashboard
-  if (want('theme-hub')) {
-    await P.go(dash);
-    await P.js(`${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} await new Promise(r => setTimeout(r, 800));`);
+    await P.js(`${alone} ${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} await new Promise(r => setTimeout(r, 800));`);
     await P.shot('theme-hub-modern', null, 0.5);
     await P.js(`${look({ theme: 'dusk', mode: 'dark', wallpaper: { kind: 'graphic', value: 'mesh', fit: 'cover' } })} WM.moToggle('right'); await new Promise(r => setTimeout(r, 900));`);
     await P.shot('theme-hub-modern-dark', null, 0.5);
-    await P.js(`WM.moClose(); ${look()}`);
+    await P.js(`WM.moClose(); ${look()} ${alone}`);
     await P.go('/wspc?hub=dashboard');
-    await P.js(`${openApp('editor', { eid: s.codeEntry })} await new Promise(r => setTimeout(r, 600));`);
+    await P.js(`${alone} WM.setDashLook('flat'); ${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} await new Promise(r => setTimeout(r, 600));`);
     await P.shot('theme-hub-dashboard', null, 0.5);
+    await P.js(alone);
+    for (const l of DASH_LOOKS) {
+      if (!keep(`theme-dash-${l}`)) continue;
+      await P.js(`WM.setDashLook('${l}'); await new Promise(r => setTimeout(r, 900));`);
+      await P.shot(`theme-dash-${l}`, null, 0.5);
+    }
+    await P.js(`WM.setDashLook('flat');`);
+  }
+  // display language: the modern dashboard in Japanese, the pad's settings menu in Spanish (?lang= is for the page only)
+  if (want('lang-')) {
+    await P.go(dash.replace('?', '?lang=ja&'), 1500);
+    await P.js(`${look()} ${alone} ${area('dash')}`);
+    await P.shot('lang-wspc-ja', null, 0.5);
+    await P.js(`localStorage.setItem('sboard.cfg', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('sboard.cfg') || '{}'), { theme: 'sboard', themeMode: 'light', lastCanvas: 'lesson', mode: 'integrated', menuOpen: true, drawer: true })));`);
+    await P.go('/?lang=es', 1500);
+    await P.js(`const m = sboard.currentMenu(); const it = m.items.find(i => /settings|ajustes/i.test(String(i.label))); if (it) it.fn(); await new Promise(r => setTimeout(r, 600));`);
+    await P.shot('lang-pad-es', null, 0.5);
   }
   if (want('feat-ccws')) await ccwsShots(P);
   // web desktop themes (the desktop hub)
@@ -467,6 +535,11 @@ async function main() {
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'about-shots', version: '0' } });
     console.log('seeding sample content…');
     const s = await seed(async (name, args) => (await rpc('tools/call', { name, arguments: args })).result);
+    if (process.env.SB_SHOTS_HOLD) {
+      console.log(`holding: ${BASE}/wspc (Ctrl+C ends)`);
+      await new Promise(res => process.once('SIGINT', res));
+      return;
+    }
 
     const browser = spawn(findBrowser(), ['--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${prof}`, '--hide-scrollbars',
       '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--lang=ko-KR', 'about:blank'], { stdio: 'ignore' });

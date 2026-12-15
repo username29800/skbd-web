@@ -66,7 +66,7 @@ code{overflow-wrap:anywhere}
 }
 </style>
 <link rel="stylesheet" href="sboard-theme.css"><script src="sboard-theme.js"></script></head><body>
-<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">판서</a><a href="#wspc">워크스페이스</a><a href="#team">협업</a><a href="index.html#themes">테마</a><a href="#trouble">문제 해결</a></nav></div></header>
+<header><div class="wrap nav"><a class="brand" href="index.html">sboard</a><nav class="navlinks"><a href="index.html">제품 소개</a><a href="use-cases.html">활용 사례</a><a href="#quickstart">빠른 시작</a><a href="#basics">판서</a><a href="#wspc">워크스페이스</a><a href="#companion">컴패니언</a><a href="#team">협업</a><a href="index.html#themes">테마</a><a href="#trouble">문제 해결</a></nav></div></header>
 <main>
 <section class="hero"><div class="wrap"><div class="eyebrow">User guide</div><h1>sboard 사용자 매뉴얼</h1><p class="lead">판서 코어(skbd-web)로 판서를 작성하고 출력 화면에 공유하는 기본 절차와, 협업 워크스페이스(wspc-web)에서 판서와 자료를 정리하고 팀과 함께 일하는 방법을 안내합니다.</p><div class="actions"><a class="btn" href="#quickstart">바로 시작하기</a><a class="btn secondary" href="#wspc">워크스페이스 안내</a><a class="btn secondary" href="https://github.com/username29800/skbd-web" target="_blank" rel="noopener">최신 README 확인</a></div></div></section>
 <section id="overview"><div class="wrap"><h2>먼저 알아둘 개념</h2><div class="grid">
@@ -121,11 +121,14 @@ npm run start:wspc</pre>
 <tr><td data-label="하고 싶은 일">워크스페이스 안에서 패드 쓰기</td><td data-label="방법">🖊 sboard 패드 앱(창 또는 pane), 캔버스 엔트리의 "열기 방식 → sboard 패드"</td></tr>
 <tr><td data-label="하고 싶은 일">판서를 팀에 보여 주며 이야기</td><td data-label="방법">채널 메시지에 🗂로 캔버스 엔트리를 넣으면 미리 보기가 그려지고, "🖊 패드에서 열기"로 가져와 엽니다</td></tr></tbody></table>
 <p class="small muted">출력 화면으로 넘기는 것(Flip)은 여전히 패드에서 합니다. 워크스페이스는 판서를 보관하고 고치고 나누는 곳입니다.</p>
-<figure class="shot"><a href="img/feat-dashboard.webp" target="_blank" rel="noopener"><img src="img/feat-dashboard.webp" alt="wspc-web 모던 대시보드 홈" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>기본 허브인 모던 대시보드(<code>/wspc</code>)의 홈</figcaption></figure>
+<figure class="shot"><a href="img/feat-dashboard.webp" target="_blank" rel="noopener"><img src="img/feat-dashboard.webp" alt="wspc-web 모던 대시보드 홈" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>기본 허브인 모던 대시보드(<code>/wspc</code>)의 대시보드 영역. 오른쪽 위 얼굴 단추는 컴패니언입니다</figcaption></figure>
 <h3 style="margin-top:28px">허브와 테마</h3>
 <ul><li>허브는 <strong>모던 대시보드</strong>(기본), <strong>플랫 대시보드</strong>, 웹 데스크탑 중 하나입니다. 모던 대시보드 dash 패널(독의 ☰)의 "허브", 바탕 우클릭(또는 시작 메뉴)의 테마 메뉴, 플랫 대시보드의 "◐ 모던"·"🖥 데스크톱"으로 오가고, 한 번 고른 허브는 다음에도 그대로입니다. 대시보드 홈에서 엔트리를 검색하고 최근 엔트리·도구·폴더를 바로 엽니다.</li>
 <li>모던 대시보드: 미끄러지는 패널 네 개로 다룹니다. 위 <strong>now 패널</strong>은 선택된 창의 제목(왼쪽 끝)과 최소화·닫기 단추(오른쪽 끝), 가운데에 응원 문구나 팁을 보이고, 창에는 제목 표시줄이 없고, 창을 누르면 그 창이 선택됩니다. 아래 <strong>독</strong>은 열린 창 아이콘(마우스를 올리거나 길게 누르면 이름)과 옆 패널 단추입니다. 다른 창의 아이콘을 누르면 그 창으로 가고, 선택된 창의 아이콘을 누르면 그 앱의 리본 메뉴(위쪽 메뉴·도구 막대, 패드는 메뉴 패널)를 숨기거나 다시 보입니다. 모던 대시보드에서 앱의 리본은 기능별 그룹의 드롭다운 메뉴(예: 편집기의 파일·기록·창·보기·편집)로 보이며, 누르거나 키보드(↓·Enter, 화살표, Escape)로 다룹니다. 독의 ☰는 <strong>dash</strong>(홈, 앱, 워크스페이스 이동, 허브 전환), ◐는 <strong>설정</strong>(sboard 색 테마 프리셋, 라이트·다크·시스템, 배경 화면 그래픽·이미지, 불투명도·흐림·움직임)을 미끄러뜨려 엽니다. 창은 겹치지 않고 최대 세 개까지 타일로 보이며, 새 창은 선택된 창의 영역을 긴 쪽으로 반 나눕니다. 창 사이 틈을 끌면 비율이 바뀌고, 독의 아이콘으로 창을 바꿉니다. now 패널과 독은 아무 곳이나 누르면 절반만 남기고 숨고, 원래 자리를 다시 누르거나 마우스를 뺐다가 다시 올리면 펼쳐집니다(창 크기는 그대로).</li>
+<li><strong>세 영역</strong>: 모던 대시보드는 dash 패널 맨 위 "영역"에서 <strong>대시보드</strong>(워크스페이스 정보 위에 창 타일링), <strong>바탕 화면</strong>, <strong>플로팅 모드 데스크톱</strong>을 오갑니다. 바탕 화면은 격자 위에 엔트리와 위젯(시계·메모·워크스페이스 상태·최근 엔트리·앱·컴패니언)을 놓고, 끌어서 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 바탕 우클릭(터치는 길게 누르기)이나 위쪽 +로 위젯과 엔트리를 더하며, 내용은 워크스페이스의 <code>desktop</code> 폴더에 보관됩니다. 플로팅 모드에서는 창에 제목 표시줄이 다시 생기고, now 패널 오른쪽의 스냅 단추 8개로 창을 절반·1/4 자리에 붙입니다.</li>
+<li><strong>플랫 대시보드</strong>: 위 now 패널과 아래 독 사이에서 창 두 개까지 나눠 씁니다. ⚙ 대시보드 설정 앱에서 테마(플랫, 금속, 가죽 표지 노란 노트, 투명한 유리, 반투명한 유리, 목제 테이블, 흰 종이, 풀숲)와 창 배치, 유리 테마 배경을 고르고, 설정 패널의 <strong>프로 모드</strong>를 켜면 Ctrl+K(맥은 ⌘K) 명령 팔레트로 창과 명령을 찾습니다.</li>
 <li>데스크탑 테마는 KDE 3, Plasma 4, vtwm/ctwm, CDE/Motif, AfterStep, GNOME 2, GNOME 3 풍 일곱 가지입니다. KDE 3은 제어 센터에서 UI 크기와 패널 정보량을, Plasma 4는 ◨ 단추나 우클릭으로 간단히/자세히, 패널 위치·불투명도·강조 색을, GNOME 2는 배경과 JavaScript 패널 위젯을 꾸밉니다.</li></ul>
+<div class="grid two"><figure class="shot"><a href="img/feat-desktop.webp" target="_blank" rel="noopener"><img src="img/feat-desktop.webp" alt="모던 대시보드 바탕 화면" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>바탕 화면 영역: 위젯, 엔트리, 컴패니언 위젯</figcaption></figure><figure class="shot"><a href="img/feat-float.webp" target="_blank" rel="noopener"><img src="img/feat-float.webp" alt="모던 대시보드 플로팅 모드" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>플로팅 모드: 창 스냅 단추로 세 창을 나란히</figcaption></figure></div>
 <div class="gallery small"><figure class="shot"><a href="img/theme-desk-kde3.webp" target="_blank" rel="noopener"><img src="img/theme-desk-kde3.webp" alt="웹 데스크탑 KDE 3 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>KDE 3</strong> 풍</figcaption></figure>
 <figure class="shot"><a href="img/theme-desk-plasma4.webp" target="_blank" rel="noopener"><img src="img/theme-desk-plasma4.webp" alt="웹 데스크탑 Plasma 4 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>Plasma 4</strong> 풍</figcaption></figure>
 <figure class="shot"><a href="img/theme-desk-twm.webp" target="_blank" rel="noopener"><img src="img/theme-desk-twm.webp" alt="웹 데스크탑 vtwm / ctwm 풍 테마" width="640" height="400" loading="lazy" decoding="async"></a><figcaption><strong>vtwm / ctwm</strong> 풍</figcaption></figure>
@@ -136,8 +139,11 @@ npm run start:wspc</pre>
 <h3 style="margin-top:28px">탐색기와 열기</h3>
 <ul><li>◫ split으로 창을 4개까지 나눠 여러 폴더를 함께 열고, 엔트리를 끌어 다른 폴더로 옮깁니다. ⚒ embed로 창 하나에 계산기·변환기·클립보드를 넣을 수 있습니다.</li>
 <li>엔트리는 <strong>더블 클릭</strong>, <strong>Enter</strong>, <strong>↗ 열기</strong>로 엽니다. 종류에 맞는 앱이 열립니다: 텍스트류는 편집기, 캔버스·PDF·이미지는 보기, 웹 링크는 새 탭, 참조는 그 대상.</li>
-<li>▾ 버튼이나 우클릭의 "열기 방식"으로 링크·참조를 편집하거나 히스토리·원본 파일을 볼 수 있습니다.</li></ul>
-<figure class="shot"><a href="img/feat-explorer.webp" target="_blank" rel="noopener"><img src="img/feat-explorer.webp" alt="워크스페이스 탐색기" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>탐색기: 폴더와 엔트리, 위쪽 툴바의 권한·표기·히스토리</figcaption></figure>
+<li>▾ 버튼이나 우클릭의 "열기 방식"으로 링크·참조를 편집하거나 히스토리·원본 파일을 볼 수 있습니다.</li>
+<li><strong>포크와 이동</strong>: 엔트리나 폴더를 고르고 ⎘ copy(Ctrl+C) 뒤 다른 폴더에서 📋 paste(Ctrl+V)하면 사본(포크)이 생기고, ✂ cut(Ctrl+X) 뒤 붙여넣으면 옮겨집니다. 행 우클릭의 "여기에 복제"는 같은 폴더에 바로 사본을 만듭니다. 포크는 원본의 지금 버전으로 새로 시작하고, 복사는 두 곳 모두 멤버이면 다른 워크스페이스에도 붙여넣을 수 있습니다.</li>
+<li><strong>wspc-sliss</strong>: 앱에서 파일을 열거나 저장할 곳을 고를 때, 엔트리를 볼 때, 무언가를 입력할 때 그 앱의 창 안에 공통 화면이 겹쳐 열립니다(여러 항목 고르기, 미리 보기, 새로 만들기, 포크·이동·권한 등). 런처의 🧩 sliss launcher에서 끄거나(앱이 예전 대화상자를 씀) 테마를 바꿉니다.</li></ul>
+<figure class="shot"><a href="img/feat-explorer.webp" target="_blank" rel="noopener"><img src="img/feat-explorer.webp" alt="워크스페이스 탐색기" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>탐색기: 폴더와 엔트리, 위쪽 리본 드롭다운(이동·새로 만들기·항목·창·워크스페이스)</figcaption></figure>
+<figure class="shot"><a href="img/feat-sliss.webp" target="_blank" rel="noopener"><img src="img/feat-sliss.webp" alt="wspc-sliss 엔트리 열기" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>wspc-sliss: 편집기 창 안의 “엔트리 열기”, 오른쪽은 미리 보기</figcaption></figure>
 <table class="stack"><thead><tr><th>엔트리 종류</th><th>파일</th><th>메타데이터</th></tr></thead><tbody>
 <tr><td data-label="엔트리 종류">평문 텍스트</td><td data-label="파일">.txt 또는 임의 확장자</td><td data-label="메타데이터">.skbd</td></tr>
 <tr><td data-label="엔트리 종류">마크다운</td><td data-label="파일">.md</td><td data-label="메타데이터">.skbd</td></tr>
@@ -188,6 +194,21 @@ npm run start:wspc</pre>
 <tr><td><code>canvas:&lt;워크스페이스 id&gt;</code></td><td>워크스페이스 전체</td></tr></tbody></table>
 <p class="small muted">엔트리·폴더를 만들거나 옮기려면 대상 폴더가 범위 안이어야 합니다. 범위 밖 폴더는 🔒 표시로 경로만 보입니다.</p>
 <div class="callout"><strong>AI와 함께</strong><br>MCP로 연결한 AI도 워크스페이스를 다룰 수 있습니다. 문서를 읽고 고쳐서 커밋하고, 히스토리를 보고, 캔버스 엔트리에 그림을 그리도록 맡길 수 있습니다.</div></div></section>
+<section id="companion"><div class="wrap"><div class="eyebrow">Desktop companion</div><h2>컴패니언 (odcs-web)</h2>
+<p>wspc-web을 켜면 함께 켜지는 데스크톱 컴패니언입니다. 워크스페이스마다, 인스턴스마다 하나씩 있고, 아래 어디에서 보든 같은 컴패니언입니다.</p>
+<ul><li><strong>보는 곳</strong>: 전용 페이지 <code>/odcs</code>(인스턴스는 <code>/&lt;코드&gt;/odcs</code>), 앱 목록의 ✦ 컴패니언, 모던 대시보드 dash 패널의 작은 칸(◐ 설정 패널에서 위·아래·숨김), now 패널 오른쪽 끝의 얼굴 단추, 바탕 화면의 컴패니언 위젯(최소 2×3).</li>
+<li><strong>처음 설정</strong>: 이름, 성별(나중에 바꾸려면 초기화), 아바타(sboard 마스코트 또는 인간형: 여성 기본·스트리트·파스텔, 남성 기본·스트리트), 기질(보통·예민함·무던함·낙천적·비관적·정이 많음)을 고릅니다. 자아(자유 서술)와 성격 키워드는 언제든 설정에서 정합니다.</li>
+<li><strong>반응</strong>: 감정표현 단추, 건드리기(아바타의 닿은 곳에 따라 반응), 일상(재우기·식사하기·말 걸기)에 표정과 말로 답합니다. 이런 상호작용은 모두 대화 기록에 남습니다.</li>
+<li><strong>관계</strong>: 기분·상태·정서(0–200)와 친밀도·호감도가 오르내리고 시간이 지나면 평소 값으로 돌아갑니다. 친밀도가 마일스톤을 넘어야 호감도가 자랍니다. 컴패니언이 먼저 말을 걸기도 합니다.</li>
+<li><strong>LLM 대화</strong>: 설정의 LLM에서 Claude API나 OpenAI 호환 서버와 키를 정하면 메시지로 이야기합니다. 키는 서버(<code>data/odcs/llm.json</code>)에만 보관되고 다시 보내지지 않습니다. 이어 두지 않으면 메시지는 기록만 됩니다.</li></ul>
+<div class="grid two"><figure class="shot"><a href="img/feat-companion.webp" target="_blank" rel="noopener"><img src="img/feat-companion.webp" alt="odcs-web 컴패니언 전용 페이지" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>전용 페이지 <code>/odcs</code>: 아바타, 감정표현·건드리기·일상 단추, 대화</figcaption></figure><figure class="shot"><a href="img/feat-desktop.webp" target="_blank" rel="noopener"><img src="img/feat-desktop.webp" alt="바탕 화면의 컴패니언 위젯" width="1280" height="800" loading="lazy" decoding="async"></a><figcaption>바탕 화면 위젯으로 놓은 컴패니언(오른쪽)</figcaption></figure></div>
+<h3 style="margin-top:28px">표시 언어</h3>
+<p>패드, wspc-web, ccws-web, odcs-web은 표시 언어 설정 하나를 함께 씁니다. 한국어·日本語·English·Español은 모든 문구를, Français·Deutsch·Português는 기능 문구(메뉴·버튼·명령·대화 상자·오류)를 번역하고 나머지는 영어로 보입니다. 처음에는 브라우저 언어를 따릅니다.</p>
+<ul><li>바꾸는 곳: 패드 메뉴 패널 → ⚙ settings → <code>display language</code>, wspc-web의 🌐 표시 언어(모던 허브는 ◐ 설정 패널, 대시보드 허브는 위쪽 🌐), ccws-web 오른쪽 위 🌐.</li>
+<li>패드는 그 자리에서 바뀌고, wspc-web과 ccws-web은 페이지를 다시 불러옵니다(커밋하지 않은 문서가 있으면 먼저 묻습니다). 주소에 <code>?lang=ja</code>처럼 붙이면 그 페이지만 다른 언어로 엽니다.</li>
+<li>엔트리 이름처럼 서버에 저장된 글과 패드 안내서(F1)는 번역하지 않습니다.</li></ul>
+<h3 style="margin-top:28px">앱으로 설치하기 (PWA)</h3>
+<p>wspc-web은 <strong>HTTPS</strong> 주소나 <code>http://localhost</code>에서 브라우저의 "앱 설치"(iPhone·iPad는 공유 → 홈 화면에 추가)로 설치할 수 있습니다. 인스턴스마다 따로 설치되고, 서버의 로그인을 그대로 씁니다. 앱은 아무것도 저장해 두지 않아서 쓰려면 서버가 켜져 있어야 합니다. 평범한 HTTP 주소에서는 설치 메뉴가 나오지 않지만 브라우저 탭으로는 그대로 씁니다.</p></div></section>
 <section id="team"><div class="wrap"><div class="eyebrow">Collaboration</div><h2>여러 명이 함께 사용할 때</h2><div class="grid two">
 <div class="card"><h3>인스턴스</h3><p>참여자별 작업 환경을 구분합니다. 팀원은 <code>/inst</code>로 자기 인스턴스를 만들고, 그 주소(<code>/&lt;코드&gt;</code>)와 워크스페이스 주소(<code>/&lt;코드&gt;/wspc</code>)를 즐겨찾기합니다.</p></div>
 <div class="card"><h3>워크스페이스 멤버</h3><p>워크스페이스에는 인스턴스 인덱스(멤버)에 있는 인스턴스만 들어옵니다. 진행자나 워크스페이스 소유자가 👥 members에서 팀원을 추가합니다.</p></div>
