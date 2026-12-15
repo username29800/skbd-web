@@ -387,6 +387,46 @@ api.every(1000, () => {
     body.scrollTop = top;
   }
 
+  /* ---------- the flat dashboard's settings panel (the dock's ⚙, WM.hooks.dashPanel) ----------
+   * The quick settings beside the work: the theme, the window layout, the glass themes' backdrop (presets), the display
+   * language, and a way into the full settings app (colour, image entry, image address, fit). Kept in prefs.dashboard
+   * like the app's; a change redraws the panel with the chrome (WM.setPrefs). */
+  function dashPanel(el) {
+    const p = WM.dashPref(), set = patch => WM.setPrefs('dashboard', patch);
+    const sec = t => el.append($('div', 'dash-sec', `<span class="l">${esc(t)}</span>`));
+    sec(_t('테마'));
+    const looks = $('div', 'fd-looks'); looks.setAttribute('role', 'radiogroup'); looks.setAttribute('aria-label', _t('테마'));
+    for (const [k, label] of [['flat', _t('플랫 (기본)')]].concat(Object.entries(WM.DASH_LOOKS))) {
+      const b = $('button', 'fd-look' + (p.look === k ? ' on' : ''), `<span class="ds-prev look-${k}"><i></i><b></b><u></u></span><span class="l">${esc(label)}</span>`);
+      b.type = 'button'; b.dataset.look = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.look === k ? 'true' : 'false');
+      b.onclick = () => WM.setDashLook(k);
+      looks.append(b);
+    }
+    el.append(looks);
+    sec(_t('창 배치'));
+    const seg = $('div', 'fd-seg');
+    for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
+    el.append(seg);
+    const reset = $('button', 'fd-pbtn', esc(_t('비율을 반반으로 되돌리기'))); reset.type = 'button';
+    reset.disabled = Math.abs(p.ratio - 0.5) < 0.005; reset.onclick = () => set({ ratio: 0.5 });
+    el.append(reset);
+    sec(_t('유리 테마 배경'));
+    if (DASH_GLASS.indexOf(p.look) < 0) el.append($('p', 'fd-hint', esc(_t('지금 테마에서는 보이지 않아요.'))));
+    const bd = Object.assign({}, WM.PREFS.dashboard.backdrop, p.backdrop), walls = $('div', 'fd-walls');
+    for (const [k, v] of Object.entries(DASH_BACKDROPS)) {
+      const t = $('button', 'fd-wall' + (bd.kind === 'preset' && bd.value === k ? ' on' : ''), `<i style="background:${v.css.replace(/"/g, "'")}"></i><span>${esc(v.label)}</span>`);
+      t.type = 'button'; t.dataset.backdrop = k; t.title = v.label; t.onclick = () => set({ backdrop: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
+    }
+    el.append(walls);
+    sec(_t('표시 언어'));
+    const lg = $('button', 'fd-pbtn', '🌐 ' + esc(_t('Display language')) + '…'); lg.type = 'button';
+    lg.onclick = () => { const r = lg.getBoundingClientRect(); WM.langMenu(r.left, r.bottom + 4); };
+    el.append(lg);
+    const all = $('button', 'fd-pbtn pri', '⚙ ' + esc(_t('모든 대시보드 설정 열기'))); all.type = 'button';
+    all.onclick = () => { WM.fdClose(); dashSettings(); };
+    el.append(all);
+  }
+
   /* ---------- dashboard home ---------- */
   let dashQuery = '', workspaces = null;
   const ago = t => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? _t('방금') : s < 3600 ? _t('{0}분 전', Math.floor(s / 60)) : s < 86400 ? _t('{0}시간 전', Math.floor(s / 3600)) : _t('{0}일 전', Math.floor(s / 86400)); };
@@ -452,6 +492,7 @@ api.every(1000, () => {
     applied: () => { if (WM.hub === 'modern') { applyModern(); loadCustomThemes(); } else clearModern(); applyWallpaper(); if (dashSetWin && WM.wins.includes(dashSetWin)) drawDashSettings(dashSetWin.body); },
     dashHome,
     dashSettings,
+    dashPanel,
     modernSettings,
     // the modern hub's dash panel: the workspaces to move to
     workspaces: () => W.api('GET', '/wspc/api/ws').then(l => l.map(w => ({ id: w.id, name: w.name, meta: _t('멤버 {0}', w.members) }))),

@@ -442,8 +442,9 @@ function render(state) {
 // the stylesheet: only the modern hub shows the strip and hides the grouped buttons; the menu lies over everything
 {
   const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
-  assert.ok(/(^|\n)\.rb-strip \{ display: none; \}/.test(css), 'outside the modern hub the strip is not shown');
+  assert.ok(/(^|\n)\.rb-strip \{ display: none; \}/.test(css), 'on the web desktop the strip is not shown');
   assert.ok(/\.hub-modern \.ribbon > \.rb-strip \{ display: inline-flex/.test(css), 'the modern hub shows it');
+  assert.ok(/\.hub-dash \.ribbon > \.rb-strip \{ display: inline-flex/.test(css) && /\.hub-dash \.ribbon > \[data-rg\], \.hub-dash \.ribbon > \.sep \{ display: none !important; \}/.test(css), 'and so does the flat dashboard: the grouped buttons go into the menus');
   assert.ok(/\.hub-modern \.ribbon > \[data-rg\][^{]*\{ display: none/.test(css), 'and hides the grouped buttons there');
   assert.ok(/\.rb-menu \{ position: fixed; z-index: 60000/.test(css), 'the menu is fixed over the page');
   const wm = fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8');
@@ -660,18 +661,42 @@ function render(state) {
     hooks: { dashSettings: () => opened.push('settings') }, prefs: {},
     renderChrome() { drawn.push('chrome'); }, fitMax() {}, onPrefs: p => saved.push(JSON.parse(JSON.stringify(p))) });
   const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'my workspace' }); };
+  const same = (x, y, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, m);
   const looks = Object.keys(WM.DASH_LOOKS);
   assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'paper', 'grass'], 'seven skeuomorphic themes');
   WM.applyPrefs();
   assert.ok(WM.dashPref().look === 'flat' && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
   draw();
-  const set = chrome.querySelector('.dash-set');
-  assert.ok(set && set.tagName === 'BUTTON' && set.getAttribute('aria-label') === '대시보드 설정 열기' && !hiddenBy(sels, set), 'the top bar opens the dashboard settings');
-  assert.ok(!chrome.querySelector('.dash-look'), 'the old one-look toggle is gone');
-  assert.ok(chrome.querySelectorAll('.dash-btn').every(x => x.querySelector('.i') && x.getAttribute('aria-label')), 'every top bar button has an icon and an aria-label');
-  dispatch(doc, 'click', set, {});
-  assert.deepStrictEqual(opened, ['settings'], 'the button opens the settings app');
-  assert.ok(chrome.querySelectorAll('.dash-item').some(x => /대시보드 설정/.test(x.textContent || x.innerHTML || '')), 'the side navigation has the settings app too');
+  // the panels: the now panel, the dock, and the dash and settings panels that the dock's ☰ and ⚙ slide in
+  const now = chrome.querySelector('.fd-now'), dock = chrome.querySelector('.fd-dock');
+  assert.ok(now && now.querySelector('.dash-title') && now.querySelector('.fd-tip') && now.querySelector('.fd-now-r'), 'the now panel: the name, a tip, the clock');
+  assert.ok(WM.FD_TIPS.includes(now.querySelector('.fd-tip').textContent), 'the tip is one of the flat dashboard\'s');
+  const dbtn = dock.querySelectorAll('.fd-dbtn');
+  assert.deepStrictEqual(dbtn.map(b => b.querySelector('.i').textContent), ['☰', '⌂', '⚙'], 'the dock: dash, home, settings');
+  assert.ok(dbtn.every(b => b.getAttribute('aria-label') && !hiddenBy(sels, b)), 'with their names, never hidden');
+  assert.ok(!chrome.querySelector('.dash-look') && !chrome.querySelector('.fd-panel'), 'no panel is open to begin with');
+  dispatch(doc, 'click', dbtn[0], {});
+  assert.strictEqual(WM.fdPanel, 'left', '☰ opens the dash panel');
+  draw();
+  const left = chrome.querySelector('.fd-panel.left');
+  assert.ok(left && left.classList.contains('dash-side') && chrome.querySelector('.fd-scrim'), 'it slides in over a scrim');
+  assert.ok(left.querySelectorAll('.fd-seg').length === 1 && left.querySelector('.fd-seg').children.length === 3, 'the hubs are there');
+  const si = left.querySelectorAll('.dash-item').find(x => /대시보드 설정/.test(x.textContent));
+  assert.ok(si, 'the dash panel opens the settings app too');
+  dispatch(doc, 'click', si, {});
+  assert.deepStrictEqual(opened, ['settings'], 'which opens');
+  assert.ok(WM.fdShut, 'and the panel slides out');
+  Object.assign(WM, { fdPanel: null, fdShut: false });
+  let got = null; WM.hooks.dashPanel = el => { got = el; el.append(new El('div')); };
+  WM.fdToggle('right'); draw();
+  assert.ok(chrome.querySelector('.fd-panel.right.fd-set') && got, '⚙ opens the settings panel (desk.js hooks.dashPanel fills it)');
+  WM.fdToggle('right');
+  assert.ok(WM.fdShut, 'pressed again, it closes');
+  Object.assign(WM, { fdPanel: null, fdShut: false });
+  WM.setHub('dashboard'); WM.fdPanel = 'left'; WM.setHub('modern');
+  assert.strictEqual(WM.fdPanel, null, 'another hub closes it');
+  WM.hub = 'dashboard'; body.className = 'hub-dash';
+  same(WM.area(), { x: 0, y: WM.FD_NOW_H, w: 1280, h: 800 - WM.FD_NOW_H - WM.FD_DOCK_H }, 'the windows go between the now panel and the dock');
   for (const k of looks) {
     WM.setDashLook(k);
     assert.ok(body.classList.contains('dash-skeuo') && body.classList.contains('dash-look-' + k), k + ' is on');
@@ -696,7 +721,7 @@ function render(state) {
   const mk = name => { const x = { id: name, title: name, el: new El('div'), body: new El('div'), desk: WM.desk, min: false }; WM.wins.push(x); return x; };
   const [a, b, c] = ['a', 'b', 'c'].map(mk);
   const A = JSON.parse(JSON.stringify(WM.area())), G = WM.DASH_GAP;
-  const same = (x, y, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, m), pair = () => WM.dashPair.map(x => x.id);
+  const pair = () => WM.dashPair.map(x => x.id);
   WM.focus(a);
   assert.ok(WM.dashCur === a && a.el.classList.contains('dash-on') && !a.el.classList.contains('dash-sel'), 'one window takes the area');
   same(a.dashRect, A);
@@ -706,6 +731,13 @@ function render(state) {
   const w1 = Math.round((A.w - G) * 0.5);
   same([a.dashRect, b.dashRect], [{ x: A.x, y: A.y, w: w1, h: A.h }, { x: A.x + w1 + G, y: A.y, w: A.w - w1 - G, h: A.h }]);
   assert.ok(b.el.classList.contains('dash-sel') && !a.el.classList.contains('dash-sel'), 'the selected one is marked');
+  draw();
+  const dw = chrome.querySelectorAll('.fd-dwin');
+  assert.deepStrictEqual(dw.map(d => d.getAttribute('aria-label')), ['a', 'b', 'c'], 'the dock shows the open windows');
+  assert.ok(dw[1].classList.contains('on') && dw[0].classList.contains('vis') && !dw[2].classList.contains('vis') && !dw[2].classList.contains('on'), 'the selected one, the other one on screen, one off screen');
+  dispatch(doc, 'click', dw[2], {});
+  assert.ok(WM.dashCur === c, 'a click on a window off screen brings it up');
+  WM.focus(b);
   WM.focus(a);
   assert.deepStrictEqual(pair(), ['a', 'b'], 'selecting a shown window keeps both in place');
   WM.focus(c);
