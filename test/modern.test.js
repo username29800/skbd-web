@@ -648,41 +648,104 @@ function render(state) {
   WM.hub = 'modern'; WM.moArea = 'dash';
   Object.assign(WM, { area: WM_ORIG.area, moBands: WM_ORIG.moBands, setArea: WM_ORIG.setArea, tileLayout: WM_ORIG.tileLayout, dashShow: WM_ORIG.dashShow, moHomes: WM_ORIG.moHomes, snap: WM_ORIG.snap, focus: WM_ORIG.focus, changed: WM_ORIG.changed, snapRect: WM_ORIG.snapRect });
 }
-// the flat dashboard's look: flat by default, skeuomorphic when the top bar's toggle is on (kept in prefs.dashboard)
+// the flat dashboard: themes (flat, or one of seven skeuomorphic ones), the settings app's button, and tiling of at most
+// two windows (prefs.dashboard: look, split, ratio, backdrop)
 {
-  const doc = w.document, body = doc.body, saved = [], drawn = [];
+  const doc = w.document, body = doc.body, saved = [], drawn = [], opened = [];
   const desktop = new El('div'), chrome = new El('div');
   body.className = 'hub-dash'; body.children = []; body.append(desktop, chrome);
-  const keep = { renderChrome: WM.renderChrome, fitMax: WM.fitMax, onPrefs: WM.onPrefs };
-  Object.assign(WM, { hub: 'dashboard', theme: 'kde3', wins: [], launchers: [], dashCur: null, homeEl: new El('div'), desktop, chrome, hooks: {}, prefs: {},
+  const keep = Object.assign({}, WM); // earlier blocks stub some methods: this one uses the real ones
+  for (const k in WM_ORIG) if (typeof WM_ORIG[k] === 'function') WM[k] = WM_ORIG[k];
+  Object.assign(WM, { hub: 'dashboard', theme: 'kde3', wins: [], launchers: [], dashCur: null, dashPair: [], focused: null, tiles: null, homeEl: new El('div'), desktop, chrome,
+    hooks: { dashSettings: () => opened.push('settings') }, prefs: {},
     renderChrome() { drawn.push('chrome'); }, fitMax() {}, onPrefs: p => saved.push(JSON.parse(JSON.stringify(p))) });
-  const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'my workspace' }); return chrome.querySelector('.dash-look'); };
+  const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'my workspace' }); };
+  const looks = Object.keys(WM.DASH_LOOKS);
+  assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'paper', 'grass'], 'seven skeuomorphic themes');
   WM.applyPrefs();
-  assert.ok(!WM.dashSkeuo() && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
-  let b = draw();
-  assert.ok(b && b.tagName === 'BUTTON', 'the top bar has the look toggle');
-  assert.strictEqual(b.getAttribute('aria-pressed'), 'false');
-  assert.strictEqual(b.getAttribute('aria-label'), '스큐어모피즘 테마 켜기');
+  assert.ok(WM.dashPref().look === 'flat' && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
+  draw();
+  const set = chrome.querySelector('.dash-set');
+  assert.ok(set && set.tagName === 'BUTTON' && set.getAttribute('aria-label') === '대시보드 설정 열기' && !hiddenBy(sels, set), 'the top bar opens the dashboard settings');
+  assert.ok(!chrome.querySelector('.dash-look'), 'the old one-look toggle is gone');
   assert.ok(chrome.querySelectorAll('.dash-btn').every(x => x.querySelector('.i') && x.getAttribute('aria-label')), 'every top bar button has an icon and an aria-label');
-  assert.ok(!hiddenBy(sels, b), 'the toggle is not hidden');
-  dispatch(doc, 'click', b, {});
-  assert.deepStrictEqual(saved, [{ dashboard: { look: 'skeuo' } }], 'switching saves the look with the other settings');
-  assert.ok(body.classList.contains('dash-skeuo') && drawn.length === 1, 'the skeuomorphic look is on, the chrome redrawn');
-  b = draw();
-  assert.ok(b.getAttribute('aria-pressed') === 'true' && b.classList.contains('on') && b.getAttribute('aria-label') === '플랫 테마로 돌아가기', 'the toggle shows it is on');
+  dispatch(doc, 'click', set, {});
+  assert.deepStrictEqual(opened, ['settings'], 'the button opens the settings app');
+  assert.ok(chrome.querySelectorAll('.dash-item').some(x => /대시보드 설정/.test(x.textContent || x.innerHTML || '')), 'the side navigation has the settings app too');
+  for (const k of looks) {
+    WM.setDashLook(k);
+    assert.ok(body.classList.contains('dash-skeuo') && body.classList.contains('dash-look-' + k), k + ' is on');
+    assert.ok(looks.filter(o => o !== k).every(o => !body.classList.contains('dash-look-' + o)), 'one theme at a time');
+  }
+  assert.strictEqual(saved[saved.length - 1].dashboard.look, 'grass', 'the theme is saved with the other settings');
   WM.hub = 'modern'; WM.applyPrefs();
-  assert.ok(!body.classList.contains('dash-skeuo'), 'the look belongs to the flat dashboard only');
+  assert.ok(!body.classList.contains('dash-skeuo') && !body.classList.contains('dash-look-grass'), 'the themes belong to the flat dashboard only');
   WM.hub = 'dashboard'; WM.applyPrefs();
-  assert.ok(body.classList.contains('dash-skeuo'), 'and comes back with it');
-  dispatch(doc, 'click', b, {});
-  assert.ok(!body.classList.contains('dash-skeuo') && saved[1].dashboard.look === 'flat', 'pressed again, back to flat');
-  WM.setDashLook('glass');
+  assert.ok(body.classList.contains('dash-look-grass'), 'and come back with it');
+  WM.setDashLook('flat');
+  assert.ok(!body.classList.contains('dash-skeuo') && looks.every(o => !body.classList.contains('dash-look-' + o)), 'back to flat');
+  WM.setDashLook('neon');
   assert.strictEqual(WM.dashPref().look, 'flat', 'an unknown look is flat');
+  WM.prefs.dashboard = { look: 'skeuo' };
+  assert.strictEqual(WM.dashPref().look, 'metal', 'the old single skeuomorphic look opens as metal');
+  WM.prefs.dashboard = { ratio: 3, split: 'diagonal' };
+  assert.ok(WM.dashPref().ratio === 0.85 && WM.dashPref().split === 'auto', 'the ratio and the split are checked');
+  WM.prefs.dashboard = {};
+
+  // tiling: at most two windows on screen
+  const mk = name => { const x = { id: name, title: name, el: new El('div'), body: new El('div'), desk: WM.desk, min: false }; WM.wins.push(x); return x; };
+  const [a, b, c] = ['a', 'b', 'c'].map(mk);
+  const A = JSON.parse(JSON.stringify(WM.area())), G = WM.DASH_GAP;
+  const same = (x, y, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, m), pair = () => WM.dashPair.map(x => x.id);
+  WM.focus(a);
+  assert.ok(WM.dashCur === a && a.el.classList.contains('dash-on') && !a.el.classList.contains('dash-sel'), 'one window takes the area');
+  same(a.dashRect, A);
+  WM.focus(b);
+  assert.deepStrictEqual(pair(), ['a', 'b'], 'a second window shares it');
+  assert.strictEqual(WM.dashDir(), 'row', 'side by side on a wide screen');
+  const w1 = Math.round((A.w - G) * 0.5);
+  same([a.dashRect, b.dashRect], [{ x: A.x, y: A.y, w: w1, h: A.h }, { x: A.x + w1 + G, y: A.y, w: A.w - w1 - G, h: A.h }]);
+  assert.ok(b.el.classList.contains('dash-sel') && !a.el.classList.contains('dash-sel'), 'the selected one is marked');
+  WM.focus(a);
+  assert.deepStrictEqual(pair(), ['a', 'b'], 'selecting a shown window keeps both in place');
+  WM.focus(c);
+  assert.deepStrictEqual(pair(), ['a', 'c'], 'a third window takes the place of the one not selected');
+  assert.ok(!b.el.classList.contains('dash-on') && WM.wins.includes(b), 'which stays open, off the screen');
+  WM.prefs.dashboard = { split: 'col', ratio: 0.3 };
+  WM.dashLayout();
+  const h1 = Math.round((A.h - G) * 0.3);
+  same([a.dashRect, c.dashRect], [{ x: A.x, y: A.y, w: A.w, h: h1 }, { x: A.x, y: A.y + h1 + G, w: A.w, h: A.h - h1 - G }], 'one above the other at the chosen ratio');
+  WM.prefs.dashboard = {};
+  w.innerWidth = 600;
+  assert.strictEqual(WM.dashDir(), 'col', 'always stacked on a narrow screen');
+  w.innerWidth = 1280;
+  draw();
+  assert.ok(chrome.querySelector('.dash-split') && chrome.querySelector('.dash-split').getAttribute('role') === 'separator', 'a handle sits between the two');
+  WM.dashShow(null);
+  assert.ok(!a.el.classList.contains('dash-on') && !c.el.classList.contains('dash-on') && !WM.homeEl.hidden, 'the home page covers the area');
+  WM.focus(c);
+  assert.deepStrictEqual(pair(), ['a', 'c'], 'and the pair comes back after it');
+  WM.close(c);
+  assert.ok(WM.dashCur === a && WM.dashPair.length === 1 && a.dashRect.w === A.w, 'closing the selected window gives the area to the other');
+  WM.focus(b);
+  assert.deepStrictEqual(pair(), ['a', 'b']);
+  WM.minimize(b);
+  assert.ok(WM.dashCur === a && WM.dashPair.length === 1, 'minimising one does too');
+  WM.close(a);
+  assert.ok(!WM.dashCur && !WM.homeEl.hidden, 'with none left, the home page shows');
+  const s = mk('settings'); s.dashOnly = true;
+  WM.setHub('modern');
+  assert.ok(!WM.wins.includes(s), 'the settings app closes when the flat dashboard is left');
+  for (const k in WM) if (!(k in keep)) delete WM[k];
   Object.assign(WM, keep);
+
   const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
-  for (const part of ['#desktop', '.dash-side', '.dash-top', '.dash-btn', '.dash-card', '.dash-search', '.win .tb']) assert.ok(css.includes('.hub-dash.dash-skeuo ' + part + ' {'), 'the skeuomorphic look styles ' + part);
+  for (const part of ['#desktop', '.dash-side', '.dash-top', '.dash-btn', '.dash-card', '.dash-search', '.win .tb']) assert.ok(css.includes('.hub-dash.dash-skeuo ' + part + ' {'), 'the skeuomorphic themes style ' + part);
+  for (const k of looks) assert.ok(css.includes('.hub-dash.dash-look-' + k + ' {') && css.includes('.ds-prev.look-' + k + ' {'), k + ' has its styles and a sample in the settings app');
+  assert.ok(/\.hub-dash \.win\.dash-on \{[^}]*var\(--dw/.test(css), 'shown windows take the place the tiling gives them');
+  assert.ok(/--sk-blur: blur\(/.test(css) && /backdrop-filter: var\(--sk-blur\)/.test(css), 'the glass themes blur what is behind them');
   assert.ok(/@media \(max-width: 640px\) \{[^\n]*\.dash-btn \.l \{ display: none; \}/.test(css), 'narrow screens keep only the buttons\' icons');
-  assert.ok(!sels.some(s => s.includes('dash-skeuo')), 'the skeuomorphic look hides nothing');
+  assert.ok(!sels.some(s => s.includes('dash-skeuo') || s.includes('dash-look') || s.includes('.ds-')), 'the themes and the settings app hide nothing');
 }
 // wspc-web boots into the modern hub's dashboard: no explorer window on top of it
 {

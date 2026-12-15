@@ -498,7 +498,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash #desktop { background: #f3f5f8; }
 .hub-dash .icon-layer { display: none; }
 .hub-dash .win { display: none; }
-.hub-dash .win.dash-on { display: flex; left: var(--dash-side) !important; top: 52px !important; width: calc(100vw - var(--dash-side)) !important; height: calc(100vh - 52px) !important;
+.hub-dash .win.dash-on { display: flex; left: var(--dx, var(--dash-side)) !important; top: var(--dy, 52px) !important; width: var(--dw, calc(100vw - var(--dash-side))) !important; height: var(--dh, calc(100vh - 52px)) !important;
   border: 0; border-radius: 0; box-shadow: none; background: #fff; }
 .hub-dash .win .tb { height: 36px; padding: 0 12px; background: #fff; color: #111827; border-bottom: 1px solid #e5e7eb; font-weight: 600; }
 .hub-dash .win .tb .btns button { width: 28px; height: 24px; border: 0; border-radius: 6px; background: #f3f4f6; color: #374151; font-size: 13px; }
@@ -556,89 +556,267 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-empty { color: #9ca3af; padding: 6px; }
 
 
-/* ---------- flat dashboard hub, skeuomorphic look (body.hub-dash.dash-skeuo; WM.prefs.dashboard.look = 'skeuo') ----------
-   The same layout as the flat look (sizes, the 800 px and 640 px variants), drawn as physical material: a linen desk, a
-   stitched leather side bar, a brushed-metal top bar with an LCD clock, paper cards, glossy buttons that sink when
-   pressed, recessed fields. All with CSS gradients and shadows (no images); text stays dark on light, light on dark. */
-.hub-dash.dash-skeuo { --dash-acc: #2f6fd6; --sk-ink: #2b2118; --sk-mute: #6e604f; --sk-paper: #fffdf6; --sk-line: #d6cab4; }
-.hub-dash.dash-skeuo #desktop {
-  background-color: #e8e1d2;
-  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.22) 0 1px, transparent 1px 4px),
-    repeating-linear-gradient(-45deg, rgba(120,100,70,.07) 0 1px, transparent 1px 4px),
-    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.45), transparent 70%); }
-/* the side bar: dark leather, a stitched seam along its edge, engraved section labels */
-.hub-dash.dash-skeuo .dash-side {
-  background-color: #3d2b20;
-  background-image: repeating-linear-gradient(to bottom, rgba(236,214,176,.55) 0 6px, transparent 6px 11px),
-    radial-gradient(circle at 20% 15%, rgba(255,255,255,.06), transparent 40%),
-    radial-gradient(circle at 80% 70%, rgba(0,0,0,.18), transparent 45%),
-    linear-gradient(90deg, #4a3427, #3a291e 60%, #32231a);
-  background-size: 1px 100%, auto, auto, auto; background-position: right 7px top 0, 0 0, 0 0, 0 0; background-repeat: no-repeat;
-  color: #f0e4d2; border-right: 1px solid #1c120c; box-shadow: inset -1px 0 0 rgba(255,255,255,.08), 3px 0 8px rgba(40,25,10,.35); }
-.hub-dash.dash-skeuo .dash-brand { color: #fbf3e4; text-shadow: 0 -1px 0 rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.12); letter-spacing: .02em; }
-.hub-dash.dash-skeuo .dash-brand .i { color: #e8b866; text-shadow: 0 0 6px rgba(232,184,102,.45), 0 -1px 0 rgba(0,0,0,.6); }
-.hub-dash.dash-skeuo .dash-sec { color: #c9b496; text-shadow: 0 -1px 0 rgba(0,0,0,.55); }
-.hub-dash.dash-skeuo .dash-item { border: 1px solid transparent; text-shadow: 0 -1px 0 rgba(0,0,0,.5); }
-.hub-dash.dash-skeuo .dash-item:hover { background: rgba(0,0,0,.22); color: #fff; border-color: rgba(0,0,0,.25); box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.07); }
-.hub-dash.dash-skeuo .dash-item.on { color: #fff; border-color: #163f86; text-shadow: 0 -1px 0 rgba(0,0,0,.45);
-  background: linear-gradient(#7fb2ff, #3a7ee8 48%, #2766d4 52%, #3577e4);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 1px 2px rgba(0,0,0,.5); }
-.hub-dash.dash-skeuo .dash-x:hover { background: rgba(255,255,255,.22); box-shadow: inset 0 1px 2px rgba(0,0,0,.3); }
-/* the top bar: brushed metal; the title engraved; the clock a small LCD */
-.hub-dash.dash-skeuo .dash-top {
-  background-color: #d9d9d6;
-  background-image: repeating-linear-gradient(90deg, rgba(255,255,255,.18) 0 1px, transparent 1px 3px, rgba(0,0,0,.025) 3px 4px),
-    linear-gradient(#f6f6f4, #dcdcd8 55%, #c9c9c4);
-  border-bottom: 1px solid #8e8e88; box-shadow: inset 0 1px 0 #fff, 0 2px 5px rgba(0,0,0,.22); color: var(--sk-ink); }
-.hub-dash.dash-skeuo .dash-title { color: #2e2e2c; text-shadow: 0 1px 0 rgba(255,255,255,.85); }
-.hub-dash.dash-skeuo .dash-top .clock { color: #1f2d18; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 3px 9px; border-radius: 5px;
-  background: linear-gradient(#b4c39a, #cddbb4); border: 1px solid #6f7a60; box-shadow: inset 0 2px 4px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.8); text-shadow: 0 1px 0 rgba(255,255,255,.35); }
-/* glossy buttons that sink when pressed; the look toggle stays pressed while it is on */
-.hub-dash.dash-skeuo .dash-btn { color: #262624; border: 1px solid #8b8b86; border-radius: 7px; text-shadow: 0 1px 0 rgba(255,255,255,.8);
-  background: linear-gradient(#ffffff, #f1f1ef 48%, #dfdfdb 52%, #ececea);
-  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0,0,0,.28); }
-.hub-dash.dash-skeuo .dash-btn:hover { color: #111; border-color: #5f7fb6; }
-.hub-dash.dash-skeuo .dash-btn:active, .hub-dash.dash-skeuo .dash-btn.on { transform: translateY(1px);
-  background: linear-gradient(#c9c9c5, #dadad6 55%, #e4e4e0); box-shadow: inset 0 2px 4px rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.75); }
-.hub-dash.dash-skeuo .dash-btn.on { border-color: #6c6c67; color: #1d3f78; }
-.hub-dash.dash-skeuo .dash-btn:focus-visible { outline: 2px solid var(--dash-acc); outline-offset: 2px; }
-/* the home page: a recessed search field, embossed plaques, paper cards */
+/* ---------- flat dashboard hub: two tiled windows (wm.js dashLayout: --dx --dy --dw --dh) ---------- */
+.hub-dash .win.dash-sel .tb { box-shadow: inset 0 -2px 0 var(--dash-acc); }
+.hub-dash .win.dash-on:not(.dash-sel) .tb { color: #6b7280; }
+.hub-dash .win.dash-frame::after { content: ''; position: absolute; inset: 0; z-index: 5; cursor: pointer; } /* the first press on a framed page selects its window */
+.dash-split { position: absolute; z-index: 3; touch-action: none; }
+.dash-split.row { cursor: col-resize; }
+.dash-split.col { cursor: row-resize; }
+.dash-split::before { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 3px; background: #9ca3af; opacity: .7; }
+.dash-split.row::before { width: 4px; height: 44px; }
+.dash-split.col::before { width: 44px; height: 4px; }
+.dash-split:hover::before { background: var(--dash-acc); opacity: 1; }
+.dash-dragging, .dash-dragging * { user-select: none; }
+.dash-dragging iframe { pointer-events: none; }
+.dash-item.vis { box-shadow: inset 3px 0 0 var(--dash-acc); }
+
+/* ---------- flat dashboard settings app (desk.js dashSettings) ---------- */
+.win .body.ds-body { padding: 14px 16px 20px; background: #fff; color: #111827; }
+.ds-sec { margin-bottom: 18px; }
+.ds-sec h3 { margin: 0 0 4px; font-size: 14px; }
+.ds-hint { margin: 0 0 10px; color: #6b7280; font-size: 12px; }
+.ds-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.ds-look { display: grid; gap: 6px; padding: 6px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827; cursor: pointer; text-align: center; font-size: 12px; }
+.ds-look:hover { border-color: var(--dash-acc, #2563eb); }
+.ds-look.on { border-color: var(--dash-acc, #2563eb); box-shadow: 0 0 0 2px rgba(37,99,235,.25); font-weight: 700; }
+.ds-prev { position: relative; display: block; height: 56px; border-radius: 5px; overflow: hidden; background: #f3f5f8; border: 1px solid rgba(0,0,0,.12); }
+.ds-prev i, .ds-prev b, .ds-prev u { position: absolute; display: block; }
+.ds-prev i { left: 0; top: 0; bottom: 0; width: 22%; background: #111827; }
+.ds-prev b { left: 22%; right: 0; top: 0; height: 22%; background: #fff; border-bottom: 1px solid rgba(0,0,0,.12); }
+.ds-prev u { left: 32%; top: 36%; width: 58%; height: 50%; border-radius: 3px; background: #fff; border: 1px solid rgba(0,0,0,.12); }
+.ds-prev.look-metal { background: linear-gradient(#8d9399, #6b7177); }
+.ds-prev.look-metal i { background: linear-gradient(90deg, #3d4247, #2b2f33); }
+.ds-prev.look-metal b { background: linear-gradient(#f6f6f4, #c6c6c1); }
+.ds-prev.look-metal u { background: linear-gradient(#eef0f2, #d7dbdf); border-color: #9da3a9; }
+.ds-prev.look-notepad { background: linear-gradient(#5a3a26, #3f2718); }
+.ds-prev.look-notepad i { background: #3a2416; border-right: 1px dashed rgba(236,214,176,.6); }
+.ds-prev.look-notepad b { background: linear-gradient(#6b4630, #4a2f1f); }
+.ds-prev.look-notepad u { background: repeating-linear-gradient(transparent 0 5px, rgba(80,130,200,.45) 5px 6px), #fff59d; border-top: 3px solid #6b3a26; }
+.ds-prev.look-glass { background: linear-gradient(165deg, #a8d8ef, #23628f); }
+.ds-prev.look-glass i, .ds-prev.look-glass b, .ds-prev.look-glass u { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.55); }
+.ds-prev.look-frost { background: linear-gradient(165deg, #a8d8ef, #23628f); }
+.ds-prev.look-frost i, .ds-prev.look-frost b, .ds-prev.look-frost u { background: rgba(255,255,255,.6); border-color: rgba(255,255,255,.8); }
+.ds-prev.look-wood { background: repeating-linear-gradient(92deg, rgba(60,30,10,.15) 0 2px, transparent 2px 7px), linear-gradient(90deg, #a8703f, #b97f4a); }
+.ds-prev.look-wood i { background: linear-gradient(90deg, #4a2c18, #3a2112); }
+.ds-prev.look-wood b { background: linear-gradient(#e3b77f, #c99256); }
+.ds-prev.look-wood u { background: linear-gradient(#f6e3c3, #ecd2a6); border-color: #a77a48; }
+.ds-prev.look-paper { background: #f4f2ec; }
+.ds-prev.look-paper i { background: #e6e4dd; border-right: 1px solid #cfcbc0; }
+.ds-prev.look-paper b { background: #fff; }
+.ds-prev.look-paper u { background: linear-gradient(225deg, #f4f2ec 0 5px, #dcd8cd 5px 7px, #fff 7px); box-shadow: 0 2px 4px rgba(0,0,0,.18); border-color: #e2ded4; }
+.ds-prev.look-grass { background: repeating-linear-gradient(100deg, rgba(20,80,20,.3) 0 1px, transparent 1px 4px), linear-gradient(#6fb04a, #2f6e22); }
+.ds-prev.look-grass i { background: linear-gradient(#1f4a1c, #173a16); }
+.ds-prev.look-grass b { background: linear-gradient(#2f6a26, #24561e); }
+.ds-prev.look-grass u { background: linear-gradient(#fbfdf3, #eef5dc); border-color: #a7c48a; }
+.ds-seg { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+.ds-seg button { padding: 6px 14px; border: 0; border-left: 1px solid #d1d5db; background: #fff; color: #111827; cursor: pointer; }
+.ds-seg button:first-child { border-left: 0; }
+.ds-seg button.on { background: var(--dash-acc, #2563eb); color: #fff; }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.ds-note { color: #374151; font-size: 12px; }
+.ds-btn { padding: 5px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; cursor: pointer; }
+.ds-btn:disabled { opacity: .5; cursor: default; }
+.ds-walls { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.ds-wall { display: grid; gap: 4px; padding: 4px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827; cursor: pointer; font-size: 11.5px; }
+.ds-wall i { display: block; height: 40px; border-radius: 5px; }
+.ds-wall.on { border-color: var(--dash-acc, #2563eb); box-shadow: 0 0 0 2px rgba(37,99,235,.25); }
+.ds-form { display: grid; gap: 8px; }
+.ds-form label { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; }
+.ds-form select, .ds-form input:not([type=color]) { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid #d1d5db; border-radius: 5px; }
+.ds-inline { display: flex; gap: 6px; min-width: 0; }
+.ds-inline input { flex: 1; min-width: 0; }
+@media (max-width: 480px) { .ds-form label { grid-template-columns: 1fr; } }
+
+/* ---------- flat dashboard hub, skeuomorphic themes (body.hub-dash.dash-skeuo.dash-look-<k>; prefs.dashboard.look) ----------
+   The same layout as the flat look (sizes, the 800 px and 640 px variants, nothing hidden), drawn as physical material
+   with CSS gradients and shadows only. Each theme sets the --sk-* variables below; the shared rules draw with them:
+   metal (brushed aluminium, steel plates with screws), notepad (a leather cover, yellow ruled paper), glass (clear
+   panes over the backdrop chosen in the settings app; what holds text blurs the backdrop behind it), frost (the whole
+   UI, windows included, translucent and blurred), wood (a wooden table, maple panels), paper (white sheets on paper),
+   grass (a lawn, leafy side bar, sunlit panels). Text stays dark on light and light on dark. */
+.hub-dash.dash-skeuo { --sk-blur: none; --sk-radius: 8px; --sk-press: inset 0 2px 4px rgba(0,0,0,.32); }
+.hub-dash.dash-skeuo #desktop { background: var(--sk-desk); }
+.hub-dash.dash-skeuo .dash-side { background: var(--sk-side); color: var(--sk-side-fg); border-right: 1px solid var(--sk-side-edge); box-shadow: var(--sk-side-sh, none); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .dash-brand { color: var(--sk-side-hi); text-shadow: var(--sk-side-ts); }
+.hub-dash.dash-skeuo .dash-brand .i { color: var(--sk-brand-i, var(--sk-side-hi)); }
+.hub-dash.dash-skeuo .dash-sec { color: var(--sk-side-mute); text-shadow: var(--sk-side-ts); }
+.hub-dash.dash-skeuo .dash-item { border: 1px solid transparent; text-shadow: var(--sk-side-ts); }
+.hub-dash.dash-skeuo .dash-item:hover { background: var(--sk-side-hover); color: var(--sk-side-hi); box-shadow: inset 0 1px 3px rgba(0,0,0,.22); }
+.hub-dash.dash-skeuo .dash-item.on { background: var(--sk-on); color: var(--sk-on-fg); border-color: var(--sk-on-edge); text-shadow: var(--sk-on-ts, none); box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 1px 2px rgba(0,0,0,.4); }
+.hub-dash.dash-skeuo .dash-item.vis { box-shadow: inset 3px 0 0 var(--sk-on-edge); }
+.hub-dash.dash-skeuo .dash-x:hover { background: rgba(255,255,255,.22); }
+.hub-dash.dash-skeuo .dash-top { background: var(--sk-top); color: var(--sk-top-fg); border-bottom: 1px solid var(--sk-top-edge); box-shadow: var(--sk-top-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .dash-title { color: var(--sk-top-fg); text-shadow: var(--sk-top-ts); }
+.hub-dash.dash-skeuo .dash-top .clock { color: var(--sk-clock-fg); background: var(--sk-clock-bg); padding: 3px 9px; border-radius: 5px; border: 1px solid var(--sk-clock-edge, rgba(0,0,0,.35));
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; box-shadow: inset 0 2px 4px rgba(0,0,0,.3), 0 1px 0 rgba(255,255,255,.4); }
+.hub-dash.dash-skeuo .dash-btn, .hub-dash.dash-skeuo .dash-app, .hub-dash.dash-skeuo .win .tb .btns button {
+  background: var(--sk-btn); color: var(--sk-btn-fg); border: 1px solid var(--sk-btn-edge); text-shadow: var(--sk-btn-ts, none);
+  box-shadow: inset 0 1px 0 var(--sk-btn-hi), 0 1px 2px rgba(0,0,0,.28); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .dash-btn { border-radius: 7px; }
+.hub-dash.dash-skeuo .dash-btn:hover, .hub-dash.dash-skeuo .dash-app:hover, .hub-dash.dash-skeuo .win .tb .btns button:hover { filter: brightness(1.06); border-color: var(--sk-on-edge); }
+.hub-dash.dash-skeuo .dash-btn:active, .hub-dash.dash-skeuo .dash-app:active, .hub-dash.dash-skeuo .win .tb .btns button:active { transform: translateY(1px); background: var(--sk-btn-press); box-shadow: var(--sk-press); }
+.hub-dash.dash-skeuo .dash-btn:focus-visible, .hub-dash.dash-skeuo .dash-app:focus-visible { outline: 2px solid var(--sk-on-edge); outline-offset: 2px; }
 .hub-dash.dash-skeuo .dash-home { color: var(--sk-ink); }
-.hub-dash.dash-skeuo .dash-search { background: #fffef9; color: var(--sk-ink); border: 1px solid #a89c87; border-radius: 9px;
-  box-shadow: inset 0 2px 4px rgba(70,50,20,.22), 0 1px 0 rgba(255,255,255,.8); }
-.hub-dash.dash-skeuo .dash-search:focus { border-color: var(--dash-acc); box-shadow: inset 0 2px 4px rgba(70,50,20,.22), 0 0 0 3px rgba(47,111,214,.25); }
-.hub-dash.dash-skeuo .dash-stat { border: 1px solid #c4b79e; border-radius: 10px; background: linear-gradient(#fffdf6, #efe7d6);
-  box-shadow: inset 0 1px 0 #fff, 0 2px 4px rgba(70,50,20,.2), 0 0 0 1px rgba(255,255,255,.4); }
-.hub-dash.dash-skeuo .dash-stat .n { color: #3a2c1e; text-shadow: 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .dash-search { background: var(--sk-field); color: var(--sk-ink); border: 1px solid var(--sk-field-edge); border-radius: 9px;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,.2), 0 1px 0 var(--sk-btn-hi); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .dash-search::placeholder { color: var(--sk-mute); }
+.hub-dash.dash-skeuo .dash-search:focus { border-color: var(--sk-on-edge); }
+.hub-dash.dash-skeuo .dash-stat { background: var(--sk-plaque, var(--sk-card)); color: var(--sk-ink); border: 1px solid var(--sk-card-edge); border-radius: var(--sk-radius);
+  box-shadow: var(--sk-card-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .dash-stat .n { text-shadow: var(--sk-emboss); }
 .hub-dash.dash-skeuo .dash-stat .k { color: var(--sk-mute); }
-.hub-dash.dash-skeuo .dash-card { border: 1px solid var(--sk-line); border-radius: 6px;
-  background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,0) 40px), var(--sk-paper);
-  box-shadow: 0 1px 1px rgba(70,50,20,.12), 0 4px 10px rgba(70,50,20,.16), inset 0 0 30px rgba(220,200,160,.12); }
-.hub-dash.dash-skeuo .dash-card h3 { color: #4a3b2a; padding-bottom: 7px; border-bottom: 1px solid #e3d8c3; box-shadow: 0 1px 0 #fff; text-shadow: 0 1px 0 #fff; }
-.hub-dash.dash-skeuo .dash-card h3 a { color: #24589f; }
-.hub-dash.dash-skeuo .dash-row:hover { background: #f1e9d8; box-shadow: inset 0 1px 2px rgba(70,50,20,.12); }
-.hub-dash.dash-skeuo .dash-row .meta, .hub-dash.dash-skeuo .dash-empty { color: #85765f; }
-.hub-dash.dash-skeuo .dash-tag { color: #3f3426; border: 1px solid #c3b597; background: linear-gradient(#fbf6ea, #e7dcc4); box-shadow: inset 0 1px 0 #fff; }
-.hub-dash.dash-skeuo .dash-app { color: var(--sk-ink); border: 1px solid #b9ac93; border-radius: 10px; background: linear-gradient(#ffffff, #f3eee3 55%, #e6ddca);
-  box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgba(70,50,20,.22); text-shadow: 0 1px 0 #fff; }
+.hub-dash.dash-skeuo .dash-card { background: var(--sk-card); color: var(--sk-ink); border: 1px solid var(--sk-card-edge); border-top: var(--sk-card-top, 1px solid var(--sk-card-edge)); border-radius: var(--sk-radius);
+  box-shadow: var(--sk-card-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .dash-card h3 { color: var(--sk-head); padding-bottom: 7px; border-bottom: 1px solid var(--sk-line); box-shadow: 0 1px 0 var(--sk-line-hi); text-shadow: var(--sk-emboss); }
+.hub-dash.dash-skeuo .dash-card h3 a { color: var(--sk-link); }
+.hub-dash.dash-skeuo .dash-row:hover { background: var(--sk-row-hover); }
+.hub-dash.dash-skeuo .dash-row .meta, .hub-dash.dash-skeuo .dash-empty { color: var(--sk-mute); }
+.hub-dash.dash-skeuo .dash-tag { background: var(--sk-btn); color: var(--sk-btn-fg); border: 1px solid var(--sk-btn-edge); }
+.hub-dash.dash-skeuo .dash-app { border-radius: 10px; }
 .hub-dash.dash-skeuo .dash-app .g { filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
-.hub-dash.dash-skeuo .dash-app:hover { border-color: #7d95c0; background: linear-gradient(#ffffff, #eef2fa 55%, #dfe6f3); }
-.hub-dash.dash-skeuo .dash-app:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(70,50,20,.28); background: linear-gradient(#e3dccd, #efe9dc); }
-/* the window in the content area: a brushed-metal title bar, glossy round buttons; the body stays a plain sheet */
-.hub-dash.dash-skeuo .win.dash-on { background: #fff; box-shadow: inset 1px 0 0 rgba(0,0,0,.08); }
-.hub-dash.dash-skeuo .win .tb { color: #2e2e2c; text-shadow: 0 1px 0 rgba(255,255,255,.85); border-bottom: 1px solid #9a9a94;
-  background: repeating-linear-gradient(90deg, rgba(255,255,255,.16) 0 1px, transparent 1px 3px), linear-gradient(#f2f2f0, #d6d6d2); box-shadow: inset 0 1px 0 #fff; }
-.hub-dash.dash-skeuo .win .tb .btns button { color: #333; border: 1px solid #8b8b86; border-radius: 12px;
-  background: linear-gradient(#fff, #ececea 48%, #d8d8d4 52%, #e7e7e4); box-shadow: inset 0 1px 0 #fff, 0 1px 1px rgba(0,0,0,.25); }
-.hub-dash.dash-skeuo .win .tb .btns button:hover { border-color: #5f7fb6; background: linear-gradient(#fff, #eef2fa 48%, #dbe3f2 52%, #e8edf7); }
-.hub-dash.dash-skeuo .win .tb .btns button:active { transform: translateY(1px); box-shadow: inset 0 2px 3px rgba(0,0,0,.3); }
-/* menus: a raised panel */
-.hub-dash.dash-skeuo .menu { border: 1px solid #a69a84; border-radius: 8px; background: linear-gradient(#fffdf7, #f2ebdc);
-  box-shadow: inset 0 1px 0 #fff, 0 10px 24px rgba(50,35,15,.3); color: var(--sk-ink); }
-.hub-dash.dash-skeuo .menu div:hover { color: #fff; text-shadow: 0 -1px 0 rgba(0,0,0,.35); background: linear-gradient(#7fb2ff, #3577e4); }
-.hub-dash.dash-skeuo .menu div.head { background: transparent; color: var(--sk-mute); text-shadow: 0 1px 0 #fff; }
-@media (max-width: 800px) { .hub-dash.dash-skeuo .dash-side { background-position: right 5px top 0, 0 0, 0 0, 0 0; } }
-@media (prefers-reduced-motion: reduce) { .hub-dash.dash-skeuo .dash-btn:active, .hub-dash.dash-skeuo .dash-btn.on, .hub-dash.dash-skeuo .dash-app:active, .hub-dash.dash-skeuo .win .tb .btns button:active { transform: none; } }
+.hub-dash.dash-skeuo .win.dash-on { box-shadow: var(--sk-win-sh); }
+.hub-dash.dash-skeuo .win .tb { background: var(--sk-tb); color: var(--sk-tb-fg); border-bottom: 1px solid var(--sk-tb-edge); text-shadow: var(--sk-tb-ts, none); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .win.dash-on:not(.dash-sel) .tb { color: var(--sk-tb-fg); opacity: .82; }
+.hub-dash.dash-skeuo .win.dash-sel .tb { box-shadow: inset 0 -3px 0 var(--sk-on-edge); }
+.hub-dash.dash-skeuo .win .tb .btns button { border-radius: 12px; }
+.hub-dash.dash-skeuo .dash-split::before { background: var(--sk-grip); opacity: .9; box-shadow: 0 1px 0 rgba(255,255,255,.35); }
+.hub-dash.dash-skeuo .menu { background: var(--sk-menu); color: var(--sk-menu-fg); border: 1px solid var(--sk-card-edge); box-shadow: 0 10px 24px rgba(0,0,0,.3); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .menu div:hover { background: var(--sk-on); color: var(--sk-on-fg); }
+.hub-dash.dash-skeuo .menu div.head { background: transparent; color: var(--sk-mute); }
+@media (prefers-reduced-motion: reduce) { .hub-dash.dash-skeuo .dash-btn:active, .hub-dash.dash-skeuo .dash-app:active, .hub-dash.dash-skeuo .win .tb .btns button:active { transform: none; } }
+
+/* metal: brushed aluminium bars, a gunmetal side bar, steel plates with four screws, glossy buttons, an LCD clock */
+.hub-dash.dash-look-metal {
+  --sk-desk: repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px), linear-gradient(#8d9399, #6b7177);
+  --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px), linear-gradient(90deg, #3d4247, #2b2f33);
+  --sk-side-fg: #e6e9ec; --sk-side-hi: #ffffff; --sk-side-mute: #aab2ba; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.6); --sk-side-edge: #15181a; --sk-side-hover: rgba(0,0,0,.3);
+  --sk-side-sh: inset -1px 0 0 rgba(255,255,255,.08), 3px 0 8px rgba(0,0,0,.3); --sk-brand-i: #8fc1ff;
+  --sk-on: linear-gradient(#7fb2ff, #3a7ee8 48%, #2766d4 52%, #3577e4); --sk-on-fg: #fff; --sk-on-edge: #1a4a9a; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.4);
+  --sk-top: repeating-linear-gradient(90deg, rgba(255,255,255,.18) 0 1px, transparent 1px 3px, rgba(0,0,0,.03) 3px 4px), linear-gradient(#f6f6f4, #dcdcd8 55%, #c6c6c1);
+  --sk-top-fg: #2a2a28; --sk-top-ts: 0 1px 0 rgba(255,255,255,.85); --sk-top-edge: #85857f; --sk-top-sh: inset 0 1px 0 #fff, 0 2px 5px rgba(0,0,0,.3);
+  --sk-clock-bg: linear-gradient(#b4c39a, #cddbb4); --sk-clock-fg: #1f2d18; --sk-clock-edge: #6f7a60;
+  --sk-btn: linear-gradient(#ffffff, #efefed 48%, #dbdbd7 52%, #e9e9e6); --sk-btn-fg: #222; --sk-btn-edge: #85857f; --sk-btn-hi: #ffffff; --sk-btn-press: linear-gradient(#c5c5c1, #dcdcd8); --sk-btn-ts: 0 1px 0 rgba(255,255,255,.8);
+  --sk-ink: #23262a; --sk-mute: #59616a; --sk-head: #2d3238; --sk-link: #1f4f96; --sk-line: #b7bdc3; --sk-line-hi: rgba(255,255,255,.8); --sk-row-hover: rgba(0,0,0,.07); --sk-emboss: 0 1px 0 rgba(255,255,255,.8);
+  --sk-field: #fbfbfa; --sk-field-edge: #8d9399;
+  --sk-card: radial-gradient(circle at 9px 9px, #6f767d 0 2px, #d5d9dd 2.6px, transparent 3.4px), radial-gradient(circle at calc(100% - 9px) 9px, #6f767d 0 2px, #d5d9dd 2.6px, transparent 3.4px),
+    radial-gradient(circle at 9px calc(100% - 9px), #6f767d 0 2px, #d5d9dd 2.6px, transparent 3.4px), radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #6f767d 0 2px, #d5d9dd 2.6px, transparent 3.4px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 1px, transparent 1px 3px), linear-gradient(#eef0f2, #d7dbdf);
+  --sk-plaque: repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 1px, transparent 1px 3px), linear-gradient(#f2f4f5, #d9dde1);
+  --sk-card-edge: #9da3a9; --sk-card-sh: inset 0 1px 0 #fff, 0 2px 5px rgba(0,0,0,.28); --sk-radius: 6px;
+  --sk-tb: repeating-linear-gradient(90deg, rgba(255,255,255,.16) 0 1px, transparent 1px 3px), linear-gradient(#f2f2f0, #d3d3cf); --sk-tb-fg: #2a2a28; --sk-tb-edge: #8b8b86; --sk-tb-ts: 0 1px 0 rgba(255,255,255,.85);
+  --sk-win-sh: 0 2px 10px rgba(0,0,0,.35); --sk-grip: #e3e5e8; --sk-menu: linear-gradient(#f7f7f6, #e3e3e0); --sk-menu-fg: #222; }
+.hub-dash.dash-look-metal .dash-card { padding-left: 20px; padding-right: 20px; } /* clear of the screws */
+
+/* notepad: a leather cover with a stitched seam, a leather strap for the top bar, yellow ruled paper under a binding */
+.hub-dash.dash-look-notepad {
+  --sk-desk: radial-gradient(circle at 20% 30%, rgba(255,255,255,.05), transparent 40%), radial-gradient(circle at 80% 70%, rgba(0,0,0,.2), transparent 45%), repeating-radial-gradient(circle at 30% 40%, rgba(0,0,0,.04) 0 1px, transparent 1px 3px), linear-gradient(135deg, #5a3a26, #3f2718);
+  --sk-side: repeating-linear-gradient(to bottom, rgba(236,214,176,.6) 0 6px, transparent 6px 11px) right 7px top 0 / 1px 100% no-repeat, radial-gradient(circle at 80% 70%, rgba(0,0,0,.18), transparent 45%), linear-gradient(90deg, #4a3427, #3a291e 60%, #32231a);
+  --sk-side-fg: #f3e6d3; --sk-side-hi: #fffaf0; --sk-side-mute: #d2bb9c; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #1c120c; --sk-side-hover: rgba(0,0,0,.25);
+  --sk-side-sh: inset -1px 0 0 rgba(255,255,255,.08), 3px 0 8px rgba(40,25,10,.35); --sk-brand-i: #f1d36a;
+  --sk-on: linear-gradient(#fff9c4, #f7e98a); --sk-on-fg: #3b2f12; --sk-on-edge: #b8962e; --sk-on-ts: 0 1px 0 rgba(255,255,255,.6);
+  --sk-top: repeating-linear-gradient(90deg, rgba(236,214,176,.6) 0 6px, transparent 6px 11px) left 0 bottom 5px / 100% 1px no-repeat, linear-gradient(#6f4a33, #4a2f1f);
+  --sk-top-fg: #fbefdc; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-top-edge: #24150c; --sk-top-sh: inset 0 1px 0 rgba(255,255,255,.12), 0 2px 6px rgba(0,0,0,.4);
+  --sk-clock-bg: linear-gradient(#efd892, #c39b45); --sk-clock-fg: #3a2a0a; --sk-clock-edge: #7a5a1e;
+  --sk-btn: linear-gradient(#fffbe3, #f2e7b4); --sk-btn-fg: #3b2f12; --sk-btn-edge: #8b6a3a; --sk-btn-hi: rgba(255,255,255,.9); --sk-btn-press: linear-gradient(#e6d99b, #f2e7b4);
+  --sk-ink: #2f2a1c; --sk-mute: #6a5f3a; --sk-head: #3a2f12; --sk-link: #1e4f99; --sk-line: rgba(80,130,200,.5); --sk-line-hi: transparent; --sk-row-hover: rgba(160,120,20,.12); --sk-emboss: none;
+  --sk-field: #fffbe3; --sk-field-edge: #8b6a3a;
+  --sk-card: linear-gradient(90deg, transparent 9px, rgba(214,72,72,.55) 9px 10px, transparent 10px), repeating-linear-gradient(transparent 0 23px, rgba(80,130,200,.28) 23px 24px), linear-gradient(#fff8b5, #fdf08a);
+  --sk-plaque: linear-gradient(#fff8b5, #fdf08a); --sk-card-top: 7px solid #6b3a26;
+  --sk-card-edge: #c9b25a; --sk-card-sh: 0 1px 0 rgba(0,0,0,.15), 0 4px 10px rgba(0,0,0,.35); --sk-radius: 3px;
+  --sk-tb: linear-gradient(#6f4a33, #4a2f1f); --sk-tb-fg: #fbefdc; --sk-tb-edge: #24150c; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.5);
+  --sk-win-sh: 0 3px 12px rgba(0,0,0,.45); --sk-grip: #d2bb9c; --sk-menu: linear-gradient(#fffbe3, #f6eab8); --sk-menu-fg: #2f2a1c; }
+
+/* glass: clear panes over the backdrop (desk.js applyWallpaper); every pane that holds text blurs the backdrop behind it */
+.hub-dash.dash-look-glass {
+  --sk-desk: linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c); --sk-blur: blur(14px) saturate(1.25);
+  --sk-side: linear-gradient(rgba(255,255,255,.16), rgba(255,255,255,.05)), rgba(10,20,35,.14);
+  --sk-side-fg: #ffffff; --sk-side-hi: #ffffff; --sk-side-mute: rgba(255,255,255,.82); --sk-side-ts: 0 1px 2px rgba(0,0,0,.6); --sk-side-edge: rgba(255,255,255,.45); --sk-side-hover: rgba(255,255,255,.16);
+  --sk-side-sh: inset -1px 0 0 rgba(255,255,255,.2);
+  --sk-on: rgba(255,255,255,.32); --sk-on-fg: #fff; --sk-on-edge: rgba(255,255,255,.85); --sk-on-ts: 0 1px 2px rgba(0,0,0,.55);
+  --sk-top: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.06)), rgba(10,20,35,.14);
+  --sk-top-fg: #fff; --sk-top-ts: 0 1px 2px rgba(0,0,0,.6); --sk-top-edge: rgba(255,255,255,.45); --sk-top-sh: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 10px rgba(0,0,0,.15);
+  --sk-clock-bg: rgba(255,255,255,.18); --sk-clock-fg: #fff; --sk-clock-edge: rgba(255,255,255,.5);
+  --sk-btn: linear-gradient(rgba(255,255,255,.32), rgba(255,255,255,.12)); --sk-btn-fg: #fff; --sk-btn-edge: rgba(255,255,255,.6); --sk-btn-hi: rgba(255,255,255,.5); --sk-btn-press: rgba(255,255,255,.08); --sk-btn-ts: 0 1px 2px rgba(0,0,0,.55);
+  --sk-ink: #ffffff; --sk-mute: rgba(255,255,255,.82); --sk-head: #ffffff; --sk-link: #e0f0ff; --sk-line: rgba(255,255,255,.35); --sk-line-hi: transparent; --sk-row-hover: rgba(255,255,255,.15); --sk-emboss: 0 1px 2px rgba(0,0,0,.55);
+  --sk-field: rgba(255,255,255,.18); --sk-field-edge: rgba(255,255,255,.6);
+  --sk-card: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.05) 45%), rgba(10,20,35,.12);
+  --sk-card-edge: rgba(255,255,255,.45); --sk-card-sh: inset 0 1px 0 rgba(255,255,255,.4), 0 6px 18px rgba(0,0,0,.18); --sk-radius: 12px;
+  --sk-tb: linear-gradient(rgba(255,255,255,.22), rgba(255,255,255,.08)), rgba(10,20,35,.3); --sk-tb-fg: #fff; --sk-tb-edge: rgba(255,255,255,.45); --sk-tb-ts: 0 1px 2px rgba(0,0,0,.6);
+  --sk-win-sh: 0 8px 24px rgba(0,0,0,.35); --sk-grip: rgba(255,255,255,.85); --sk-menu: rgba(25,35,50,.55); --sk-menu-fg: #fff; }
+.hub-dash.dash-look-glass .dash-home { text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+
+/* frost: the whole UI translucent and blurred, the windows too (their bodies stay light enough to read) */
+.hub-dash.dash-look-frost {
+  --sk-desk: linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c); --sk-blur: blur(22px) saturate(1.4);
+  --sk-side: rgba(255,255,255,.5); --sk-side-fg: #1c2430; --sk-side-hi: #0b1220; --sk-side-mute: #475467; --sk-side-ts: 0 1px 0 rgba(255,255,255,.5); --sk-side-edge: rgba(255,255,255,.7); --sk-side-hover: rgba(255,255,255,.45);
+  --sk-side-sh: 2px 0 14px rgba(0,0,0,.1);
+  --sk-on: rgba(47,111,214,.78); --sk-on-fg: #fff; --sk-on-edge: rgba(47,111,214,.95); --sk-on-ts: 0 -1px 0 rgba(0,0,0,.25);
+  --sk-top: rgba(255,255,255,.55); --sk-top-fg: #111827; --sk-top-ts: 0 1px 0 rgba(255,255,255,.6); --sk-top-edge: rgba(255,255,255,.75); --sk-top-sh: 0 2px 14px rgba(0,0,0,.1);
+  --sk-clock-bg: rgba(255,255,255,.55); --sk-clock-fg: #1c2430; --sk-clock-edge: rgba(255,255,255,.8);
+  --sk-btn: rgba(255,255,255,.6); --sk-btn-fg: #111827; --sk-btn-edge: rgba(255,255,255,.85); --sk-btn-hi: rgba(255,255,255,.9); --sk-btn-press: rgba(255,255,255,.35);
+  --sk-ink: #111827; --sk-mute: #475467; --sk-head: #1c2430; --sk-link: #1d4ed8; --sk-line: rgba(17,24,39,.12); --sk-line-hi: rgba(255,255,255,.5); --sk-row-hover: rgba(255,255,255,.5); --sk-emboss: none;
+  --sk-field: rgba(255,255,255,.65); --sk-field-edge: rgba(255,255,255,.9);
+  --sk-card: rgba(255,255,255,.55); --sk-card-edge: rgba(255,255,255,.75); --sk-card-sh: 0 8px 24px rgba(0,0,0,.12); --sk-radius: 14px;
+  --sk-tb: rgba(255,255,255,.55); --sk-tb-fg: #111827; --sk-tb-edge: rgba(255,255,255,.75);
+  --sk-win-sh: 0 10px 30px rgba(0,0,0,.2); --sk-grip: rgba(255,255,255,.9); --sk-menu: rgba(255,255,255,.62); --sk-menu-fg: #111827; }
+.hub-dash.dash-look-frost .win.dash-on { background: rgba(255,255,255,.5); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-look-frost .win.dash-on .body { background: rgba(255,255,255,.62); }
+
+/* wood: a wooden table of planks, a walnut side bar, a maple top bar, maple panels, wooden blocks for buttons */
+.hub-dash.dash-look-wood {
+  --sk-desk: repeating-linear-gradient(0deg, transparent 0 118px, rgba(40,20,5,.35) 118px 120px), repeating-linear-gradient(92deg, rgba(60,30,10,.10) 0 2px, transparent 2px 9px, rgba(255,220,170,.06) 9px 11px, transparent 11px 23px),
+    repeating-linear-gradient(88deg, rgba(0,0,0,.05) 0 1px, transparent 1px 41px), linear-gradient(90deg, #a8703f, #b97f4a 30%, #9c6536 60%, #b07644);
+  --sk-side: repeating-linear-gradient(178deg, rgba(0,0,0,.12) 0 2px, transparent 2px 8px, rgba(255,210,160,.05) 8px 10px, transparent 10px 19px), linear-gradient(90deg, #4a2c18, #3a2112);
+  --sk-side-fg: #f6e7d2; --sk-side-hi: #fff8ee; --sk-side-mute: #d8bc96; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #21120a; --sk-side-hover: rgba(0,0,0,.25);
+  --sk-side-sh: 3px 0 8px rgba(30,15,5,.4); --sk-brand-i: #f0c27a;
+  --sk-on: linear-gradient(#f3d3a2, #d6a566); --sk-on-fg: #2b1808; --sk-on-edge: #8a5a2b; --sk-on-ts: 0 1px 0 rgba(255,240,210,.5);
+  --sk-top: repeating-linear-gradient(91deg, rgba(120,70,30,.12) 0 2px, transparent 2px 10px), linear-gradient(#e8bf88, #c99256);
+  --sk-top-fg: #2b1808; --sk-top-ts: 0 1px 0 rgba(255,235,200,.55); --sk-top-edge: #7a4d24; --sk-top-sh: inset 0 1px 0 rgba(255,240,215,.6), 0 2px 6px rgba(40,20,5,.4);
+  --sk-clock-bg: linear-gradient(#efd892, #c39b45); --sk-clock-fg: #3a2a0a; --sk-clock-edge: #7a5a1e;
+  --sk-btn: linear-gradient(#efcd99, #cf9a5e); --sk-btn-fg: #2b1808; --sk-btn-edge: #8a5a2b; --sk-btn-hi: rgba(255,240,215,.7); --sk-btn-press: linear-gradient(#c38c52, #dcae73); --sk-btn-ts: 0 1px 0 rgba(255,240,210,.45);
+  --sk-ink: #2f1d0c; --sk-mute: #6e5235; --sk-head: #3b2410; --sk-link: #7a2f0f; --sk-line: #c9a77a; --sk-line-hi: rgba(255,245,225,.7); --sk-row-hover: rgba(120,70,30,.12); --sk-emboss: 0 1px 0 rgba(255,245,225,.7);
+  --sk-field: #fbf1df; --sk-field-edge: #8a5a2b;
+  --sk-card: repeating-linear-gradient(91deg, rgba(150,100,50,.06) 0 2px, transparent 2px 12px), linear-gradient(#f6e3c3, #ecd2a6);
+  --sk-card-edge: #a77a48; --sk-card-sh: inset 0 1px 0 rgba(255,250,235,.8), 0 3px 8px rgba(40,20,5,.4); --sk-radius: 6px;
+  --sk-tb: linear-gradient(#e8bf88, #c99256); --sk-tb-fg: #2b1808; --sk-tb-edge: #7a4d24; --sk-tb-ts: 0 1px 0 rgba(255,235,200,.55);
+  --sk-win-sh: 0 4px 14px rgba(30,15,5,.45); --sk-grip: #f3d3a2; --sk-menu: linear-gradient(#f8e8cc, #ecd2a6); --sk-menu-fg: #2f1d0c; }
+
+/* paper: white sheets on a paper desk, a stack of pages for the side bar, folded corners, ink-dark text */
+.hub-dash.dash-look-paper {
+  --sk-desk: repeating-linear-gradient(0deg, rgba(0,0,0,.012) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,.01) 0 1px, transparent 1px 4px), #f4f2ec;
+  --sk-side: linear-gradient(90deg, #eeede8, #e4e2db); --sk-side-fg: #2a2925; --sk-side-hi: #12110f; --sk-side-mute: #6f6b63; --sk-side-ts: 0 1px 0 rgba(255,255,255,.7); --sk-side-edge: #cfcbc0; --sk-side-hover: rgba(0,0,0,.05);
+  --sk-side-sh: 1px 0 0 #fff, 2px 0 0 #d9d6cd, 3px 0 0 #fff, 4px 0 0 #cfcbc0, 6px 0 10px rgba(0,0,0,.08); --sk-brand-i: #2f6fd6;
+  --sk-on: #ffffff; --sk-on-fg: #12110f; --sk-on-edge: #2f6fd6;
+  --sk-top: #ffffff; --sk-top-fg: #1f1e1b; --sk-top-ts: none; --sk-top-edge: #e2ded4; --sk-top-sh: 0 1px 0 #fff, 0 3px 8px -2px rgba(0,0,0,.15);
+  --sk-clock-bg: #fbfaf7; --sk-clock-fg: #2a2925; --sk-clock-edge: #cfcbc0;
+  --sk-btn: linear-gradient(#ffffff, #f1efe9); --sk-btn-fg: #1f1e1b; --sk-btn-edge: #c8c3b6; --sk-btn-hi: #ffffff; --sk-btn-press: #e8e5dd;
+  --sk-ink: #1f1e1b; --sk-mute: #6f6b63; --sk-head: #2a2925; --sk-link: #1f4f96; --sk-line: #e8e4da; --sk-line-hi: transparent; --sk-row-hover: #f5f3ee; --sk-emboss: none;
+  --sk-field: #ffffff; --sk-field-edge: #c8c3b6;
+  --sk-card: linear-gradient(225deg, #f4f2ec 0 11px, #dcd8cd 11px 14px, #ffffff 14px);
+  --sk-plaque: #ffffff; --sk-card-edge: #e2ded4; --sk-card-sh: 0 1px 1px rgba(0,0,0,.06), 0 8px 16px -8px rgba(0,0,0,.28); --sk-radius: 2px;
+  --sk-tb: #fbfaf7; --sk-tb-fg: #1f1e1b; --sk-tb-edge: #e2ded4;
+  --sk-win-sh: 0 1px 1px rgba(0,0,0,.06), 0 10px 22px -10px rgba(0,0,0,.35); --sk-grip: #bdb7a8; --sk-menu: #ffffff; --sk-menu-fg: #1f1e1b; }
+.hub-dash.dash-look-paper .dash-item.on { box-shadow: inset 3px 0 0 #2f6fd6, 0 1px 3px rgba(0,0,0,.15); }
+
+/* grass: a lawn for the desk, a leafy side bar, a canopy for the top bar, sunlit panels, leaf-green buttons */
+.hub-dash.dash-look-grass {
+  --sk-desk: repeating-linear-gradient(100deg, rgba(20,80,20,.25) 0 2px, transparent 2px 7px), repeating-linear-gradient(80deg, rgba(150,220,90,.18) 0 2px, transparent 2px 9px),
+    radial-gradient(ellipse at 30% 10%, rgba(255,255,200,.3), transparent 50%), linear-gradient(#6fb04a, #3f8a2e 60%, #2f6e22);
+  --sk-side: radial-gradient(circle at 20% 20%, rgba(120,190,80,.35) 0 18%, transparent 20%) 0 0 / 38px 38px, radial-gradient(circle at 70% 70%, rgba(20,70,20,.5) 0 20%, transparent 22%) 0 0 / 31px 31px, linear-gradient(#1f4a1c, #173a16);
+  --sk-side-fg: #eef7e4; --sk-side-hi: #ffffff; --sk-side-mute: #bcd9a2; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #0e260c; --sk-side-hover: rgba(0,0,0,.28);
+  --sk-side-sh: 3px 0 10px rgba(10,30,10,.35); --sk-brand-i: #c6f08a;
+  --sk-on: linear-gradient(#a6e36b, #5fae2f 50%, #4f9a25 52%, #66b836); --sk-on-fg: #fff; --sk-on-edge: #2f6a15; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.4);
+  --sk-top: repeating-linear-gradient(95deg, rgba(160,220,100,.12) 0 2px, transparent 2px 8px), linear-gradient(#336f28, #24561e);
+  --sk-top-fg: #f2fbe8; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-top-edge: #12330f; --sk-top-sh: inset 0 1px 0 rgba(255,255,255,.12), 0 2px 8px rgba(10,30,10,.4);
+  --sk-clock-bg: linear-gradient(#cbe6a0, #e3f3c4); --sk-clock-fg: #1d3510; --sk-clock-edge: #5b8a3a;
+  --sk-btn: linear-gradient(#f6fbe9, #dcecc0); --sk-btn-fg: #1f3312; --sk-btn-edge: #7ea25c; --sk-btn-hi: #ffffff; --sk-btn-press: linear-gradient(#cfe3ad, #e6f2d0);
+  --sk-ink: #1f2e14; --sk-mute: #52683f; --sk-head: #2d4a1c; --sk-link: #1f5f1a; --sk-line: #c8dcae; --sk-line-hi: rgba(255,255,255,.8); --sk-row-hover: rgba(110,170,60,.15); --sk-emboss: 0 1px 0 rgba(255,255,255,.8);
+  --sk-field: #fbfdf3; --sk-field-edge: #7ea25c;
+  --sk-card: radial-gradient(ellipse at 15% 0%, rgba(255,255,220,.8), transparent 55%), linear-gradient(#fbfdf3, #eef5dc);
+  --sk-card-edge: #a7c48a; --sk-card-sh: 0 1px 0 rgba(255,255,255,.7) inset, 0 4px 12px rgba(10,40,10,.35); --sk-radius: 14px;
+  --sk-tb: linear-gradient(#eef6dd, #d3e6b4); --sk-tb-fg: #1f3312; --sk-tb-edge: #7ea25c;
+  --sk-win-sh: 0 4px 16px rgba(10,40,10,.4); --sk-grip: #e3f3c4; --sk-menu: linear-gradient(#fbfdf3, #eaf3d6); --sk-menu-fg: #1f2e14; }
 
 /* ---------- calculator: keypad, registers, graph, scripts ---------- */
 .calc { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #f4f5f8; }
