@@ -116,6 +116,16 @@ function wiring() {
   const ex = read('wspc/web/explorer.js');
   assert.ok(/W\.createEntry = async function/.test(ex) && /W\.uploadFile = async function/.test(ex), 'the explorer shares making and uploading');
   assert.ok(/name: 'entry', label: _t\('대상 엔트리'\), type: 'entry'/.test(ex) && /name: 'target', label: _t\('대상 폴더'\), type: 'folder'/.test(ex), 'references pick with the entry / folder fields');
+  // folders open in the explorer: a › button on each folder row, a double tap timed by hand (touch screens send no dblclick),
+  // the footer's 📂 button when one folder is selected, → / Enter; ⬆, the path and ← / Backspace go back up
+  const sl = read('wspc/web/sliss.js');
+  assert.ok(/r\.kind === 'f' \? `<button type="button" class="sliss-enter"/.test(sl), 'folder rows: a › button that opens the folder');
+  assert.ok(/e\.target\.closest\('\.sliss-enter'\)\) \{ e\.stopPropagation\(\); return act\(tr\)/.test(sl), 'the › button opens');
+  assert.ok(/lastTap\.k === k && t - lastTap\.t < 450\) return act\(tr\)/.test(sl), 'a second tap on the same row opens it');
+  assert.ok(/const enter = selFolder \? btn\('📂 ' \+ _t\('폴더 열기'\), \(\) => go\(selFolder\)/.test(sl), 'the footer opens a selected folder');
+  assert.ok(/k === 'ArrowRight' && trs\[cur\] && trs\[cur\]\.dataset\.k === 'f'/.test(sl) && /k === 'ArrowLeft'/.test(sl), '→ opens a folder, ← goes up');
+  assert.ok(/if \(s\.kind === 'f'\) return go\(s\.id\)/.test(sl), 'activating a folder goes inside');
+  assert.ok(/function refreshSel\(\)/.test(sl) && !/refreshSel\(\);[^\n]*\n\s*render\(\);\s*\n\s*\}\s*\n\s*function activate/.test(sl), 'selecting keeps the rows, so a double click lands on one row');
   console.log('sliss wiring: ok');
 }
 

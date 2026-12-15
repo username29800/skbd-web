@@ -625,6 +625,7 @@
   '인스턴스 코드 (쉼표로; 화이트리스트·블랙리스트)': ['インスタンスコード (カンマ区切り。ホワイトリスト・ブラックリスト)', 'Instance codes (comma-separated; allow/block list)', 'Códigos de instancia (separados por comas; lista de permitidos/bloqueados)', 'Codes d\'instance (séparés par des virgules ; liste autorisée/bloquée)', 'Instanzcodes (durch Kommas; Positiv-/Sperrliste)', 'Códigos de instância (separados por vírgulas; lista de permitidos/bloqueados)'],
   '권한 모드를 저장했습니다': ['権限モードを保存しました', 'Permission mode saved', 'Modo de permisos guardado', 'Mode d\'autorisation enregistré', 'Berechtigungsmodus gespeichert', 'Modo de permissão salvo'],
   '상위 폴더': ['上位フォルダー', 'Parent folder', 'Carpeta superior', 'Dossier parent', 'Übergeordneter Ordner', 'Pasta superior'],
+  '폴더 열기': ['フォルダーを開く', 'Open folder', 'Abrir carpeta', 'Ouvrir le dossier', 'Ordner öffnen', 'Abrir pasta'],
   '새 폴더': ['新しいフォルダー', 'New folder', 'Carpeta nueva', 'Nouveau dossier', 'Neuer Ordner', 'Nova pasta'],
   '새 엔트리': ['新しいエントリ', 'New entry', 'Entrada nueva', 'Nouvelle entrée', 'Neuer Eintrag', 'Nova entrada'],
   '파일 올리기': ['ファイルをアップロード', 'Upload file', 'Subir archivo', 'Téléverser un fichier', 'Datei hochladen', 'Enviar arquivo'],
