@@ -418,6 +418,19 @@ api.every(1000, () => {
       t.type = 'button'; t.dataset.backdrop = k; t.title = v.label; t.onclick = () => set({ backdrop: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
     }
     el.append(walls);
+    // the pro mode: a switch, what it adds, and its keys
+    sec(_t('프로 모드'));
+    const pro = $('button', 'fd-pro' + (p.pro ? ' on' : ''), `<span class="fd-sw" aria-hidden="true"><i></i></span><span class="l">${esc(p.pro ? _t('프로 모드 켜짐') : _t('프로 모드 꺼짐'))}</span>`);
+    pro.type = 'button'; pro.setAttribute('role', 'switch'); pro.setAttribute('aria-checked', p.pro ? 'true' : 'false'); pro.setAttribute('aria-label', _t('프로 모드'));
+    pro.onclick = () => WM.setDashPro(!p.pro);
+    el.append(pro);
+    el.append($('p', 'fd-hint', esc(_t('명령 팔레트(Ctrl+K), 단축키, 워크스페이스별 창 배치 기억, 최근 연 엔트리를 더해 일을 빨리 하고 전환 비용을 줄여요.'))));
+    if (p.pro) {
+      const keys = $('div', 'fd-keys');
+      for (const [k, l] of [['Ctrl K', _t('명령 팔레트')], ['Alt 1…9', _t('독의 n번째 창')], ['Alt `', _t('바로 전 창')], ['Alt 0', _t('홈 ↔ 창')], ['Alt O', _t('다른 창으로')], ['Alt X', _t('두 창 자리 바꾸기')], ['Alt R', _t('리본 숨기기/보이기')], ['Alt M', _t('창 최소화')], ['Alt W', _t('창 닫기')]])
+        keys.append($('kbd', '', esc(k)), $('span', '', esc(l)));
+      el.append(keys);
+    }
     sec(_t('표시 언어'));
     const lg = $('button', 'fd-pbtn', '🌐 ' + esc(_t('Display language')) + '…'); lg.type = 'button';
     lg.onclick = () => { const r = lg.getBoundingClientRect(); WM.langMenu(r.left, r.bottom + 4); };
@@ -426,6 +439,26 @@ api.every(1000, () => {
     all.onclick = () => { WM.fdClose(); dashSettings(); };
     el.append(all);
   }
+
+  /* ---------- the flat dashboard's pro mode: the entries opened lately ----------
+   * Each workspace's list (newest first, 30 at most) is kept with the user's data in that workspace (W.save('fdrecent'));
+   * an entry is noted when it is opened while the flat dashboard is in pro mode (WM.fdPro), whatever opened it. */
+  const RECENT_MAX = 30, recentByWs = {};
+  function recentEntries() {
+    const ws = W.ws; if (!ws) return [];
+    if (!recentByWs[ws]) { recentByWs[ws] = []; W.load('fdrecent', []).then(l => { if (!Array.isArray(l)) return; const now = recentByWs[ws]; recentByWs[ws] = now.concat(l.filter(r => r && /^e[0-9a-f]+$/.test(r.id) && !now.some(n => n.id === r.id))).slice(0, RECENT_MAX); if (now.length) W.save('fdrecent', recentByWs[ws]); if (WM.fdPro()) WM.renderChrome(); }); }
+    return recentByWs[ws].map(r => ({ r, e: W.entry(r.id) })).filter(x => x.e).map(({ r, e }) => ({ id: e.id, name: e.name + '.' + e.ext, meta: W.folderPath(e.folder) + ' · ' + ago(r.at), icon: W.iconOf(e.type) }));
+  }
+  function noteRecent(eid) {
+    const ws = W.ws; if (!ws || !W.entry(eid)) return;
+    recentEntries(); // loads the list once
+    const l = recentByWs[ws].filter(r => r.id !== eid);
+    l.unshift({ id: eid, at: Date.now() });
+    recentByWs[ws] = l.slice(0, RECENT_MAX);
+    W.save('fdrecent', recentByWs[ws]);
+  }
+  const openEntry = W.openEntry;
+  W.openEntry = function (eid) { if (WM.fdPro()) noteRecent(eid); return openEntry.apply(this, arguments); };
 
   /* ---------- dashboard home ---------- */
   let dashQuery = '', workspaces = null;
@@ -493,6 +526,10 @@ api.every(1000, () => {
     dashHome,
     dashSettings,
     dashPanel,
+    // the flat dashboard's pro mode: the entries for its command palette, and the ones opened lately here
+    entries: () => W.listing ? W.listing.entries.map(e => ({ id: e.id, name: e.name + '.' + e.ext, meta: W.folderPath(e.folder), icon: W.iconOf(e.type) })) : [],
+    openEntry: id => W.openEntry(id, {}),
+    recentEntries,
     modernSettings,
     // the modern hub's dash panel: the workspaces to move to
     workspaces: () => W.api('GET', '/wspc/api/ws').then(l => l.map(w => ({ id: w.id, name: w.name, meta: _t('멤버 {0}', w.members) }))),

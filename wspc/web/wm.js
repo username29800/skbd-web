@@ -26,8 +26,9 @@
     // the flat dashboard hub (its settings app, desk.js hooks.dashSettings): the look — flat (the default) or one of the
     // skeuomorphic themes (DASH_LOOKS; body.dash-skeuo dash-look-<k>); how two tiled windows share the content area
     // (split: auto | row (side by side) | col (one above the other), ratio: the first window's share); the backdrop
-    // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit })
-    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' } },
+    // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit }); pro: the
+    // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries)
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
@@ -51,10 +52,15 @@
       p.look = DASH_LOOK_ALIAS[p.look] || p.look; if (!DASH_LOOKS[p.look]) p.look = 'flat';
       if (['auto', 'row', 'col'].indexOf(p.split) < 0) p.split = 'auto';
       p.ratio = Math.max(0.15, Math.min(0.85, +p.ratio || 0.5));
+      p.pro = p.pro === true;
       return p;
     },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
     dashSkeuo() { return this.dashPref().look !== 'flat'; },
+    /** the flat dashboard is in pro mode (only on the flat dashboard hub) */
+    fdPro() { return this.hub === 'dashboard' && this.dashPref().pro; },
+    /** turn the flat dashboard's pro mode on or off (off: the windows kept for other workspaces come back, minimised) */
+    setDashPro(on) { if (!on) this.fdUnstash(); this.fdPalClose(); this.setPrefs('dashboard', { pro: !!on }); },
     /** pick the flat dashboard's look: flat or a key of DASH_LOOKS (kept with the other settings) */
     setDashLook(look) { look = DASH_LOOK_ALIAS[look] || look; this.setPrefs('dashboard', { look: DASH_LOOKS[look] ? look : 'flat' }); },
     /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
@@ -82,6 +88,7 @@
       const look = this.hub === 'dashboard' ? this.dashPref().look : 'flat';
       document.body.classList.toggle('dash-skeuo', look !== 'flat');
       for (const k of Object.keys(DASH_LOOKS)) document.body.classList.toggle('dash-look-' + k, look === k);
+      document.body.classList.toggle('dash-pro', this.fdPro());
       if (this.hooks.applied) this.hooks.applied(this.dashLike() ? this.hub : this.theme, p);
     },
 
@@ -107,6 +114,7 @@
         if (e.clientX <= 1 && e.clientY <= 1) { if (!this.hot) { this.hot = true; this.toggleOverview(); } } else if (e.clientX > 8 || e.clientY > 8) this.hot = false;
       });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.overview) { this.overview = false; this.renderChrome(); } if (e.key === 'Escape' && this.moPanel) this.moClose(); if (e.key === 'Escape' && this.fdPanel && this.hub === 'dashboard') this.fdClose(); });
+      document.addEventListener('keydown', e => this.fdKey(e), true); // the flat dashboard's pro shortcuts (fdPro only)
       this.setTheme(this.theme);
     },
     setTheme(t) {
@@ -133,7 +141,7 @@
     setHub(h, quiet) {
       if (!HUBS[h]) h = 'desktop';
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
-      if (this.hub === 'dashboard' && h !== 'dashboard') { for (const w of this.wins.filter(x => x.dashOnly)) this.close(w); for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
+      if (this.hub === 'dashboard' && h !== 'dashboard') { this.fdUnstash(); this.fdPalClose(); for (const w of this.wins.filter(x => x.dashOnly)) this.close(w); for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.hub = h; this.closeMenu(); this.moPanel = null; clearTimeout(this.fdTimer); this.fdPanel = null; this.fdShut = false; this.moHid = { now: false, dock: false };
       if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
@@ -939,7 +947,8 @@
     renderDash(c, clock, st) {
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
       this.homeEl.hidden = !!this.dashCur;
-      const cur = this.dashCur;
+      const cur = this.dashCur, pro = this.fdPro(), shownWins = this.fdWins();
+      if (cur && cur !== this.fdLast) { if (this.fdLast && this.wins.includes(this.fdLast)) this.fdPrev = this.fdLast; this.fdLast = cur; } // Alt+` goes back
       const btn = (cls, icon, label, title, fn, on) => {
         const b = $('button', 'dash-btn' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span>` + (label ? `<span class="l">${esc(label)}</span>` : ''));
         b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.onclick = fn; return b;
@@ -950,23 +959,29 @@
       now.setAttribute('role', 'region'); now.setAttribute('aria-label', _t('now 패널'));
       const title = $('div', 'dash-title', cur ? `<span class="i">${esc(cur.icon)}</span> ${esc(cur.title)}` : `<span class="i">◆</span> ${esc(st && st.ws ? st.ws : 'wspc')}`);
       title.title = cur ? cur.title : (st && st.ws) || 'wspc';
-      const tip = $('div', 'fd-tip', esc(this.fdTip()));
+      // pro: the command palette's field takes the tip's place
+      const tip = pro ? btn('fd-palbtn', '⌕', _t('찾기·명령'), _t('명령 팔레트 — 엔트리, 앱, 창, 리본 명령, 워크스페이스 (Ctrl+K)'), () => this.fdPalOpen())
+        : $('div', 'fd-tip', esc(this.fdTip()));
+      if (pro) tip.append($('kbd', 'fd-kbd', 'Ctrl K'));
       right.append(clock());
-      if (cur) right.append(btn('fd-nbtn', '_', '', _t('창 최소화'), () => this.minimize(cur)), btn('fd-nbtn', '×', '', _t('창 닫기'), () => this.close(cur)));
+      if (pro && cur && this.dashPair.length === 2) right.append(btn('fd-nbtn', '⇄', '', _t('두 창 자리 바꾸기') + ' (Alt+X)', () => this.fdSwap()));
+      if (cur) right.append(btn('fd-nbtn', '_', '', _t('창 최소화') + (pro ? ' (Alt+M)' : ''), () => this.minimize(cur)), btn('fd-nbtn', '×', '', _t('창 닫기') + (pro ? ' (Alt+W)' : ''), () => this.close(cur)));
       now.append(title, tip, right);
       c.append(now);
 
       // bottom: the dock
       const dock = $('div', 'fd-dock'), wins = $('div', 'fd-dwins');
       dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', _t('독'));
-      const dname = w => w.title + (w.min ? (' (' + _t('최소화됨') + ')') : '') + (w.ribbonOff ? (' · ' + _t('리본 숨김')) : '');
-      for (const w of this.wins) {
+      const dname = (w, k) => w.title + (w.min ? (' (' + _t('최소화됨') + ')') : '') + (w.ribbonOff ? (' · ' + _t('리본 숨김')) : '') + (pro && k < 9 ? ` (Alt+${k + 1})` : '');
+      for (const [k, w] of shownWins.entries()) {
         const shown = !!cur && this.dashPair.includes(w);
-        const d = btn('fd-dwin' + (shown && w !== cur ? ' vis' : '') + (w.min ? ' min' : '') + (w.ribbonOff ? ' noribbon' : ''), w.icon, w.title, dname(w), () => {
-          if (w !== cur || w.min) return this.focus(w);
+        // a click on the selected window hides or shows its ribbon; in pro mode a click always brings the window up
+        // (the ribbon: Alt+R, the menu)
+        const d = btn('fd-dwin' + (shown && w !== cur ? ' vis' : '') + (w.min ? ' min' : '') + (w.ribbonOff ? ' noribbon' : ''), w.icon, w.title, dname(w, k), () => {
+          if (w !== cur || w.min || pro) return this.focus(w);
           if (!this.hasRibbon(w)) return;
           this.setRibbon(w);
-          d.classList.toggle('noribbon', !!w.ribbonOff); d.title = dname(w); d.setAttribute('aria-label', dname(w));
+          d.classList.toggle('noribbon', !!w.ribbonOff); d.title = dname(w, k); d.setAttribute('aria-label', dname(w, k));
         }, w === cur);
         if (w === cur) d.setAttribute('aria-current', 'true');
         const menu = (x, y) => this.menu(x, y, [
@@ -981,7 +996,7 @@
         d.addEventListener('click', e => { if (hold === 'done') { hold = null; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
         wins.append(d);
       }
-      if (!this.wins.length) wins.append($('span', 'fd-dempty', _t('열린 창이 없습니다')));
+      if (!shownWins.length) wins.append($('span', 'fd-dempty', _t('열린 창이 없습니다')));
       dock.append(btn('fd-dbtn', '☰', '', _t('dash — 앱, 열린 창, 워크스페이스, 허브'), () => this.fdToggle('left'), this.fdPanel === 'left'),
         btn('fd-dbtn', '⌂', '', _t('홈'), () => { this.fdClose(); this.dashShow(null); this.changed(); }, !cur), wins,
         btn('fd-dbtn', '⚙', '', _t('설정 — 테마, 창 배치, 배경, 언어'), () => this.fdToggle('right'), this.fdPanel === 'right'));
@@ -1017,14 +1032,21 @@
       };
       const sec = t => $('div', 'dash-sec', `<span class="l">${esc(t)}</span>`);
       body.append(item('⌂', _t('홈'), !this.dashCur, () => { this.dashShow(null); this.changed(); }));
-      if (this.wins.length) {
+      const open = this.fdWins();
+      if (open.length) {
         body.append(sec(_t('열린 창')));
-        for (const w of this.wins) {
+        for (const w of open) {
           const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); };
           const d = item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x);
           if (this.dashCur && w !== this.dashCur && this.dashPair.includes(w)) d.classList.add('vis');
           body.append(d);
         }
+      }
+      // pro: the entries opened lately in this workspace (hooks.recentEntries)
+      const recent = this.fdPro() && this.hooks.recentEntries ? this.hooks.recentEntries().slice(0, 8) : [];
+      if (recent.length) {
+        body.append(sec(_t('최근 연 엔트리')));
+        for (const r of recent) body.append(item(r.icon || '📄', r.name, false, () => this.hooks.openEntry(r.id)));
       }
       body.append(sec(_t('앱')));
       const grid = $('div', 'fd-apps');
@@ -1039,7 +1061,7 @@
           if (!ws) { list.append($('div', 'fd-empty', (_t('불러오는 중') + '…'))); return; }
           if (ws.error) { list.append($('div', 'fd-empty', _t('목록을 불러오지 못했습니다'))); return; }
           const here = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
-          for (const w of ws) { const on = w.id === here; list.append(item(on ? '●' : '○', w.name, on, () => { if (!on) this.hooks.useWorkspace(w.id); })); }
+          for (const w of ws) { const on = w.id === here; list.append(item(on ? '●' : '○', w.name, on, () => { if (!on) this.fdUseWorkspace(w.id); })); }
         };
         draw();
         body.append(list);
@@ -1064,6 +1086,171 @@
       const p = this.chrome && this.chrome.querySelector('.fd-panel'), s = this.chrome && this.chrome.querySelector('.fd-scrim');
       if (p) p.classList.remove('open'); if (s) s.classList.remove('open');
       this.fdTimer = setTimeout(() => { this.fdShut = false; this.fdPanel = null; this.renderChrome(); }, 220);
+    },
+    /* ---------- flat dashboard: pro mode (prefs.dashboard.pro, fdPro; the settings panel turns it on) ----------
+     * For long working sessions: less hunting with the mouse and less to set up again after switching work.
+     *  - the command palette (fdPal*, Ctrl+K or the now panel's field): one box for the open windows (@), the apps and
+     *    commands (>: the dashboard's own, and the selected window's ribbon items — the same items as its dropdowns),
+     *    the workspace's entries (/) and the workspaces (#); with nothing typed it shows the recent entries
+     *  - shortcuts (fdKey): Alt+1…9 the dock's windows, Alt+` the window before, Alt+0 home and back, Alt+O the other
+     *    window of the pair, Alt+X swap the two, Alt+R the ribbon, Alt+M minimise, Alt+W close
+     *  - workspace contexts (fdUseWorkspace): switching workspace from the dash panel or the palette puts the open windows
+     *    and their layout away for the workspace they belong to, and brings back the ones kept for the workspace switched
+     *    to (kept while the page is open; leaving pro mode or the hub gives them back, minimised)
+     *  - the dock always brings a window up (the ribbon: Alt+R or the window's menu); the now panel swaps the pair (⇄)
+     *  - the dash panel lists the entries opened lately (desk.js hooks.recentEntries) */
+    /** the open windows the flat dashboard lists: not those put away for another workspace */
+    fdWins() { return this.wins.filter(w => !w.fdStash); },
+    /** pro: swap the two shown windows */
+    fdSwap() { if (this.dashPair.length !== 2) return; this.dashPair.reverse(); this.dashLayout(); this.changed(); },
+    /** pro: select the other window of the pair */
+    fdOther() { const o = this.dashCur && this.dashPair.find(w => w !== this.dashCur); if (o) this.focus(o); },
+    /** pro: switch workspace keeping each workspace's windows apart (without pro mode: hooks.useWorkspace as is) */
+    fdUseWorkspace(id) {
+      const from = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
+      if (!this.fdPro() || !from || id === from) return this.hooks.useWorkspace(id);
+      const keep = this.wins.filter(w => !w.fdStash && !w.dashOnly);
+      this.fdCtx = this.fdCtx || {};
+      this.fdCtx[from] = { pair: this.dashPair.filter(w => keep.includes(w)), cur: keep.includes(this.dashCur) ? this.dashCur : null };
+      for (const w of keep) { w.fdStash = from; w.fdWasMin = !!w.min; w.min = true; w.el.classList.add('hidden'); }
+      this.focused = null; this.dashPair = []; this.dashShow(null); this.changed();
+      return Promise.resolve(this.hooks.useWorkspace(id)).then(() => this.fdRestore(this.hooks.currentWorkspace()));
+    },
+    /** bring back the windows kept for a workspace, in their layout */
+    fdRestore(ws) {
+      const back = this.wins.filter(w => w.fdStash && w.fdStash === ws), ctx = (this.fdCtx || {})[ws];
+      if (this.fdCtx) delete this.fdCtx[ws];
+      for (const w of back) { delete w.fdStash; w.min = !!w.fdWasMin; delete w.fdWasMin; if (!w.min) w.el.classList.remove('hidden'); }
+      if (this.hub !== 'dashboard' || !back.length) { this.changed(); return; }
+      this.dashPair = ((ctx && ctx.pair) || []).filter(w => back.includes(w) && !w.min);
+      const cur = ctx && this.dashPair.includes(ctx.cur) ? ctx.cur : this.dashPair[0];
+      this.focused = null;
+      if (cur) this.focus(cur); else this.dashShow(null);
+      this.dashLayout(); this.changed();
+    },
+    /** give back every window put away (as minimised windows): pro mode off, or another hub */
+    fdUnstash() {
+      for (const w of this.wins) if (w.fdStash) { delete w.fdStash; delete w.fdWasMin; w.min = true; w.el.classList.add('hidden'); }
+      this.fdCtx = null;
+    },
+    /** pro: the keyboard (capture phase, so an app's own keys come after; nothing happens outside pro mode) */
+    fdKey(e) {
+      if (!this.fdPro()) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); e.stopPropagation(); if (this.fdPalEl) this.fdPalClose(); else this.fdPalOpen(); return; }
+      if (!e.altKey || ctrl || e.shiftKey) return;
+      const cur = this.dashCur, list = this.fdWins();
+      const act = {
+        Backquote: () => { const p = this.fdPrev; if (p && p !== cur && list.includes(p)) this.focus(p); },
+        Digit0: () => { if (cur) { this.fdHomeFrom = cur; this.dashShow(null); this.changed(); } else if (this.fdHomeFrom && list.includes(this.fdHomeFrom)) this.focus(this.fdHomeFrom); },
+        KeyO: () => this.fdOther(),
+        KeyX: () => this.fdSwap(),
+        KeyR: () => { if (cur && this.hasRibbon(cur)) { this.setRibbon(cur); this.renderChrome(); } },
+        KeyM: () => { if (cur) this.minimize(cur); },
+        KeyW: () => { if (cur) this.close(cur); },
+      }[e.code] || (/^Digit[1-9]$/.test(e.code) ? () => { const w = list[+e.code.slice(5) - 1]; if (w) this.focus(w); } : null);
+      if (!act) return;
+      e.preventDefault(); e.stopPropagation(); act();
+    },
+    /** pro: what the palette can find: [{ group, icon, label, hint, run }] (entries and workspaces from the hooks) */
+    fdPalItems() {
+      const out = [], cur = this.dashCur, add = (group, icon, label, hint, run) => out.push({ group, icon, label, hint: hint || '', run });
+      for (const [k, w] of this.fdWins().entries()) add('@', w.icon, w.title, (w === cur ? _t('선택된 창') : w.min ? _t('최소화됨') : '') + (k < 9 ? `  Alt+${k + 1}` : ''), () => this.focus(w));
+      add('>', '⌂', _t('홈'), 'Alt+0', () => { this.dashShow(null); this.changed(); });
+      if (this.dashPair.length === 2) { add('>', '⇄', _t('두 창 자리 바꾸기'), 'Alt+X', () => this.fdSwap()); add('>', '⇥', _t('다른 창으로'), 'Alt+O', () => this.fdOther()); }
+      if (cur) {
+        if (this.hasRibbon(cur)) add('>', '▤', cur.ribbonOff ? _t('리본 보이기') : _t('리본 숨기기'), 'Alt+R', () => { this.setRibbon(cur); this.renderChrome(); });
+        add('>', '_', _t('창 최소화'), 'Alt+M', () => this.minimize(cur));
+        add('>', '×', _t('창 닫기'), 'Alt+W', () => this.close(cur));
+        // the selected window's ribbon: the same items its dropdown menus show
+        for (const bar of Array.from(cur.body ? cur.body.querySelectorAll('.ribbon') : [])) for (const o of this.rbItems(bar)) {
+          if (o.hidden || o.style.display === 'none' || o.disabled) continue;
+          const gb = Array.from(bar.querySelectorAll('.rb-g')).find(g => g.dataset.g === o.dataset.rg); // its group button, for a menu the app opens under it
+          add('>', '▸', `${o.dataset.rg} › ${this.rbLabel(o)}`, cur.title, () => {
+            if (gb) this.rbPick(o, gb); else o.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1 }));
+          });
+        }
+      }
+      for (const l of this.launchers) add('>', l.icon, l.label, _t('앱'), () => l.fn());
+      add('>', '◆', _t('dash 패널 열기'), '', () => this.fdToggle('left'));
+      add('>', '⚙', _t('설정 패널 열기'), '', () => this.fdToggle('right'));
+      if (this.hooks.dashSettings) add('>', '⚙', _t('대시보드 설정'), '', () => this.hooks.dashSettings());
+      add('>', '◇', _t('프로 모드 끄기'), '', () => this.setDashPro(false));
+      for (const e of (this.hooks.entries ? this.hooks.entries() : [])) add('/', e.icon || '📄', e.name, e.meta, () => this.hooks.openEntry(e.id));
+      const here = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
+      for (const w of (Array.isArray(this.fdWs) ? this.fdWs : [])) if (w.id !== here) add('#', '○', w.name, _t('워크스페이스로 전환'), () => this.fdUseWorkspace(w.id));
+      return out;
+    },
+    /** pro: the matches for what was typed (a leading @ > / # keeps to that group); nothing typed: the recent entries,
+     *  the open windows, then the dashboard's commands */
+    fdPalMatch(q) {
+      const all = this.fdPalItems(), G = { '@': _t('열린 창'), '>': _t('명령'), '/': _t('엔트리'), '#': _t('워크스페이스'), r: _t('최근 연 엔트리') };
+      let only = null; q = String(q || '');
+      if (/^[@>/#]/.test(q)) { only = q[0]; q = q.slice(1); }
+      q = q.trim().toLowerCase();
+      let hits;
+      if (!q) {
+        const recent = only ? [] : (this.hooks.recentEntries ? this.hooks.recentEntries() : []).slice(0, 6).map(r => ({ group: 'r', icon: r.icon || '📄', label: r.name, hint: r.meta || '', run: () => this.hooks.openEntry(r.id) }));
+        hits = recent.concat(all.filter(i => only ? i.group === only : (i.group === '@' || (i.group === '>' && i.icon !== '▸' && !this.launchers.some(l => l.label === i.label)))));
+      } else {
+        const words = q.split(/\s+/);
+        hits = all.filter(i => (!only || i.group === only) && words.every(w => (i.label + ' ' + i.hint).toLowerCase().indexOf(w) >= 0))
+          .map(i => ({ i, s: i.label.toLowerCase().startsWith(words[0]) ? 0 : 1 }))
+          .sort((a, b) => a.s - b.s).map(x => x.i);
+      }
+      const per = {}; hits = hits.filter(i => (per[i.group] = (per[i.group] || 0) + 1) <= (only ? 50 : 8)).slice(0, 60);
+      return hits.map(i => Object.assign({ head: G[i.group] }, i));
+    },
+    fdPalOpen() {
+      if (!this.fdPro()) return;
+      this.fdPalClose(); this.closeMenu();
+      if (this.fdPanel) { clearTimeout(this.fdTimer); this.fdPanel = null; this.fdShut = false; this.renderChrome(); }
+      if (this.hooks.workspaces && !Array.isArray(this.fdWs)) Promise.resolve(this.hooks.workspaces()).then(l => { this.fdWs = l; if (this.fdPalEl) this.fdPalDraw(); }, () => {});
+      const back = $('div', 'fd-pal-back'), box = $('div', 'fd-pal'), inp = $('input', 'fd-pal-in'), list = $('div', 'fd-pal-list');
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', _t('명령 팔레트'));
+      inp.type = 'text'; inp.placeholder = _t('찾을 것 입력 — @ 창, > 명령, / 엔트리, # 워크스페이스');
+      inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-expanded', 'true'); inp.setAttribute('aria-controls', 'fd-pal-list'); inp.setAttribute('aria-label', _t('명령 팔레트'));
+      list.id = 'fd-pal-list'; list.setAttribute('role', 'listbox');
+      box.append(inp, list, $('div', 'fd-pal-foot', esc(_t('↑↓ 고르기 · Enter 실행 · Esc 닫기'))));
+      back.append(box); document.body.append(back);
+      back.addEventListener('mousedown', e => { if (e.target === back) this.fdPalClose(); });
+      inp.addEventListener('input', () => { this.fdPalSel = 0; this.fdPalDraw(); });
+      inp.addEventListener('keydown', e => {
+        const n = this.fdPalHits ? this.fdPalHits.length : 0;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { this.fdPalSel = (this.fdPalSel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; this.fdPalDraw(true); } }
+        else if (e.key === 'Enter') { e.preventDefault(); this.fdPalRun(this.fdPalSel); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.fdPalClose(); }
+      });
+      this.fdPalEl = back; this.fdPalIn = inp; this.fdPalList = list; this.fdPalSel = 0;
+      this.fdPalDraw();
+      inp.focus();
+    },
+    fdPalDraw(keepList) {
+      const list = this.fdPalList; if (!list) return;
+      if (!keepList) this.fdPalHits = this.fdPalMatch(this.fdPalIn.value);
+      const hits = this.fdPalHits; this.fdPalSel = Math.min(this.fdPalSel || 0, Math.max(0, hits.length - 1));
+      list.innerHTML = '';
+      let head = null;
+      hits.forEach((h, k) => {
+        if (h.head !== head) { head = h.head; list.append($('div', 'fd-pal-h', esc(head))); }
+        const it = $('div', 'fd-pal-it' + (k === this.fdPalSel ? ' on' : ''), `<span class="i">${esc(h.icon)}</span><span class="l">${esc(h.label)}</span><span class="h">${esc(h.hint)}</span>`);
+        it.id = 'fd-pal-' + k; it.setAttribute('role', 'option'); it.setAttribute('aria-selected', k === this.fdPalSel ? 'true' : 'false');
+        it.addEventListener('mousedown', e => e.preventDefault());
+        it.addEventListener('click', () => this.fdPalRun(k));
+        list.append(it);
+        if (k === this.fdPalSel && it.scrollIntoView) it.scrollIntoView({ block: 'nearest' });
+      });
+      if (!hits.length) list.append($('div', 'fd-pal-none', esc(_t('찾은 것이 없습니다'))));
+      if (this.fdPalIn) this.fdPalIn.setAttribute('aria-activedescendant', hits.length ? 'fd-pal-' + this.fdPalSel : '');
+    },
+    fdPalRun(k) {
+      const h = this.fdPalHits && this.fdPalHits[k]; if (!h) return;
+      this.fdPalClose();
+      try { h.run(); } catch (err) { console.error(err); }
+    },
+    fdPalClose() {
+      if (!this.fdPalEl) return;
+      this.fdPalEl.remove(); this.fdPalEl = this.fdPalIn = this.fdPalList = null; this.fdPalHits = null;
     },
     /**
      * Modern dashboard hub: four sliding popup panels over the wallpaper, around the home page or the tiled windows.
