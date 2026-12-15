@@ -19,6 +19,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 let n = 0;
 const ok = msg => { n++; console.log('ok ' + msg); };
+const SHOTS = ['cold', 'glimpse', 'card', 'rush', 'logo', 'end'];
 
 /* ---------------- the model ---------------- */
 function model() {
@@ -33,14 +34,24 @@ function model() {
   for (const id of ['solution'].concat(M.COMPONENTS)) {
     const p = M.PRODUCTIONS[id];
     assert.ok(p && p.label && p.mood, id);
-    assert.ok(p.intro.beats.length >= 3 && p.intro.beats.every(b => b.motif && b.text && b.ms > 0), id + ' intro');
+    assert.ok(p.intro.beats.length >= 3 && p.intro.beats.every(b => SHOTS.includes(b.shot) && b.text && b.ms > 0), id + ' intro');
     assert.ok(p.presentation.slides.length >= 3 && p.presentation.slides.every(s => s.title && s.ms > 0), id + ' presentation');
-    for (const s of p.presentation.slides) if (s.img) assert.ok(fs.existsSync(path.join(ROOT, 'about', 'img', s.img + '.webp')), `${id}: about/img/${s.img}.webp`);
+    // the intro is cut like a teaser: a cold open first, glimpses of the real screens, a build-up, the name, an end card
+    const shots = p.intro.beats.map(b => b.shot);
+    assert.strictEqual(shots[0], 'cold', id + ': the teaser opens cold');
+    assert.deepStrictEqual(shots.slice(-3), ['rush', 'logo', 'end'], id + ': build-up, the name, the end card');
+    assert.ok(shots.includes('glimpse') && p.intro.beats.every(b => b.shot !== 'glimpse' || b.img), id + ': glimpses of the product');
+    // the presentation is staged like a keynote: it opens on the name and closes on a call to use it
+    const sl = p.presentation.slides;
+    assert.ok(sl[0].kind === 'open' && sl[0].name, id + ': the keynote opens on the name');
+    assert.ok(sl[sl.length - 1].cta, id + ': the keynote closes on a call to use it');
+    assert.ok(sl.every(s => !s.kind || ['open', 'stat', 'overview'].includes(s.kind)) && sl.every(s => !s.focus || s.focus.every(v => v >= 0 && v <= 1)), id + ': slide kinds');
+    for (const s of sl.concat(p.intro.beats)) if (s.img) assert.ok(fs.existsSync(path.join(ROOT, 'about', 'img', s.img + '.webp')), `${id}: about/img/${s.img}.webp`);
     if (id === 'solution') { assert.strictEqual(p.tutorial, null); continue; }
     assert.ok(p.tutorial && p.tutorial.steps.length >= 3, id + ' tutorial');
     for (const s of p.tutorial.steps) assert.ok(s.text && (s.target || s.keys || s.signal), `${id}: every tutorial step waits for an input`);
   }
-  ok('three paradigms; the solution and each of the five components have a production; every tutorial step needs input');
+  ok('three paradigms; the solution and each of the five components have a production (a teaser-cut intro, a keynote-staged presentation); every tutorial step needs input');
 
   const S = o => Object.assign(M.emptyState(), { enabled: true, root: true }, o || {});
   // root, first visit: the solution's intro and presentation, then the page's feature is asked about
@@ -130,11 +141,11 @@ async function runStage(prod, para, reduce, skipsAt) {
   const g = new Proxy({}, { get: (o, k) => k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : k in o ? o[k]
     : (...a) => { calls++; if (a.some(x => typeof x === 'number' && !isFinite(x))) bad++; }, set: (o, k, v) => { o[k] = v; return true; } });
   const el = () => { const e = { children: [], style: { setProperty() {} }, offsetWidth: 1, clientWidth: 1280, clientHeight: 720, getContext: () => g,
-    classList: { s: new Set(), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, contains(c) { return this.s.has(c); }, toggle() {} },
+    classList: { s: new Set(), ever: false, add(c) { this.s.add(c); if (c === 'on') this.ever = true; }, remove(c) { this.s.delete(c); }, contains(c) { return this.s.has(c); }, toggle() {} },
     set innerHTML(v) { this.children = (String(v).match(/<i>/g) || []).map(() => { const i = el(); i.children = [el()]; return i; }); },
     appendChild(c) { this.children.push(c); c.parentNode = this; }, remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); },
     get firstChild() { return this.children[0] || null; } }; return e; };
-  const els = { scene: el(), bar: el(), veil: el(), fx: el() };
+  const els = { scene: el(), bar: el(), veil: el(), lb: el(), fx: el() };
   const ctx = { location: { search: `?prod=${prod}&p=${para}` }, URLSearchParams, Math, console, IIIXModel: M, devicePixelRatio: 1,
     performance: { now: () => t }, matchMedia: () => ({ matches: reduce }), addEventListener(type, f) { (heard[type] = heard[type] || []).push(f); },
     setTimeout: (f, ms) => timers.push({ at: t + (ms || 0), f }), requestAnimationFrame: f => timers.push({ at: t + 50, f: () => f(t) }),
@@ -148,7 +159,7 @@ async function runStage(prod, para, reduce, skipsAt) {
     for (let k = 0; k < 6; k++) await null; // let the timeline's awaits run
     timers.sort((a, b) => a.at - b.at); const x = timers.shift(); if (!x) break; t = Math.max(t, x.at); x.f();
   }
-  return { said, t, calls, bad };
+  return { said, t, calls, bad, letterbox: els.lb.classList.ever, letterboxEnd: els.lb.classList.contains('on'), scene: els.scene };
 }
 async function stage() {
   // the whole run takes exactly its schedule (shared/iiix.js pace()): the wake, every item's length, the step between
@@ -169,6 +180,8 @@ async function stage() {
     assert.deepStrictEqual([r.said[0], r.said[r.said.length - 1]], ['ready', 'done'], `${prod} ${para} plays to the end`);
     assert.ok(Math.abs(r.t - want) <= 150, `${prod} ${para}${reduce ? ' (reduced motion)' : ''}: ${r.t} ms, the schedule says ${want}`);
     assert.ok(r.calls > 0 && r.bad === 0, `${prod} ${para} draws with finite numbers`);
+    assert.strictEqual(r.letterbox, para !== 'presentation', `${prod} ${para}: letterboxed only while the teaser plays`);
+    assert.strictEqual(r.letterboxEnd, false, `${prod} ${para}: the letterbox opens out at the end`);
   }
   // reduced motion keeps the reading time: no item is cut below its base length
   for (const prod of Object.keys(M.PRODUCTIONS)) for (const p of ['intro', 'presentation']) {
@@ -204,6 +217,7 @@ function pages() {
   assert.ok(built.includes('/* ../iiix/web/host.js */') && built.includes("IIIX.boot({ host: 'pad' })"), 'public/index.html is rebuilt with IIIX');
   const stage = read('iiix/web/stage.html');
   assert.ok(stage.includes('<div id="veil"'), 'the stage wakes from black and goes back to black');
+  assert.ok(stage.includes('<div id="lb"'), 'the teaser is letterboxed');
   for (const w of ['/shared/i18n.js', '/shared/i18n-iiix.js', '/shared/iiix.js', '/iiix/web/stage.js']) assert.ok(stage.includes(`<script src="${w}"></script>`), `the stage loads ${w}`);
   // the stage is embedded in a sandboxed frame of its own (scripts only)
   assert.ok(/setAttribute\('sandbox', 'allow-scripts'\)/.test(read('iiix/web/host.js')));

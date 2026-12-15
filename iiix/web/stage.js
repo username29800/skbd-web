@@ -13,8 +13,15 @@
  *
  * Pace and feel follow the idea of a device's first start-up: the stage wakes from black, light gathers before the first
  * words, each line has the screen to itself for a long beat, the name gets a slow sweep of light, and it all settles back
- * into black at the end. (Our own sequence and motifs; nothing is taken from any product.) The picture is built from
- * flowing straight and curved lines and moving geometric solids: wireframe polyhedra in perspective.
+ * into black at the end. The picture is built from flowing straight and curved lines and moving geometric solids:
+ * wireframe polyhedra in perspective.
+ *
+ * The intro is cut like the first public teaser of a large piece of software: letterboxed, a cold open from black,
+ * fleeting glimpses of the real screens, a title card whose words come in one by one, a build-up where the camera speeds
+ * forward through a field of solids and light streaks toward the vanishing point, a flash and the name, then an end card.
+ * The presentation is staged like a keynote that reveals the features: a dark stage, an opening reveal of the name, one
+ * big number, numbered feature reveals with the real screen in a frame that slowly zooms in, examples of use as cards,
+ * and a closing call to use it. (Our own sequences, words and motifs; nothing is taken from any product or event.)
  */
 (function (root) {
   'use strict';
@@ -30,7 +37,7 @@
   const slow = ms => Math.round(ms * TEMPO);
   document.documentElement.style.setProperty('--fade', FADE + 'ms');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const scene = document.getElementById('scene'), bar = document.getElementById('bar'), veil = document.getElementById('veil'), cv = document.getElementById('fx'), g = cv.getContext('2d');
+  const scene = document.getElementById('scene'), bar = document.getElementById('bar'), veil = document.getElementById('veil'), lb = document.getElementById('lb'), cv = document.getElementById('fx'), g = cv.getContext('2d');
   if (!prod) { tell('done'); return; }
 
   const MOODS = { dawn: ['#141b33', '#3b2a55', '#f0a868'], ink: ['#0f1115', '#1f2a44', '#7b9bff'], dusk: ['#1a1430', '#40305e', '#c9a0ff'],
@@ -161,7 +168,48 @@
     }
   }
 
-  // the motifs: one per intro beat, all drawn with lines and solids
+  // the teaser's camera: solids in depth that come toward the viewer at the current speed (drive). Slow drifting in the
+  // cold open and the glimpses, a rush in the build-up (their paths stretch into streaks of light that run to the
+  // vanishing point), a stop on the name. The presentation keeps the camera still (the field is gone at speed 0).
+  const DEPTH = Array.from({ length: 18 }, (_, i) => ({ x: Math.random() * 2 - 1, y: (Math.random() * 2 - 1) * .7, z: .5 + i / 18 * 2.6,
+    n: ['cube', 'octa', 'tetra', 'icosa'][i % 4], s: .5 + Math.random() * .7, ph: Math.random() * 6 }));
+  let speed = 0, speedFrom = 0, speedTo = 0, speedAt = 0, speedLen = 1, lastNow = 0, flashAt = 0;
+  function drive(to, ms) { if (reduce) return; const now = performance.now(); speedFrom = speed; speedTo = to; speedAt = now; speedLen = Math.max(1, ms); }
+  const easeIn = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * x;
+  const proj = (o, z) => { const f = Math.min(W, H) * .55; return { x: W / 2 + o.x / z * f, y: H / 2 + o.y / z * f }; };
+  function depth(now) {
+    const dt = Math.max(0, Math.min(100, now - lastNow)); lastNow = now;
+    if (reduce) return;
+    // a rise in speed builds slowly (ease in, the rush); a fall settles softly
+    const k = (now - speedAt) / speedLen;
+    speed = speedFrom + (speedTo - speedFrom) * (speedTo > speedFrom ? easeIn(k) : ease(k));
+    const vis = Math.min(1, speed / .12) * light; if (vis <= .001) return;
+    const m = Math.min(W, H);
+    if (speed > .5) { // the vanishing point gathers light as the camera speeds up
+      const r = m * .35 * Math.min(1, (speed - .5) / 1.1), gr = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(1, r));
+      gr.addColorStop(0, rgba(HI, .4 * vis)); gr.addColorStop(1, rgba(HI, 0)); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    }
+    g.lineCap = 'round';
+    for (const o of DEPTH) {
+      o.z -= speed * dt / 1000;
+      if (o.z < .3) { o.z += 2.8; o.x = Math.random() * 2 - 1; o.y = (Math.random() * 2 - 1) * .7; }
+      const near = Math.min(1, (3.2 - o.z) / 1.2) * Math.min(1, (o.z - .3) / .25), a = vis * .6 * Math.max(0, near);
+      if (a <= 0) continue;
+      const q = proj(o, o.z);
+      if (speed > .35) { // the streak: where this solid was a moment ago, stretched by the speed
+        const b = proj(o, o.z + Math.min(.9, speed * .35));
+        g.strokeStyle = rgba(HI, a * Math.min(1, (speed - .35) / .6)); g.lineWidth = 1.4; g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(q.x, q.y); g.stroke();
+      }
+      drawSolid(o.n, q.x, q.y, m * .035 * o.s / o.z, now / 2400 + o.ph, now / 3100 + o.ph, o.ph, a, o.n === 'icosa');
+    }
+  }
+  function flash(now) {
+    if (!flashAt || reduce) return;
+    const a = .5 * (1 - ease((now - flashAt) / 1400)); if (a <= 0) { flashAt = 0; return; }
+    g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(0, 0, W, H);
+  }
+
+  // the motifs: drawn with lines and solids, under the intro's cold open and build-up and under the keynote's slides
   const MOTIFS = {
     stroke(p, now) {
       const u = ease(p * 1.3), cx = W / 2, cy = H * .66, w = Math.min(W * .7, 900), h = Math.min(H * .22, 180);
@@ -218,6 +266,27 @@
       drawSolid('icosa', W / 2, H * .5, Math.min(W, H) * .24, now / 9000, now / 7000, .2, .22 * ease(p / .35), true);
       drawStroke(ease((p - .08) / .5), W / 2, H * .72, Math.min(W * .5, 640), Math.min(H * .08, 60), 2.5);
     },
+    // the keynote: a dark stage with a lit edge in front, a large solid rising behind the name, orbits around a number
+    floor(p) {
+      const hz = H * .88, vx = W / 2, e = ease(p / .5);
+      const gr = g.createRadialGradient(vx, H * .2, 0, vx, H * .2, Math.max(W, H) * .6); // the spot from above
+      gr.addColorStop(0, rgba(HI, .1)); gr.addColorStop(1, rgba(HI, 0)); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+      line(vx - W * .46 * e, hz, vx + W * .46 * e, hz, .35, 1.2, true);
+      for (let i = -5; i <= 5; i++) { const f = ease((p - .1 - Math.abs(i) * .03) / .4); if (f > 0) line(vx + i * W * .05, hz, vx + i * W * .05 + i * W * .07 * f, hz + H * .12 * f, .08, 1, false); }
+    },
+    reveal(p, now) {
+      const m = Math.min(W, H), e = ease(p / .6);
+      drawSolid('icosa', W / 2, H * (.56 - .08 * e), m * (.16 + .12 * e), now / 9000, now / 6500, .2, .3 * e, true);
+      line(W / 2 - W * .3 * ease((p - .15) / .5), H * .76, W / 2 + W * .3 * ease((p - .15) / .5), H * .76, .4, 1.2, true);
+    },
+    orbit(p, now) {
+      const cx = W / 2, cy = H * .36, r = Math.min(W, H) * .13 * ease(p / .3);
+      drawSolid('octa', cx, cy, r * .55, now / 6000, now / 4200, .2, .35, true);
+      for (let i = 0; i < 3; i++) {
+        const q = ring3(cx, cy, r * (1.5 + i * .45), .9 + i * .4, i * 1.2, .6 * ease((p - .1 - i * .1) / .3), now / (3400 + i * 900) + i * 2);
+        g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(q.x, q.y, 2.2, 0, Math.PI * 2); g.fill();
+      }
+    },
   };
 
   function frame(now) {
@@ -229,6 +298,7 @@
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
     }
     ambient(now);
+    depth(now);
     for (const d of dust) { if (!reduce) d.y -= d.v / 110; if (d.y < -.02) d.y = 1.02; g.fillStyle = `rgba(255,255,255,${d.a})`; g.beginPath(); g.arc(d.x * W, d.y * H, d.r, 0, Math.PI * 2); g.fill(); }
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i];
@@ -239,6 +309,7 @@
     }
     for (let i = ink.length - 1; i >= 0; i--) { const q = ink[i]; q.life -= .012; if (q.life <= 0) { ink.splice(i, 1); continue; } g.fillStyle = rgba(HI, q.life * .5); g.beginPath(); g.arc(q.x, q.y, 2 + q.life * 4, 0, Math.PI * 2); g.fill(); }
     for (let i = ripples.length - 1; i >= 0; i--) { const q = ripples[i]; q.life -= .009; if (q.life <= 0) { ripples.splice(i, 1); continue; } g.strokeStyle = rgba(HI, q.life * .8); g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, (1 - q.life) * 160, 0, Math.PI * 2); g.stroke(); }
+    flash(now);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -294,44 +365,80 @@
       + `<div class="row">${NODE(_t('조장'), 'A', false, 600)}${NODE(_t('조장'), 'B', false, 750)}</div>${ARROW(1000)}`
       + `<div class="row">${NODE(_t('조원'), 'A1', false, 1200)}${NODE(_t('조원'), 'A2', false, 1300)}${NODE(_t('조원'), 'B1', false, 1400)}</div></div>`,
   };
-  function slideHtml(s, i, n) {
-    const kicker = `<div class="k">${esc(_t(prod.label))} · ${i + 1}/${n}</div>`;
-    const text = `${kicker}<h1>${esc(_t(s.title))}</h1>${s.body ? `<p>${esc(_t(s.body))}</p>` : ''}`
-      + (s.points ? `<ul>${s.points.map((p, k) => `<li style="animation-delay:${slow(500 + k * 700)}ms">${esc(_t(p))}</li>`).join('')}</ul>` : '')
-      + (s.cta ? `<div class="go">${esc(_t('다음: 직접 해 보기'))} →</div>` : '');
-    const vis = s.img ? `<img alt="" src="/about/img/${encodeURIComponent(s.img)}.webp">` : s.diagram && DIAGRAMS[s.diagram] ? DIAGRAMS[s.diagram]() : '';
-    return vis ? `<div>${text}</div><div class="vis">${vis}</div>` : `<div>${text}</div>`;
+  const pct = v => Math.round(Math.max(0, Math.min(1, v)) * 100) + '%';
+  /** a slide's kind (shared/iiix.js): open, stat, overview, or from its content: feature (a picture or a diagram), uses,
+   *  cta, plain */
+  const kindOf = s => s.kind || (s.cta ? 'cta' : s.points && !s.img && !s.diagram ? 'uses' : s.img || s.diagram ? 'feature' : 'plain');
+  function slideHtml(s, i, slides) {
+    const kind = kindOf(s), title = `<h1>${esc(_t(s.title))}</h1>`, body = s.body ? `<p>${esc(_t(s.body))}</p>` : '';
+    if (kind === 'open') return { cls: 'open solo', html: `<div><div class="k">${esc(_t('소개합니다'))}</div><div class="name">${esc(s.name || '')}</div>${title}</div>` };
+    if (kind === 'stat') return { cls: 'stat solo', html: `<div><div class="num">${esc(s.value || '')}</div>${title}${body}</div>` };
+    if (kind === 'uses') return { cls: 'uses solo', html: `<div>${title}<div class="cards">${(s.points || []).map((p, k) => `<div class="c" style="animation-delay:${slow(700 + k * 900)}ms"><i>${k + 1}</i>${esc(_t(p))}</div>`).join('')}</div></div>` };
+    if (kind === 'cta') return { cls: 'cta solo', html: `<div>${title}${body}<div class="go">${esc(_t('다음: 직접 해 보기'))} →</div></div>` };
+    // a feature reveal: its number among the features, the name of what it shows, then the real screen in a frame
+    const no = slides.slice(0, i + 1).filter(x => kindOf(x) === 'feature').length;
+    const kicker = kind === 'overview' ? '' : `<div class="k">${kind === 'feature' ? String(no).padStart(2, '0') + ' · ' : ''}${esc(_t(prod.label))}</div>`;
+    const points = s.points ? `<ul>${s.points.map((p, k) => `<li style="animation-delay:${slow(500 + k * 700)}ms">${esc(_t(p))}</li>`).join('')}</ul>` : '';
+    const f = s.focus || [.5, .5];
+    const vis = s.img ? `<div class="frame" style="--fx:${pct(f[0])};--fy:${pct(f[1])}"><i class="tb"></i><img alt="" src="/about/img/${encodeURIComponent(s.img)}.webp"></div>`
+      : s.diagram && DIAGRAMS[s.diagram] ? DIAGRAMS[s.diagram]() : '';
+    if (!vis) return { cls: 'solo', html: `<div>${kicker}${title}${body}${points}</div>` };
+    return { cls: 'feature' + (kind === 'overview' ? ' overview' : '') + (s.points ? ' split' : ''), html: `<div class="txt">${kicker}${title}${body}${points}</div><div class="vis">${vis}</div>` };
   }
-  // the slides' pictures load while the stage wakes (and during the intro of a 'both' run), so none pops in late
+  // the intro's shots (shared/iiix.js): their words, and the camera's speed under them
+  function beatHtml(it, i) {
+    const words = it.shot === 'logo' ? esc(it.text) : esc(_t(it.text)); // the logo is a name
+    const sub = it.sub ? `<div class="sub">${esc(_t(it.sub))}</div>` : '';
+    if (it.shot === 'card') { // one word (or phrase up to its full stop) at a time, also where words have no spaces between them
+      const t = _t(it.text), ws = t.match(/[^\s。、]+[。、]?/g) || [t];
+      return `<div class="line">${ws.map((w, k) => `<span class="w" style="--d:${slow(400 + k * 520)}ms">${esc(w)}</span>`).join(/\s/.test(t) ? ' ' : '')}</div>`;
+    }
+    if (it.shot === 'glimpse' && it.img) return `<div class="glimpse ${i % 2 ? 'pan-b' : 'pan-a'}"><img alt="" src="/about/img/${encodeURIComponent(it.img)}.webp"></div><div class="line">${words}</div>`;
+    return `<div class="line">${words}</div>${sub}`;
+  }
+  const SPEED = { cold: .06, glimpse: .14, card: .22, rush: 1.7, logo: 0, end: .03 };
+  // the pictures (the intro's glimpses, the slides' screens) load while the stage wakes, so none pops in late
   const pics = {};
-  if (parts.indexOf('presentation') >= 0 && typeof root.Image === 'function') for (const sl of prod.presentation.slides) if (sl.img && !pics[sl.img]) {
+  const want = parts.flatMap(p => p === 'intro' ? prod.intro.beats : prod.presentation.slides).filter(x => x.img);
+  if (typeof root.Image === 'function') for (const x of want) if (!pics[x.img]) {
     const im = new root.Image();
-    pics[sl.img] = new Promise(r => { im.onload = im.onerror = r; });
-    im.src = `/about/img/${encodeURIComponent(sl.img)}.webp`;
+    pics[x.img] = new Promise(r => { im.onload = im.onerror = r; });
+    im.src = `/about/img/${encodeURIComponent(x.img)}.webp`;
   }
   const picReady = name => !pics[name] ? null : Promise.race([pics[name], new Promise(r => setTimeout(r, 1500))]);
+  // the teaser is letterboxed; the bars draw in as it starts and open out before the keynote
+  const cine = on => { if (lb) lb.classList[on ? 'add' : 'remove']('on'); };
 
   async function playPart(p) {
     part = p;
     const items = p === 'intro' ? prod.intro.beats : prod.presentation.slides, sched = M.pace(items, p, reduce);
     barFor(sched);
+    cine(p === 'intro');
     for (let i = 0; i < items.length && !skipping; i++) {
       const it = items[i], sc = sched[i];
-      if (p === 'presentation' && it.img && pics[it.img]) await picReady(it.img);
+      if (it.img && pics[it.img]) await picReady(it.img);
       progress(i, sc.len);
+      let el;
       if (p === 'intro') {
+        const logo = it.shot === 'logo', motif = logo ? 'logo' : it.motif || null;
         // a run of beats with the same motif shares one drawing that keeps developing until near the run's end
-        let run = sc.len; for (let k = i + 1; k < items.length && items[k].motif === it.motif; k++) run += sched[k].len;
-        const logo = it.motif === 'logo';
-        setMotif(it.motif, run * .9 - (logo ? sc.in : 0), logo ? sc.in : 0);
-        const line = logo ? esc(it.text) : esc(_t(it.text)); // the logo is a name
-        const el = show(`<div class="line">${line}</div>${it.sub ? `<div class="sub">${esc(_t(it.sub))}</div>` : ''}`, 'beat' + (logo ? ' logo' : ''), sc);
-        // the name's sweep of light starts once it has fully come in, and fits in the time left before it leaves
-        if (logo && !reduce) setTimeout(() => { el.style.setProperty('--shine', Math.round(Math.min(2800, (sc.len - sc.in) * .6)) + 'ms'); el.classList.add('lit'); }, Math.round(sc.out * .6) + sc.in);
+        let run = sc.len; for (let k = i + 1; k < items.length && motif && (items[k].shot === 'logo' ? 'logo' : items[k].motif) === motif; k++) run += sched[k].len;
+        setMotif(motif, run * .9 - (logo ? sc.in : 0), logo ? sc.in : 0);
+        // the camera: the build-up speeds up over most of its beat, the name stops it as the flash comes
+        if (it.shot === 'rush') drive(SPEED.rush, sc.len * .85); else drive(SPEED[it.shot] || 0, logo ? 900 : sc.in);
+        el = show(beatHtml(it, i), 'beat shot-' + (it.shot || 'cold') + (logo ? ' logo' : ''), sc);
+        if (logo && !reduce) {
+          setTimeout(() => { flashAt = performance.now(); }, Math.round(sc.out * .6));
+          // the name's sweep of light starts once it has fully come in, and fits in the time left before it leaves
+          setTimeout(() => { el.style.setProperty('--shine', Math.round(Math.min(2800, (sc.len - sc.in) * .6)) + 'ms'); el.classList.add('lit'); }, Math.round(sc.out * .6) + sc.in);
+        }
       } else {
-        setMotif(null);
-        show(slideHtml(it, i, items.length), 'slide' + (it.cta ? ' cta solo' : '') + (!it.img && !it.diagram && !it.cta ? ' solo' : ''), sc);
+        const sl = slideHtml(it, i, items), kind = kindOf(it);
+        drive(0, sc.in);
+        setMotif(kind === 'open' ? 'reveal' : kind === 'stat' ? 'orbit' : 'floor', sc.len * .9, 0);
+        el = show(sl.html, 'slide ' + sl.cls, sc);
       }
+      el.style.setProperty('--len', sc.len + 'ms'); // the glimpse's pan and the feature screen's zoom run over the item
       await wait(sc.len);
     }
     if (!skipping) segs.forEach(full);
@@ -341,7 +448,8 @@
   async function play() {
     tell('ready');
     // wake: from black, the light gathers and the screen holds still for a moment before the first words
-    setLight(1, FADE * 2);
+    setLight(parts[0] === 'presentation' ? .75 : 1, FADE * 2);
+    if (parts[0] === 'intro') cine(true);
     veil.classList.add('up');
     await wait(reduce ? 0 : Math.round(FADE * 1.2));
     let last = { out: FADE * .55 };
@@ -353,15 +461,15 @@
         // between the intro and the presentation: the name settles, the light dims a little, the slides begin
         part = 'between';
         if (skipping === 'part') { skipping = ''; tell('jump'); }
-        [...scene.children].forEach(c => leave(c, last.out)); setMotif(null); setLight(.6, FADE);
+        [...scene.children].forEach(c => leave(c, last.out)); setMotif(null); drive(0, last.out); setLight(.5, FADE); cine(false);
         await wait(last.out + (reduce ? 150 : FADE * .5));
-        setLight(1, FADE * 1.5);
+        setLight(.75, FADE * 1.5); // the keynote's stage is darker than the teaser
       }
     }
     // the end: the last words and the motif fade away, the light goes, the screen returns to black, then the host closes
     const quick = skipping === 'all', out = quick ? Math.min(600, last.out) : last.out;
     skipping = ''; // the closing waits run in full
-    [...scene.children].forEach(c => leave(c, out)); setMotif(null); setLight(0, quick ? 600 : FADE * 1.5);
+    [...scene.children].forEach(c => leave(c, out)); setMotif(null); drive(0, out); cine(false); setLight(0, quick ? 600 : FADE * 1.5);
     await wait(out + (quick ? 100 : 400));
     if (quick) veil.style.transitionDuration = '600ms';
     veil.classList.remove('up');
