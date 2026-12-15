@@ -977,7 +977,8 @@
     /** the strip a panel keeps while shrunk, in px (the whole width) */
     fdBarRect(which) { const H = innerHeight; return which === 'now' ? { l: 0, r: innerWidth, t: 0, b: this.FD_NOW_MIN } : { l: 0, r: innerWidth, t: H - this.FD_DOCK_MIN, b: H }; },
     fdIn(r, x, y) { return x != null && x >= r.l && x <= r.r && y >= r.t && y <= r.b; },
-    /** an element under one of these (class names) is not "outside": a side panel, its scrim, the palette, a menu */
+    /** what may lie over a shrunk strip (a side panel, its scrim, the palette, a menu): a press there is theirs, not
+     *  the strip's */
     FD_OVER: ['fd-panel', 'fd-scrim', 'fd-pal-back', 'rb-menu', 'menu'],
     fdOver(t) { return !!(t && t.closest && this.FD_OVER.some(k => t.closest('.' + k))); },
     fdOnBar(t) { return !!(t && t.closest && (t.closest('.fd-now') || t.closest('.fd-dock'))); },
@@ -995,47 +996,56 @@
       if (this.chrome) { for (const h of this.chrome.querySelectorAll('.dash-split')) h.remove(); this.dashSplitter(this.chrome); }
     },
     fdBarAll(min, e) { this.fdBarMin('now', min, e); this.fdBarMin('dock', min, e); },
-    /** a click anywhere on a panel (a button's click first, which bubbles up here) shrinks it; a click from the
-     *  keyboard (detail 0) does not, and keyboard focus coming in brings it back */
+    /** the triggers (prefs-free, flat dashboard only):
+     *  - shrink: a click anywhere on a panel, its buttons included (the button's own click first, then this; a click
+     *    from the keyboard too) shrinks that panel; a click or an input anywhere outside the two panels (the windows,
+     *    the home page, the side panels, the palette, a menu; a press in an app page, which takes the focus into its
+     *    frame) shrinks both. An input: any key but a modifier alone (Shift, Ctrl, Alt, Meta), and the input event
+     *    (pasting, typing by IME or the on-screen keyboard).
+     *  - bring back: a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
+     *    strip and coming back onto it, no open window (renderDash), or keyboard focus coming into the panel. */
     fdBar(el, which) {
-      el.addEventListener('click', e => { if (e.detail > 0) this.fdBarMin(which, true, e); });
+      // a click anywhere in the panel, buttons and keyboard clicks included, shrinks it once the button has done its job;
+      // if a button stops the click before it reaches the panel, the timer catches it after the click is over
+      el.addEventListener('click', e => { setTimeout(() => { if (this.fdBarDone !== e) this.fdBarMin(which, true, e); }, 0); }, true);
+      el.addEventListener('click', e => { this.fdBarDone = e; this.fdBarMin(which, true, e); });
       el.addEventListener('focusin', e => { let kb = true; try { kb = e.target.matches(':focus-visible'); } catch (_) {} if (kb) this.fdBarMin(which, false); });
     },
-    /** listened for once on the document (flat dashboard only): a press or a key outside the panels shrinks both; a
-     *  press on a shrunk strip brings it back (and does nothing else); the mouse leaving a strip and coming back onto
-     *  it brings it back; focus going into a window's frame (an app page) counts as a press outside */
     fdBarWatch() {
       if (this.fdBarWatching) return;
       this.fdBarWatching = true;
       this.fdAway = { now: false, dock: false };
       let swallow = false;
+      const on = () => this.hub === 'dashboard';
+      const outside = t => !this.fdOnBar(t);
       document.addEventListener('pointerdown', e => {
         swallow = false;
-        if (this.hub !== 'dashboard') return;
+        if (!on()) return;
         let back = false;
         for (const which of ['now', 'dock']) {
           if (!this.fdMin[which] || !this.fdIn(this.fdBarRect(which), e.clientX, e.clientY) || this.fdOver(e.target)) continue;
           this.fdBarMin(which, false); back = true;
         }
-        if (back) { swallow = true; e.preventDefault(); e.stopPropagation(); return; }
-        if (!this.fdOnBar(e.target) && !this.fdOver(e.target)) this.fdBarAll(true, e);
+        if (back) { swallow = true; e.preventDefault(); e.stopPropagation(); }
       }, true);
-      document.addEventListener('click', e => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
-      document.addEventListener('keydown', e => {
-        if (this.hub !== 'dashboard' || ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) || this.fdOnBar(e.target) || this.fdOver(e.target)) return;
-        this.fdBarAll(true);
+      document.addEventListener('click', e => {
+        if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); return; }
+        if (on() && outside(e.target)) this.fdBarAll(true, e);
       }, true);
+      const input = e => { if (on() && outside(e.target)) this.fdBarAll(true); };
+      document.addEventListener('keydown', e => { if (!['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'OS'].includes(e.key)) input(e); }, true);
+      document.addEventListener('input', input, true);
       document.addEventListener('pointermove', e => {
-        if (this.hub !== 'dashboard' || e.pointerType !== 'mouse') return;
+        if (!on() || e.pointerType !== 'mouse') return;
         for (const which of ['now', 'dock']) {
           if (!this.fdMin[which]) continue;
           if (!this.fdIn(this.fdBarRect(which), e.clientX, e.clientY)) this.fdAway[which] = true;
           else if (this.fdAway[which]) this.fdBarMin(which, false);
         }
       }, true);
-      addEventListener('blur', () => setTimeout(() => {
+      addEventListener('blur', () => setTimeout(() => { // a press in an app page (a frame): a click outside
         const a = document.activeElement;
-        if (this.hub === 'dashboard' && a && a.tagName === 'IFRAME' && this.wins.some(w => w.el.contains(a))) this.fdBarAll(true);
+        if (on() && a && a.tagName === 'IFRAME' && this.wins.some(w => w.el.contains(a))) this.fdBarAll(true);
       }, 0));
     },
     fdTip() { return this.FD_TIPS[Math.floor(Date.now() / 60000) % this.FD_TIPS.length]; },

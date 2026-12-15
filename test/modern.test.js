@@ -829,7 +829,7 @@ function render(state) {
 
   draw();
   dispatch(doc, 'click', chrome.querySelector('.fd-now'), {});
-  dispatch(doc, 'pointerdown', desktop, { clientY: 400 });
+  dispatch(doc, 'click', desktop, { clientY: 400 });
   assert.strictEqual(st(), 'nd', 'no open window: nothing shrinks');
   const a = mk('a'); WM.focus(a); draw();
   assert.ok(a.dashRect.y === NOW && a.dashRect.h === H - NOW - DOCK, 'the window between the panels');
@@ -837,13 +837,20 @@ function render(state) {
   assert.ok(st() === 'Nd' && body.classList.contains('fd-now-min'), 'a click anywhere on the now panel shrinks it');
   assert.ok(a.dashRect.y === NOWM && a.dashRect.h === H - NOWM - DOCK, 'and the window reaches the shrunk panel');
   const ds = chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn');
-  dispatch(doc, 'click', ds[1], { detail: 0 });
-  assert.strictEqual(st(), 'Nd', 'a click from the keyboard leaves the dock as it is');
   dispatch(doc, 'click', ds[1], { clientY: 780 });
   assert.ok(st() === 'ND' && !WM.dashCur, 'a click on a dock button does its job and shrinks the dock');
-  WM.focus(a); WM.fdBarMin('dock', false); WM.fdBarMin('now', false);
+  WM.focus(a); WM.fdBarAll(false);
+  dispatch(doc, 'click', chrome.querySelector('.fd-dock'), { clientY: 790 });
+  assert.strictEqual(st(), 'nD', 'so does a click on the dock between its buttons, and only the dock');
+  WM.fdBarAll(false);
+  dispatch(doc, 'click', chrome.querySelector('.fd-now').querySelector('.dash-title'), { detail: 0 });
+  assert.strictEqual(st(), 'Nd', 'a click from the keyboard shrinks the panel too');
+  assert.match(fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8'), /if \(this\.fdBarDone !== e\) this\.fdBarMin\(which, true, e\)/, 'a button that stops its click still shrinks its panel, after the click');
+  WM.fdBarAll(false);
   dispatch(doc, 'pointerdown', a.el, { clientX: 300, clientY: 400 });
-  assert.ok(st() === 'ND' && a.dashRect.y === NOWM && a.dashRect.h === H - NOWM - DOCKM, 'a press outside the panels shrinks both; the window takes the room');
+  assert.strictEqual(st(), 'nd', 'a press is not yet a click');
+  dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 });
+  assert.ok(st() === 'ND' && a.dashRect.y === NOWM && a.dashRect.h === H - NOWM - DOCKM, 'a click outside the panels shrinks both; the window takes the room');
 
   // coming back
   dispatch(doc, 'pointermove', desktop, { clientX: 300, clientY: 5 });
@@ -866,19 +873,33 @@ function render(state) {
   WM.fdBarAll(false);
 
   // input
-  dispatch(doc, 'keydown', a.el, { key: 'Shift' });
-  assert.strictEqual(st(), 'nd', 'a modifier or Tab alone is no input');
+  for (const key of ['Shift', 'Control', 'Alt', 'Meta']) dispatch(doc, 'keydown', a.el, { key });
+  assert.strictEqual(st(), 'nd', 'a modifier alone is no input');
   dispatch(doc, 'keydown', a.el, { key: 'x' });
   assert.strictEqual(st(), 'ND', 'a key outside the panels shrinks both');
   WM.fdBarAll(false);
+  dispatch(doc, 'keydown', a.el, { key: 'Tab' });
+  assert.strictEqual(st(), 'ND', 'Tab too');
+  WM.fdBarAll(false);
+  dispatch(doc, 'input', a.el, {});
+  assert.strictEqual(st(), 'ND', 'and an input event (pasting, IME)');
+  WM.fdBarAll(false);
   for (const k of ['fd-panel', 'fd-scrim', 'fd-pal-back', 'rb-menu', 'menu']) {
     const o = new El('div'); o.classList.add(k); const i = new El('button'); o.append(i); body.append(o);
-    dispatch(doc, 'pointerdown', i, { clientY: 400 }); dispatch(doc, 'keydown', i, { key: 'a' });
-    assert.strictEqual(st(), 'nd', `a press or a key in .${k} is not outside`);
+    dispatch(doc, 'click', i, { clientY: 400 });
+    assert.strictEqual(st(), 'ND', `a click in .${k} is outside the two panels`);
+    WM.fdBarAll(false);
+    dispatch(doc, 'keydown', i, { key: 'a' });
+    assert.strictEqual(st(), 'ND', `so is a key in .${k}`);
+    WM.fdBarAll(true);
+    const pd = dispatch(doc, 'pointerdown', i, { clientX: 300, clientY: 5 });
+    assert.ok(st() === 'ND' && !pd.prevented, `but a press on .${k} lying over a shrunk strip is its own`);
+    WM.fdBarAll(false);
     o.remove();
   }
   dispatch(doc, 'keydown', chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[0], { key: 'Enter' });
-  assert.strictEqual(st(), 'nd', 'nor a key on a panel');
+  dispatch(doc, 'input', chrome.querySelector('.fd-now'), {});
+  assert.strictEqual(st(), 'nd', 'a key on a panel is not outside');
 
   // no window, another hub
   WM.fdBarAll(true);
@@ -887,7 +908,7 @@ function render(state) {
   const b = mk('b'); WM.focus(b); draw(); WM.fdBarAll(true);
   WM.setHub('modern');
   assert.ok(st() === 'nd' && !body.classList.contains('fd-dock-min'), 'another hub: shrinking is over');
-  dispatch(doc, 'pointerdown', desktop, { clientY: 400 }); dispatch(doc, 'keydown', desktop, { key: 'x' });
+  dispatch(doc, 'click', desktop, { clientY: 400 }); dispatch(doc, 'keydown', desktop, { key: 'x' }); dispatch(doc, 'input', desktop, {});
   assert.strictEqual(st(), 'nd', 'and the modern hub is left alone');
   for (const k in WM) if (!(k in keep)) delete WM[k];
   Object.assign(WM, keep);
