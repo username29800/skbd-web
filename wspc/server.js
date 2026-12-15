@@ -671,6 +671,10 @@ module.exports = function mountWspc(ctx) {
       for (let p = b.parent, k = 0; p; p = folderOf(w.id, p).parent, k++) if (p === f.id || k > 1000) throw bad('a folder cannot move into itself');
       f.parent = b.parent;
     }
+    if (b.hidden != null) { // wspc-sliss: hidden from the explorers until hidden items are shown
+      if (f.id === 'root' || f.desktop) throw bad('the root and desktop folders cannot be hidden', 'forbidden');
+      if (b.hidden) f.concealed = true; else delete f.concealed;
+    }
     writeAtomic(path.join(folderDir(w.id, f.id), 'folder.json'), JSON.stringify(f));
     send(res, 200, f);
   });
@@ -995,10 +999,16 @@ module.exports = function mountWspc(ctx) {
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(e.meta.name + '.' + e.meta.ext)}`);
     send(res, 200, TYPES[e.meta.type].binary ? Buffer.from(body, 'base64') : Buffer.from(body, 'utf8'), mimeOf(e.meta.type, e.meta.ext));
   });
-  eRoute('POST', '', (req, res, { a, w, e, b, list }) => { // rename / move
+  // rename / move; wspc-sliss also sends { touch: true } (mtime = now) and { hidden: bool } (meta concealed: the explorers
+  // leave the entry out until hidden items are shown — a matter of display, not of permission)
+  eRoute('POST', '', (req, res, { a, w, e, b, list }) => {
     mayEntry(a, w, list, e, 'sys/canvas', 'rename or move it');
     const fresh = settleEntry(e.meta.id); if (fresh) e.meta = fresh.meta; // the staged body is written before the entry moves
-    if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad entry name'); e.meta.name = n; e.meta.updated = now(); writeMeta(e.dir, e.meta); }
+    let changed = false;
+    if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad entry name'); e.meta.name = n; e.meta.updated = now(); changed = true; }
+    if (b.touch === true) { e.meta.updated = now(); changed = true; }
+    if (b.hidden != null) { if (b.hidden) e.meta.concealed = '1'; else delete e.meta.concealed; changed = true; }
+    if (changed) writeMeta(e.dir, e.meta);
     if (b.folder != null && b.folder !== e.fid) {
       const f = folderOf(w.id, b.folder), to = entryDir(w.id, f.id, e.meta.id);
       mayFolder(a, w, folders(w.id), f.id, 'sys/canvas', 'move an entry into it');

@@ -76,7 +76,10 @@
   /** create a workspace entry from the calculator (asks for folder and name) */
   async function exportEntry(kind, def, make) {
     const folders = W.listing.folders.filter(f => f.inScope !== false);
-    const v = await W.form(_t('엔트리로 내보내기'), [{ name: 'name', label: _t('이름'), value: def }, { name: 'folder', label: _t('폴더'), type: 'select', options: folders.map(f => ({ value: f.id, label: W.folderPath(f.id) || '/' })), value: 'root' }], _t('내보내기'));
+    // wspc-sliss first: the universal subsession explorer picks the folder and the name
+    const v = W.sliss && W.sliss.on()
+      ? await W.sliss.explorer({ mode: 'save', title: _t('엔트리로 내보내기'), name: def })
+      : await W.form(_t('엔트리로 내보내기'), [{ name: 'name', label: _t('이름'), value: def }, { name: 'folder', label: _t('폴더'), type: 'select', options: folders.map(f => ({ value: f.id, label: W.folderPath(f.id) || '/' })), value: 'root' }], _t('내보내기'));
     if (!v) return;
     try { const m = await W.wsApi('POST', '/entries', Object.assign({ folder: v.folder, name: v.name.trim() || def }, await make())); await W.refresh(); W.toast(_t('엔트리 {0}.{1} 를 만들었습니다', m.name, m.ext)); }
     catch (e) { W.toast((_t('내보내기 실패') + ': ') + e.message, 5000); }

@@ -468,6 +468,7 @@
   W.markdown = markdown;
 
   /* ================= canvas entry preview (state .sbml -> picture) ================= */
+  W.drawCanvasDoc = (cv, body) => drawCanvasDoc(cv, body); // also used by the universal viewer (sliss.js)
   async function drawCanvasDoc(cv, body) {
     const d = SBExchange.decode(body), c = d.canvas, g = cv.getContext('2d');
     const s = Math.min(1, 900 / c.base.size.w);
@@ -733,7 +734,10 @@
       const type = d.meta ? d.meta.type : null;
       if (type && !FORKABLE.includes(type)) return W.toast(_t('{0} 엔트리는 포크할 수 없습니다', type));
       const here = d.meta ? d.meta.folder : (W.listing.folders.find(f => f.inScope !== false) || { id: 'root' }).id;
-      const v = await W.form(d.meta ? _t('포크: {0}', d.title()) : _t('엔트리로 저장'), [
+      // wspc-sliss first: the universal subsession explorer picks the folder and the name over this window
+      const v = W.sliss && W.sliss.on()
+        ? await W.sliss.explorer({ host: win, mode: 'save', title: d.meta ? _t('포크: {0}', d.title()) : _t('엔트리로 저장'), folder: here, name: d.meta ? `${d.meta.name}-fork` : (d.scratchName || 'untitled'), ext: d.meta ? false : d.ext() })
+        : await W.form(d.meta ? _t('포크: {0}', d.title()) : _t('엔트리로 저장'), [
         { name: 'name', label: _t('새 이름'), value: d.meta ? `${d.meta.name}-fork` : (d.scratchName || 'untitled') },
         ...(d.meta ? [] : [{ name: 'ext', label: _t('확장자'), value: d.ext() }]),
         { name: 'folder', label: _t('폴더'), type: 'select', options: W.listing.folders.filter(f => f.inScope !== false).map(f => ({ value: f.id, label: folderPath(f.id) || '/' })), value: here },
@@ -752,6 +756,8 @@
       } catch (e) { W.toast(e.message, 5000); }
     }
     function openDialog() {
+      // wspc-sliss first: the universal subsession explorer, embedded in this window, picks the entry
+      if (W.sliss && W.sliss.on()) return W.sliss.explorer({ host: win, mode: 'open', title: _t('엔트리 열기'), filter: e => e.type !== 'cloudobj', features: ['preview', 'new'] }).then(m => { if (m) place({ eid: m.id }); });
       const ow = WM.open({ title: _t('엔트리 열기'), icon: '📂', width: 520, height: 460 });
       ow.body.innerHTML = `<div class="vfill"><div class="toolbar"><input data-f placeholder="${_t('이름·경로 검색')}" style="flex:1"></div><div class="grow" data-l></div></div>`;
       const f = ow.body.querySelector('[data-f]'), list = ow.body.querySelector('[data-l]');
@@ -872,7 +878,12 @@
       };
       d.view = async () => {
         area.innerHTML = '';
-        if (type === 'image') { const img = $('img'); img.src = rawUrl(); img.style.maxWidth = '100%'; const b = $('button', 'btn', (_t('이미지 교체') + '…')); b.onclick = () => replaceFile('image/png,image/jpeg,image/webp'); area.append(b, $('div', '', '<br>'), img); }
+        if ((type === 'image' || type === 'pdf') && W.sliss && W.sliss.on()) { // wspc-sliss first: the universal viewer, inline in this pane
+          const b = $('button', 'btn', (type === 'image' ? _t('이미지 교체') : _t('PDF 교체')) + '…'); b.onclick = () => replaceFile(type === 'image' ? 'image/png,image/jpeg,image/webp' : 'application/pdf');
+          const box = $('div'); box.style.cssText = 'height:calc(100% - 40px);min-height:360px'; area.append(b, box);
+          W.sliss.viewer({ embed: box, eid: d.meta.id, features: ['download'] });
+        }
+        else if (type === 'image') { const img = $('img'); img.src = rawUrl(); img.style.maxWidth = '100%'; const b = $('button', 'btn', (_t('이미지 교체') + '…')); b.onclick = () => replaceFile('image/png,image/jpeg,image/webp'); area.append(b, $('div', '', '<br>'), img); }
         else if (type === 'pdf') { const f = $('iframe'); f.src = rawUrl(); f.style.cssText = 'width:100%;height:calc(100% - 40px);min-height:360px;border:1px solid #ccd'; const b = $('button', 'btn', (_t('PDF 교체') + '…')); b.onclick = () => replaceFile('application/pdf'); area.append(b, f); }
         else if (type === 'comment') {
           const c = JSON.parse(d.base.body), inp = $('input'); inp.value = c.text; inp.style.cssText = 'width:100%;padding:6px;font-size:15px';

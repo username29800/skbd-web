@@ -11,8 +11,8 @@
     data: [{ name: 'file', label: ('.' + _t('skbd / .sbml 파일')), type: 'file', accept: '.skbd,.sbml' }],
     pdf: [{ name: 'file', label: _t('PDF 파일'), type: 'file', accept: 'application/pdf' }],
     image: [{ name: 'file', label: _t('이미지 (png / jpg / webp)'), type: 'file', accept: 'image/png,image/jpeg,image/webp' }],
-    entryref: [{ name: 'entry', label: _t('대상 엔트리'), type: 'select', options: () => W.listing.entries.map(e => ({ value: e.id, label: `${W.folderPath(e.folder)} / ${e.name}.${e.ext}` })) }, { name: 'title', label: _t('표시 이름'), value: '' }],
-    folderref: [{ name: 'target', label: _t('대상 폴더'), type: 'select', options: () => W.listing.folders.map(f => ({ value: f.id, label: W.folderPath(f.id) })) }, { name: 'title', label: _t('표시 이름'), value: '' }],
+    entryref: [{ name: 'entry', label: _t('대상 엔트리'), type: 'entry', required: true }, { name: 'title', label: _t('표시 이름'), value: '' }],
+    folderref: [{ name: 'target', label: _t('대상 폴더'), type: 'folder' }, { name: 'title', label: _t('표시 이름'), value: '' }],
     link: [{ name: 'url', label: 'URL', value: 'https://' }, { name: 'title', label: _t('표시 이름'), value: '' }],
     comment: [{ name: 'text', label: _t('코멘트 (한 줄)'), value: '' }],
     cloudobj: [{ name: 'file', label: _t('파일 (어떤 형식이든; 워크스페이스 안에서는 열 수 없고 내려받기만 됨)'), type: 'file' }],
@@ -143,6 +143,56 @@
     try { await W.wsApi('POST', kind === 'e' ? `/entries/${id}/perm` : `/folders/${id}/perm`, { perm: v.perm, list: v.list, caps: v.caps }); await W.refresh(); W.toast(_t('권한 모드를 저장했습니다')); }
     catch (e) { W.toast(e.message, 5000); }
   };
+/** Make a new entry of a type in a folder (asks its fields with W.form) -> its meta | null.
+ *  opts.noOpen: don't open text, markdown and XML entries in the editor afterwards. Used by the explorer and wspc-sliss. */
+W.createEntry = async function (type, folder, opts) {
+  opts = opts || {};
+    const fields = TYPE_FORMS[type].map(f => Object.assign({}, f, { options: typeof f.options === 'function' ? f.options() : f.options }));
+    const v = await W.form(_t('새 {0}', W.info.types.find(t => t.type === type).label), [{ name: 'name', label: _t('이름'), value: type === 'comment' ? 'comment' : '' }].concat(fields), _t('만들기'));
+    if (!v) return null;
+    if (type === 'cloudobj') { if (!v.file) return W.toast(_t('파일을 고르세요')); const m = await W.uploadFile(v.file, folder, 'cloud', v.name); await W.refresh(); return m || null; }
+    const body = Object.assign({ folder, type }, v);
+    try {
+      if (v.file) { body.ext = v.file.name.split('.').pop().toLowerCase(); if (type === 'data') body.body = await v.file.text(); else body.b64 = await W.fileB64(v.file); delete body.file; }
+      if (type === 'entryref' || type === 'folderref') body.workspace = W.ws;
+      if (type === 'canvas' && !v.fromCanvas) delete body.fromCanvas;
+      const m = await W.wsApi('POST', '/entries', body); await W.refresh();
+      if (!opts.noOpen && ['text', 'markdown', 'xml'].includes(type)) W.apps.editor({ eid: m.id });
+      return m;
+    } catch (e) { W.toast(e.message, 5000); return null; }
+  }
+  /** Upload one file the way the entry formats allow (the server classifies it first; see wspc/server.js uploadPlan):
+   *  a supported format becomes a regular entry of any size; an unsupported one a cloud object; a supported file of the
+   *  cloud size asks which; one over the cloud maximum needs sys/destructive and becomes a regular entry.
+   *  want = 'cloud' when the cloudObj form was picked by hand. Progress shows in a toast-like line. */
+  W.uploadFile = async function (f, folder, want, name) {
+    let c;
+    try { c = await W.classify(f, folder); } catch (e) { return W.toast(`${f.name}: ${e.message}`, 6000); }
+    const range = `${W.fmtBytes(c.cloudMin)} – ${W.fmtBytes(c.cloudMax)}`;
+    let as = c.decision === 'cloud' ? 'cloud' : 'entry';
+    if (c.decision === 'refuse') return W.toast(`${f.name}: ${c.type ? _t('cloudObj 최대 크기({0})를 넘는 파일은 sys/destructive 권한이 있어야 일반 엔트리로 올릴 수 있습니다', W.fmtBytes(c.cloudMax)) : _t('맞는 엔트리 형식이 없어 cloudObj로만 올릴 수 있는데, cloudObj 최대 크기({0})를 넘습니다', W.fmtBytes(c.cloudMax))}`, 7000);
+    if (want === 'cloud') {
+      if (c.decision === 'entry') return W.toast(_t('{0}: {1} 파일은 cloudObj 최소 크기({2})보다 작으면 일반 엔트리로만 올립니다', f.name, c.label, W.fmtBytes(c.cloudMin)), 7000);
+      if (c.decision === 'destructive') return W.toast(_t('{0}: cloudObj 최대 크기({1})를 넘습니다', f.name, W.fmtBytes(c.cloudMax)), 7000);
+      as = 'cloud';
+    } else if (c.decision === 'choose') {
+      const v = await W.form(_t('{0} 올리기', f.name), [
+        { type: 'note', label: _t('{0} · {1}. cloudObj 크기 구간({2})이라 형식을 고를 수 있습니다.', W.fmtBytes(f.size), c.label, range) },
+        { name: 'as', label: _t('올릴 형식'), type: 'select', options: [{ value: 'entry', label: _t('일반 엔트리 ({0}: 워크스페이스에서 열고 편집·버전 관리)', c.label) }, { value: 'cloud', label: _t('cloudObj (내려받기 전용, 그대로 보관)') }] }], _t('올리기'), 480);
+      if (!v) return;
+      as = v.as;
+    } else if (c.decision === 'destructive') {
+      if (!confirm(_t('{0} ({1})은 cloudObj 최대 크기({2})를 넘습니다.\nsys/destructive 권한으로 일반 엔트리({3})로 올릴까요?', f.name, W.fmtBytes(f.size), W.fmtBytes(c.cloudMax), c.label))) return;
+    }
+    const tip = $('div'); Object.assign(tip.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', background: 'rgba(20,24,32,.9)', color: '#fff', padding: '7px 14px', borderRadius: '6px', zIndex: 70000 });
+    const label = as === 'cloud' ? `☁ ${f.name} (${W.fmtBytes(f.size)}${c.decision === 'cloud' ? (', ' + _t('엔트리 형식이 없는 파일')) : ''}) → cloudObj` : `⤒ ${f.name} (${W.fmtBytes(f.size)}) → ${c.label}`;
+    tip.textContent = label; document.body.append(tip);
+    try {
+      const m = await W.rawUpload(f, folder, as, p => { tip.textContent = `${label} ${Math.round(p * 100)}%`; }, name ? { name } : null);
+      if (m.type === 'cloudobj') W.toast(_t('{0}: cloudObj로 저장했습니다 (내려받기 전용)', f.name));
+      return m;
+    } catch (e) { W.toast(`${f.name}: ${e.message}`, 6000); } finally { tip.remove(); }
+  }
   W.apps.explorer = function (opts) {
     opts = opts || {};
     // opts.embed: draw into that element (an editor pane) instead of a window; opts.onOpen(eid): open documents there
@@ -178,6 +228,8 @@
     tb.append($('span', 'grow'));
     B('👥 ' + _t('members'), () => W.apps.settings(), null, _t('워크스페이스'), ('👥 ' + _t('멤버·설정')));
     B('⟳', () => W.refresh(), null, _t('워크스페이스'), ('⟳ ' + _t('새로 고침')));
+    let showHidden = false;
+    const eyeB = B('👁', () => { showHidden = !showHidden; eyeB.classList.toggle('on', showHidden); render(); }, _t('숨긴 항목 보기'), _t('워크스페이스'), ('👁 ' + _t('숨긴 항목 보기')));
 
     const showIn = p => fid => { p.folder = fid; p.sel = null; render(); };
     /** open the selected item: a folder is entered, an entry opens with the app for its type */
@@ -188,52 +240,8 @@
       W.openEntry(s.id, { showFolder: showIn(p), openDoc: opts.onOpen });
     }
     const selEntry = () => { const s = cur().sel; return s && s.kind === 'e' ? W.entry(s.id) : (W.toast(_t('엔트리를 고르세요')), null); };
-    async function newEntry(type) {
-      const fields = TYPE_FORMS[type].map(f => Object.assign({}, f, { options: typeof f.options === 'function' ? f.options() : f.options }));
-      const v = await W.form(_t('새 {0}', W.info.types.find(t => t.type === type).label), [{ name: 'name', label: _t('이름'), value: type === 'comment' ? 'comment' : '' }].concat(fields), _t('만들기'));
-      if (!v) return;
-      if (type === 'cloudobj') { if (!v.file) return W.toast(_t('파일을 고르세요')); await uploadOne(v.file, 'cloud', v.name); return W.refresh(); }
-      const body = Object.assign({ folder: cur().folder, type }, v);
-      try {
-        if (v.file) { body.ext = v.file.name.split('.').pop().toLowerCase(); if (type === 'data') body.body = await v.file.text(); else body.b64 = await W.fileB64(v.file); delete body.file; }
-        if (type === 'entryref' || type === 'folderref') body.workspace = W.ws;
-        if (type === 'canvas' && !v.fromCanvas) delete body.fromCanvas;
-        const m = await W.wsApi('POST', '/entries', body); await W.refresh(); cur().sel = { kind: 'e', id: m.id }; render();
-        if (['text', 'markdown', 'xml'].includes(type)) W.apps.editor({ eid: m.id });
-      } catch (e) { W.toast(e.message, 5000); }
-    }
-    /** Upload one file the way the entry formats allow (the server classifies it first; see wspc/server.js uploadPlan):
-     *  a supported format becomes a regular entry of any size; an unsupported one a cloud object; a supported file of the
-     *  cloud size asks which; one over the cloud maximum needs sys/destructive and becomes a regular entry.
-     *  want = 'cloud' when the cloudObj form was picked by hand. Progress shows in a toast-like line. */
-    async function uploadOne(f, want, name) {
-      let c;
-      try { c = await W.classify(f, cur().folder); } catch (e) { return W.toast(`${f.name}: ${e.message}`, 6000); }
-      const range = `${W.fmtBytes(c.cloudMin)} – ${W.fmtBytes(c.cloudMax)}`;
-      let as = c.decision === 'cloud' ? 'cloud' : 'entry';
-      if (c.decision === 'refuse') return W.toast(`${f.name}: ${c.type ? _t('cloudObj 최대 크기({0})를 넘는 파일은 sys/destructive 권한이 있어야 일반 엔트리로 올릴 수 있습니다', W.fmtBytes(c.cloudMax)) : _t('맞는 엔트리 형식이 없어 cloudObj로만 올릴 수 있는데, cloudObj 최대 크기({0})를 넘습니다', W.fmtBytes(c.cloudMax))}`, 7000);
-      if (want === 'cloud') {
-        if (c.decision === 'entry') return W.toast(_t('{0}: {1} 파일은 cloudObj 최소 크기({2})보다 작으면 일반 엔트리로만 올립니다', f.name, c.label, W.fmtBytes(c.cloudMin)), 7000);
-        if (c.decision === 'destructive') return W.toast(_t('{0}: cloudObj 최대 크기({1})를 넘습니다', f.name, W.fmtBytes(c.cloudMax)), 7000);
-        as = 'cloud';
-      } else if (c.decision === 'choose') {
-        const v = await W.form(_t('{0} 올리기', f.name), [
-          { type: 'note', label: _t('{0} · {1}. cloudObj 크기 구간({2})이라 형식을 고를 수 있습니다.', fmtSize(f.size), c.label, range) },
-          { name: 'as', label: _t('올릴 형식'), type: 'select', options: [{ value: 'entry', label: _t('일반 엔트리 ({0}: 워크스페이스에서 열고 편집·버전 관리)', c.label) }, { value: 'cloud', label: _t('cloudObj (내려받기 전용, 그대로 보관)') }] }], _t('올리기'), 480);
-        if (!v) return;
-        as = v.as;
-      } else if (c.decision === 'destructive') {
-        if (!confirm(_t('{0} ({1})은 cloudObj 최대 크기({2})를 넘습니다.\nsys/destructive 권한으로 일반 엔트리({3})로 올릴까요?', f.name, fmtSize(f.size), W.fmtBytes(c.cloudMax), c.label))) return;
-      }
-      const tip = $('div'); Object.assign(tip.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', background: 'rgba(20,24,32,.9)', color: '#fff', padding: '7px 14px', borderRadius: '6px', zIndex: 70000 });
-      const label = as === 'cloud' ? `☁ ${f.name} (${fmtSize(f.size)}${c.decision === 'cloud' ? (', ' + _t('엔트리 형식이 없는 파일')) : ''}) → cloudObj` : `⤒ ${f.name} (${fmtSize(f.size)}) → ${c.label}`;
-      tip.textContent = label; document.body.append(tip);
-      try {
-        const m = await W.rawUpload(f, cur().folder, as, p => { tip.textContent = `${label} ${Math.round(p * 100)}%`; }, name ? { name } : null);
-        if (m.type === 'cloudobj') W.toast(_t('{0}: cloudObj로 저장했습니다 (내려받기 전용)', f.name));
-        return m;
-      } catch (e) { W.toast(`${f.name}: ${e.message}`, 6000); } finally { tip.remove(); }
-    }
+    async function newEntry(type) { const m = await W.createEntry(type, cur().folder); if (m) { cur().sel = { kind: 'e', id: m.id }; render(); } }
+    const uploadOne = (f, want, name) => W.uploadFile(f, cur().folder, want, name);
     function upload() {
       const inp = $('input'); inp.type = 'file'; inp.multiple = true;
       inp.onchange = async () => {
@@ -307,8 +315,10 @@
           chain.forEach((x, k) => { const a = $('a', '', esc(x.name) + (x.inScope === false ? ' 🔒' : '')); if (x.inScope === false) a.title = _t('역할 범위 밖: 여기에는 만들거나 옮길 수 없습니다'); a.onclick = () => { p.folder = x.id; p.sel = null; render(); }; path.append(a); if (k < chain.length - 1) path.append(' / '); });
           el.append(path);
           const list = $('div', 'list'); list.tabIndex = 0;
-          const subs = W.listing.folders.filter(x => x.parent === f.id).sort((a, b) => a.name.localeCompare(b.name));
-          const ents = W.listing.entries.filter(e => e.folder === f.id).sort((a, b) => a.name.localeCompare(b.name));
+          // items hidden in the sliss explorer (meta concealed) stay out of the list until 👁 shows them
+          const shown = x => showHidden || !(x.concealed === true || x.concealed === '1');
+          const subs = W.listing.folders.filter(x => x.parent === f.id && shown(x)).sort((a, b) => a.name.localeCompare(b.name));
+          const ents = W.listing.entries.filter(e => e.folder === f.id && shown(e)).sort((a, b) => a.name.localeCompare(b.name));
           // a folder outside the role scope is listed only as the way to something inside it
           const rows = subs.map(x => ({ kind: 'f', id: x.id, icon: x.open ? PERM_ICON[x.effective] || '📁' : x.inScope === false ? '🔒' : '📁', name: x.name, info: (x.inScope === false && !x.open ? _t('범위 밖 (경로만)') : '') + (x.effective && x.effective !== 'session' ? PERM_TEXT[x.effective] : ''), size: '', title: x.notation }))
             .concat(ents.map(e => ({ kind: 'e', id: e.id, icon: e.chat === 'channel' ? '💬' : W.iconOf(e.type), name: `${e.name}.${e.ext}`, info: `${e.chat === 'channel' ? _t('chat channel') : e.type === 'cloudobj' ? _t('cloudObj · 내려받기 전용') : e.type}${e.type === 'cloudobj' ? '' : ` · v${e.head}${e.head < e.latest ? '/' + e.latest : ''}`}${e.effective && e.effective !== 'session' ? ' · ' + PERM_TEXT[e.effective] : ''}${e.effective && e.effective !== 'session' && e.can ? ' (' + W.canText(e.can) + ')' : e.writable === false ? (' · ' + _t('읽기 전용')) : ''}`, size: e.size, when: e.updated, title: e.notation })));

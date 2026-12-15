@@ -1,0 +1,174 @@
+// wspc-sliss (wspc/web/sliss.js) and the server side it uses: node test/sliss.test.js
+'use strict';
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const vm = require('vm');
+const assert = require('assert');
+const I18NENV = require('./i18n-env');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 21000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// values made inside the vm context have its own prototypes: compare them as JSON
+const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+
+/** sliss.js outside a browser: its pure helpers, its switch and the way it takes over W.useWorkspace */
+function unit() {
+  const saved = {}, calls = [];
+  const W = {
+    apps: {}, listeners: [], data: {},
+    async load(k, d) { return k in saved ? saved[k] : d; },
+    save(k, v) { saved[k] = v; },
+    async useWorkspace(id) { calls.push(id); this.ws = id; },
+  };
+  const win = { WSPC: W };
+  const document = { addEventListener() {} };
+  vm.runInNewContext(read('wspc/web/sliss.js'), Object.assign({ window: win, document, WM: { $: () => ({}), esc: s => String(s), wins: [] } }, I18NENV.ctx()));
+  const S = W.sliss, _ = S._;
+  assert.ok(S && typeof S.form === 'function' && typeof S.explorer === 'function' && typeof S.viewer === 'function', 'the three components');
+  assert.strictEqual(typeof W.apps.sliss, 'function', 'the sliss launcher app');
+  assert.strictEqual(S.on(), true, 'on by default');
+
+  // the universal viewer never gives HTML or SVG an address in this origin
+  const m = (type, ext, more) => Object.assign({ type, ext }, more);
+  assert.strictEqual(_.viewKind(m('xml', 'html')), 'html');
+  assert.strictEqual(_.viewKind(m('xml', 'htm')), 'html');
+  assert.strictEqual(_.viewKind(m('xml', 'svg')), 'svg');
+  assert.strictEqual(_.viewKind(m('xml', 'xml')), 'code');
+  assert.strictEqual(_.viewKind(m('cloudobj', 'zip')), 'cloud');
+  assert.strictEqual(_.viewKind(m('cloudobj', 'pdf')), 'cloud', 'a cloud object is downloaded, never shown');
+  assert.strictEqual(_.viewKind(m('image', 'png')), 'image');
+  assert.strictEqual(_.viewKind(m('pdf', 'pdf')), 'pdf');
+  assert.strictEqual(_.viewKind(m('markdown', 'md')), 'markdown');
+  assert.strictEqual(_.viewKind(m('canvas', 'sbml')), 'canvas');
+  assert.strictEqual(_.viewKind(m('text', 'txt', { chat: 'channel' })), 'code');
+  for (const t of ['link', 'comment']) assert.strictEqual(_.viewKind(m(t, 'sbml')), t);
+  for (const t of ['entryref', 'folderref']) assert.strictEqual(_.viewKind(m(t, 'sbml')), 'ref');
+  assert.strictEqual(_.viewKind(null), 'none');
+  const src = read('wspc/web/sliss.js');
+  assert.ok(/setAttribute\('sandbox', ''\)/.test(src) && /\.srcdoc = text/.test(src), 'HTML and SVG: an iframe with an empty sandbox, from srcdoc');
+  assert.ok(!/rawUrl\([^)]*\)[^;\n]*(html|svg)/.test(src), 'no raw address for HTML or SVG');
+
+  // outside files
+  assert.strictEqual(_.fileKind('a.PDF', ''), 'pdf');
+  assert.strictEqual(_.fileKind('x.bin', 'application/pdf'), 'pdf');
+  assert.strictEqual(_.fileKind('logo.svg', 'image/svg+xml'), 'svg');
+  assert.strictEqual(_.fileKind('photo.jpeg', 'image/jpeg'), 'image');
+  assert.strictEqual(_.fileKind('page.html', 'text/html'), 'html');
+  assert.strictEqual(_.fileKind('notes.md', ''), 'markdown');
+  assert.strictEqual(_.fileKind('data.csv', ''), 'code');
+  assert.strictEqual(_.fileKind('log', 'text/plain'), 'code');
+  assert.strictEqual(_.fileKind('archive.zip', 'application/zip'), 'text?', 'unknown: decided by reading its start');
+
+  // instant fork formats: the entry's own first; text kinds may change format; others keep theirs
+  const f = _.forkFormats(m('text', 'txt'));
+  assert.strictEqual(f[0].value, 'text:txt');
+  assert.ok(['markdown:md', 'xml:html', 'data:skbd'].every(v => f.some(x => x.value === v)));
+  assert.strictEqual(new Set(f.map(x => x.value)).size, f.length, 'no format twice');
+  eq(_.forkFormats(m('image', 'png')).map(x => x.value), ['image:png']);
+  eq(_.forkFormats(m('text', 'txt', { chat: 'channel' })).map(x => x.value), ['text:txt'], 'a chat channel keeps its format');
+
+  // features: the caller's list (known names only), or the mode's default
+  eq([..._.featureSet('open', ['copy', 'bogus', 'preview'])], ['copy', 'preview']);
+  eq([..._.featureSet('open')], ['preview']);
+  eq([..._.featureSet('save')], ['new']);
+  eq([..._.featureSet('open', [])], [], 'nothing turned on');
+  const all = _.featureSet('browse');
+  for (const x of ['multi', 'open', 'openWith', 'copy', 'paste', 'cut', 'fork', 'move', 'rename', 'history', 'touch', 'download', 'new', 'delete', 'hide', 'perm']) assert.ok(all.has(x), 'browse has ' + x);
+
+  // hidden items (meta concealed: '1' on entries, true on folders)
+  assert.ok(_.isHidden({ concealed: '1' }) && _.isHidden({ concealed: true }));
+  assert.ok(!_.isHidden({}) && !_.isHidden({ concealed: '' }) && !_.isHidden(null));
+
+  // the switch is kept per workspace and read again when the workspace changes
+  return (async () => {
+    saved.sliss = { on: false, theme: 'dark' };
+    await W.useWorkspace('w2');
+    eq(calls, ['w2'], 'the original useWorkspace still runs');
+    assert.strictEqual(S.on(), false); assert.strictEqual(S.settings.theme, 'dark');
+    saved.sliss = { theme: 'bogus' };
+    await W.useWorkspace('w3');
+    assert.strictEqual(S.on(), true); assert.strictEqual(S.settings.theme, 'auto', 'an unknown theme falls back to auto');
+    S.set({ on: false }); eq(saved.sliss, { on: false, theme: 'auto' });
+    console.log('sliss unit: ok');
+  })();
+}
+
+/** the apps use sliss first, and keep their defaults */
+function wiring() {
+  const html = read('wspc/web/index.html');
+  assert.ok(html.indexOf('/wspc/web/sliss.js') > html.indexOf('/wspc/web/explorer.js') && html.indexOf('/wspc/web/sliss.js') < html.indexOf('WSPC.boot()'), 'sliss.js loads after the apps and before boot');
+  assert.ok(!read('ccws/web/index.html').includes('sliss.js'), 'ccws-web keeps its own defaults');
+  const app = read('wspc/web/app.js');
+  assert.ok(/form\(title, fields, okLabel, width\) \{\s*if \(W\.sliss && W\.sliss\.on\(\)\) return W\.sliss\.form/.test(app), 'W.form: sliss first');
+  assert.ok(/formBasic\(title, fields, okLabel, width\)/.test(app), 'the default form stays');
+  assert.ok(/launch\('🧩', _t\('sliss launcher'\), 'sliss'/.test(app), 'the sliss launcher');
+  const ed = read('wspc/web/editor.js');
+  assert.ok(/function openDialog\(\) \{\s*\/\/[^\n]*\n\s*if \(W\.sliss && W\.sliss\.on\(\)\) return W\.sliss\.explorer\(\{ host: win, mode: 'open'/.test(ed), 'editor open: sliss first');
+  assert.ok(/W\.sliss\.explorer\(\{ host: win, mode: 'save'/.test(ed), 'editor fork: sliss first');
+  assert.ok(/W\.sliss\.viewer\(\{ embed: box/.test(ed), 'editor image / PDF: the universal viewer');
+  assert.ok(/W\.sliss\.explorer\(\{ mode: 'save'/.test(read('wspc/web/tools.js')), 'export to an entry: sliss first');
+  assert.ok(/W\.sliss\.explorer\(\{ host: e, mode: 'open', multi: true/.test(read('wspc/web/apps.js')), 'chat: entries picked in sliss');
+  const ex = read('wspc/web/explorer.js');
+  assert.ok(/W\.createEntry = async function/.test(ex) && /W\.uploadFile = async function/.test(ex), 'the explorer shares making and uploading');
+  assert.ok(/name: 'entry', label: _t\('대상 엔트리'\), type: 'entry'/.test(ex) && /name: 'target', label: _t\('대상 폴더'\), type: 'folder'/.test(ex), 'references pick with the entry / folder fields');
+  console.log('sliss wiring: ok');
+}
+
+async function server() {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-sliss-'));
+  const srv = spawn(process.execPath, [path.join(ROOT, 'server.js')], { env: Object.assign({}, process.env, { PORT, SB_DATA: data, SB_APPLY_MS: '0', SB_WSPC: '1' }), stdio: ['ignore', 'pipe', 'inherit'] });
+  await sleep(700);
+  const req = async (method, url, body) => {
+    const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const ct = r.headers.get('content-type') || '';
+    return { status: r.status, data: ct.includes('json') ? await r.json() : await r.text() };
+  };
+  try {
+    assert.strictEqual((await req('GET', '/wspc/web/sliss.js')).status, 200, 'sliss.js is served');
+    const ws = (await req('POST', '/wspc/api/ws', { name: 'S' })).data.id, W = `/wspc/api/ws/${ws}`;
+    const dir = (await req('POST', `${W}/folders`, { name: 'docs' })).data;
+    const txt = (await req('POST', `${W}/entries`, { folder: dir.id, type: 'text', name: 'plan', ext: 'txt', body: 'x' })).data; // .skbd meta
+    const page = (await req('POST', `${W}/entries`, { folder: dir.id, type: 'xml', name: 'page', ext: 'html', body: '<p>x</p>' })).data; // .sbml meta
+    const list = async () => (await req('GET', W)).data;
+    const ent = async id => (await list()).entries.find(e => e.id === id);
+
+    // touch: the modified time becomes now; nothing else changes
+    const before = await ent(txt.id);
+    await sleep(30);
+    let r = await req('POST', `${W}/entries/${txt.id}`, { touch: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    const after = await ent(txt.id);
+    assert.ok(after.updated > before.updated, 'mtime moved');
+    assert.strictEqual(after.head, before.head); assert.strictEqual(after.stamp, before.stamp, 'no new version');
+    assert.strictEqual((await req('GET', `${W}/entries/${txt.id}`)).data.body, 'x');
+
+    // hide and show entries, in both metadata formats
+    for (const e of [txt, page]) {
+      assert.strictEqual((await req('POST', `${W}/entries/${e.id}`, { hidden: true })).status, 200);
+      assert.strictEqual((await ent(e.id)).concealed, '1', 'listed with concealed');
+      assert.strictEqual((await req('GET', `${W}/entries/${e.id}`)).status, 200, 'hidden is display only: still readable');
+      assert.strictEqual((await req('POST', `${W}/entries/${e.id}`, { hidden: false })).status, 200);
+      assert.ok(!(await ent(e.id)).concealed, 'shown again');
+    }
+    // folders
+    assert.strictEqual((await req('POST', `${W}/folders/${dir.id}`, { hidden: true })).status, 200);
+    assert.strictEqual((await list()).folders.find(f => f.id === dir.id).concealed, true);
+    assert.strictEqual((await req('POST', `${W}/folders/${dir.id}`, { hidden: false })).status, 200);
+    assert.ok(!(await list()).folders.find(f => f.id === dir.id).concealed);
+    assert.strictEqual((await req('POST', `${W}/folders/root`, { hidden: true })).status, 403, 'the root folder is never hidden');
+    // a fork (the instant fork's same-format path) is independent and not hidden
+    await req('POST', `${W}/entries/${txt.id}`, { hidden: true });
+    const fk = await req('POST', `${W}/fork`, { kind: 'entry', id: txt.id, from: ws, folder: 'root', name: 'plan-copy' });
+    assert.strictEqual(fk.status, 201, JSON.stringify(fk.data));
+    const copy = await ent(fk.data.id);
+    assert.strictEqual(copy.name, 'plan-copy'); assert.ok(!copy.concealed);
+    console.log('sliss server: ok');
+  } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }
+}
+
+(async () => { await unit(); wiring(); await server(); console.log('sliss: all ok'); })().catch(e => { console.error(e); process.exit(1); });

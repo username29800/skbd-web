@@ -353,6 +353,11 @@
       renderChips();
     }
     function pickEntry(e) {
+      // wspc-sliss first: the universal subsession explorer, embedded in the chat window, picks one or more entries
+      if (W.sliss && W.sliss.on()) return W.sliss.explorer({ host: e, mode: 'open', multi: true, title: _t('엔트리 넣기 (참조)'), filter: x => x.chat !== 'channel', features: ['preview'] }).then(r => {
+        for (const x of r || []) { if (embeds.some(y => y.id === x.id)) continue; embeds.push(x); if (tooMany()) { embeds.pop(); break; } }
+        renderChips();
+      });
       const ents = (W.listing ? W.listing.entries : []).filter(x => x.chat !== 'channel');
       if (!ents.length) return W.toast(_t('넣을 수 있는 엔트리가 없습니다'));
       WM.menu(e.clientX, e.clientY - 20 - Math.min(10, ents.length) * 28, ents.slice(0, 60).map(x => ({
