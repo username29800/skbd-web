@@ -193,6 +193,7 @@
       this.dashCur = win || null;
       if (!win) this.focused = null; // so picking the same window again shows it
       if (win) { win.min = false; win.el.classList.remove('hidden'); this.dashPut(win); }
+      if (!win && this.hub === 'dashboard' && this.fdMin) this.fdBarAll(false); // the home page: the now panel and dock open at once
       this.dashLayout();
       if (this.homeEl) { this.homeEl.hidden = !!this.dashCur; if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
     },
@@ -967,7 +968,7 @@
      *    display language, and the full settings app.
      * The now panel and the dock shrink to a third of their height (fdBarMin, fdBarWatch) on a click anywhere on them
      * (a button's own click first), or on a click or a key outside them; a click on the shrunk strip, or the mouse
-     * leaving it and coming back onto it, or no open window brings them back. The windows then reach the shrunk strip.
+     * leaving it and coming back onto it, or no window on screen (fdShown) brings them back, and they never shrink then. The windows then reach the shrunk strip.
      * The side panels slide in between the now panel and the dock over a scrim; a click on the scrim, × or Escape
      * closes them; a redraw while one is open keeps it open, and its scroll position. The windows' area is between the
      * now panel and the dock (area()).
@@ -999,13 +1000,16 @@
     fdBarMin(which, min, e) {
       min = !!min;
       if (!this.fdMin || this.hub !== 'dashboard') this.fdMin = { now: false, dock: false };
-      if (this.hub !== 'dashboard' || this.fdMin[which] === min || (min && (!this.fdWins().length || !this.fdHideOn()))) return;
+      if (this.hub !== 'dashboard' || this.fdMin[which] === min || (min && (!this.fdShown() || !this.fdHideOn()))) return;
       this.fdMin = Object.assign({}, this.fdMin, { [which]: min });
       document.body.classList.toggle('fd-' + which + '-min', min);
       if (min) this.fdAway = Object.assign({}, this.fdAway, { [which]: !(e && this.fdIn(this.fdBarRect(which), e.clientX, e.clientY)) });
       this.dashLayout();
       if (this.chrome) { for (const h of this.chrome.querySelectorAll('.dash-split')) h.remove(); this.dashSplitter(this.chrome); }
     },
+    /** a window is on screen (not the home page: no window at all, or every one minimised or put away); without one the
+     *  now panel and dock always stay open, as there is nothing for them to make room for */
+    fdShown() { const w = this.dashCur; return !!w && !w.min && !w.fdStash && this.wins.includes(w); },
     fdBarAll(min, e) { this.fdBarMin('now', min, e); this.fdBarMin('dock', min, e); },
     /** t is in an open window's title bar (.tb) */
     fdOnTitle(t) { const tb = t && t.closest ? t.closest('.tb') : null; return !!tb && this.wins.some(w => w.el && w.el.contains(tb)); },
@@ -1016,7 +1020,7 @@
      *    frame) shrinks both. An input: any key but a modifier alone (Shift, Ctrl, Alt, Meta), and the input event
      *    (pasting, typing by IME or the on-screen keyboard).
      *  - bring back: a click on a window's title bar while a panel is shrunk (see fdBarWatch), a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
-     *    strip and coming back onto it, no open window (renderDash), or keyboard focus coming into the panel. */
+     *    strip and coming back onto it, no window on screen (renderDash; fdShown), or keyboard focus coming into the panel. */
     fdBar(el, which) {
       // a click anywhere in the panel, buttons and keyboard clicks included, shrinks it once the button has done its job;
       // if a button stops the click before it reaches the panel, the timer catches it after the click is over
@@ -1076,7 +1080,7 @@
       this.homeEl.hidden = !!this.dashCur;
       const cur = this.dashCur, pro = this.fdPro(), shownWins = this.fdWins();
       this.fdBarWatch();
-      if (!shownWins.length) { this.fdBarMin('now', false); this.fdBarMin('dock', false); } // no open window: both come back
+      if (!this.fdShown()) { this.fdBarMin('now', false); this.fdBarMin('dock', false); } // no window on screen: both stay open
       if (cur && cur !== this.fdLast) { if (this.fdLast && this.wins.includes(this.fdLast)) this.fdPrev = this.fdLast; this.fdLast = cur; } // Alt+` goes back
       const btn = (cls, icon, label, title, fn, on) => {
         const b = $('button', 'dash-btn' + (cls ? ' ' + cls : '') + (on ? ' on' : ''), `<span class="i">${esc(icon)}</span>` + (label ? `<span class="l">${esc(label)}</span>` : ''));

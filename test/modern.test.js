@@ -838,8 +838,22 @@ function render(state) {
   assert.ok(a.dashRect.y === NOWM && a.dashRect.h === H - NOWM - DOCK, 'and the window reaches the shrunk panel');
   const ds = chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn');
   dispatch(doc, 'click', ds[1], { clientY: 780 });
-  assert.ok(st() === 'ND' && !WM.dashCur, 'a click on a dock button does its job and shrinks the dock');
-  WM.focus(a); WM.fdBarAll(false);
+  assert.ok(st() === 'nd' && !WM.dashCur, 'the dock\'s home button shows the home page: with no window on screen both panels open, and the dock stays open');
+  WM.focus(a); draw(); WM.fdBarAll(true);
+  dispatch(doc, 'click', ds[0], { clientY: 780 });
+  assert.strictEqual(st(), 'ND', 'a click on another dock button does its job and shrinks the dock');
+  WM.fdBarAll(false);
+
+  // no window on screen (the home page: every window minimised, or none open): the panels always stay open
+  WM.fdBarAll(true); WM.minimize(a);
+  assert.ok(st() === 'nd' && !WM.dashCur && !body.classList.contains('fd-now-min'), 'the last shown window minimised: both open at once');
+  draw();
+  dispatch(doc, 'click', chrome.querySelector('.fd-now').querySelector('.dash-title'), { clientY: 20 });
+  dispatch(doc, 'click', desktop, { clientY: 400 }); dispatch(doc, 'keydown', desktop, { key: 'x' }); dispatch(doc, 'input', desktop, {});
+  WM.fdBarAll(true); WM.fdBarMin('now', true, {});
+  assert.strictEqual(st(), 'nd', 'and no click, key or input shrinks them while only the home page shows');
+  WM.focus(a); draw();
+  assert.ok(WM.dashCur === a, 'the window back on screen');
   dispatch(doc, 'click', chrome.querySelector('.fd-dock'), { clientY: 790 });
   assert.strictEqual(st(), 'nD', 'so does a click on the dock between its buttons, and only the dock');
   WM.fdBarAll(false);
