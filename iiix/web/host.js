@@ -26,6 +26,9 @@
   const _t = (s, ...a) => (root._t ? root._t(s, ...a) : s);
   const doc = root.document;
   const INST = (/^\/([a-z]+\d{4})(?:\/|$)/.exec(location.pathname) || [])[1] || null;
+  const RM = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /** fades an overlay or card out (the .out rule), then takes it away */
+  const fadeOut = (el, ms) => { el.classList.add('out'); setTimeout(() => { if (el.parentNode) el.remove(); }, RM ? 0 : ms); };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let topLevel = true;
   try { topLevel = root.top === root; } catch (e) { topLevel = false; }
@@ -56,14 +59,16 @@
     if (doc.getElementById('iiix-style')) return;
     const s = doc.createElement('style'); s.id = 'iiix-style';
     s.textContent = `
-.iiix-ov{position:fixed;inset:0;z-index:2147483000;background:#05060c;animation:iiix-in .5s ease}
+.iiix-ov{position:fixed;inset:0;z-index:2147483000;background:#05060c;animation:iiix-in 1.4s cubic-bezier(.45,.05,.25,1)}
+.iiix-ov.out{opacity:0;transition:opacity 1.4s cubic-bezier(.45,.05,.25,1)}
 .iiix-ov iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .iiix-skip{position:absolute;right:18px;top:16px;z-index:2;font:600 13px/1 system-ui,sans-serif;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:9px 14px;cursor:pointer;backdrop-filter:blur(6px)}
 .iiix-skip:hover,.iiix-skip:focus-visible{background:rgba(255,255,255,.24);outline:none}
 .iiix-card{position:fixed;z-index:2147482990;right:18px;bottom:18px;width:min(380px,calc(100vw - 36px));max-height:calc(100vh - 36px);overflow:auto;box-sizing:border-box;padding:16px 16px 12px;border-radius:14px;
-  background:#141826;color:#eef1fb;font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);animation:iiix-up .35s ease}
+  background:#141826;color:#eef1fb;font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);animation:iiix-up .8s cubic-bezier(.45,.05,.25,1)}
+.iiix-card.out{opacity:0;pointer-events:none;transition:opacity .6s cubic-bezier(.45,.05,.25,1)}
 .iiix-card.top{bottom:auto;top:18px}
-.iiix-card.wide{width:min(560px,calc(100vw - 36px));left:50%;right:auto;top:50%;bottom:auto;transform:translate(-50%,-50%);animation:iiix-in .35s ease}
+.iiix-card.wide{width:min(560px,calc(100vw - 36px));left:50%;right:auto;top:50%;bottom:auto;transform:translate(-50%,-50%);animation:iiix-in .8s cubic-bezier(.45,.05,.25,1)}
 .iiix-card .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8fa2d8;margin-bottom:4px}
 .iiix-card h4{margin:0 0 6px;font-size:16px;line-height:1.35}
 .iiix-card p{margin:0 0 8px;color:#c9d0e6}
@@ -76,11 +81,11 @@
 .iiix-card .steps{display:flex;gap:4px;margin:2px 0 8px}.iiix-card .steps i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.15)}.iiix-card .steps i.on{background:#5b7cff}
 .iiix-card table{width:100%;border-collapse:collapse;margin:4px 0}.iiix-card td{padding:5px 4px;border-top:1px solid rgba(255,255,255,.08);vertical-align:middle}.iiix-card td:last-child{text-align:right;white-space:nowrap}
 .iiix-card td button{padding:3px 8px;font-size:12px;margin-left:4px}.iiix-card .seen{color:#7f8aa8;font-size:11px}
-.iiix-ring{position:fixed;z-index:2147482980;pointer-events:none;border-radius:10px;box-shadow:0 0 0 3px #5b7cff,0 0 0 9999px rgba(5,8,20,.18);transition:all .2s ease;animation:iiix-pulse 1.4s ease-in-out infinite}
+.iiix-ring{position:fixed;z-index:2147482980;pointer-events:none;border-radius:10px;box-shadow:0 0 0 3px #5b7cff,0 0 0 9999px rgba(5,8,20,.18);transition:left .45s cubic-bezier(.45,.05,.25,1),top .45s cubic-bezier(.45,.05,.25,1),width .45s cubic-bezier(.45,.05,.25,1),height .45s cubic-bezier(.45,.05,.25,1);animation:iiix-pulse 2.8s ease-in-out infinite}
 @keyframes iiix-in{from{opacity:0}to{opacity:1}}
 @keyframes iiix-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes iiix-pulse{0%,100%{box-shadow:0 0 0 3px #5b7cff,0 0 0 9999px rgba(5,8,20,.18)}50%{box-shadow:0 0 0 6px rgba(91,124,255,.55),0 0 0 9999px rgba(5,8,20,.18)}}
-@media (prefers-reduced-motion:reduce){.iiix-ov,.iiix-card,.iiix-ring{animation:none}}`;
+@media (prefers-reduced-motion:reduce){.iiix-ov,.iiix-card,.iiix-ring{animation:none;transition:none}}`;
     doc.head.appendChild(s);
   }
 
@@ -104,7 +109,7 @@
       const end = how => {
         if (ended) return; ended = true; stageOpen = false;
         clearTimeout(readyT); root.removeEventListener('message', onMsg); root.removeEventListener('keydown', onKey, true);
-        ov.style.transition = 'opacity .35s'; ov.style.opacity = '0'; setTimeout(() => ov.remove(), 380);
+        fadeOut(ov, 1450);
         change({ seen: { prod, paradigm } }).then(() => resolve(how));
       };
       const onMsg = e => {
@@ -127,7 +132,7 @@
   /** a card: { kicker, title, html, buttons: [{ label, value, primary }], wide, top, close } -> the pressed value (null: closed) */
   function card(o) {
     style();
-    if (cardEl) cardEl.remove();
+    if (cardEl) fadeOut(cardEl, 650);
     return new Promise(resolve => {
       const el = cardEl = doc.createElement('div');
       el.className = 'iiix-card' + (o.wide ? ' wide' : '') + (o.top ? ' top' : '');
@@ -135,7 +140,7 @@
       el.innerHTML = (o.close !== false ? `<button class="x" type="button" aria-label="${esc(_t('닫기'))}" data-v="">×</button>` : '')
         + (o.kicker ? `<div class="k">${esc(o.kicker)}</div>` : '') + (o.title ? `<h4>${esc(o.title)}</h4>` : '') + (o.html || '')
         + ((o.buttons || []).length ? `<div class="row">${o.buttons.map((b, i) => `<button type="button" data-i="${i}"${b.primary ? ' class="p"' : ''}>${esc(b.label)}</button>`).join('')}</div>` : '');
-      const done = v => { if (el.parentNode) el.remove(); if (cardEl === el) cardEl = null; resolve(v); };
+      const done = v => { if (el.parentNode) fadeOut(el, 650); if (cardEl === el) cardEl = null; resolve(v); };
       el.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b || !el.contains(b)) return;
         if (b.dataset.i != null) { const btn = o.buttons[+b.dataset.i]; if (btn.onPress) { btn.onPress(); return; } done(btn.value); }

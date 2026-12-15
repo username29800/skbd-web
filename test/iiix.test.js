@@ -22,6 +22,8 @@ const ok = msg => { n++; console.log('ok ' + msg); };
 /* ---------------- the model ---------------- */
 function model() {
   assert.deepStrictEqual(M.PARADIGM_IDS, ['intro', 'presentation', 'tutorial']);
+  // a slow, start-up-like pace: base lengths are stretched by TEMPO and beats crossfade over FADE
+  assert.ok(M.TEMPO >= 2 && M.FADE >= 2000, 'slow tempo and long crossfades');
   assert.strictEqual(M.PARADIGMS.intro.context, 'stage'); assert.strictEqual(M.PARADIGMS.presentation.context, 'stage');
   assert.strictEqual(M.PARADIGMS.tutorial.context, 'app');
   assert.strictEqual(M.PARADIGMS.intro.interaction, 'passive'); assert.strictEqual(M.PARADIGMS.tutorial.interaction, 'required');
@@ -133,6 +135,7 @@ function pages() {
   const built = read('public/index.html');
   assert.ok(built.includes('/* ../iiix/web/host.js */') && built.includes("IIIX.boot({ host: 'pad' })"), 'public/index.html is rebuilt with IIIX');
   const stage = read('iiix/web/stage.html');
+  assert.ok(stage.includes('<div id="veil"'), 'the stage wakes from black and goes back to black');
   for (const w of ['/shared/i18n.js', '/shared/i18n-iiix.js', '/shared/iiix.js', '/iiix/web/stage.js']) assert.ok(stage.includes(`<script src="${w}"></script>`), `the stage loads ${w}`);
   // the stage is embedded in a sandboxed frame of its own (scripts only)
   assert.ok(/setAttribute\('sandbox', 'allow-scripts'\)/.test(read('iiix/web/host.js')));
