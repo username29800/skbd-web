@@ -211,3 +211,5 @@ body.odcs-page { margin: 0; height: 100vh; display: flex; flex-direction: column
 .odcs-m.act .txt { padding: 4px 10px; font-size: 12.5px; }
 .odcs-m.me.act .txt { background: transparent; color: inherit; border: 1px solid var(--od-me); }
 .odcs-m.it.act .txt { background: transparent; border: 1px solid var(--od-it); }
+.odcs-temper input[type=number] { width: 6.5em; }
+.odcs-temper th.odcs-bars-g { padding-top: 8px; }
