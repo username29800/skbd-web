@@ -623,6 +623,34 @@ table.grid tr:hover td { background: #f3f6fc; }
 /* narrow screens: the dock's windows keep their icon (the name is in the title and the aria-label); no tip */
 @media (max-width: 640px) { .fd-tip { visibility: hidden; } .dash-btn.fd-dwin .l { display: none; } .dash-btn.fd-dwin { min-width: 40px; justify-content: center; } .fd-dock { gap: 4px; padding: 0 6px; } }
 @media (prefers-reduced-motion: reduce) { .fd-panel, .fd-scrim { transition: none; } }
+/* ---------- flat dashboard hub: pro mode (wm.js fdPro, body.dash-pro): the palette field, the palette, the switch ---------- */
+.dash-btn.fd-palbtn { justify-self: center; display: inline-flex; align-items: center; gap: 8px; width: min(420px, 100%); min-width: 0; height: 34px; padding: 0 10px; color: #6b7280; background: #f9fafb; text-align: left; }
+.dash-btn.fd-palbtn .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fd-kbd, .fd-keys kbd { flex: none; padding: 1px 6px; border: 1px solid #d1d5db; border-bottom-width: 2px; border-radius: 4px; background: #fff; color: #374151; font: 11px/1.5 ui-monospace, monospace; white-space: nowrap; }
+.fd-pal-back { position: fixed; inset: 0; z-index: 61000; display: flex; justify-content: center; align-items: flex-start; padding: 64px 12px 12px; background: rgba(15, 23, 42, .32); }
+.fd-pal { width: min(640px, 100%); max-height: min(560px, calc(100vh - 88px)); display: flex; flex-direction: column; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; color: #111827; box-shadow: 0 18px 50px rgba(0, 0, 0, .28); overflow: hidden; font-size: 13.5px; }
+.fd-pal-in { flex: none; border: 0; border-bottom: 1px solid #e5e7eb; padding: 14px 16px; font: inherit; font-size: 15px; background: transparent; color: inherit; outline: none; min-width: 0; }
+.fd-pal-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; }
+.fd-pal-h { padding: 10px 10px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }
+.fd-pal-it { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.fd-pal-it .i { width: 20px; flex: none; text-align: center; }
+.fd-pal-it .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-pal-it .h { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6b7280; font-size: 12px; }
+.fd-pal-it:hover { background: #f3f4f6; }
+.fd-pal-it.on { background: var(--dash-acc, #2563eb); color: #fff; }
+.fd-pal-it.on .h { color: rgba(255, 255, 255, .85); }
+.fd-pal-none { padding: 14px 10px; color: #6b7280; }
+.fd-pal-foot { flex: none; padding: 6px 14px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 11.5px; }
+.fd-pro { display: flex; align-items: center; gap: 10px; margin: 2px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #111827; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.fd-pro.on { border-color: var(--dash-acc); }
+.fd-sw { flex: none; position: relative; width: 34px; height: 20px; border-radius: 10px; background: #d1d5db; transition: background .15s; }
+.fd-sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: left .15s; }
+.fd-pro.on .fd-sw { background: var(--dash-acc); }
+.fd-pro.on .fd-sw i { left: 16px; }
+.fd-keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; align-items: center; margin: 2px 4px 4px; font-size: 12px; color: #374151; }
+.fd-keys kbd { justify-self: start; }
+@media (max-width: 640px) { .dash-btn.fd-palbtn .l, .fd-kbd { display: none; } .dash-btn.fd-palbtn { width: auto; justify-self: start; } .fd-pal-back { padding-top: 12px; } .fd-pal-it .h { display: none; } }
+@media (prefers-reduced-motion: reduce) { .fd-sw, .fd-sw i { transition: none; } }
 
 /* ---------- flat dashboard hub: two tiled windows (wm.js dashLayout: --dx --dy --dw --dh) ---------- */
 .hub-dash .win.dash-sel .tb { box-shadow: inset 0 -2px 0 var(--dash-acc); }
@@ -728,6 +756,14 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-skeuo .fd-set .fd-phead { color: var(--sk-head); }
 .hub-dash.dash-skeuo .ribbon .rb-g:hover, .hub-dash.dash-skeuo .ribbon .rb-g:focus-visible, .hub-dash.dash-skeuo .ribbon .rb-g.open { background: var(--sk-row-hover); color: inherit; }
 .hub-dash.dash-skeuo .rb-menu { background: var(--sk-menu); color: var(--sk-menu-fg); border-color: var(--sk-card-edge); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .fd-pal { background: var(--sk-menu); color: var(--sk-menu-fg); border-color: var(--sk-card-edge); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-skeuo .fd-pal-in, .hub-dash.dash-skeuo .fd-pal-foot { border-color: var(--sk-card-edge); }
+.hub-dash.dash-skeuo .fd-pal-it:hover { background: var(--sk-row-hover); }
+.hub-dash.dash-skeuo .fd-pal-it.on { background: var(--sk-on); color: var(--sk-on-fg); }
+.hub-dash.dash-skeuo .fd-pal-h, .hub-dash.dash-skeuo .fd-pal-it .h, .hub-dash.dash-skeuo .fd-pal-foot, .hub-dash.dash-skeuo .fd-pal-none { color: inherit; opacity: .7; }
+.hub-dash.dash-skeuo .fd-pal-it.on .h { opacity: .85; }
+.hub-dash.dash-skeuo .fd-pro.on .fd-sw { background: var(--sk-on); }
+.hub-dash.dash-skeuo .fd-keys { color: var(--sk-ink); }
 .hub-dash.dash-skeuo .dash-top .clock { color: var(--sk-clock-fg); background: var(--sk-clock-bg); padding: 3px 9px; border-radius: 5px; border: 1px solid var(--sk-clock-edge, rgba(0,0,0,.35));
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; box-shadow: inset 0 2px 4px rgba(0,0,0,.3), 0 1px 0 rgba(255,255,255,.4); }
 .hub-dash.dash-skeuo .dash-btn, .hub-dash.dash-skeuo .dash-app, .hub-dash.dash-skeuo .win .tb .btns button {

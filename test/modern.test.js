@@ -779,6 +779,124 @@ function render(state) {
   assert.ok(/@media \(max-width: 640px\) \{[^\n]*\.dash-btn \.l \{ display: none; \}/.test(css), 'narrow screens keep only the buttons\' icons');
   assert.ok(!sels.some(s => s.includes('dash-skeuo') || s.includes('dash-look') || s.includes('.ds-')), 'the themes and the settings app hide nothing');
 }
+// the flat dashboard's pro mode (prefs.dashboard.pro): off by default; the settings panel's switch turns it on and adds the
+// command palette (Ctrl+K), the shortcuts, workspace contexts and the recent entries; nothing of it reaches the modern hub
+const proDone = (async () => {
+  const same = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);
+  const doc = w.document, body = doc.body, saved = [], opened = [], switched = [];
+  const desktop = new El('div'), chrome = new El('div');
+  body.className = 'hub-dash'; body.children = []; body.append(desktop, chrome);
+  const keep = Object.assign({}, WM);
+  for (const k in WM_ORIG) if (typeof WM_ORIG[k] === 'function') WM[k] = WM_ORIG[k];
+  let ws = 'w1';
+  Object.assign(WM, { hub: 'dashboard', theme: 'kde3', wins: [], dashCur: null, dashPair: [], focused: null, tiles: null, homeEl: new El('div'), desktop, chrome, fdPanel: null, fdShut: false,
+    launchers: [{ icon: '✎', label: 'Text editor', fn: () => opened.push('app') }],
+    hooks: { dashSettings: () => opened.push('settings'), currentWorkspace: () => ws, useWorkspace: id => { switched.push(id); ws = id; return Promise.resolve(); },
+      workspaces: () => [{ id: 'w1', name: 'One' }, { id: 'w2', name: 'Two' }],
+      entries: () => [{ id: 'e1', name: 'notes.txt', meta: 'docs' }, { id: 'e2', name: 'plan.md', meta: 'docs' }],
+      openEntry: id => opened.push('entry:' + id), recentEntries: () => [{ id: 'e2', name: 'plan.md', meta: 'docs' }] },
+    prefs: {}, renderChrome() {}, fitMax() {}, onPrefs: p => saved.push(JSON.parse(JSON.stringify(p))) });
+  const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'One' }); };
+  const key = (code, mods) => { const e = Object.assign({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() {} }, mods); WM.fdKey(e); return e; };
+  const alt = code => key(code, { altKey: true });
+  const mk = name => { const x = { id: name, title: name, icon: '▢', el: new El('div'), body: new El('div'), desk: WM.desk, min: false }; WM.wins.push(x); return x; };
+
+  WM.applyPrefs();
+  assert.ok(WM.dashPref().pro === false && !WM.fdPro() && !body.classList.contains('dash-pro'), 'pro mode is off by default');
+  draw();
+  assert.ok(chrome.querySelector('.fd-tip') && !chrome.querySelector('.fd-palbtn'), 'without it the now panel shows a tip');
+  assert.ok(!key('KeyK', { ctrlKey: true }).prevented && !WM.fdPalEl && !alt('Digit1').prevented, 'and no key is taken');
+  WM.setDashPro(true);
+  assert.ok(WM.fdPro() && body.classList.contains('dash-pro') && saved[saved.length - 1].dashboard.pro === true, 'the switch turns it on; it is saved');
+  WM.prefs.dashboard.pro = 'yes';
+  assert.strictEqual(WM.dashPref().pro, false, 'only true turns it on');
+  WM.prefs.dashboard.pro = true;
+  draw();
+  const pb = chrome.querySelector('.fd-palbtn');
+  assert.ok(pb && !chrome.querySelector('.fd-tip') && /Ctrl\+K/.test(pb.getAttribute('aria-label')), 'the palette field takes the tip\'s place');
+
+  // the palette
+  assert.ok(key('KeyK', { ctrlKey: true }).prevented && WM.fdPalEl && body.contains(WM.fdPalEl), 'Ctrl+K opens the command palette');
+  const hits = () => WM.fdPalHits.map(h => h.group + h.label);
+  assert.ok(hits()[0] === 'rplan.md' && WM.fdPalEl.querySelectorAll('.fd-pal-it')[0].classList.contains('on'), 'nothing typed: the recent entries first');
+  WM.fdPalIn.value = 'notes'; WM.fdPalDraw();
+  same(hits(), ['/notes.txt'], 'typing finds the entries');
+  WM.fdPalRun(0);
+  assert.ok(opened.includes('entry:e1') && !WM.fdPalEl && !body.contains(chrome.querySelector('.fd-pal')), 'Enter opens it and closes the palette');
+  WM.fdPalOpen(); WM.fdPalIn.value = '>text'; WM.fdPalDraw();
+  same(hits(), ['>Text editor'], '> keeps to the commands: the apps are there');
+  WM.fdPalRun(0);
+  assert.ok(opened.includes('app'), 'and start');
+  const [a, b, c] = ['a', 'b', 'c'].map(mk);
+  const bar = new El('div'); bar.classList.add('ribbon'); b.body.append(bar);
+  const save = new El('button'); save.dataset.rg = '파일'; save.dataset.rl = '저장'; save.onclick = () => opened.push('save'); bar.append(save);
+  const off = new El('button'); off.dataset.rg = '파일'; off.dataset.rl = '내보내기'; off.disabled = true; bar.append(off);
+  WM.focus(a); WM.focus(b);
+  WM.fdPalOpen(); WM.fdPalIn.value = '저장'; WM.fdPalDraw();
+  same(hits(), ['>파일 › 저장'], 'the selected window\'s ribbon items are commands too (not a disabled one)');
+  WM.fdPalRun(0);
+  assert.ok(opened.includes('save'), 'and run the app\'s own button');
+  WM.fdPalOpen(); WM.fdPalIn.value = '@'; WM.fdPalDraw();
+  same(hits(), ['@a', '@b', '@c'], '@ lists the open windows');
+  WM.fdPalClose();
+
+  // the keys
+  draw();
+  assert.ok(chrome.querySelectorAll('.fd-nbtn').some(x => x.querySelector('.i').textContent === '⇄'), 'two windows on screen: the now panel swaps them');
+  assert.ok(chrome.querySelectorAll('.fd-dwin')[0].getAttribute('aria-label').endsWith('(Alt+1)'), 'the dock names each window\'s key');
+  dispatch(doc, 'click', chrome.querySelectorAll('.fd-dwin')[1], {});
+  assert.ok(!b.ribbonOff && WM.dashCur === b, 'a click on the selected window\'s icon leaves its ribbon alone');
+  alt('KeyR');
+  assert.ok(b.ribbonOff, 'Alt+R hides it');
+  alt('KeyR');
+  assert.ok(!b.ribbonOff, 'and shows it');
+  alt('Digit1'); draw();
+  assert.ok(WM.dashCur === a, 'Alt+1 brings up the dock\'s first window');
+  alt('Backquote'); draw();
+  assert.ok(WM.dashCur === b, 'Alt+` the one before');
+  alt('KeyO');
+  assert.ok(WM.dashCur === a, 'Alt+O the other one on screen');
+  const before = WM.dashPair.map(x => x.id);
+  alt('KeyX');
+  same(WM.dashPair.map(x => x.id), before.slice().reverse(), 'Alt+X swaps them');
+  alt('Digit0');
+  assert.ok(!WM.dashCur && !WM.homeEl.hidden, 'Alt+0 goes home');
+  alt('Digit0');
+  assert.ok(WM.dashCur === a, 'and back');
+  assert.ok(alt('KeyQ').prevented === false && !key('Digit1', { altKey: true, ctrlKey: true }).prevented, 'other keys are left to the apps');
+
+  // workspace contexts
+  WM.focus(b);
+  const pairW1 = WM.dashPair.map(x => x.id);
+  await WM.fdUseWorkspace('w2');
+  same(switched, ['w2'], 'the workspace changes');
+  assert.ok([a, b, c].every(x => x.fdStash === 'w1' && x.min && x.el.classList.contains('hidden')) && !WM.fdWins().length && !WM.dashCur, 'its windows are put away');
+  draw();
+  assert.ok(!chrome.querySelectorAll('.fd-dwin').length && chrome.querySelector('.fd-dempty'), 'the dock shows none of them');
+  const d = mk('d'); WM.focus(d);
+  await WM.fdUseWorkspace('w1');
+  assert.ok(d.fdStash === 'w2' && !a.fdStash && !b.fdStash && !c.fdStash, 'going back puts the other one\'s away and brings these back');
+  assert.ok(WM.dashCur === b && JSON.stringify(WM.dashPair.map(x => x.id)) === JSON.stringify(pairW1) && !c.min, 'in their layout, minimised or not as they were');
+  WM.minimize(c); WM.focus(b);
+  WM.setDashPro(false);
+  assert.ok(!d.fdStash && d.min && WM.wins.includes(d) && !body.classList.contains('dash-pro'), 'pro mode off: windows put away come back minimised');
+  draw();
+  assert.ok(chrome.querySelector('.fd-tip') && chrome.querySelectorAll('.fd-dwin').length === 4, 'and the dock lists every window again');
+  await WM.fdUseWorkspace('w2');
+  assert.ok(!WM.wins.some(x => x.fdStash) && switched[switched.length - 1] === 'w2', 'without pro mode switching keeps every window');
+  WM.setDashPro(true); ws = 'w2';
+  await WM.fdUseWorkspace('w1');
+  WM.fdPalOpen();
+  WM.setHub('modern');
+  assert.ok(!WM.wins.some(x => x.fdStash) && !WM.fdPalEl && !WM.fdPro() && !body.classList.contains('dash-pro'), 'leaving the hub gives every window back and closes the palette');
+  assert.ok(!key('KeyK', { ctrlKey: true }).prevented && !alt('Digit1').prevented, 'the modern hub keeps its own keys');
+  for (const k in WM) if (!(k in keep)) delete WM[k];
+  Object.assign(WM, keep);
+
+  const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
+  assert.ok(!sels.some(s => s.includes('fd-pal') || s.includes('fd-pro') || s.includes('fd-keys')), 'the pro mode\'s styles hide nothing');
+  assert.ok(/\.hub-dash\.dash-skeuo \.fd-pal \{/.test(css), 'the themes style the palette');
+})();
 // wspc-web boots into the modern hub's dashboard: no explorer window on top of it
 {
   const appSrc = fs.readFileSync(path.join(WEB, 'app.js'), 'utf8');
@@ -789,4 +907,4 @@ function render(state) {
 
 const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
 assert.ok(/\.mo-now-hidden \.mo-now \{[^}]*translateY\(/.test(css) && /\.mo-dock-hidden \.mo-dock \{[^}]*translateY\(/.test(css), 'both panels slide when hidden');
-console.log('all modern hub tests passed');
+proDone.then(() => console.log('all modern hub tests passed'), e => { console.error(e); process.exit(1); });
