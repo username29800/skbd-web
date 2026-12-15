@@ -134,9 +134,15 @@
 .odcs-widget { padding: 4px; font-size: 13px; }
 .odcs-widget .odcs-head { padding: 0 2px; }
 .odcs-widget.chat-open > .odcs-win { flex: 0 0 72px; min-height: 72px; }
-.odcs-dash { display: grid; grid-template-columns: 76px 1fr; grid-template-areas: "win panel" "win prompt" "chat chat"; gap: 6px; padding: 6px 2px; }
-.odcs-dash > .odcs-win { grid-area: win; min-height: 84px; height: 84px; }
-.odcs-dash > .odcs-panel { grid-area: panel; }
+/* the dash panel is about 320 px wide: the right column may not grow past it (minmax(0, 1fr), min-width: 0), so the
+ * panel wraps — the emotes on their own rows, then 건드리기 and the daily-life buttons — and the window takes the
+ * column's height; a message (none yet, loading, an error) spans both columns */
+.odcs-dash { display: grid; grid-template-columns: 76px minmax(0, 1fr); grid-template-areas: "win panel" "win prompt" "chat chat"; gap: 6px; padding: 6px 2px; }
+.odcs-dash > * { min-width: 0; }
+.odcs-dash > .odcs-msg { grid-column: 1 / -1; }
+.odcs-dash > .odcs-win { grid-area: win; min-height: 84px; height: auto; }
+.odcs-dash > .odcs-panel { grid-area: panel; flex-wrap: wrap; row-gap: 4px; }
+.odcs-dash .odcs-emotes { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; }
 .odcs-dash > .odcs-prompt { grid-area: prompt; }
 .odcs-dash > .odcs-chat { grid-area: chat; height: 260px; }
 .odcs-dash .odcs-poke span, .odcs-widget .odcs-poke span { display: none; }
@@ -206,7 +212,6 @@ body.odcs-page { margin: 0; height: 100vh; display: flex; flex-direction: column
 .odcs.asleep .odcs-win { filter: brightness(.82) saturate(.85); transition: filter .6s; }
 .odcs-dbg-weights { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
 .odcs-full .odcs-life, .odcs-widget .odcs-life { flex-basis: 100%; }
-.odcs-dash .odcs-panel { flex-wrap: nowrap; }
 /* interactions in the messenger (비 LLM 상호작용 기록): the input and the result, quieter than words */
 .odcs-m.act .txt { padding: 4px 10px; font-size: 12.5px; }
 .odcs-m.me.act .txt { background: transparent; color: inherit; border: 1px solid var(--od-me); }

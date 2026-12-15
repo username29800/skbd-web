@@ -1756,3 +1756,16 @@ function avatarLive() {
   assert.ok(['14', '16', '17', '18', '27'].indexOf(ctop()) >= 0, 'no cue: the whole tired group');
   cv.destroy();
 }
+
+// --- the dash panel's companion: nothing in it may widen the panel (a horizontal scroll bar in the dash menu) --------
+{
+  const css = fs.readFileSync(path.join(__dirname, '..', 'odcs', 'web', 'odcs.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = sel => { const m = css.match(new RegExp('(^|\\n)' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}')); return m ? m[2] : ''; };
+  assert.ok(/grid-template-columns: 76px minmax\(0, 1fr\)/.test(rule('.odcs-dash')), 'the right column does not grow past the panel');
+  assert.ok(/min-width: 0/.test(rule('.odcs-dash > *')), 'no item of the dash grid keeps its content width as its minimum');
+  assert.ok(/grid-column: 1 \/ -1/.test(rule('.odcs-dash > .odcs-msg')), 'a message spans both columns (not the 76 px one)');
+  assert.ok(/flex-wrap: wrap/.test(rule('.odcs-dash > .odcs-panel')), 'the panel wraps');
+  assert.ok(/flex-wrap: wrap/.test(rule('.odcs-dash .odcs-emotes')) && /overflow: visible/.test(rule('.odcs-dash .odcs-emotes')), 'the emotes wrap, all shown');
+  assert.ok(!/\.odcs-dash \.odcs-panel \{ flex-wrap: nowrap/.test(css), 'no rule keeps the panel on one line');
+  console.log('dash companion layout ok');
+}
