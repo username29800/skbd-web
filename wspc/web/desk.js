@@ -431,6 +431,14 @@ api.every(1000, () => {
       t.type = 'button'; t.dataset.backdrop = k; t.title = v.label; t.onclick = () => set({ backdrop: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
     }
     el.append(walls);
+    // hiding the now panel and dock: a switch, held on in pro mode
+    sec(_t('패널 숨기기'));
+    const hideOn = p.pro || p.hide;
+    const hide = $('button', 'fd-pro fd-hide' + (hideOn ? ' on' : ''), `<span class="fd-sw" aria-hidden="true"><i></i></span><span class="l">${esc(hideOn ? _t('패널 숨기기 켜짐') : _t('패널 숨기기 꺼짐'))}</span>`);
+    hide.type = 'button'; hide.setAttribute('role', 'switch'); hide.setAttribute('aria-checked', hideOn ? 'true' : 'false'); hide.setAttribute('aria-label', _t('패널 숨기기'));
+    if (p.pro) hide.disabled = true; else hide.onclick = () => WM.setDashHide(!p.hide);
+    el.append(hide);
+    el.append($('p', 'fd-hint', esc(p.pro ? _t('프로 모드에서는 항상 켜져 있어요.') : _t('패널이나 다른 곳을 누르거나 입력하면 now 패널과 독이 1/3 높이로 줄고, 창이 그만큼 커져요.'))));
     // the pro mode: a switch, what it adds, and its keys
     sec(_t('프로 모드'));
     const pro = $('button', 'fd-pro' + (p.pro ? ' on' : ''), `<span class="fd-sw" aria-hidden="true"><i></i></span><span class="l">${esc(p.pro ? _t('프로 모드 켜짐') : _t('프로 모드 꺼짐'))}</span>`);
