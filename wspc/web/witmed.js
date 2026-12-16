@@ -18,7 +18,7 @@
  *                     f (chained search) hides the window until Esc or Shift+F, hjkl 0 - moving the cursor meanwhile
  *   delete mode       x or d marks / unmarks the current line, Enter deletes the marked lines (one undo step), Esc leaves
  *   duplicate mode    r cursor markers (any number), s / d the src / dst marker (one pair, at line starts: the range is
- *                     the lines from one to the other); w a window whose i / a put its text at every marker and whose
+ *                     the lines from one to the other, each line's start a marker, placed again as the range changes); w a window whose i / a put its text at every marker and whose
  *                     r / b delete at every marker (nothing kept in the window; inside the range only, when there is
  *                     one); closing the window comes back here, q goes to navigation mode
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
@@ -416,9 +416,16 @@
       this.msg = _t('복제 모드: r 커서 마커 · s src · d dst · w 창 (모든 마커에 적용) · q 탐색 모드 · hjkl 0 - 이동');
       return true;
     }
-    /** where the window's edits go in duplicate mode: the cursor markers (none placed: the cursor) -> [offset], sorted */
+    /** the markers the src-dst range places: the start of every line in it (placed again whenever the range changes) -> [{ l, c }] */
+    rangeMarks() {
+      const D = this.dup; if (!D || D.src == null || D.dst == null) return [];
+      const a = clamp(Math.min(D.src, D.dst), 0, this.lines.length - 1), b = clamp(Math.max(D.src, D.dst), 0, this.lines.length - 1), out = [];
+      for (let l = a; l <= b; l++) out.push({ l, c: 0 });
+      return out;
+    }
+    /** where the window's edits go in duplicate mode: the cursor markers and the range's markers (none at all: the cursor) -> [offset], sorted */
     dupTargets() {
-      const D = this.dup, ps = D.marks.length ? D.marks : [this.cur];
+      const D = this.dup, all = D.marks.concat(this.rangeMarks()), ps = all.length ? all : [this.cur];
       return [...new Set(ps.map(p => { const l = clamp(p.l, 0, this.lines.length - 1); return this.off(l, clamp(p.c, 0, this.lines[l].length)); }))].sort((a, b) => a - b);
     }
     /** the src-dst range as offsets [from, to) (to: the end of the later line, its line break out) | null when not both set */
@@ -936,7 +943,7 @@
       }
       // the status line: mode, entry, position, message
       const modeName = m.mode === 'nav' ? _t('탐색') : m.mode === 'del' ? _t('삭제') : m.mode === 'dup' ? _t('복제') : (m.dup ? _t('복제') + ' · ' : '') + (m.win.state === 'active' ? _t('창 · 입력') : m.win.hidden ? _t('창 · 검색') : _t('창 · 대기'));
-      const tally = m.mode === 'del' ? ' │ ' + _t('표시 {0}줄', m.del.size) : m.dup ? ' │ ' + _t('마커 {0}', m.dup.marks.length) + (m.dup.src != null ? ' · src ' + (m.dup.src + 1) : '') + (m.dup.dst != null ? ' · dst ' + (m.dup.dst + 1) : '') : '';
+      const tally = m.mode === 'del' ? ' │ ' + _t('표시 {0}줄', m.del.size) : m.dup ? ' │ ' + _t('마커 {0}', m.dup.marks.length + m.rangeMarks().length) + (m.dup.src != null ? ' · src ' + (m.dup.src + 1) : '') + (m.dup.dst != null ? ' · dst ' + (m.dup.dst + 1) : '') : '';
       const name = m.fullName() || _t('새 문서');
       const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)}${m.wrap ? ' │ ↩ ' + _t('줄 바꿈') : ''}${tally} `;
       const acl = m.suggest();
@@ -948,7 +955,7 @@
         : `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'window' ? m.win.state : m.mode}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
       // duplicate mode's markers: cursor markers on their cells, src / dst in the gutter's last column
       if (m.dup) {
-        for (const p of m.dup.marks) { const q = m.screenOf(p.l, p.c); if (q) html += `<div class="wm-mk" style="left:calc(${q.col} * var(--cw));top:calc(${q.row} * var(--lh));width:calc(${cellW(Array.from(m.lines[p.l] ? m.lines[p.l].slice(p.c) : '')[0] || ' ')} * var(--cw))"></div>`; }
+        for (const p of m.dup.marks.concat(m.rangeMarks().map(x => Object.assign(x, { rng: true })))) { const q = m.screenOf(p.l, p.c); if (q) html += `<div class="wm-mk${p.rng ? ' rng' : ''}" style="left:calc(${q.col} * var(--cw));top:calc(${q.row} * var(--lh));width:calc(${cellW(Array.from(m.lines[p.l] ? m.lines[p.l].slice(p.c) : '')[0] || ' ')} * var(--cw))"></div>`; }
         const sd = m.dup.src != null && m.dup.src === m.dup.dst ? [[m.dup.src, '⇕']] : [[m.dup.src, 's'], [m.dup.dst, 'd']];
         for (const [l, t] of sd) { if (l == null) continue; const q = m.screenOf(l, 0); if (q) html += `<div class="wm-sd" style="left:calc(${G - 1} * var(--cw));top:calc(${q.row} * var(--lh))">${t}</div>`; }
       }
@@ -1086,7 +1093,7 @@
         ['', 'r', _t('방금 한 동작을 반복 (상태 줄에서 횟수를 물음): 이동, 되돌리기, 창 내용 넣기 (i · a), 창으로 지우기 (x · r · b 후 d)')],
         ['', 'u · t · Shift+T · ?', _t('되돌리기 · 색 테마 · 다크/라이트 · 이 도움말')],
         [_t('복제 모드'), 'r', _t('커서 자리에 커서 마커 놓기 / 걷기 (여러 개)')],
-        ['', 's · d', _t('src 마커 · dst 마커 (한 쌍, 줄 맨 앞): src 줄부터 dst 줄까지가 범위')],
+        ['', 's · d', _t('src 마커 · dst 마커 (한 쌍, 줄 맨 앞): src 줄부터 dst 줄까지가 범위이고, 범위 안 모든 줄의 맨 앞에 마커가 놓임 (범위를 바꾸면 다시 놓임)')],
         ['', 'w', _t('창 모드: 창의 i · a는 모든 마커에 넣고, r · b는 모든 마커에서 지움 (창에 담지 않고, 범위가 있으면 범위 안의 글자만)')],
         ['', 'q', _t('탐색 모드로 (창을 닫아도 복제 모드는 남음)')],
         [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],

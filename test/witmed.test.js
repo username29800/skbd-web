@@ -480,10 +480,11 @@ test('duplicate mode: markers, a src-dst pair, the window\'s edits at every mark
   await answer(m, 'b', '2');
   eq(m.lines, ['aXYha!', 'beta', 'gXYma!', 'delta'], 'b: K characters at every marker'); eq(m.winText(), 'w', 'nothing taken into the window');
   m.key('d', {}); assert.strictEqual(m.mode, 'dup', 'd closes the window, duplicate mode stays');
-  // the range: lines 2-3 (src 1, dst 2); r empties only the marker lines inside it
+  // the range: lines 2-3 (src 1, dst 2), a marker at the start of each; r empties the marked lines inside it
   m.key('j', {}); m.key('d', {}); eq([m.dup.src, m.dup.dst], [1, 2]);
+  eq(m.rangeMarks(), [{ l: 1, c: 0 }, { l: 2, c: 0 }], 'the range places a marker at the start of its every line');
   await windowWith(m, 'w'); m.key('r', {});
-  eq(m.lines, ['aXYha!', 'beta', '', 'delta'], 'r: only the characters inside the range go');
+  eq(m.lines, ['aXYha!', '', '', 'delta'], 'r: only the characters inside the range go (line 1 untouched)');
   eq(m.winText(), 'w'); m.key('d', {});
   m.key('q', {}); assert.strictEqual(m.mode, 'nav'); assert.strictEqual(m.dup, null, 'q: navigation mode, the markers gone');
   m.key('u', {}); eq(m.lines, ['aXYha!', 'beta', 'gXYma!', 'delta'], 'each window edit is one undo step');
@@ -494,12 +495,34 @@ test('duplicate mode: the range clips b, markers follow edits above them, no mar
   m.key('m', {}); m.key('j', {}); m.key('s', {}); m.key('d', {}); // range: line 2 only
   m.key('k', {}); m.key('r', {}); m.key('j', {}); m.key('l', {}); m.key('l', {}); m.key('r', {}); // markers (0,0), (1,2)
   await windowWith(m, 'z'); await answer(m, 'b', '3');
-  eq(m.lines, ['abcdef', 'abf', 'abcdef'], 'the marker outside the range deletes nothing'); m.key('d', {});
+  eq(m.lines, ['abcdef', 'f', 'abcdef'], 'the marker outside the range deletes nothing; the range\'s marker and (1,2) overlap and go once'); m.key('d', {});
   await windowWith(m, 'new\n'); m.key('i', {});
-  eq(m.lines, ['new', 'abcdef', 'abnew', 'f', 'abcdef']);
-  eq([m.dup.src, m.dup.dst], [2, 2], 'src / dst follow the lines added above'); eq(m.dup.marks, [{ l: 1, c: 0 }, { l: 3, c: 0 }]);
+  eq(m.lines, ['new', 'abcdef', 'new', 'f', 'abcdef']);
+  eq([m.dup.src, m.dup.dst], [3, 3], 'src / dst follow the lines added above'); eq(m.dup.marks, [{ l: 1, c: 0 }, { l: 3, c: 0 }]);
   const o = mk('xy\nxy').m; o.key('m', {}); o.key('l', {});
   await windowWith(o, '-'); o.key('i', {}); eq(o.lines, ['x-y', 'xy'], 'no marker placed: the cursor');
+});
+
+test('duplicate mode: the range\'s markers at its line starts, placed again as the range changes', async () => {
+  const { m } = mk('a1\nb2\nc3\nd4\ne5');
+  m.key('m', {}); m.key('j', {}); m.key('s', {});
+  eq(m.rangeMarks(), [], 'src alone: no range, no markers');
+  m.key('j', {}); m.key('j', {}); m.key('d', {});
+  eq(m.rangeMarks().map(p => p.l), [1, 2, 3], 'src 1, dst 3: markers on lines 1-3');
+  m.key('k', {}); m.key('k', {}); m.key('k', {}); m.key('s', {});
+  eq(m.rangeMarks().map(p => p.l), [0, 1, 2, 3], 'src moved up: the markers placed again');
+  m.key('j', {}); m.key('d', {});
+  eq(m.rangeMarks().map(p => p.l), [0, 1], 'dst moved: lines 0-1 only');
+  await windowWith(m, '> '); m.key('i', {});
+  eq(m.lines, ['> a1', '> b2', 'c3', 'd4', 'e5'], 'i: at the start of every line in the range (no cursor marker needed)');
+  eq(m.rangeMarks().map(p => [p.l, p.c]), [[0, 0], [1, 0]], 'the range\'s markers stay at the line starts');
+  await windowWith(m, '-'); m.key('a', {});
+  eq(m.lines, ['> a1-', '> b2-', 'c3', 'd4', 'e5'], 'a: at the end of every line in the range');
+  await windowWith(m, 'x'); await answer(m, 'b', '2');
+  eq(m.lines, ['a1-', 'b2-', 'c3', 'd4', 'e5'], 'b: K characters at every line start in the range');
+  m.key('d', {}); m.key('j', {}); m.key('l', {}); m.key('r', {}); // a cursor marker outside the range, on c3
+  await windowWith(m, '*'); m.key('i', {});
+  eq(m.lines, ['*a1-', '*b2-', 'c*3', 'd4', 'e5'], 'cursor markers and the range\'s markers together');
 });
 
 test('wspc-web loads witmed: a launcher, open with, the page', () => {
