@@ -16,6 +16,9 @@
  *                 each side stands now (its stretch, the rates in force, the next milestone)
  *   민감도와 경향성  the companion's temper (shared/odcs.js "temper"): each of its 13 levels' sensitivity (×) and
  *                 tendency (+), the preset they match, and a preset to load into the fields
+ *   빈도 보정      the frequency correction factor (shared/odcs.js "frequency correction"): the factor now, when the
+ *                 next recovery step comes and what it brings, the factor set by hand (or back to 1), and the recovery
+ *                 time (settings.freq.every, minutes)
  *   파생 값        what the state leads to: the emote answer's state, its face overlay (flustered / drowsy) and bond,
  *                 how a touch on each spot lands now,
  *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown),
@@ -84,7 +87,7 @@
       al.append(ab, document.createTextNode(' ' + _t('자동 새로 고침')));
       head.append(al, btn('odcs-ic', '⟳', _t('새로 고침'), () => load()));
       rootEl.append(head);
-      drawState(c); drawDecay(c); drawGrowth(c); drawTemper(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
+      drawState(c); drawDecay(c); drawGrowth(c); drawTemper(c); drawFreq(c); drawDerived(c); drawLife(c); drawMarks(c); drawEvents(c); drawLog(c);
       rootEl.scrollTop = keep;
     }
 
@@ -205,6 +208,32 @@
           const x = await send({ settings: { temper: out } }); if (x) opts.toast(_t('저장했어요'));
         }));
       s.append(r, h('p', 'odcs-note', esc(_t('컴패니언의 기분·상태·정서 값이 이벤트로 바뀔 때마다 변화량 × 민감도 + 경향성만큼 움직여요. 경향성은 그 값을 움직이는 이벤트에만 더해지고, 시간에 따른 감쇄와 잠의 회복, 여기서 직접 정한 값에는 적용되지 않아요. 사용자 쪽 값에는 적용되지 않아요.'))));
+    }
+
+    /* 빈도 보정: the frequency correction factor, its next recovery step and the recovery time */
+    function drawFreq(c) {
+      const s = sec(_t('빈도 보정')), fv = view.freq, L = fv.limits;
+      const next = fv.next == null ? _t('최대 (회복할 것 없음)') : _t('{0} 뒤 {1}', fmtLag(fv.left), fv.after);
+      s.append(kv([
+        [_t('빈도 보정 계수'), `<code>${esc(fv.f)}</code> <small>(×${esc(fv.f)})</small>`],
+        [_t('다음 회복'), esc(next)],
+      ]));
+      const fr = h('div', 'odcs-row'), fi = h('input');
+      fi.type = 'number'; fi.min = '0'; fi.max = '1'; fi.step = '0.01'; fi.value = String(fv.f); fi.setAttribute('aria-label', _t('빈도 보정 계수'));
+      fr.append(h('span', '', esc(_t('빈도 보정 계수'))), fi,
+        btn('odcs-btn', esc(_t('계수 적용')), _t('빈도 보정 계수 적용'), () => send({ freq: Number(fi.value) })),
+        btn('odcs-btn', esc(_t('1로')), _t('빈도 보정 계수를 1로'), () => send({ freq: 1 })));
+      s.append(fr);
+      const row = h('label', 'odcs-field odcs-decay-row'), ei = h('input');
+      ei.type = 'number'; ei.min = String(L.min); ei.max = String(L.max); ei.step = '1'; ei.value = String(fv.settings.every);
+      row.append(h('span', '', esc(_t('회복 시간'))), ei, h('em', 'odcs-decay-half', esc(_t('분'))));
+      const box = h('div', 'odcs-decay'); box.append(row); s.append(box);
+      const r = h('div', 'odcs-row end');
+      r.append(btn('odcs-btn', esc(_t('기본값')), _t('기본값'), () => { ei.value = String(fv.defaults.every); }),
+        btn('odcs-btn main', esc(_t('회복 시간 저장')), _t('회복 시간 저장'), async () => {
+          const x = await send({ settings: { freq: { every: Number(ei.value) } } }); if (x) opts.toast(_t('저장했어요'));
+        }));
+      s.append(r, h('p', 'odcs-note', esc(_t('상호작용(감정표현, 건드리기, 메시지, 말 걸기, 식사, 일상, 재우기, 깨우기)마다 기분·상태·정서 변화량에 이 계수를 곱한 뒤 계수를 반으로 줄여요. 회복 시간마다 계수가 {0}보다 작으면 {1}로, {0} 이상이면 {2} − {2} × 계수만큼 올라 1까지 돌아와요. 친밀도·호감도에는 곱하지 않아요.', L.low, L.reset, L.gain))));
     }
 
     /* 파생 값: what the state leads to */

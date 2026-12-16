@@ -22,6 +22,8 @@
  * Every value decays over time (lazy: applied when the state is next read or changed; see "decay" below): levels drift
  * back toward a resting point (hunger rises toward its own), intimacy fades toward 0 and affinity drifts back toward
  * where it started. The rates are the companion's settings (settings.decay).
+ * Interactions wear off with frequency (빈도 보정, see "frequency correction" below): each one the user makes halves a
+ * factor (freq.f, 0-1) that weighs how much the next ones move the levels; time brings it back.
  *
  * The companion document (one per instance and workspace, in the workspace's odcs folder):
  *   { format: 'skbd', version: 2, kind: 'odcs-companion', app: 'sboard', savedAt,
@@ -30,7 +32,8 @@
  *                  expression, state: { companion: { mood, status, emotion, intimacy, affinity }, user: { ... } },
  *                  settings: { decay: { mood, userMood, status, userStatus, emotion, userEmotion, intimacy, affinity }, reach: { on, min, max },
  *                              sleep: { max }, growth: { m1, m2, m3, int0, int1, int2, int3, aff2, aff3 },
- *                              temper: { sens: { <level>: x }, tend: { <level>: +y } } },
+ *                              temper: { sens: { <level>: x }, tend: { <level>: +y } }, freq: { every } },
+ *                  freq: { f, at },
  *                  life: { sleep: { at, wakeAt, until } | null, act: DAILY id | '', woke: WAKE_HOW | '' },
  *                  marks: { lastVisit, lastDecay, pokeAt, pokeStreak, msgDay, msgCount, touchTalkAt, talkAt, userAt, reachAt, reachRun,
  *                           ateAt, actAt, wokeAt, wokeLog },
@@ -275,8 +278,9 @@
     return { format: 'skbd', version: DOC_VERSION, kind: KIND, app: 'sboard', savedAt: t,
       companion: { name: cleanName(name) || 'sbo', setup: null, avatar: { kind: 'mascot', look: 'classic' }, persona: blankPersona(), expression: 'smile',
         state: { companion: side('companion'), user: side('user') },
-        settings: { decay: Object.assign({}, DECAY_DEFAULT), reach: Object.assign({}, REACH_DEFAULT), sleep: Object.assign({}, SLEEP_DEFAULT), growth: Object.assign({}, GROWTH_DEFAULT), temper: presetTemper('standard') },
-        life: blankLife(),
+        settings: { decay: Object.assign({}, DECAY_DEFAULT), reach: Object.assign({}, REACH_DEFAULT), sleep: Object.assign({}, SLEEP_DEFAULT), growth: Object.assign({}, GROWTH_DEFAULT), temper: presetTemper('standard'),
+          freq: Object.assign({}, FREQ_DEFAULT) },
+        freq: blankFreq(), life: blankLife(),
         marks: { lastVisit: 0, lastDecay: t, pokeAt: 0, pokeStreak: 0, msgDay: 0, msgCount: 0, touchTalkAt: 0, talkAt: 0, userAt: 0, reachAt: 0, reachRun: 0,
           ateAt: 0, actAt: 0, wokeAt: 0, wokeLog: 0 },
         decayLag: { companion: {}, user: {} }, log: [] } };
@@ -300,6 +304,7 @@
     for (const k of Object.keys(o.marks)) if (Number.isFinite(Number(m[k]))) o.marks[k] = Number(m[k]);
     o.settings = cleanSettings(c.settings);
     o.life = cleanLife(c.life);
+    o.freq = cleanFreq(c.freq);
     o.decayLag = cleanLag(c.decayLag);
     o.log = Array.isArray(c.log) ? c.log.filter(isObj).slice(-EVENT_LOG).map(l => ({ t: Number(l.t) || 0, ev: String(l.ev || '').slice(0, 40), d: String(l.d || '').slice(0, 120) })) : [];
     return out;
@@ -311,13 +316,16 @@
   /* ---------------- events ---------------- */
   /** apply deltas: d = { companion: {<level>: delta…}, user: {…}, aff, int, caff, cint, uaff, uint } (levels named
    *  flat, any of LEVELS). A change of one of the companion's own levels goes through its temper first (temperDelta:
-   *  × the level's sensitivity + its tendency); the user's side is taken as it is. */
-  function apply(doc, d, ev, note) {
-    const st = doc.companion.state, T = temperOf(doc);
+   *  × the level's sensitivity + its tendency); the user's side is taken as it is. w: the frequency correction's
+   *  weight (0-1, default 1, see "frequency correction"): every level's change on both sides is multiplied by it last
+   *  (intimacy and affinity are not). */
+  function apply(doc, d, ev, note, w) {
+    const st = doc.companion.state, T = temperOf(doc), W = w == null ? 1 : w;
     for (const who of ['companion', 'user']) {
       const md = d[who] || {};
       for (const k of LEVELS) if (md[k]) {
-        const g = st[who][GROUP_OF[k]], dv = who === 'companion' ? temperDelta(T, k, md[k]) : md[k];
+        const g = st[who][GROUP_OF[k]], dv = (who === 'companion' ? temperDelta(T, k, md[k]) : md[k]) * W;
+        if (!dv && W !== 1) continue;
         g[k] = clamp(g[k] + dv, 0, LEVEL_MAX); settled(doc, who, k);
       }
     }
@@ -372,7 +380,7 @@
     const d = isObj(x) && isObj(x.decay) ? x.decay : {}, out = {};
     for (const k of DECAY_KEYS) { const v = Number(d[k]); out[k] = d[k] != null && d[k] !== '' && Number.isFinite(v) && v >= 0 && v <= DECAY_MAX[k] ? rateOf(v) : DECAY_DEFAULT[k]; }
     return { decay: out, reach: cleanReach(isObj(x) ? x.reach : null), sleep: cleanSleep(isObj(x) ? x.sleep : null), growth: cleanGrowth(isObj(x) ? x.growth : null),
-      temper: cleanTemper(isObj(x) ? x.temper : null) };
+      temper: cleanTemper(isObj(x) ? x.temper : null), freq: cleanFreqSettings(isObj(x) ? x.freq : null) };
   }
   /** the reach-out settings read from storage (먼저 말 걸기): { on, min, max } in minutes, min <= max; anything out of
    *  range falls back to the defaults (never fails) */
@@ -387,11 +395,20 @@
    *  keep the current ones (cur) */
   function checkSettings(b, cur) {
     const shape = `{ ${DECAY_KEYS.map(k => k + '?').join(', ')} }`, rshape = '{ on?, min?, max? }';
-    if (!isObj(b)) throw fail(`settings is { decay?: ${shape}, reach?: ${rshape}, sleep?: { max? }, growth?: { m1?, m2?, m3?, <rate>? }, temper?: { preset?, sens?, tend? } }`);
-    for (const k of Object.keys(b)) if (['decay', 'reach', 'sleep', 'growth', 'temper'].indexOf(k) < 0) throw fail('unknown setting: ' + String(k).slice(0, 40));
+    if (!isObj(b)) throw fail(`settings is { decay?: ${shape}, reach?: ${rshape}, sleep?: { max? }, growth?: { m1?, m2?, m3?, <rate>? }, temper?: { preset?, sens?, tend? }, freq?: { every? } }`);
+    for (const k of Object.keys(b)) if (['decay', 'reach', 'sleep', 'growth', 'temper', 'freq'].indexOf(k) < 0) throw fail('unknown setting: ' + String(k).slice(0, 40));
     const out = cleanSettings(cur);
     if (b.growth != null) out.growth = checkGrowth(b.growth, out.growth);
     if (b.temper != null) out.temper = checkTemper(b.temper, out.temper);
+    if (b.freq != null) {
+      if (!isObj(b.freq)) throw fail('freq is { every? }');
+      for (const k of Object.keys(b.freq)) {
+        if (k !== 'every') throw fail('unknown freq setting: ' + String(k).slice(0, 40));
+        const v = b.freq.every;
+        if (!Number.isInteger(v) || v < FREQ_MIN || v > FREQ_MAX) throw fail(`freq.every (the recovery time of the frequency correction) is a whole number of minutes from ${FREQ_MIN} to ${FREQ_MAX}`);
+        out.freq.every = v;
+      }
+    }
     if (b.sleep != null) {
       if (!isObj(b.sleep)) throw fail('sleep is { max? }');
       for (const k of Object.keys(b.sleep)) {
@@ -586,6 +603,67 @@
   const temperOf = doc => cleanTemper(doc && doc.companion && doc.companion.settings && doc.companion.settings.temper);
   /** a change d of the companion's level k after its temper t */
   const temperDelta = (t, k, d) => d * t.sens[k] + t.tend[k];
+  /* ---------------- frequency correction (빈도 보정 계수) ----------------
+   * Interactions in quick succession move the companion less and less (명세: 상호작용할 때마다 감정/상태/정서 값에의
+   * 영향이 반감; 실제로 반감되는 것은 빈도 보정 계수이고, 이 값이 가중치로 곱해짐). The document keeps one factor,
+   * freq = { f, at }:
+   *   f    the factor, 0-1 (1: full effect; a new companion starts at 1)
+   *   at   when the current recovery step started (ms; 0 while f is 1)
+   * Every interaction the user makes (interact: an emote, a touch, a message, a call, a meal, an everyday activity,
+   * putting to sleep, waking up) is weighed by f as it stands, then halves it: apply multiplies every level change of
+   * that interaction (mood, status and emotion, on both sides, after the companion's temper) by f, so the first one
+   * counts in full, the next half, then a quarter… Intimacy and affinity are not weighed (their growth rules stay). A
+   * call moves no level but still halves f. What the user does not do is not an interaction and neither uses nor halves
+   * f: the day's first visit, the companion's reach-out, its face after an LLM reply, waking up on its own, a new
+   * avatar, clearing the chat, decay and the debug panel's hand-set values.
+   * Time brings f back, one step every settings.freq.every minutes (FREQ_DEFAULT 20, FREQ_MIN-FREQ_MAX), counted from
+   * the first halving (the clock runs on through later interactions; it does not start over at each one):
+   *   f < 0.5    f goes back to 0.75                                   (FREQ_LOW, FREQ_RESET)
+   *   f >= 0.5   f gains 0.75 - 0.75 × f   (0.5 -> 0.875 -> 0.96875 …) (FREQ_GAIN)
+   * until it reaches 1 (kept to 0.0001, so it gets there), when the clock stops. The steps are lazy, like decay: the
+   * time since at is read when the state is next read or changed (decay). */
+  const FREQ_DEFAULT = Object.freeze({ every: 20 });
+  const FREQ_MIN = 1, FREQ_MAX = 1440, FREQ_LOW = 0.5, FREQ_RESET = 0.75, FREQ_GAIN = 0.75;
+  const freqRound = v => Math.round(v * 1e4) / 1e4;
+  const blankFreq = () => ({ f: 1, at: 0 });
+  /** the frequency settings read from storage: { every } minutes (never fails) */
+  function cleanFreqSettings(x) {
+    const v = isObj(x) ? x.every : NaN;
+    return { every: Number.isInteger(v) && v >= FREQ_MIN && v <= FREQ_MAX ? v : FREQ_DEFAULT.every };
+  }
+  /** the factor read from storage (never fails: anything wrong is full, 1) */
+  function cleanFreq(x) {
+    const o = isObj(x) ? x : {}, f = Number(o.f), at = Number(o.at);
+    if (o.f == null || !Number.isFinite(f) || f < 0 || f >= 1) return blankFreq();
+    return { f: freqRound(f), at: Number.isFinite(at) && at > 0 ? at : 0 };
+  }
+  /** one recovery step */
+  const freqStep = f => (f < FREQ_LOW ? FREQ_RESET : Math.min(1, freqRound(f + FREQ_GAIN - FREQ_GAIN * f)));
+  const freqOf = doc => { const c = doc.companion; if (!isObj(c.freq)) c.freq = blankFreq(); return c.freq; };
+  /** the recovery steps due up to t */
+  function freqRecover(doc, t) {
+    const q = freqOf(doc);
+    if (!(q.f < 1)) { q.f = 1; q.at = 0; return doc; }
+    const every = cleanSettings(doc.companion.settings).freq.every * MINUTE;
+    if (!q.at) q.at = t;
+    while (q.f < 1 && t - q.at >= every) { q.f = freqStep(q.f); q.at += every; }
+    if (!(q.f < 1)) { q.f = 1; q.at = 0; }
+    return doc;
+  }
+  /** an interaction at t: the weight it carries (f now, after the steps due), and f is halved */
+  function interact(doc, t) {
+    freqRecover(doc, t);
+    const q = freqOf(doc), w = q.f;
+    if (!q.at) q.at = t;
+    q.f = freqRound(q.f / 2);
+    return w;
+  }
+  /** the frequency part of the debug view: the factor, the settings, when the next step comes and what it brings */
+  function freqView(doc, t) {
+    const q = freqOf(doc), every = cleanSettings(doc.companion.settings).freq.every, full = !(q.f < 1);
+    return { f: full ? 1 : q.f, next: full ? null : q.at + every * MINUTE, left: full ? null : Math.max(0, q.at + every * MINUTE - t),
+      after: full ? 1 : freqStep(q.f), settings: { every }, defaults: FREQ_DEFAULT, limits: { min: FREQ_MIN, max: FREQ_MAX, low: FREQ_LOW, reset: FREQ_RESET, gain: FREQ_GAIN } };
+  }
   /** the rates in force: { <DECAY_KEYS> } */
   const decayRates = doc => cleanSettings(doc && doc.companion && doc.companion.settings).decay;
   /** how long a rate takes to close half the distance to rest, in its own unit (hours or days); Infinity when off */
@@ -599,6 +677,7 @@
    *  decays as asleep, the rest as awake. */
   function decay(doc, t) {
     t = t == null ? Date.now() : t;
+    freqRecover(doc, t);
     const sl = asleep(doc);
     if (sl && sl.wakeAt <= t) {
       decayTo(doc, Math.max(sl.wakeAt, doc.companion.marks.lastDecay || 0));
@@ -732,10 +811,11 @@
   function emoteAct(doc, id, rnd) {
     const e = EMOTES[id];
     if (!e) throw fail('unknown emote: ' + id);
-    decay(doc);
+    const t = Date.now();
+    decay(doc, t);
     awake(doc);
-    noteUser(doc, Date.now(), rnd);
-    apply(doc, { user: e.user, companion: e.companion, aff: e.aff, int: e.int }, 'emote', id);
+    noteUser(doc, t, rnd);
+    apply(doc, { user: e.user, companion: e.companion, aff: e.aff, int: e.int }, 'emote', id, interact(doc, t));
     const reply = doc.companion.avatar.kind === 'human' ? emoteReply(doc, id, rnd) : null;
     if (reply) { const l = doc.companion.log[doc.companion.log.length - 1]; l.d = `${id} -> ${reply.emote} (${reply.expr})`; }
     doc.companion.expression = reply ? reply.expr : e.expr;
@@ -844,7 +924,7 @@
     const e = R[how] || TOUCH_ANY[how];
     const d = { companion: sum(e.c, TOUCH_HOW_LEVELS[how]), int: e.int || 0 };
     if (e.aff != null) d.aff = e.aff; if (e.caff != null) { d.caff = e.caff; d.uaff = 0; }
-    apply(doc, d, 'touch', region + ' ' + how);
+    apply(doc, d, 'touch', region + ' ' + how, interact(doc, t));
     const expr = c.expression = touchFace(e.face);
     let talk = false;
     if (o.llm && e.talk > 0 && mk.pokeStreak < 3 && st.intimacy >= TOUCH_TALK.intimacy && t - (mk.touchTalkAt || 0) >= TOUCH_TALK.cooldown
@@ -865,7 +945,7 @@
     if (mk.msgDay !== dayOf(t)) { mk.msgDay = dayOf(t); mk.msgCount = 0; }
     mk.msgCount++;
     noteUser(doc, t);
-    apply(doc, mk.msgCount <= 30 ? { companion: { hope: 2, consciousness: 2, hunger: -4, friendliness: 1, empathy: 1 }, user: { friendliness: 1 }, int: 2 } : { companion: {} }, null);
+    apply(doc, mk.msgCount <= 30 ? { companion: { hope: 2, consciousness: 2, hunger: -4, friendliness: 1, empathy: 1 }, user: { friendliness: 1 }, int: 2 } : { companion: {} }, null, null, interact(doc, t));
     return doc;
   }
   /** the companion replied with this expression (EXPR_MOOD: its face's small mark on the levels) */
@@ -1101,6 +1181,7 @@
     decay(doc, t);
     awake(doc);
     const c = doc.companion, max = cleanSettings(c.settings).sleep.max * MINUTE, st = c.state.companion;
+    interact(doc, t); // putting to sleep is an interaction: it halves the factor (the doze itself is not weighed)
     const early = rndOf(o.rnd) < SLEEP_EARLY;
     const wakeAt = Math.round(t + (early ? max * (SLEEP_EARLY_FROM + (1 - SLEEP_EARLY_FROM) * rndOf(o.rnd)) : max));
     noteUser(doc, t, o.rnd);
@@ -1112,7 +1193,7 @@
     return { kind: 'sleep', expr: c.expression, icon: LIFE_ICON.sleep, until: c.life.sleep.until, wakeAt: c.life.sleep.wakeAt };
   }
   /** the companion wakes up at t (how: time | early | user): what the sleep did (see above) */
-  function wakeUp(doc, t, how) {
+  function wakeUp(doc, t, how, w) {
     const c = doc.companion, life = lifeOf(doc), sl = life.sleep;
     if (!sl) return null;
     const slept = Math.max(0, t - sl.at), hrs = slept / HOUR, st = c.state.companion, R = restOf(doc, 'companion');
@@ -1122,7 +1203,7 @@
     st.status.consciousness = clamp(Math.max(st.status.consciousness, Math.min(SLEEP_ALERT.max, SLEEP_ALERT.base + SLEEP_ALERT.perHour * hrs)), 0, LEVEL_MAX);
     for (const k of SLEEP_HOLD) settled(doc, 'companion', k);
     life.sleep = null;
-    apply(doc, { companion: WAKE_LEVELS[how] }, null);
+    apply(doc, { companion: WAKE_LEVELS[how] }, null, null, w);
     life.woke = how; c.marks.wokeAt = t;
     c.expression = WAKE_FACE[how];
     logAt(doc, t, 'wake', `${how}, ${Math.round(slept / MINUTE)} min`);
@@ -1135,7 +1216,7 @@
     decay(doc, t); // it may have woken on its own already
     if (!asleep(doc)) { const e = new Error('the companion is awake'); e.code = 'conflict'; throw e; }
     noteUser(doc, t, o.rnd);
-    return wakeUp(doc, t, 'user');
+    return wakeUp(doc, t, 'user', interact(doc, t));
   }
   /** 식사하기: a meal together (o: { t, rnd }) -> { kind: 'eat', full: { companion, user }, expr, icon } */
   function eat(doc, o) {
@@ -1146,7 +1227,7 @@
     const c = doc.companion, st = c.state, full = { companion: st.companion.status.hunger < EAT_FULL, user: st.user.status.hunger < EAT_FULL };
     noteUser(doc, t, o.rnd);
     apply(doc, { companion: full.companion ? EAT_FULL_LEVELS : EAT.companion, user: full.user ? EAT_FULL_LEVELS : EAT.user, int: EAT.int, aff: EAT.aff }, 'eat',
-      full.companion ? 'full' : 'meal');
+      full.companion ? 'full' : 'meal', interact(doc, t));
     c.marks.ateAt = t;
     c.expression = full.companion ? 'smile' : 'joy';
     return { kind: 'eat', full, expr: c.expression, icon: LIFE_ICON.eat };
@@ -1177,7 +1258,7 @@
     awake(doc);
     const c = doc.companion, act = o.act || dailyPick(dailyWeights(doc), rndOf(o.rnd)), a = DAILY[act];
     noteUser(doc, t, o.rnd);
-    apply(doc, { companion: a.c, int: 1 }, 'daily', act);
+    apply(doc, { companion: a.c, int: 1 }, 'daily', act, interact(doc, t));
     lifeOf(doc).act = act; c.marks.actAt = t;
     let expr = a.expr, over = null;
     for (const x of EMOTE_OVER) if (x[1](c.state.companion)) { if (x[3].indexOf(a.emote) >= 0) { over = x[0]; expr = x[2]; } break; }
@@ -1193,6 +1274,7 @@
     awake(doc);
     const c = doc.companion;
     noteUser(doc, t, o.rnd);
+    interact(doc, t); // a call moves no level, but it is an interaction: it halves the factor
     const reply = emoteReply(doc, '', o.rnd), talk = !!o.llm;
     logAt(doc, t, 'call', `${reply.state} -> ${reply.emote} (${reply.expr})${talk ? ', talk' : ''}`);
     c.expression = reply.expr;
@@ -1308,6 +1390,7 @@
    *   marks     { lastVisit?, pokeAt?, pokeStreak?, msgDay?, msgCount?, touchTalkAt?, talkAt?, userAt?, reachAt?, reachRun? }  (numbers >= 0)
    *   expression  an expression name
    *   advance   hours (0-8760): decay as if that much time had passed (every value; no visit)
+   *   freq      0-1: the frequency correction factor set by hand (below 1 its recovery clock starts now)
    *   clearLog  true: the event log starts over
    * The time up to now is applied first. A value out of range or of the wrong kind is an error and changes nothing.
    * Every change leaves a 'debug' line in the event log. */
@@ -1331,6 +1414,7 @@
         next: reachNext(doc), left: reachNext(doc) ? Math.max(0, reachNext(doc) - t) : null },
       life: lifeView(doc, t),
       growth: growthView(doc),
+      freq: freqView(doc, t),
       temper: { settings: temperOf(doc), preset: temperPreset(temperOf(doc)), presets: TEMPER_PRESET_IDS, sensMax: TEMPER_SENS_MAX, tendMax: TEMPER_TEND_MAX },
       decay: { rates, defaults: DECAY_DEFAULT, max: DECAY_MAX, units: Object.fromEntries(DECAY_KEYS.map(k => [k, DECAY_UNIT[k] === DAY ? 'day' : 'hour'])), halfLife: hl, lag: cleanLag(c.decayLag) },
       limits: { level: LEVEL_MAX, mood: LEVEL_MAX, intimacy: INTIMACY_MAX, affinity: AFFINITY_MAX, fond: EMOTE_FOND, cool: EMOTE_COOL, touchTalk: TOUCH_TALK, reach: { min: REACH_MIN, max: REACH_MAX, sleep: REACH_SLEEP, run: REACH_RUN } },
@@ -1360,7 +1444,7 @@
   function debugSet(doc, b, t) {
     t = t == null ? Date.now() : t;
     if (!isObj(b)) throw fail('debug is an object');
-    const known = ['settings', 'state', 'rest', 'marks', 'expression', 'advance', 'clearLog'];
+    const known = ['settings', 'state', 'rest', 'marks', 'expression', 'advance', 'freq', 'clearLog'];
     for (const k of Object.keys(b)) if (known.indexOf(k) < 0) throw fail('unknown debug field: ' + String(k).slice(0, 40));
     const num = (v, lo, hi, what) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw fail(`${what} is a number from ${lo} to ${hi}`); return v; };
     // check everything first: a bad field changes nothing
@@ -1392,6 +1476,7 @@
     const expr = b.expression != null ? exprOf(b.expression) : null;
     if (b.expression != null && !expr) throw fail('unknown expression: ' + String(b.expression).slice(0, 40));
     const adv = b.advance != null ? num(b.advance, 0, ADVANCE_MAX, 'advance (hours)') : 0;
+    const fq = b.freq != null ? num(b.freq, 0, 1, 'freq (the frequency correction factor)') : null;
     // then change
     decay(doc, t);
     const c = doc.companion, st = c.state, did = [];
@@ -1409,7 +1494,8 @@
     for (const [k, v] of marks) c.marks[k] = v;
     if (marks.length) did.push('marks ' + marks.map(x => x[0]).join(','));
     if (expr) { c.expression = expr; did.push('expression ' + expr); }
-    if (adv > 0) { c.marks.lastDecay = t - adv * HOUR; decay(doc, t); did.push(`advance ${adv}h`); }
+    if (fq != null) { const q = freqOf(doc); q.f = freqRound(fq); q.at = q.f < 1 ? t : 0; if (!(q.f < 1)) q.f = 1; did.push('freq ' + q.f); }
+    if (adv > 0) { const q = freqOf(doc); if (q.f < 1 && q.at) q.at -= adv * HOUR; c.marks.lastDecay = t - adv * HOUR; decay(doc, t); did.push(`advance ${adv}h`); }
     if (b.clearLog) { c.log = []; did.push('log cleared'); }
     if (did.length) apply(doc, {}, 'debug', did.join('; ').slice(0, 120));
     return did;
@@ -1555,6 +1641,7 @@
     PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, REST_LO, REST_HI, V1_MOOD_SCALE, sum, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
     DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, DECAY_RATE_OF, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
     GROWTH_DEFAULT, GROWTH_KEYS, GROWTH_MILESTONES, GROWTH_RATES, GROWTH_RATE_MAX, cleanGrowth, checkGrowth, growthOf, intimacyStage, growIntimacy, affinityRate,
+    FREQ_DEFAULT, FREQ_MIN, FREQ_MAX, FREQ_LOW, FREQ_RESET, FREQ_GAIN, blankFreq, cleanFreq, cleanFreqSettings, freqStep, freqRecover, interact, freqView,
     TEMPER_PRESETS, TEMPER_PRESET_IDS, TEMPER_SENS_MAX, TEMPER_TEND_MAX, presetTemper, cleanTemper, checkTemper, temperPreset, temperOf, temperDelta,
     DEBUG_MARKS, debugView, debugSet, touchHow,
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,

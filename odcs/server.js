@@ -39,15 +39,17 @@
  *                                   as text); fields left out stay; over a limit or an unknown keyword -> 400
  *   POST   …/odcs/settings { decay?: { mood?, userMood?, status?, userStatus?, emotion?, userEmotion?, intimacy?,
  *                                   affinity? }, reach?: { on?, min?, max? }, sleep?: { max? }, growth?: { … },
- *                                   temper?: { preset?, sens?: { <level>: 0-5 }, tend?: { <level>: -20 to 20 } } }   the decay rates (shared/odcs.js decay:
+ *                                   temper?: { preset?, sens?: { <level>: 0-5 }, tend?: { <level>: -20 to 20 } },
+ *                                   freq?: { every?: 1-1440 } }   the decay rates (shared/odcs.js decay:
  *                                   mood, status and emotion in % per hour, 0-50; intimacy and affinity in % per day,
  *                                   0-10; 0 is off) and the reach-out (먼저 말 걸기: on, and the range of its random
  *                                   interval in whole minutes, 1-1440, min <= max) and the longest sleep (재우기: whole
- *                                   minutes, 5-1440, default 90); fields left out stay; the time up to now decays at
+ *                                   minutes, 5-1440, default 90) and the frequency correction's recovery time (whole
+ *                                   minutes, 1-1440, default 20); fields left out stay; the time up to now decays at
  *                                   the old rates first
  *   GET    …/odcs/debug             the debug panel (odcs/web/debug.js): { companion, view } — view is what the state
  *                                   leads to outside the LLM (shared/odcs.js debugView); the time up to now is applied
- *   POST   …/odcs/debug { settings?, state?, rest?, marks?, expression?, advance?, clearLog? }
+ *   POST   …/odcs/debug { settings?, state?, rest?, marks?, expression?, advance?, freq?, clearLog? }
  *                                   set the values by hand (shared/odcs.js debugSet) -> { companion, view, did }
  *                       | { emote } | { touch: region | true } | { reach: true } | { life: sleep | wake | eat | daily | <activity> }
  *                                   fire an emote, a touch, a reach-out or a daily-life interaction (an activity id
@@ -325,7 +327,7 @@ module.exports = function mountOdcs(ctx, wx) {
     if (JSON.stringify(next) !== JSON.stringify(O.cleanSettings(c.settings))) {
       O.decay(r.doc); c.settings = next;
       const d = next.decay, rc = next.reach, g = next.growth;
-      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min; growth ${g.m1}/${g.m2}/${g.m3}; temper ${O.temperPreset(next.temper)}`);
+      O.apply(r.doc, {}, 'settings', `decay mood ${d.mood}/${d.userMood}, status ${d.status}/${d.userStatus}, emotion ${d.emotion}/${d.userEmotion} %/h, intimacy ${d.intimacy}, affinity ${d.affinity} %/d; reach ${rc.on ? `${rc.min}-${rc.max} min` : 'off'}; sleep ${next.sleep.max} min; growth ${g.m1}/${g.m2}/${g.m3}; temper ${O.temperPreset(next.temper)}; freq ${next.freq.every} min`);
       if (!O.isAsleep(r.doc)) O.noteUser(r.doc, now()); // the next reach-out is drawn from the new range (asleep: from the wake-up)
     }
     send(res, 200, { companion: companionOut(saveCompanion(w, a, r)) });
