@@ -83,6 +83,7 @@ function model() {
   decays();
   growths();
   tempers();
+  freqs();
   reaches();
   lifes();
   chatActs();
@@ -408,6 +409,73 @@ function tempers() {
   assert.strictEqual(O.debugView(d).temper.preset, 'standard');
 }
 
+function freqs() {
+  // the frequency correction factor (빈도 보정 계수): each interaction is weighed by it, then halves it; time brings it back
+  const M = 60000, t0 = Date.UTC(2026, 0, 5, 3, 0);
+  assert.deepStrictEqual(O.FREQ_DEFAULT, { every: 20 }, 'the recovery step comes every 20 minutes by default');
+  assert.deepStrictEqual(O.blank().companion.freq, { f: 1, at: 0 }, 'a new companion starts in full');
+  { const old = O.blank(); delete old.companion.freq; delete old.companion.settings.freq; const n = O.normalize(old);
+    assert.deepStrictEqual([n.companion.freq, n.companion.settings.freq], [{ f: 1, at: 0 }, { every: 20 }], 'saved before: full, 20 min'); }
+  assert.deepStrictEqual([O.cleanFreq({ f: 2 }), O.cleanFreq({ f: -1 }), O.cleanFreq({ f: 'x' }), O.cleanFreq({ f: 0.25, at: t0 })], [{ f: 1, at: 0 }, { f: 1, at: 0 }, { f: 1, at: 0 }, { f: 0.25, at: t0 }]);
+  // the recovery step: below 0.5 back to 0.75; from 0.5 up, + 0.75 - 0.75 x f
+  assert.deepStrictEqual([O.freqStep(0.25), O.freqStep(0.4999), O.freqStep(0.5), O.freqStep(0.75), O.freqStep(0.875)], [0.75, 0.75, 0.875, 0.9375, 0.9688]);
+  // apply: the weight multiplies every level change on both sides (after the temper), never intimacy or affinity
+  { const d = O.blank(), st = d.companion.state, h = st.companion.mood.happy, u = st.user.mood.happy, i = st.companion.intimacy;
+    d.companion.settings.temper = O.checkTemper({ sens: { happy: 2 }, tend: { happy: 2 } }, null);
+    O.apply(d, { companion: { happy: 10 }, user: { happy: 8 }, int: 4 }, null, null, 0.5);
+    assert.deepStrictEqual([st.companion.mood.happy - h, st.user.mood.happy - u], [11, 4], '(10x2+2) x 0.5, 8 x 0.5');
+    assert.ok(st.companion.intimacy > i, 'intimacy grows as before'); }
+  // emotes in a row: full, then half, then a quarter
+  const d = O.blank(), st = d.companion.state.companion, real = Date.now;
+  let now = t0; Date.now = () => now;
+  try {
+    d.companion.marks.lastDecay = t0;
+    d.companion.settings.decay = Object.assign({}, O.DECAY_DEFAULT, { mood: 0, userMood: 0, status: 0, userStatus: 0, emotion: 0, userEmotion: 0 });
+    const hope = () => st.mood.hope, steps = [];
+    for (let n = 0; n < 3; n++) { const a = hope(); O.emote(d, 'love'); steps.push(Math.round((hope() - a) * 10) / 10); now += 1000; }
+    const full = steps[0];
+    assert.ok(full > 0, 'love raises hope');
+    assert.deepStrictEqual(steps, [full, Math.round(full / 2 * 10) / 10, Math.round(full / 4 * 10) / 10], 'each emote counts half the one before');
+    assert.deepStrictEqual(d.companion.freq, { f: 0.125, at: t0 }, 'the factor halves each time; its clock runs from the first');
+    // time: one step every 20 minutes from the first halving (0.125 < 0.5 -> 0.75), then + 0.75 - 0.75 x f
+    now = t0 + 19 * M; O.decay(d, now); assert.strictEqual(d.companion.freq.f, 0.125, 'not yet');
+    now = t0 + 20 * M; O.decay(d, now); assert.deepStrictEqual(d.companion.freq, { f: 0.75, at: t0 + 20 * M });
+    now = t0 + 40 * M; O.decay(d, now); assert.strictEqual(d.companion.freq.f, 0.9375);
+    now = t0 + 5 * 60 * M; O.decay(d, now); assert.deepStrictEqual(d.companion.freq, { f: 1, at: 0 }, 'back in full: the clock stops');
+    // the clock does not start over at each interaction
+    now = t0 + 6 * 60 * M; O.touch(d, null, { t: now }); assert.deepStrictEqual(d.companion.freq, { f: 0.5, at: now });
+    now += 15 * M; O.message(d, now); assert.deepStrictEqual(d.companion.freq, { f: 0.25, at: now - 15 * M }, 'a message halves it too');
+    now += 5 * M; O.decay(d, now); assert.strictEqual(d.companion.freq.f, 0.75, '20 minutes after the touch');
+    // every kind of interaction halves it; a call too, though it moves no level
+    for (const [kind, fn] of [['call', () => O.call(d, { t: now })], ['eat', () => O.eat(d, { t: now })], ['daily', () => O.daily(d, { t: now, act: 'read' })],
+      ['sleep', () => O.sleep(d, { t: now, rnd: () => 0.9 })], ['wake', () => O.wake(d, { t: now + M })]]) {
+      O.debugSet(d, { freq: 1 }, now); fn(); assert.strictEqual(d.companion.freq.f, 0.5, kind);
+    }
+    // a meal at a weight of 0.5 moves happy half as much
+    const meal = w => { const x = O.blank(); x.companion.marks.lastDecay = now; x.companion.freq = { f: w, at: w < 1 ? now : 0 }; const h0 = x.companion.state.companion.mood.happy; O.eat(x, { t: now }); return Math.round((x.companion.state.companion.mood.happy - h0) * 10) / 10; };
+    assert.strictEqual(meal(0.5), meal(1) / 2, 'the meal counts half');
+    // not interactions: the day's first visit and the companion's own reach-out
+    O.debugSet(d, { freq: 1 }, now); O.visit(d, now + 86400000); now += 86400000; assert.strictEqual(d.companion.freq.f, 1, 'a visit uses nothing');
+    O.reach(d, { t: now, force: true, rnd: () => 0.9 }); assert.strictEqual(d.companion.freq.f, 1, 'a reach-out uses nothing');
+  } finally { Date.now = real; }
+  // the settings: whole minutes 1-1440
+  assert.strictEqual(O.checkSettings({ freq: { every: 5 } }, null).freq.every, 5);
+  for (const b of [{ freq: { every: 0 } }, { freq: { every: 1441 } }, { freq: { every: 2.5 } }, { freq: { other: 1 } }, { freq: 3 }])
+    assert.throws(() => O.checkSettings(b, null), /freq/, JSON.stringify(b));
+  assert.strictEqual(O.cleanSettings({ freq: { every: 9999 } }).freq.every, 20, 'out of range when read: the default');
+  // the debug panel: the factor, the next step and what it brings; set by hand; time passing brings it back
+  { const x = O.blank(), t = t0;
+    assert.deepStrictEqual(O.debugSet(x, { freq: 0.3 }, t), ['freq 0.3']);
+    const v = O.debugView(x, t + 5 * M).freq;
+    assert.deepStrictEqual([v.f, v.next, v.left, v.after, v.settings.every, v.limits.min, v.limits.max], [0.3, t + 20 * M, 15 * M, 0.75, 20, 1, 1440]);
+    O.debugSet(x, { settings: { freq: { every: 30 } } }, t);
+    assert.strictEqual(O.debugView(x, t).freq.next, t + 30 * M, 'the new step time');
+    O.debugSet(x, { advance: 1 }, t); assert.strictEqual(x.companion.freq.f, 0.9375, 'an hour: two 30-minute steps');
+    assert.throws(() => O.debugSet(x, { freq: 1.5 }, t), /freq/);
+    assert.deepStrictEqual(O.debugView(O.blank(), t).freq.next, null, 'full: no step to wait for'); }
+  console.log('ok frequency correction (빈도 보정 계수)');
+}
+
 function growths() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000, G = O.GROWTH_DEFAULT;
   const fresh = (int, aff) => { const d = O.blank(); d.companion.marks.lastDecay = t0; for (const w of ['companion', 'user']) Object.assign(d.companion.state[w], { intimacy: int, affinity: aff }); return d; };
@@ -459,7 +527,7 @@ function decays() {
   const H = 3600000, D = 24 * H, t0 = 1700000000000;
   const fresh = () => { const d = O.blank(); d.companion.marks.lastDecay = t0; return d; };
   // the defaults: moods 4 %/h, status 3 %/h, emotion 8 %/h (each side its own), intimacy and affinity 0.1 %/day (very slow)
-  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard') });
+  assert.deepStrictEqual(O.blank().companion.settings, { decay: { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 }, reach: { on: true, min: 30, max: 120 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard'), freq: O.FREQ_DEFAULT });
   assert.deepStrictEqual(O.DECAY_DEFAULT, { mood: 4, userMood: 4, status: 3, userStatus: 3, emotion: 8, userEmotion: 8, intimacy: 0.1, affinity: 0.1 });
   // moods: toward rest, both ways
   let d = fresh(); Object.assign(d.companion.state.companion.mood, { happy: 200, tension: 0 });
@@ -504,7 +572,7 @@ function decays() {
   assert.ok(Math.abs(O.halfLife(4) - 16.98) < 0.01 && O.halfLife(0) === Infinity);
   // the settings: storage falls back, a client's bad rate is an error
   assert.deepStrictEqual(O.cleanSettings({ decay: { mood: 999, userMood: -1, status: 'x', emotion: 20, intimacy: 'x', affinity: 0.5 } }).decay, Object.assign({}, O.DECAY_DEFAULT, { emotion: 20, affinity: 0.5 }));
-  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard') }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
+  { const old = O.blank(); delete old.companion.settings; delete old.companion.decayLag; const n = O.normalize(old); assert.deepStrictEqual([n.companion.settings, n.companion.decayLag], [{ decay: O.DECAY_DEFAULT, reach: O.REACH_DEFAULT, sleep: O.SLEEP_DEFAULT, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard'), freq: O.FREQ_DEFAULT }, { companion: {}, user: {} }], 'documents saved before have the defaults'); }
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 10, userStatus: 1 } }, null).decay, Object.assign({}, O.DECAY_DEFAULT, { mood: 10, userStatus: 1 }), 'rates left out stay');
   for (const b of [null, { decay: 3 }, { decay: { mood: 51 } }, { decay: { status: 51 } }, { decay: { userEmotion: -1 } }, { decay: { intimacy: 11 } }, { decay: { mood: -1 } }, { decay: { mood: '5' } }, { decay: { speed: 1 } }])
     assert.throws(() => O.checkSettings(b, null), /decay|settings/, JSON.stringify(b));
@@ -545,7 +613,7 @@ function reaches() {
   assert.deepStrictEqual(O.REACH_DEFAULT, { on: true, min: 30, max: 120 });
   assert.deepStrictEqual(O.cleanSettings({ reach: { on: false, min: 5, max: 10 } }).reach, { on: false, min: 5, max: 10 });
   for (const r of [{ min: 0, max: 10 }, { min: 20, max: 10 }, { min: 5, max: 2000 }, { on: 'yes' }, 3]) assert.deepStrictEqual(O.cleanSettings({ reach: r }).reach, O.REACH_DEFAULT, JSON.stringify(r));
-  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard') });
+  assert.deepStrictEqual(O.checkSettings({ reach: { min: 1, max: 1440 } }, null), { decay: O.DECAY_DEFAULT, reach: { on: true, min: 1, max: 1440 }, sleep: { max: 90 }, growth: O.GROWTH_DEFAULT, temper: O.presetTemper('standard'), freq: O.FREQ_DEFAULT });
   assert.deepStrictEqual(O.checkSettings({ reach: { on: false } }, { decay: { mood: 9 }, reach: { min: 5, max: 6 } }).reach, { on: false, min: 5, max: 6 }, 'the rest stays');
   assert.deepStrictEqual(O.checkSettings({ decay: { mood: 9 } }, { reach: { min: 5, max: 6 } }).reach, { on: true, min: 5, max: 6 }, 'a decay change keeps the range');
   for (const b of [{ reach: 1 }, { reach: { min: 0 } }, { reach: { max: 1441 } }, { reach: { min: 2.5 } }, { reach: { min: 60, max: 30 } }, { reach: { on: 1 } }, { reach: { every: 5 } }, { nope: {} }])
