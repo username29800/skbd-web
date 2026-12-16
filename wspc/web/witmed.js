@@ -9,8 +9,12 @@
  *                     standby: d then deletes it); u undo, t / T colour theme / dark-light, ? keys
  *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near),
  *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
- *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby
- *     standby         one-stroke keys i a f r b d s l p e c D S (below); arrows, 0 and - still move the document cursor
+ *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby;
+ *                     completion from the keyword history buffer (words typed in this session + the document's words):
+ *                     none chosen at first, Tab the previous suggestion, Enter the next, Backspace types the chosen one
+ *                     (before Tab / Enter chose one, Backspace deletes as usual); Esc hides the list
+ *     standby         one-stroke keys i a f r b d s l p e c D S (below); arrows, 0 and - still move the document cursor;
+ *                     f (chained search) hides the window until Esc or Shift+F
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
  *   top row while it is asked and gives it back afterwards.
  * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
@@ -64,12 +68,32 @@
     return { from: i, to: j };
   }
 
+  /* ---------- keyword completion: words are runs of letters, digits and _ (any script) ---------- */
+  const WORDS = /[\p{L}\p{N}_]+/gu;
+  const WORD_END = /[\p{L}\p{N}_]+$/u;
+  const AC_MAX = 8, HIST_MAX = 500;
+  /** the session's keyword history (words typed into a window), shared by the witmed windows of the page; latest last */
+  const HISTORY = [];
+  /** the words of text, most frequent first (ties: first seen first), each at least two characters */
+  function wordList(text) {
+    const n = new Map();
+    for (const m of String(text).matchAll(WORDS)) if (m[0].length > 1) n.set(m[0], (n.get(m[0]) || 0) + 1);
+    return [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+  }
+  /** the completions of prefix: history words (latest first) then document words, longer than the prefix -> [word] */
+  function suggestions(prefix, history, docWords, max) {
+    const out = [], seen = new Set(), add = x => { if (x.length > prefix.length && x.startsWith(prefix) && !seen.has(x)) { seen.add(x); out.push(x); } };
+    for (let i = history.length - 1; i >= 0 && out.length < (max || AC_MAX); i--) add(history[i]);
+    for (const x of docWords) { if (out.length >= (max || AC_MAX)) break; add(x); }
+    return out;
+  }
+
   /* ================= the editing model ================= */
   class Model {
     /** o: { name, ext, eid, host, view: { rows, cols, gutter }, settings: { w, h, esc } }
      *  host (all optional, may return promises): snippets() -> [{ name, text, store }], saveSnippet(name, text),
      *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text) -> { name, ext, eid } | null,
-     *  saveSettings(settings), theme(), dark(), help() */
+     *  saveSettings(settings), theme(), dark(), help(); history: the keyword history array (default: the page's) */
     constructor(text, o) {
       o = o || {};
       this.lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
@@ -82,6 +106,7 @@
       this.top = 0; this.left = 0;
       this.mode = 'nav'; this.win = null; this.prompt = null; this.menu = null; this.mark = null; this.chain = null;
       this.msg = ''; this.undoStack = []; this.rev = 0;
+      this.history = o.history || HISTORY; this.ac = null; this.acOff = false; this.docW = null; this.docWRev = -1;
     }
     /* ---------- text ---------- */
     getText() { return this.lines.join('\n'); }
@@ -135,7 +160,7 @@
       const p = this.cursorScreen();
       this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null };
       if (text != null) this.setWinText(text);
-      this.mode = 'window'; this.mark = null; this.chain = null;
+      this.mode = 'window'; this.mark = null; this.chain = null; this.win.hidden = false;
       this.shape();
     }
     /** size and place the window from the settings and its anchor (the cursor cell it was opened at) */
@@ -153,6 +178,34 @@
       const x = cells(w.lines[w.r].slice(0, w.c));
       if (x < w.hs) w.hs = Math.max(0, x - 2); else if (x >= w.hs + w.w) w.hs = x - w.w + 1;
     }
+    /* ---------- keyword completion in the active window ---------- */
+    noteWord(x) {
+      if (!x || x.length < 2) return;
+      const h = this.history, i = h.lastIndexOf(x);
+      if (i >= 0) h.splice(i, 1);
+      h.push(x); if (h.length > HIST_MAX) h.splice(0, h.length - HIST_MAX);
+    }
+    noteWords(text) { for (const m of String(text).matchAll(WORDS)) this.noteWord(m[0]); }
+    /** the word that ends at the window cursor ('' when the cursor is not right after a word) */
+    acPrefix() { const w = this.win, m = WORD_END.exec(w.lines[w.r].slice(0, w.c)); return m ? m[0] : ''; }
+    docWords() { if (this.docWRev !== this.rev || !this.docW) { this.docW = wordList(this.getText()); this.docWRev = this.rev; } return this.docW; }
+    /** the suggestion list for the active window -> { prefix, items, i (-1: none chosen) } | null; kept while the cursor stays */
+    suggest() {
+      const w = this.win;
+      if (!w || w.state !== 'active' || this.prompt || this.menu || this.acOff) return (this.ac = null);
+      const a = this.ac;
+      if (a && a.r === w.r && a.c === w.c && a.line === w.lines[w.r]) return a;
+      const prefix = this.acPrefix(), items = prefix ? suggestions(prefix, this.history, this.docWords()) : [];
+      return (this.ac = items.length ? { prefix, items, i: -1, r: w.r, c: w.c, line: w.lines[w.r] } : null);
+    }
+    /** Backspace on a chosen suggestion: the rest of the word typed */
+    acAccept() {
+      const a = this.ac, x = a.items[a.i];
+      this.winInsert(x.slice(a.prefix.length)); this.noteWord(x);
+      this.acOff = true; // until the text changes again
+    }
+    /** a word finished by what was just typed goes into the history */
+    noteTyped() { const w = this.win, s = w.lines[w.r].slice(0, w.c); if (WORD_END.test(s)) return; const m = /([\p{L}\p{N}_]+)[^\p{L}\p{N}_]*$/u.exec(s); if (m) this.noteWord(m[1]); }
     /* ---------- the prompt on the window's top row ---------- */
     /** ask for a line of text -> Promise<string | null> (null: Esc). opts.complete: candidates for Tab */
     ask(label, value, opts) {
@@ -195,11 +248,16 @@
       if (this.prompt) { this.typePrompt(str); return true; }
       if (!this.wantsText()) return false;
       const parts = String(str).replace(/\r\n?/g, '\n').split('\n');
-      parts.forEach((s, i) => { if (i) this.winNewline(); this.winInsert(s); });
+      parts.forEach((s, i) => {
+        if (i) this.winNewline();
+        const w = this.win, pm = WORD_END.exec(w.lines[w.r].slice(0, w.c)), from = w.c - (pm ? pm[0].length : 0);
+        this.winInsert(s);
+        this.noteWords(w.lines[w.r].slice(from, w.c).replace(WORD_END, '')); // the words it finished (one still being typed waits)
+      });
       return true;
     }
-    winInsert(s) { const w = this.win, line = w.lines[w.r]; w.lines[w.r] = line.slice(0, w.c) + s + line.slice(w.c); w.c += s.length; }
-    winNewline() { const w = this.win, line = w.lines[w.r]; w.lines.splice(w.r, 1, line.slice(0, w.c), line.slice(w.c)); w.r++; w.c = 0; }
+    winInsert(s) { const w = this.win, line = w.lines[w.r]; w.lines[w.r] = line.slice(0, w.c) + s + line.slice(w.c); w.c += s.length; this.acOff = false; }
+    winNewline() { const w = this.win, line = w.lines[w.r]; this.noteWords(line.slice(0, w.c)); w.lines.splice(w.r, 1, line.slice(0, w.c), line.slice(w.c)); w.r++; w.c = 0; this.acOff = false; }
     /**
      * One key. k: KeyboardEvent.key ('a', 'Enter', 'ArrowUp' …), m: { ctrl, alt, shift }. -> true when it was taken;
      * a key that needs more input (a prompt, the server) returns a promise that settles when it is done.
@@ -252,18 +310,27 @@
         return false;
       }
       if (m.alt) return false;
+      const ac = this.suggest();
+      if (ac && line() !== w.esc) { // the suggestion list: Tab previous, Enter next, Backspace types the chosen one, Esc hides it
+        if (k === 'Tab') { ac.i = ac.i <= 0 ? ac.items.length - 1 : ac.i - 1; return true; }
+        if (k === 'Enter') { ac.i = (ac.i + 1) % ac.items.length; return true; }
+        if (k === 'Backspace' && ac.i >= 0) { this.acAccept(); return true; }
+        if (k === 'Escape') { this.acOff = true; this.ac = null; return true; }
+      }
+      this.ac = null;
       switch (k) {
         case 'Enter':
           if (line() === w.esc) { // the escape pattern alone on its line: the line goes, the window goes to standby
             w.lines.splice(w.r, 1); if (!w.lines.length) w.lines = [''];
             w.r = Math.min(w.r, w.lines.length - 1); w.c = w.lines[w.r].length; w.state = 'standby';
+            this.noteWords(this.winText());
             return true;
           }
           this.winNewline(); return true;
         case 'Backspace':
           if (w.c > 0) { const a = prevIdx(line(), w.c); w.lines[w.r] = line().slice(0, a) + line().slice(w.c); w.c = a; }
           else if (w.r > 0) { const p = w.lines[w.r - 1]; w.lines.splice(w.r - 1, 2, p + line()); w.r--; w.c = p.length; }
-          return true;
+          this.acOff = false; return true;
         case 'Delete':
           if (w.c < line().length) w.lines[w.r] = line().slice(0, w.c) + line().slice(nextIdx(line(), w.c));
           else if (w.r < w.lines.length - 1) w.lines.splice(w.r, 2, line() + w.lines[w.r + 1]);
@@ -277,13 +344,19 @@
         case 'Tab': this.winInsert('  '); return true;
         case 'Escape': this.msg = _t('대기 상태로: 빈 줄에 {0} 입력 후 Enter', w.esc); return true;
       }
-      if (k.length === 1 || (k.length === 2 && /[\ud800-\udbff]/.test(k[0]))) { this.winInsert(k); return true; }
+      if (k.length === 1 || (k.length === 2 && /[\ud800-\udbff]/.test(k[0]))) { this.winInsert(k); this.noteTyped(); return true; }
       return false;
     }
     standbyKey(k, m) {
       if (k !== 'f') this.mark = null;
       if (m.ctrl || m.alt) return false;
       if (this.moveKey(k, false)) return true;
+      if (this.win.hidden) { // the chained search hides the window: f goes on, Esc or Shift+F shows it again
+        if (k === 'f') { this.findChain(); return true; }
+        if (k === 'Escape' || k === 'F') { this.win.hidden = false; this.chain = null; return true; }
+        this.msg = _t('검색 중 (창 숨김): f 다음 · Esc 또는 Shift+F 창 다시 보기');
+        return true;
+      }
       switch (k) {
         case 'i': this.insertWindow(false); return true;
         case 'a': this.insertWindow(true); return true;
@@ -294,7 +367,7 @@
         case 's': return this.saveSnippet();
         case 'l': return this.useSnippet(true);
         case 'p': return this.useSnippet(false);
-        case 'e': { const w = this.win; w.state = 'active'; w.r = w.lines.length - 1; w.c = w.lines[w.r].length; return true; }
+        case 'e': { const w = this.win; w.state = 'active'; w.r = w.lines.length - 1; w.c = w.lines[w.r].length; this.acOff = true; return true; }
         case 'c': return this.configure();
         case 'D': return this.snippetMenu();
         case 'S': return this.save();
@@ -347,6 +420,7 @@
      * after the one just found is shown when it is the window's next word, else the first word is looked for after it.
      */
     findChain() {
+      this.win.hidden = true;
       const words = this.winText().match(/\S+/g);
       if (!words) { this.msg = _t('창에 찾을 단어가 없습니다'); return; }
       const text = this.getText(), st = this.chain;
@@ -445,7 +519,7 @@
   /** which entry type a new entry of extension ext is (as the editor's "save as entry") */
   const typeForExt = ext => ext === 'md' || ext === 'markdown' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text';
 
-  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, DEFAULTS, TEXTUAL };
+  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, DEFAULTS, TEXTUAL };
 
   /* ================= the window (browser only) ================= */
   /** split highlighted html (flat spans of escaped text) into [{ cls, text }] */
@@ -596,14 +670,15 @@
         html += `<div class="wm-row${l === m.cur.l ? ' cur' : ''}"><span class="wm-gut">${pad(String(l + 1).padStart(G - 1), G)}</span>${cellHtml(lineSegs(l), m.left, TC, mk)}</div>`;
       }
       // the status line: mode, entry, position, message
-      const modeName = m.mode === 'nav' ? _t('탐색') : m.win.state === 'active' ? _t('창 · 입력') : _t('창 · 대기');
+      const modeName = m.mode === 'nav' ? _t('탐색') : m.win.state === 'active' ? _t('창 · 입력') : m.win.hidden ? _t('창 · 검색') : _t('창 · 대기');
       const name = m.fullName() || _t('새 문서');
       const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)} `;
-      const hint = m.msg || (m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
+      const acl = m.suggest();
+      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
       html += `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'nav' ? 'nav' : m.win.state}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
       // the window: a frame of cells, its content, its top-row prompt
       let caret = null;
-      if (m.win) {
+      if (m.win && !m.win.hidden) {
         const w = m.win, p = w.pos, ox = p.left, oy = p.top;
         const title = ` witmed · ${w.state === 'active' ? _t('입력') : _t('대기')} `;
         let body = '';
@@ -628,6 +703,12 @@
           caret = { x: ox + 1 + Math.min(w.w - 1, cells(label) + cells(m.prompt.value.slice(0, m.prompt.caret))), y: oy + 1 };
         } else if (w.state === 'active' && !m.menu) caret = { x: ox + 1 + cells(w.lines[w.r].slice(0, w.c)) - w.hs, y: oy + 1 + w.r - w.scroll };
         html += `<div class="wm-win wm-${w.state} wm-${p.corner}" style="left:calc(${ox} * var(--cw));top:calc(${oy} * var(--lh));width:calc(${w.w + 2} * var(--cw));height:calc(${w.h + 2} * var(--lh))"><div class="wm-title">${esc(title)}</div><div class="wm-body">${body}</div>${prompt}</div>`;
+        // the suggestion list: under the word being typed (above it when there is no room), the chosen one marked
+        if (acl && caret) {
+          const n = acl.items.length, wd = Math.min(C, Math.max(...acl.items.map(cells)) + 2);
+          const x = clamp(caret.x - cells(acl.prefix) - 1, 0, Math.max(0, C - wd)), y = caret.y + 1 + n <= R ? caret.y + 1 : Math.max(0, caret.y - n);
+          html += `<div class="wm-ac" style="left:calc(${x} * var(--cw));top:calc(${y} * var(--lh));width:calc(${wd} * var(--cw))">${acl.items.map((t, i) => `<div class="wm-wrow${i === acl.i ? ' sel' : ''}"> ${cellHtml([{ cls: '', text: t }], 0, wd - 2, null)} </div>`).join('')}</div>`;
+        }
       }
       if (!caret) { const s = m.cursorScreen(); caret = { x: s.col, y: s.row, block: true, w: cellW(Array.from(m.lines[m.cur.l].slice(m.cur.c))[0] || ' ') }; }
       html += `<div class="wm-caret${caret.block ? ' block' : ''}" style="left:calc(${caret.x} * var(--cw));top:calc(${caret.y} * var(--lh));${caret.block ? `width:calc(${caret.w} * var(--cw))` : ''}"></div>`;
@@ -644,7 +725,8 @@
         ['', 'u · t · Shift+T · ?', _t('되돌리기 · 색 테마 · 다크/라이트 · 이 도움말')],
         [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],
         ['', _t('빈 줄에 이스케이프 패턴 + Enter'), _t('그 줄을 지우고 대기 상태로')],
-        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f', _t('키워드 연쇄 검색')],
+        ['', 'Tab · Enter · Backspace · Esc', _t('자동완성 (이 세션에서 입력한 단어 + 문서의 단어): 이전 항목 · 다음 항목 · 고른 항목 입력 · 목록 닫기')],
+        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f · Esc · Shift+F', _t('키워드 연쇄 검색 (창을 숨김) · 창 다시 보기')],
         ['', 'r · b', _t('현재 줄을 창으로 (빈 줄이 남음) · 커서 뒤 K글자를 창으로')], ['', 'd', _t('창 버리기 (빈 줄에서는 그 줄도 삭제) 후 탐색 모드로')],
         ['', 's · l · p', _t('스니펫으로 저장 · 스니펫으로 대체 · 스니펫 덧붙이기')], ['', 'e · c', _t('다시 입력 상태로 · 창 크기와 이스케이프 패턴 재설정')],
         ['', 'Shift+D · Shift+S', _t('스니펫 메뉴 (보기, 지우기) · 저장 (같은 이름이면 커밋, 다른 이름이면 새 엔트리)')],

@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const W = { apps: {} };
 vm.runInNewContext(read('wspc/web/witmed.js'), Object.assign({ window: { WSPC: W } }, I18NENV.ctx()));
-const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt } = W.Witmed;
+const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions } = W.Witmed;
 const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
 
 let n = 0;
@@ -30,7 +30,7 @@ function mk(text, more) {
     saveAs: async (name, ext, t) => { log.push(['saveAs', name, ext, t]); return { name, ext, eid: 'e2' }; },
     saveSettings: s => log.push(['settings', fmtSettings(s)]),
   };
-  const m = new Model(text, Object.assign({ name: 'note', ext: 'md', eid: 'e1', host, view: { rows: 20, cols: 60, gutter: 4 } }, more));
+  const m = new Model(text, Object.assign({ name: 'note', ext: 'md', eid: 'e1', host, history: [], view: { rows: 20, cols: 60, gutter: 4 } }, more));
   return { m, host, log };
 }
 const keys = (m, ...ks) => { for (const k of ks) m.key(k, {}); };
@@ -174,11 +174,17 @@ test('standby f: chained keyword search', async () => {
   m.key('f', {}); assert.strictEqual(at(), 'bar@16');
   m.key('f', {}); assert.strictEqual(at(), 'foo@24', '"qux" is not the next window word: the first word again');
   m.key('f', {}); assert.ok(/foo/.test(m.msg), 'nothing more: a message');
+  // the window is hidden while searching: other keys wait, Esc or Shift+F shows it again
+  assert.strictEqual(m.win.hidden, true, 'f hides the window');
+  m.key('i', {}); assert.strictEqual(m.getText(), 'foo bar baz\nfoo bar qux foo', 'i does nothing while hidden');
+  assert.ok(m.win && m.win.hidden && /Shift\+F/.test(m.msg), 'a hint instead');
+  m.key('Escape', {}); eq([m.mode, m.win.state, m.win.hidden], ['window', 'standby', false], 'Esc: the window again, still standby');
+  m.key('f', {}); assert.ok(m.win.hidden); m.key('F', {}); assert.strictEqual(m.win.hidden, false, 'Shift+F too');
   // another key breaks the chain: the search starts from the cursor again
   const { m: m2 } = mk('a b a c a b');
   await windowWith(m2, 'a b');
   m2.key('f', {}); m2.key('f', {}); assert.strictEqual(m2.mark.from, 2);
-  m2.key('ArrowRight', {}); assert.strictEqual(m2.mark, null);
+  m2.key('ArrowRight', {}); assert.strictEqual(m2.mark, null); assert.ok(m2.win.hidden, 'moving keeps the window hidden');
   m2.key('f', {}); assert.strictEqual(m2.mark.from, 4, 'from the cursor (3): the next "a"');
   m2.key('f', {}); assert.strictEqual(m2.mark.from, 8, '"c" after it is not "b": the next "a"');
   m2.key('f', {}); assert.strictEqual(m2.mark.from, 10, 'then "b" right after it');
@@ -285,6 +291,38 @@ test('Shift+S: the same name commits, another name saves through the host (wspc-
   // a scratch buffer has no name to fill in
   const { m: s } = mk('t', { name: '', eid: null, ext: 'txt' });
   s.key('x', {}); const q = s.key('S', {}); assert.strictEqual(s.prompt.value, ''); s.key('Escape', {}); await q;
+});
+
+test('active window: completion from the keyword history and the document', async () => {
+  eq(wordList('a bb cc bb 한글 한글 x_1'), ['bb', '한글', 'cc', 'x_1'], 'words: most frequent first, one-letter words left out');
+  eq(suggestions('b', ['bar', 'baz'], ['bb', 'bar', 'cc']), ['baz', 'bar', 'bb'], 'history latest first, then the document');
+  const { m } = mk('alpha beta alphabet\nalpine');
+  m.key('i', {});
+  m.type('al');
+  let ac = m.suggest();
+  eq([ac.prefix, ac.items, ac.i], ['al', ['alpha', 'alphabet', 'alpine'], -1], 'document words; none chosen at first');
+  m.key('Backspace', {}); eq(m.win.lines, ['a'], 'Backspace before choosing deletes as usual');
+  m.type('l');
+  m.key('Enter', {}); eq([m.suggest().i, m.win.lines], [0, ['al']], 'Enter: the next suggestion (no new line)');
+  m.key('Enter', {}); m.key('Enter', {}); m.key('Enter', {}); eq(m.suggest().i, 0, 'Enter wraps round');
+  m.key('Tab', {}); eq(m.suggest().i, 2, 'Tab: the previous suggestion');
+  m.key('Tab', {}); eq(m.suggest().i, 1);
+  m.key('Backspace', {}); eq([m.win.lines, m.win.c], [['alphabet'], 8], 'Backspace types the chosen one');
+  eq(m.suggest(), null, 'the list goes once a word is typed');
+  m.key('Enter', {}); eq(m.win.lines, ['alphabet', ''], 'Enter is a new line again');
+  // a word typed in this session comes first
+  m.type('alto zeta '); m.type('al');
+  eq(m.suggest().items[0], 'alto', 'the history (latest first) before the document');
+  eq(m.history.slice(-2), ['alto', 'zeta'], 'finished words go into the history');
+  m.key('Escape', {}); eq(m.suggest(), null, 'Esc hides the list');
+  m.type('p'); eq(m.suggest().items, ['alphabet', 'alpha', 'alpine'], 'typing shows it again');
+  m.key('Tab', {}); m.key('ArrowLeft', {}); eq(m.suggest() && m.suggest().i, -1, 'another key: none chosen');
+  // no prefix, no list; the escape pattern still wins over Enter
+  m.key('End', {}); m.type(' '); eq(m.suggest(), null);
+  m.key('Enter', {}); m.type('.'); m.key('Enter', {});
+  assert.strictEqual(m.win.state, 'standby');
+  // Tab with no list is two spaces
+  const { m: m2 } = mk(''); m2.key('i', {}); m2.key('Tab', {}); eq(m2.win.lines, ['  ']);
 });
 
 test('wspc-web loads witmed: a launcher, open with, the page', () => {

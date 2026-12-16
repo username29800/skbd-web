@@ -1410,6 +1410,8 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .witmed .wm-standby .wm-body { opacity: .82; }
 .witmed .wm-wrow { height: var(--lh); overflow: hidden; }
 .witmed .wm-wrow.sel { background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); }
+.witmed .wm-ac { position: absolute; z-index: 3; background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); box-shadow: 0 0 0 1px var(--ed-caret, #fc0), calc(var(--cw) / 2) calc(var(--lh) / 3) 0 rgba(0, 0, 0, .45); }
+.witmed .wm-ac .wm-wrow.sel { background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); }
 .witmed .wm-prompt { position: absolute; top: var(--lh); left: var(--cw); right: var(--cw); height: var(--lh); overflow: hidden; background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); }
 .witmed .wm-caret { position: absolute; width: 2px; height: var(--lh); background: #fff; mix-blend-mode: difference; animation: blink 1s steps(1) infinite; pointer-events: none; }
 .witmed .wm-caret.block { animation: wm-blink 1s steps(1) infinite; }
