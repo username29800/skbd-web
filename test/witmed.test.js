@@ -394,7 +394,7 @@ test('navigation r: the last action again, the count asked on the status line', 
 test('the key button bar: the keys of the state', async () => {
   const { m } = mk('foo bar\nfoo bar');
   const keys = sh => m.barKeys(sh).map(x => x.key || x.action + (x.on ? '+' : ''));
-  eq(keys(), ['w', 'e', 'r', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r and hjkl0-');
+  eq(keys(), ['w', 'e', 'r', 'd', 'm', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r d m and hjkl0-');
   m.key('i', {});
   const EDIT = ['input', 'Tab', 'Enter', 'Enter', 'Backspace', 'Escape', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'a', 'e'];
   eq(keys(), EDIT, 'the active window: the input mode switch, Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A, Ctrl+E');
@@ -435,6 +435,69 @@ test('the key button bar: its position cycles top, bottom, right, left', () => {
   eq(BAR_POS, ['top', 'bottom', 'right', 'left']);
   eq(['top', 'bottom', 'right', 'left'].map(nextBarPos), ['bottom', 'right', 'left', 'top'], 'the next in the circular list');
   eq(nextBarPos(undefined), 'top', 'an unknown position: top');
+});
+
+test('delete mode: d enters, x / d mark lines, Enter deletes them (one undo), Esc leaves', () => {
+  const { m } = mk('one\ntwo\nthree\nfour\nfive');
+  m.key('d', {}); assert.strictEqual(m.mode, 'del');
+  const keys = () => m.barKeys().map(x => x.key);
+  eq(keys(), ['x', 'd', 'Enter', 'h', 'j', 'k', 'l', '0', '-'], 'the bar: x d Enter hjkl0-');
+  m.key('x', {}); m.key('j', {}); m.key('j', {}); m.key('d', {}); m.key('j', {}); m.key('x', {}); m.key('x', {}); // lines 1 and 3 marked, 4 marked then unmarked
+  eq([...m.del].sort(), [0, 2], 'x and d toggle the current line');
+  eq(m.lines.length, 5, 'nothing deleted before Enter');
+  m.key('Enter', {});
+  eq(m.lines, ['two', 'four', 'five']); assert.strictEqual(m.mode, 'nav'); assert.strictEqual(m.del, null);
+  eq(m.cur, { l: 0, c: 0 }, 'the cursor at the first deleted line\'s place');
+  m.key('u', {}); eq(m.lines, ['one', 'two', 'three', 'four', 'five'], 'one undo step');
+  m.key('d', {}); m.key('x', {}); m.key('Escape', {});
+  assert.strictEqual(m.mode, 'nav'); eq(m.lines.length, 5, 'Esc leaves without deleting');
+  m.key('d', {}); m.key('Enter', {}); assert.strictEqual(m.mode, 'del', 'Enter with nothing marked stays'); assert.ok(m.msg);
+  m.key('w', {}); assert.strictEqual(m.mode, 'del', 'no window from delete mode'); assert.strictEqual(m.win, null);
+  m.key('Escape', {});
+  const one = mk('only').m; one.key('d', {}); one.key('x', {}); one.key('Enter', {}); eq(one.lines, [''], 'every line deleted: one empty line left');
+});
+
+test('duplicate mode: markers, a src-dst pair, the window\'s edits at every marker, q back', async () => {
+  const { m } = mk('alpha\nbeta\ngamma\ndelta');
+  m.key('m', {}); assert.strictEqual(m.mode, 'dup');
+  eq(m.barKeys().map(x => x.key), ['r', 's', 'd', 'w', 'q', 'h', 'j', 'k', 'l', '0', '-'], 'the bar: r s d w q hjkl0-');
+  m.key('l', {}); m.key('r', {}); m.key('j', {}); m.key('j', {}); m.key('r', {}); // markers at (0,1) and (2,1)
+  m.key('r', {}); eq(m.dup.marks, [{ l: 0, c: 1 }], 'r again on a marker takes it away'); m.key('r', {});
+  m.key('l', {}); m.key('s', {}); eq(m.dup.src, 2, 's: the src marker on the line (its start)');
+  m.key('s', {}); m.key('k', {}); m.key('s', {}); eq(m.dup.src, 1, 'one src marker: placed again, it moves');
+  // the window: i puts its text at every marker and comes back to duplicate mode
+  await windowWith(m, 'XY');
+  m.key('i', {});
+  eq(m.lines, ['aXYlpha', 'beta', 'gXYamma', 'delta']); assert.strictEqual(m.mode, 'dup', 'back in duplicate mode'); assert.strictEqual(m.win, null);
+  eq(m.dup.marks, [{ l: 0, c: 3 }, { l: 2, c: 3 }], 'the markers after what was put in');
+  m.key('u', {}); eq(m.lines[0], 'aXYlpha', 'u is not a duplicate mode key');
+  await windowWith(m, '!'); m.key('a', {});
+  eq(m.lines, ['aXYlpha!', 'beta', 'gXYamma!', 'delta'], 'a: at the end of every marker\'s line');
+  // no range yet: b deletes K characters after every marker; the window keeps nothing
+  await windowWith(m, 'w');
+  await answer(m, 'b', '2');
+  eq(m.lines, ['aXYha!', 'beta', 'gXYma!', 'delta'], 'b: K characters at every marker'); eq(m.winText(), 'w', 'nothing taken into the window');
+  m.key('d', {}); assert.strictEqual(m.mode, 'dup', 'd closes the window, duplicate mode stays');
+  // the range: lines 2-3 (src 1, dst 2); r empties only the marker lines inside it
+  m.key('j', {}); m.key('d', {}); eq([m.dup.src, m.dup.dst], [1, 2]);
+  await windowWith(m, 'w'); m.key('r', {});
+  eq(m.lines, ['aXYha!', 'beta', '', 'delta'], 'r: only the characters inside the range go');
+  eq(m.winText(), 'w'); m.key('d', {});
+  m.key('q', {}); assert.strictEqual(m.mode, 'nav'); assert.strictEqual(m.dup, null, 'q: navigation mode, the markers gone');
+  m.key('u', {}); eq(m.lines, ['aXYha!', 'beta', 'gXYma!', 'delta'], 'each window edit is one undo step');
+});
+
+test('duplicate mode: the range clips b, markers follow edits above them, no marker = the cursor', async () => {
+  const { m } = mk('abcdef\nabcdef\nabcdef');
+  m.key('m', {}); m.key('j', {}); m.key('s', {}); m.key('d', {}); // range: line 2 only
+  m.key('k', {}); m.key('r', {}); m.key('j', {}); m.key('l', {}); m.key('l', {}); m.key('r', {}); // markers (0,0), (1,2)
+  await windowWith(m, 'z'); await answer(m, 'b', '3');
+  eq(m.lines, ['abcdef', 'abf', 'abcdef'], 'the marker outside the range deletes nothing'); m.key('d', {});
+  await windowWith(m, 'new\n'); m.key('i', {});
+  eq(m.lines, ['new', 'abcdef', 'abnew', 'f', 'abcdef']);
+  eq([m.dup.src, m.dup.dst], [2, 2], 'src / dst follow the lines added above'); eq(m.dup.marks, [{ l: 1, c: 0 }, { l: 3, c: 0 }]);
+  const o = mk('xy\nxy').m; o.key('m', {}); o.key('l', {});
+  await windowWith(o, '-'); o.key('i', {}); eq(o.lines, ['x-y', 'xy'], 'no marker placed: the cursor');
 });
 
 test('wspc-web loads witmed: a launcher, open with, the page', () => {

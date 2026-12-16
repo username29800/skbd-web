@@ -1890,6 +1890,13 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .witmed .wm-mode { font-weight: bold; }
 .witmed .wm-mode.wm-active, .witmed .wm-mode.wm-standby { text-decoration: underline; }
 .witmed .wm-msg { opacity: .85; }
+/* witmed delete mode: the marked lines struck through; duplicate mode: the src-dst range tinted, cursor markers framed, s / d in the gutter */
+.witmed .wm-row.wm-del { text-decoration: line-through; color: var(--ed-gut-fg, #888); background: color-mix(in srgb, #e33 22%, transparent); }
+.witmed .wm-row.wm-rng { background: color-mix(in srgb, var(--ed-caret, #fc0) 14%, transparent); }
+.witmed .wm-row.wm-rng.cur { background: color-mix(in srgb, var(--ed-caret, #fc0) 24%, var(--ed-cur, transparent)); }
+.witmed .wm-mk { position: absolute; height: var(--lh); box-sizing: border-box; border: 2px solid var(--ed-caret, #fc0); border-radius: 2px; pointer-events: none; }
+.witmed .wm-sd { position: absolute; width: var(--cw); height: var(--lh); background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); font-weight: bold; text-align: center; pointer-events: none; }
+.witmed .wm-mode.wm-del, .witmed .wm-mode.wm-dup { text-decoration: underline wavy; }
 .witmed .wm-win { position: absolute; box-sizing: border-box; background: var(--ed-fg, #ddd); color: var(--ed-bg, #111); box-shadow: calc(var(--cw) / 2) calc(var(--lh) / 3) 0 rgba(0, 0, 0, .45); }
 .witmed .wm-win::before { content: ""; position: absolute; left: calc(var(--cw) / 2); right: calc(var(--cw) / 2); top: calc(var(--lh) / 2); bottom: calc(var(--lh) / 2); border: 3px double var(--ed-bg, #111); pointer-events: none; }
 .witmed .wm-win.wm-standby::before { border-style: dashed; border-width: 2px; }

@@ -5,8 +5,8 @@
  *
  * Modal editing:
  *   navigation mode   hjkl / arrows, 0 (first character) and - (last character); w windowed mode, i input mode
- *                     (a window that takes text at once), x delete mode (the current line taken into a window in
- *                     standby: d then deletes it); u undo, e line wrapping on / off (display only), r the last action
+ *                     (a window that takes text at once), x the current line cut into a window in standby (d then
+ *                     deletes it), d delete mode, m duplicate mode; u undo, e line wrapping on / off (display only), r the last action
  *                     again a number of times (asked on the status line), t / T colour theme / dark-light, ? keys
  *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near),
  *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
@@ -16,10 +16,15 @@
  *                     (before Tab / Enter chose one, Backspace deletes as usual); Shift+Enter a new line past it; Esc hides the list
  *     standby         one-stroke keys i a f r b d s l p e c D S (below); arrows, 0 and - still move the document cursor;
  *                     f (chained search) hides the window until Esc or Shift+F, hjkl 0 - moving the cursor meanwhile
+ *   delete mode       x or d marks / unmarks the current line, Enter deletes the marked lines (one undo step), Esc leaves
+ *   duplicate mode    r cursor markers (any number), s / d the src / dst marker (one pair, at line starts: the range is
+ *                     the lines from one to the other); w a window whose i / a put its text at every marker and whose
+ *                     r / b delete at every marker (nothing kept in the window; inside the range only, when there is
+ *                     one); closing the window comes back here, q goes to navigation mode
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
  *   top row while it is asked and gives it back afterwards.
  * The key button bar (top of the window, or bottom / right / left: the position buttons at its two ends step on; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
- * state: navigation w e r hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
+ * state: navigation w e r d m hjkl0-, delete x d Enter hjkl0-, duplicate r s d w q hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
  * the active window and a prompt the switch between key code mode (keys typed straight in) and text field mode (a text
  * field at the top: a touch keyboard types there as in any field; Enter puts the line in the window, or answers the
  * prompt), Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A and Ctrl+E.
@@ -114,6 +119,8 @@
       this.msg = ''; this.undoStack = []; this.rev = 0;
       this.history = o.history || HISTORY; this.ac = null; this.acOff = false; this.docW = null; this.docWRev = -1;
       this.wrap = !!o.wrap; this.last = null; this.quiet = false; this.noAc = false;
+      this.del = null; // delete mode: the marked lines (a Set of line numbers)
+      this.dup = null; // duplicate mode: { marks: [{ l, c }] cursor markers, src, dst: line numbers | null }
     }
     /* ---------- text ---------- */
     getText() { return this.lines.join('\n'); }
@@ -229,7 +236,7 @@
       w.w = Math.max(1, Wd - 2); w.h = Math.max(1, Ht - 2); w.esc = s.esc;
       w.pos = place(w.anchor.row, w.anchor.col, Wd, Ht, R, C);
     }
-    closeWindow() { this.win = null; this.mode = 'nav'; this.menu = null; this.mark = null; this.chain = null; }
+    closeWindow() { this.win = null; this.mode = this.dup ? 'dup' : 'nav'; this.menu = null; this.mark = null; this.chain = null; } // a window of duplicate mode goes back to it
     /** keep the window's cursor in its view */
     winScroll() {
       const w = this.win; if (!w) return;
@@ -278,7 +285,9 @@
         S('ArrowLeft', '←'), S('ArrowUp', '↑'), S('ArrowDown', '↓'), S('ArrowRight', '→'), { key: 'a', label: 'Ctrl+A', mods: { ctrl: true } }, { key: 'e', label: 'Ctrl+E', mods: { ctrl: true } }];
       if (this.prompt) return edit;
       if (this.menu) return [S('k', '↑'), S('j', '↓'), S('Enter', '⏎'), K('x'), S('Escape', 'Esc')];
-      if (this.mode === 'nav') return ['w', 'e', 'r'].map(K).concat(moves);
+      if (this.mode === 'nav') return ['w', 'e', 'r', 'd', 'm'].map(K).concat(moves);
+      if (this.mode === 'del') return [K('x'), K('d'), S('Enter', '⏎')].concat(moves);
+      if (this.mode === 'dup') return ['r', 's', 'd', 'w', 'q'].map(K).concat(moves);
       const w = this.win;
       if (w.state === 'active') return edit;
       if (w.hidden) return [K('f'), S('F', 'Shift+F')].concat(moves);
@@ -348,6 +357,8 @@
       if (this.menu) return this.menuKey(k, m);
       this.msg = '';
       if (this.mode === 'nav') return this.navKey(k, m);
+      if (this.mode === 'del') return this.delKey(k, m);
+      if (this.mode === 'dup') return this.dupKey(k, m);
       if (this.win.state === 'active') return this.activeKey(k, m);
       return this.standbyKey(k, m);
     }
@@ -358,7 +369,9 @@
       switch (k) {
         case 'w': return this.startWindow();
         case 'i': this.openWindow('active'); return true; // input mode
-        case 'x': this.takeLine(true); return true; // delete mode
+        case 'x': this.takeLine(true); return true; // the current line cut into a window in standby
+        case 'd': this.mode = 'del'; this.del = new Set(); return true; // delete mode
+        case 'm': this.mode = 'dup'; this.dup = { marks: [], src: null, dst: null }; return true; // duplicate mode
         case 'u': this.undo(); this.last = { kind: 'undo' }; return true;
         case 'e': this.toggleWrap(); return true;
         case 'r': return this.repeatAsk();
@@ -367,6 +380,110 @@
         case '?': if (this.host.help) this.host.help(); return true;
       }
       return false;
+    }
+    /* ---------- delete mode (d): x or d marks / unmarks the current line, Enter deletes the marked lines ---------- */
+    delKey(k, m) {
+      if (m.ctrl || m.alt) return false;
+      if (this.moveKey(k, true)) return true;
+      const D = this.del;
+      if (k === 'x' || k === 'd') { const l = this.cur.l; if (D.has(l)) D.delete(l); else D.add(l); return true; }
+      if (k === 'Enter') {
+        if (!D.size) { this.msg = _t('지울 줄을 x 또는 d로 표시하세요'); return true; }
+        const first = Math.min(...D), n = D.size;
+        this.pushUndo();
+        this.lines = this.lines.filter((_, i) => !D.has(i)); if (!this.lines.length) this.lines = [''];
+        this.cur = { l: Math.min(first, this.lines.length - 1), c: 0 }; this.wantX = null; this.changed();
+        this.del = null; this.mode = 'nav'; this.msg = _t('{0}줄을 지웠습니다', n);
+        return true;
+      }
+      if (k === 'Escape' || k === 'q') { this.del = null; this.mode = 'nav'; return true; } // leaves without deleting
+      this.msg = _t('삭제 모드: x · d 줄 표시 · Enter 표시한 줄 삭제 · hjkl 0 - 이동 · Esc 취소');
+      return true;
+    }
+    /* ---------- duplicate mode (m): cursor markers (r), one src / dst pair at line starts (s, d); w opens a window whose
+       edits go to every marker; q back to navigation. The range: the lines from the src line to the dst line, both in. ---------- */
+    dupKey(k, m) {
+      if (m.ctrl || m.alt) return false;
+      if (this.moveKey(k, true)) return true;
+      const D = this.dup, c = this.cur;
+      switch (k) {
+        case 'r': { const i = D.marks.findIndex(p => p.l === c.l && p.c === c.c); if (i >= 0) D.marks.splice(i, 1); else D.marks.push({ l: c.l, c: c.c }); return true; }
+        case 's': D.src = c.l; return true;
+        case 'd': D.dst = c.l; return true;
+        case 'w': return this.startWindow();
+        case 'q': this.dup = null; this.mode = 'nav'; return true;
+      }
+      this.msg = _t('복제 모드: r 커서 마커 · s src · d dst · w 창 (모든 마커에 적용) · q 탐색 모드 · hjkl 0 - 이동');
+      return true;
+    }
+    /** where the window's edits go in duplicate mode: the cursor markers (none placed: the cursor) -> [offset], sorted */
+    dupTargets() {
+      const D = this.dup, ps = D.marks.length ? D.marks : [this.cur];
+      return [...new Set(ps.map(p => { const l = clamp(p.l, 0, this.lines.length - 1); return this.off(l, clamp(p.c, 0, this.lines[l].length)); }))].sort((a, b) => a - b);
+    }
+    /** the src-dst range as offsets [from, to) (to: the end of the later line, its line break out) | null when not both set */
+    dupRange() {
+      const D = this.dup; if (D.src == null || D.dst == null) return null;
+      const a = clamp(Math.min(D.src, D.dst), 0, this.lines.length - 1), b = clamp(Math.max(D.src, D.dst), 0, this.lines.length - 1);
+      return [this.off(a, 0), this.off(b, this.lines[b].length)];
+    }
+    /**
+     * edits [{ o, del, ins }] (offsets in the text as it is; apart from each other) made at once, one undo step; the cursor,
+     * the cursor markers and the src / dst lines follow the text (a marker at an insertion goes after it)
+     */
+    applyEdits(edits) {
+      edits = edits.slice().sort((a, b) => a.o - b.o);
+      const map = x => { let d = 0; for (const e of edits) { if (x < e.o) break; if (x < e.o + e.del) return e.o + d; d += e.ins.length - e.del; } return x + d; };
+      const D = this.dup, text = this.getText();
+      const marks = D ? D.marks.map(p => map(this.off(clamp(p.l, 0, this.lines.length - 1), Math.min(p.c, this.lines[clamp(p.l, 0, this.lines.length - 1)].length)))) : [];
+      const sd = D ? [D.src, D.dst].map(l => l == null ? null : map(this.off(clamp(l, 0, this.lines.length - 1), 0))) : [];
+      const cur = map(this.offset());
+      let out = '', at = 0;
+      for (const e of edits) { out += text.slice(at, e.o) + e.ins; at = e.o + e.del; }
+      out += text.slice(at);
+      this.pushUndo();
+      this.lines = out.split('\n');
+      this.cur = this.pos(cur); this.wantX = null;
+      if (D) {
+        const seen = new Set();
+        D.marks = marks.map(o => this.pos(o)).filter(p => { const k = p.l + ':' + p.c; if (seen.has(k)) return false; seen.add(k); return true; });
+        [D.src, D.dst] = sd.map(o => o == null ? null : this.pos(o).l);
+      }
+      this.changed();
+    }
+    /** i / a in a window of duplicate mode: its text at every marker (a: at the end of each marker's line) */
+    dupInsert(t, atEnd) {
+      const os = [...new Set(this.dupTargets().map(o => { if (!atEnd) return o; const p = this.pos(o); return this.off(p.l, this.lines[p.l].length); }))];
+      if (t) this.applyEdits(os.map(o => ({ o, del: 0, ins: t })));
+    }
+    /**
+     * r / b in a window of duplicate mode: at every marker its line (K null) or K characters after it are deleted, not kept
+     * in the window; with a src-dst range only the characters inside it go -> how many characters went
+     */
+    dupCut(K) {
+      const R = this.dupRange(), iv = [];
+      for (const o of this.dupTargets()) {
+        const p = this.pos(o), s = this.lines[p.l];
+        let a = K == null ? this.off(p.l, 0) : o, b;
+        if (K == null) b = this.off(p.l, s.length); else { let e = p.c; for (let n = 0; n < K && e < s.length; n++) e = nextIdx(s, e); b = this.off(p.l, e); }
+        if (R) { a = Math.max(a, R[0]); b = Math.min(b, R[1]); }
+        if (b > a) iv.push([a, b]);
+      }
+      iv.sort((x, y) => x[0] - y[0]);
+      const merged = [];
+      for (const [a, b] of iv) { const last = merged[merged.length - 1]; if (last && a <= last[1]) last[1] = Math.max(last[1], b); else merged.push([a, b]); }
+      if (!merged.length) { this.msg = R ? _t('범위 안에 지울 글자가 없습니다') : _t('지울 글자가 없습니다'); return 0; }
+      this.applyEdits(merged.map(([a, b]) => ({ o: a, del: b - a, ins: '' })));
+      return merged.reduce((n, [a, b]) => n + b - a, 0);
+    }
+    /** the screen cell of a document position (no scrolling) -> { row, col } | null when it is not on the screen */
+    screenOf(l, c) {
+      this.scroll();
+      const G = this.view.gutter, s = this.lines[l]; if (s == null) return null;
+      c = Math.min(c, s.length);
+      if (!this.wrap) { const row = l - this.top, col = G + cells(s.slice(0, c)) - this.left; return row >= 0 && row < this.docRows() && col >= G && col < this.view.cols ? { row, col } : null; }
+      const vr = this.visualRows(), i = vr.findIndex((v, j) => v.l === l && (c < v.end || !vr[j + 1] || vr[j + 1].l !== l));
+      return i < 0 ? null : { row: i, col: G + cells(s.slice(vr[i].start, c)) };
     }
     /**
      * r: the last action again, n times (n asked on the status line). Actions: a move (hjkl, arrows, 0, -, Home, End,
@@ -488,6 +605,7 @@
     /** i: the window's text at the cursor; a: at the end of the line. The window closes (navigation mode). */
     insertWindow(atEnd) {
       const t = this.winText();
+      if (this.dup) { this.dupInsert(t, atEnd); this.closeWindow(); return; } // duplicate mode: at every marker, back to it
       this.putText(t, atEnd);
       this.last = { kind: 'insert', text: t, atEnd };
       this.closeWindow();
@@ -502,6 +620,7 @@
     }
     /** r (and delete mode): the current line into the window (a line of its own after what it holds); an empty line stays */
     takeLine(open) {
+      if (this.dup && !open) { this.dupCut(null); return; } // duplicate mode: the lines' characters (in the range) go, the window keeps nothing
       const line = this.cutLine();
       if (open) this.openWindow('standby', line);
       else if (this.winEmpty()) this.setWinText(line); else this.setWinText(this.winText() + '\n' + line);
@@ -531,6 +650,7 @@
       if (v == null) return true;
       const K = parseInt(v, 10);
       if (!(K > 0)) { this.msg = _t('K는 1 이상의 정수입니다'); return true; }
+      if (this.dup) { this.dupCut(K); return true; }
       const part = this.cutChars(K);
       if (!part) { this.msg = _t('커서 뒤에 글자가 없습니다'); return true; }
       this.setWinText(this.winText() + part);
@@ -539,6 +659,7 @@
     }
     /** d: the window and what it holds go; on an empty line the line itself goes too */
     discard() {
+      if (this.dup) { this.closeWindow(); return; } // duplicate mode: the window goes, nothing else
       const takes = this.win.takes, del = this.dropEmptyLine();
       if (takes.length || del) this.last = { kind: 'cut', takes: takes.slice(), del };
       this.closeWindow();
@@ -802,6 +923,7 @@
       const markOff = m.mark ? [m.mark.from, m.mark.to] : null;
       let html = '';
       const vrows = m.visualRows();
+      const dRange = m.dup && m.dup.src != null && m.dup.dst != null ? [Math.min(m.dup.src, m.dup.dst), Math.max(m.dup.src, m.dup.dst)] : null;
       for (let r = 0; r < R; r++) {
         const vr = vrows[r];
         if (!vr) { html += `<div class="wm-row"><span class="wm-gut">${pad('~', G)}</span></div>`; continue; }
@@ -809,17 +931,27 @@
         const lineOff = m.off(l, 0), mk = markOff && markOff[1] > lineOff && markOff[0] <= lineOff + s.length ? [markOff[0] - lineOff, markOff[1] - lineOff] : null;
         const gut = vr.sub ? pad(' '.repeat(G - 2) + '↪', G) : pad(String(l + 1).padStart(G - 1), G); // a wrapped row: ↪ in the gutter
         const body = m.wrap ? cellHtml(lineSegs(l), cells(s.slice(0, vr.start)), cells(s.slice(vr.start, vr.end)), mk) : cellHtml(lineSegs(l), m.left, TC, mk);
-        html += `<div class="wm-row${l === m.cur.l ? ' cur' : ''}"><span class="wm-gut">${gut}</span>${body}</div>`;
+        const rng = m.dup && dRange && l >= dRange[0] && l <= dRange[1];
+        html += `<div class="wm-row${l === m.cur.l ? ' cur' : ''}${m.del && m.del.has(l) ? ' wm-del' : ''}${rng ? ' wm-rng' : ''}"><span class="wm-gut">${gut}</span>${body}</div>`;
       }
       // the status line: mode, entry, position, message
-      const modeName = m.mode === 'nav' ? _t('탐색') : m.win.state === 'active' ? _t('창 · 입력') : m.win.hidden ? _t('창 · 검색') : _t('창 · 대기');
+      const modeName = m.mode === 'nav' ? _t('탐색') : m.mode === 'del' ? _t('삭제') : m.mode === 'dup' ? _t('복제') : (m.dup ? _t('복제') + ' · ' : '') + (m.win.state === 'active' ? _t('창 · 입력') : m.win.hidden ? _t('창 · 검색') : _t('창 · 대기'));
+      const tally = m.mode === 'del' ? ' │ ' + _t('표시 {0}줄', m.del.size) : m.dup ? ' │ ' + _t('마커 {0}', m.dup.marks.length) + (m.dup.src != null ? ' · src ' + (m.dup.src + 1) : '') + (m.dup.dst != null ? ' · dst ' + (m.dup.dst + 1) : '') : '';
       const name = m.fullName() || _t('새 문서');
-      const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)}${m.wrap ? ' │ ↩ ' + _t('줄 바꿈') : ''} `;
+      const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)}${m.wrap ? ' │ ↩ ' + _t('줄 바꿈') : ''}${tally} `;
       const acl = m.suggest();
-      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Shift+Enter 줄바꿈 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · e 줄 바꿈 · r 반복 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
+      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Shift+Enter 줄바꿈 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · d 삭제 모드 · m 복제 모드 · x 줄 잘라내기 · u 되돌리기 · e 줄 바꿈 · r 반복 · t 테마 · ? 도움말')
+        : m.mode === 'del' ? _t('삭제 모드: x · d 줄 표시 · Enter 표시한 줄 삭제 · hjkl 0 - 이동 · Esc 취소')
+        : m.mode === 'dup' ? _t('복제 모드: r 커서 마커 · s src · d dst · w 창 (모든 마커에 적용) · q 탐색 모드 · hjkl 0 - 이동') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
       const navAsk = m.prompt && !m.win ? ' ' + m.prompt.label + ': ' : null; // a prompt in navigation mode (r: the count) takes the status line
       html += navAsk != null ? `<div class="wm-row wm-status wm-nprompt">${esc(navAsk)}${cellHtml([{ cls: '', text: m.prompt.value }], 0, Math.max(1, C - cells(navAsk)), null)}</div>`
-        : `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'nav' ? 'nav' : m.win.state}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
+        : `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'window' ? m.win.state : m.mode}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
+      // duplicate mode's markers: cursor markers on their cells, src / dst in the gutter's last column
+      if (m.dup) {
+        for (const p of m.dup.marks) { const q = m.screenOf(p.l, p.c); if (q) html += `<div class="wm-mk" style="left:calc(${q.col} * var(--cw));top:calc(${q.row} * var(--lh));width:calc(${cellW(Array.from(m.lines[p.l] ? m.lines[p.l].slice(p.c) : '')[0] || ' ')} * var(--cw))"></div>`; }
+        const sd = m.dup.src != null && m.dup.src === m.dup.dst ? [[m.dup.src, '⇕']] : [[m.dup.src, 's'], [m.dup.dst, 'd']];
+        for (const [l, t] of sd) { if (l == null) continue; const q = m.screenOf(l, 0); if (q) html += `<div class="wm-sd" style="left:calc(${G - 1} * var(--cw));top:calc(${q.row} * var(--lh))">${t}</div>`; }
+      }
       // the window: a frame of cells, its content, its top-row prompt
       let caret = null;
       if (m.win && !m.win.hidden) {
@@ -947,10 +1079,16 @@
       h.body.innerHTML = `<div class="pad"><table class="grid">${[
         [_t('탐색 모드'), 'h j k l · ← ↓ ↑ → · 0 · -', _t('왼쪽, 아래, 위, 오른쪽, 첫 글자, 끝 글자')],
         ['', 'w', _t('창 모드: 커서 자리에 창을 열고 맨 윗줄에서 크기와 이스케이프 패턴을 받음 (Enter = 그대로)')],
-        ['', 'i', _t('입력 모드: 지금 설정으로 창을 열어 바로 입력')], ['', 'x', _t('삭제 모드: 현재 줄을 창으로 옮긴 대기 상태 (d = 줄 삭제, i = 되돌려 넣기)')],
+        ['', 'i', _t('입력 모드: 지금 설정으로 창을 열어 바로 입력')], ['', 'x', _t('줄 잘라내기: 현재 줄을 창으로 옮긴 대기 상태 (d = 줄 삭제, i = 되돌려 넣기)')],
+        ['', 'd', _t('삭제 모드: x 또는 d로 지울 줄을 표시하고 Enter로 한꺼번에 삭제 (Esc 취소, hjkl 0 - 이동)')],
+        ['', 'm', _t('복제 모드: 여러 곳을 한 번에 편집')],
         ['', 'e', _t('줄 바꿈 켜고 끄기 (화면에서만)')],
         ['', 'r', _t('방금 한 동작을 반복 (상태 줄에서 횟수를 물음): 이동, 되돌리기, 창 내용 넣기 (i · a), 창으로 지우기 (x · r · b 후 d)')],
         ['', 'u · t · Shift+T · ?', _t('되돌리기 · 색 테마 · 다크/라이트 · 이 도움말')],
+        [_t('복제 모드'), 'r', _t('커서 자리에 커서 마커 놓기 / 걷기 (여러 개)')],
+        ['', 's · d', _t('src 마커 · dst 마커 (한 쌍, 줄 맨 앞): src 줄부터 dst 줄까지가 범위')],
+        ['', 'w', _t('창 모드: 창의 i · a는 모든 마커에 넣고, r · b는 모든 마커에서 지움 (창에 담지 않고, 범위가 있으면 범위 안의 글자만)')],
+        ['', 'q', _t('탐색 모드로 (창을 닫아도 복제 모드는 남음)')],
         [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],
         ['', _t('빈 줄에 이스케이프 패턴 + Enter'), _t('그 줄을 지우고 대기 상태로')],
         ['', 'Tab · Enter · Backspace · Shift+Enter · Esc', _t('자동완성 (이 세션에서 입력한 단어 + 문서의 단어): 이전 항목 · 다음 항목 · 고른 항목 입력 · 자동완성을 무시하고 줄바꿈 · 목록 닫기')],
