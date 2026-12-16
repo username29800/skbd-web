@@ -14,7 +14,7 @@
  *                     none chosen at first, Tab the previous suggestion, Enter the next, Backspace types the chosen one
  *                     (before Tab / Enter chose one, Backspace deletes as usual); Esc hides the list
  *     standby         one-stroke keys i a f r b d s l p e c D S (below); arrows, 0 and - still move the document cursor;
- *                     f (chained search) hides the window until Esc or Shift+F
+ *                     f (chained search) hides the window until Esc or Shift+F, hjkl 0 - moving the cursor meanwhile
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
  *   top row while it is asked and gives it back afterwards.
  * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
@@ -139,7 +139,8 @@
     }
     lineStart() { this.cur.c = 0; this.wantX = null; }
     lineEnd() { this.cur.c = this.lines[this.cur.l].length; this.wantX = null; }
-    /** cursor keys shared by navigation mode and the window's standby (hjkl only in navigation: l is a standby key) */
+    /** cursor keys shared by navigation mode and the window's standby (hjkl in navigation and while the chained search hides
+     *  the window, not in standby: l is a standby key) */
     moveKey(k, vi) {
       if (k === 'ArrowLeft' || (vi && k === 'h')) this.moveH(-1);
       else if (k === 'ArrowRight' || (vi && k === 'l')) this.moveH(1);
@@ -350,11 +351,11 @@
     standbyKey(k, m) {
       if (k !== 'f') this.mark = null;
       if (m.ctrl || m.alt) return false;
-      if (this.moveKey(k, false)) return true;
+      if (this.moveKey(k, !!this.win.hidden)) return true; // hidden: hjkl too
       if (this.win.hidden) { // the chained search hides the window: f goes on, Esc or Shift+F shows it again
         if (k === 'f') { this.findChain(); return true; }
         if (k === 'Escape' || k === 'F') { this.win.hidden = false; this.chain = null; return true; }
-        this.msg = _t('검색 중 (창 숨김): f 다음 · Esc 또는 Shift+F 창 다시 보기');
+        this.msg = _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기');
         return true;
       }
       switch (k) {
@@ -674,7 +675,7 @@
       const name = m.fullName() || _t('새 문서');
       const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)} `;
       const acl = m.suggest();
-      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
+      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
       html += `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'nav' ? 'nav' : m.win.state}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
       // the window: a frame of cells, its content, its top-row prompt
       let caret = null;
@@ -726,7 +727,7 @@
         [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],
         ['', _t('빈 줄에 이스케이프 패턴 + Enter'), _t('그 줄을 지우고 대기 상태로')],
         ['', 'Tab · Enter · Backspace · Esc', _t('자동완성 (이 세션에서 입력한 단어 + 문서의 단어): 이전 항목 · 다음 항목 · 고른 항목 입력 · 목록 닫기')],
-        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f · Esc · Shift+F', _t('키워드 연쇄 검색 (창을 숨김) · 창 다시 보기')],
+        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f · Esc · Shift+F', _t('키워드 연쇄 검색 (창을 숨김, 그동안 hjkl 0 - 이동) · 창 다시 보기')],
         ['', 'r · b', _t('현재 줄을 창으로 (빈 줄이 남음) · 커서 뒤 K글자를 창으로')], ['', 'd', _t('창 버리기 (빈 줄에서는 그 줄도 삭제) 후 탐색 모드로')],
         ['', 's · l · p', _t('스니펫으로 저장 · 스니펫으로 대체 · 스니펫 덧붙이기')], ['', 'e · c', _t('다시 입력 상태로 · 창 크기와 이스케이프 패턴 재설정')],
         ['', 'Shift+D · Shift+S', _t('스니펫 메뉴 (보기, 지우기) · 저장 (같은 이름이면 커밋, 다른 이름이면 새 엔트리)')],

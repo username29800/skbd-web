@@ -180,6 +180,14 @@ test('standby f: chained keyword search', async () => {
   assert.ok(m.win && m.win.hidden && /Shift\+F/.test(m.msg), 'a hint instead');
   m.key('Escape', {}); eq([m.mode, m.win.state, m.win.hidden], ['window', 'standby', false], 'Esc: the window again, still standby');
   m.key('f', {}); assert.ok(m.win.hidden); m.key('F', {}); assert.strictEqual(m.win.hidden, false, 'Shift+F too');
+  // hidden: hjkl 0 - move the document cursor; shown again, l is the snippet key and h j k do nothing
+  m.cur = { l: 0, c: 0 }; m.key('f', {}); assert.ok(m.win.hidden); eq(m.cur, { l: 0, c: 0 }, 'found at the start');
+  m.key('l', {}); eq(m.cur, { l: 0, c: 1 }, 'l: right');
+  m.key('h', {}); eq(m.cur.c, 0, 'h: left');
+  m.key('j', {}); eq(m.cur.l, 1, 'j: down'); m.key('k', {}); eq(m.cur.l, 0, 'k: up');
+  m.key('-', {}); eq(m.cur.c, 11, '-: last character'); m.key('0', {}); eq(m.cur.c, 0, '0: first character');
+  assert.ok(m.win.hidden && !m.prompt, 'still hidden, no prompt');
+  m.key('Escape', {}); m.key('j', {}); eq(m.cur.l, 0, 'shown again: j is not a move');
   // another key breaks the chain: the search starts from the cursor again
   const { m: m2 } = mk('a b a c a b');
   await windowWith(m2, 'a b');
