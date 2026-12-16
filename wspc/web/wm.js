@@ -34,17 +34,23 @@
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
-  /** the flat dashboard's skeuomorphic themes (flat is the plain look); an earlier single look 'skeuo' opens as metal */
+  /** the flat dashboard's skeuomorphic themes (flat is the plain look), in the spec's order; an earlier single look
+   *  'skeuo' opens as metal. fantasy and nebula have a live background (wspc.css #desktop::before / ::after), fantasy
+   *  a light that follows the pointer too (DASH_LIGHT, fdLight) */
   const DASH_LOOKS = {
     metal: _t('금속'), notepad: _t('가죽 표지 노란 노트'), glass: _t('투명한 유리'), frost: _t('반투명한 유리'),
-    wood: _t('목제 테이블'), paper: _t('흰 종이'), grass: _t('풀숲'),
+    wood: _t('목제 테이블'), tatami: _t('다다미'), paper: _t('흰 종이'), grass: _t('풀숲'),
+    fantasy: _t('판타지 숲'), treehouse: _t('나무 집'), candy: _t('솜사탕·마시멜로'), fresh: _t('산뜻한 방'), cozy: _t('포근한 방'),
+    nebula: _t('우주·성운'),
   };
+  /** the looks lit by a light that follows the pointer (dynamic lighting) */
+  const DASH_LIGHT = ['fantasy'];
   const DASH_LOOK_ALIAS = { skeuo: 'metal' };
   /** the glass theme's two kinds (prefs.dashboard.aero) */
   const DASH_AERO = ['clear', 'opaque'];
 
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
@@ -63,6 +69,21 @@
     },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
     dashSkeuo() { return this.dashPref().look !== 'flat'; },
+    /** dynamic lighting (the fantasy forest): body.dash-fx-light, and a light that follows the pointer — the pointer's
+     *  place in --fx-x / --fx-y on body, at most once a frame; wspc.css draws it with fixed-attached gradients so it falls
+     *  on the desk and the panels alike. It stays put under prefers-reduced-motion (the light keeps its last place). */
+    fdLight(on) {
+      document.body.classList.toggle('dash-fx-light', !!on);
+      if (!on || this.fdLightOn || typeof document.addEventListener !== 'function') return;
+      this.fdLightOn = true;
+      let raf = 0, x = 0, y = 0;
+      const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      document.addEventListener('pointermove', e => {
+        if (!document.body.classList.contains('dash-fx-light') || still()) return;
+        x = e.clientX; y = e.clientY;
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; const st = document.body.style; st.setProperty('--fx-x', x + 'px'); st.setProperty('--fx-y', y + 'px'); });
+      }, { passive: true });
+    },
     /** the glass theme's refraction: an SVG filter (#fd-aero-refract — a soft turbulence that bends what is behind the
      *  glass) put in the page once, used by wspc.css through backdrop-filter. Only where that works: Chromium (it has
      *  navigator.userAgentData) and CSS.supports says so; elsewhere false and the glass keeps its blur. */
@@ -118,6 +139,7 @@
       document.body.classList.toggle('dash-skeuo', look !== 'flat');
       for (const k of Object.keys(DASH_LOOKS)) document.body.classList.toggle('dash-look-' + k, look === k);
       document.body.classList.toggle('dash-pro', this.fdPro());
+      this.fdLight(DASH_LIGHT.indexOf(look) >= 0);
       const aero = look === 'glass' ? this.dashPref().aero : null;
       document.body.classList.toggle('dash-aero-opaque', aero === 'opaque');
       document.body.classList.toggle('aero-refract', !!aero && this.fdAeroFx());

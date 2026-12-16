@@ -319,7 +319,7 @@ api.every(1000, () => {
 
   /* ---------- the flat dashboard's settings app (flat dashboard only: WM.hooks.dashSettings) ----------
    * One window (dashOnly: it closes when another hub is picked) with three parts, all kept in prefs.dashboard:
-   * the theme (flat or one of the seven skeuomorphic themes, WM.DASH_LOOKS), the window layout (how two tiled windows
+   * the theme (flat or one of the fourteen skeuomorphic themes, WM.DASH_LOOKS), the window layout (how two tiled windows
    * share the area: split auto | row | col, the ratio back to half), and the backdrop behind the two glass themes (a
    * preset, a colour, an image entry of this workspace or an image address, and how the image fits). */
   const DASH_GLASS = ['glass', 'frost'];

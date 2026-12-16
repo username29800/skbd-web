@@ -716,6 +716,33 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ds-prev.look-grass i { background: linear-gradient(#1f4a1c, #173a16); }
 .ds-prev.look-grass b { background: linear-gradient(#2f6a26, #24561e); }
 .ds-prev.look-grass u { background: linear-gradient(#fbfdf3, #eef5dc); border-color: #a7c48a; }
+.ds-prev.look-tatami { background: repeating-linear-gradient(90deg, #26331f 0 3px, transparent 3px 60px), repeating-linear-gradient(0deg, rgba(95,90,30,.2) 0 1px, transparent 1px 3px), linear-gradient(#d2cd93, #c4bf7d); }
+.ds-prev.look-tatami i { background: repeating-linear-gradient(0deg, #5e4127 0 1px, transparent 1px 9px), repeating-linear-gradient(90deg, #5e4127 0 1px, transparent 1px 9px), #f4efe2; }
+.ds-prev.look-tatami b { background: linear-gradient(#2e3d55, #1f2a3c); border-bottom: 1px solid #b9973f; }
+.ds-prev.look-tatami u { background: linear-gradient(#fdfbf4, #f3eddd); border-color: #8c6a3f; border-radius: 1px; }
+.ds-prev.look-fantasy { background: radial-gradient(circle 18px at 70% 30%, rgba(255,236,160,.5), transparent), radial-gradient(circle, rgba(255,240,150,.9) 0 1px, transparent 2px) 0 0 / 17px 13px, repeating-linear-gradient(90deg, transparent 0 18px, rgba(4,18,14,.8) 18px 21px, transparent 21px 34px), linear-gradient(#0d2a2a, #081a15); }
+.ds-prev.look-fantasy i, .ds-prev.look-fantasy b { background: rgba(8,30,24,.82); border-color: rgba(140,230,190,.35); }
+.ds-prev.look-fantasy u { background: rgba(14,44,36,.85); border-color: rgba(140,230,190,.45); box-shadow: 0 0 6px rgba(140,255,200,.25); }
+.ds-prev.look-treehouse { background: radial-gradient(ellipse at 20% 15%, rgba(255,200,110,.5), transparent 50%), repeating-radial-gradient(ellipse at 55% 125%, #8f6034 0 3px, #7b4f28 3px 5px, #976a3c 5px 8px); }
+.ds-prev.look-treehouse i { background: repeating-linear-gradient(90deg, rgba(0,0,0,.3) 0 1px, transparent 1px 3px), #4a311c; }
+.ds-prev.look-treehouse b { background: linear-gradient(transparent 0 70%, #5f8a32 70%), linear-gradient(#6b4527, #50331c); }
+.ds-prev.look-treehouse u { background: linear-gradient(#f2dcb4, #e6c891); border-color: #8a5a2b; border-radius: 6px; }
+.ds-prev.look-candy { background: radial-gradient(circle at 30% 40%, #fff 0 8px, transparent 14px), radial-gradient(circle at 80% 75%, #fff 0 9px, transparent 16px), linear-gradient(160deg, #ffd2e6, #cfe6ff); }
+.ds-prev.look-candy i { background: linear-gradient(#ffc9df, #ffb2d0); }
+.ds-prev.look-candy b { background: linear-gradient(#dcefff, #bcdcff); }
+.ds-prev.look-candy u { background: linear-gradient(#fffafd, #fff0f7); border-color: #f7c3da; border-radius: 7px; }
+.ds-prev.look-fresh { background: linear-gradient(transparent 0 74%, #ead9ba 74%), linear-gradient(#fafaf8, #f0f1ed); }
+.ds-prev.look-fresh i { background: repeating-linear-gradient(0deg, transparent 0 10px, #e2e3de 10px 11px), #fff; border-right: 1px solid #dfe1dc; }
+.ds-prev.look-fresh b { background: #fff; border-bottom: 1px solid #e3d2b2; }
+.ds-prev.look-fresh u { background: #fff; border-color: #e6e8e3; box-shadow: 0 2px 5px rgba(0,0,0,.1); }
+.ds-prev.look-cozy { background: radial-gradient(circle, rgba(244,165,138,.5) 0 1.5px, transparent 2px) 0 0 / 9px 9px, linear-gradient(transparent 0 76%, #ddd0f2 76%), #fff1e8; }
+.ds-prev.look-cozy i { background: linear-gradient(90deg, #d4f0e2, #c2e7d5); }
+.ds-prev.look-cozy b { background: linear-gradient(#ece3f9, #ddd0f2); }
+.ds-prev.look-cozy u { background: linear-gradient(#fffaf3, #fbf0e4); border-color: #f0d4c2; border-radius: 5px; }
+.ds-prev.look-nebula { background: radial-gradient(circle, #fff 0 .7px, transparent 1px) 0 0 / 11px 13px, radial-gradient(ellipse at 35% 45%, rgba(224,55,79,.6), transparent 45%), radial-gradient(ellipse at 65% 60%, rgba(39,184,110,.55), transparent 45%), #070915; }
+.ds-prev.look-nebula i { background: rgba(10,12,30,.8); border-right: 1px solid #27b86e; }
+.ds-prev.look-nebula b { background: linear-gradient(90deg, #e0374f, #27b86e) 0 100% / 100% 1px no-repeat, rgba(10,12,30,.8); }
+.ds-prev.look-nebula u { background: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 0 / 100% 2px no-repeat, rgba(16,18,42,.85); border-color: rgba(150,160,255,.25); }
 .ds-seg { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
 .ds-seg button { padding: 6px 14px; border: 0; border-left: 1px solid #d1d5db; background: #fff; color: #111827; cursor: pointer; }
 .ds-seg button:first-child { border-left: 0; }
@@ -743,7 +770,13 @@ table.grid tr:hover td { background: #f3f6fc; }
    metal (brushed aluminium, steel plates with screws), notepad (a leather cover, yellow ruled paper), glass (clear
    panes over the backdrop chosen in the settings app; what holds text blurs the backdrop behind it), frost (the whole
    UI, windows included, translucent and blurred), wood (a wooden table, maple panels), paper (white sheets on paper),
-   grass (a lawn, leafy side bar, sunlit panels). Text stays dark on light and light on dark. */
+   grass (a lawn, leafy side bar, sunlit panels), tatami (straw mats with cloth borders, a shoji side bar, washi panels),
+   fantasy (a night forest: god rays and fireflies live on #desktop::before / ::after, a light that follows the pointer —
+   --fx-x / --fx-y from wm.js fdLight, fixed-attached so it falls on the desk and the panels alike), treehouse (a room
+   carved inside a trunk: tree rings, bark, a mossy beam), candy (cotton candy and marshmallow in pastel pink and blue),
+   fresh (a white room: wall, light oak floor, white shelves), cozy (a pastel room: dotted wallpaper, mint shelves,
+   knitted cushions), nebula (deep space: stars twinkle and nebulae drift live, red-to-green gradients on the UI).
+   Text stays dark on light and light on dark. The live layers stop under prefers-reduced-motion. */
 .hub-dash.dash-skeuo { --sk-blur: none; --sk-radius: 8px; --sk-press: inset 0 2px 4px rgba(0,0,0,.32); }
 .hub-dash.dash-skeuo #desktop { background: var(--sk-desk); }
 .hub-dash.dash-skeuo .dash-side { background: var(--sk-side); color: var(--sk-side-fg); border-right: 1px solid var(--sk-side-edge); box-shadow: var(--sk-side-sh, none); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
@@ -1000,6 +1033,193 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-card-edge: #a7c48a; --sk-card-sh: 0 1px 0 rgba(255,255,255,.7) inset, 0 4px 12px rgba(10,40,10,.35); --sk-radius: 14px;
   --sk-tb: linear-gradient(#eef6dd, #d3e6b4); --sk-tb-fg: #1f3312; --sk-tb-edge: #7ea25c;
   --sk-win-sh: 0 4px 16px rgba(10,40,10,.4); --sk-grip: #e3f3c4; --sk-menu: linear-gradient(#fbfdf3, #eaf3d6); --sk-menu-fg: #1f2e14; }
+
+/* tatami: straw mats with dark cloth borders (heri), a shoji screen for the side bar, an indigo heri band on top,
+   washi paper panels, hinoki buttons, vermilion for what is chosen */
+.hub-dash.dash-look-tatami {
+  --sk-desk: repeating-linear-gradient(90deg, #26331f 0 9px, transparent 9px 372px), repeating-linear-gradient(0deg, #26331f 0 9px, transparent 9px 190px),
+    repeating-linear-gradient(0deg, rgba(95,90,30,.20) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(255,255,220,.05) 0 1px, transparent 1px 5px),
+    linear-gradient(100deg, #d2cd93, #c4bf7d 45%, #cfca8c);
+  --sk-side: repeating-linear-gradient(0deg, #5e4127 0 3px, transparent 3px 46px), repeating-linear-gradient(90deg, #5e4127 0 3px, transparent 3px 46px),
+    radial-gradient(ellipse at 50% 30%, #fbf8ef, #ece5d2);
+  --sk-side-fg: #2a2116; --sk-side-hi: #120d07; --sk-side-mute: #6b5a44; --sk-side-ts: 0 1px 0 rgba(255,255,255,.8); --sk-side-edge: #4a321d; --sk-side-hover: rgba(94,65,39,.14);
+  --sk-side-sh: 3px 0 8px rgba(40,30,10,.25); --sk-brand-i: #b23a22;
+  --sk-on: linear-gradient(#d4553a, #b23a22); --sk-on-fg: #fff; --sk-on-edge: #7d2312; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.35);
+  --sk-top: repeating-linear-gradient(45deg, rgba(255,255,255,.05) 0 3px, transparent 3px 8px), linear-gradient(#2e3d55, #1f2a3c);
+  --sk-top-fg: #f1ead8; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-top-edge: #b9973f; --sk-top-sh: inset 0 -2px 0 #b9973f, 0 2px 6px rgba(20,20,10,.35);
+  --sk-clock-bg: linear-gradient(#f3e7c8, #e0cf9f); --sk-clock-fg: #3a2a10; --sk-clock-edge: #8c6a2c;
+  --sk-btn: linear-gradient(#f5e7c9, #e2cc9c); --sk-btn-fg: #3a2a14; --sk-btn-edge: #9c7b45; --sk-btn-hi: rgba(255,250,235,.85); --sk-btn-press: linear-gradient(#d9c08b, #ead8b0); --sk-btn-ts: 0 1px 0 rgba(255,250,235,.6);
+  --sk-ink: #2a2116; --sk-mute: #6b5a44; --sk-head: #3a2a14; --sk-link: #9a2f1b; --sk-line: #d9cfb8; --sk-line-hi: rgba(255,255,255,.8); --sk-row-hover: rgba(178,58,34,.08); --sk-emboss: 0 1px 0 rgba(255,255,255,.8);
+  --sk-field: #fdfaf2; --sk-field-edge: #9c7b45;
+  --sk-card: radial-gradient(circle at 20% 30%, rgba(160,140,100,.10) 0 1px, transparent 2px) 0 0 / 23px 19px, radial-gradient(circle at 70% 60%, rgba(160,140,100,.08) 0 1px, transparent 2px) 0 0 / 31px 27px, linear-gradient(#fdfbf4, #f3eddd);
+  --sk-card-edge: #8c6a3f; --sk-card-sh: 0 0 0 3px #e6d6b0, 0 0 0 4px #8c6a3f, 0 4px 10px rgba(40,30,10,.3); --sk-radius: 2px;
+  --sk-tb: linear-gradient(#2e3d55, #1f2a3c); --sk-tb-fg: #f1ead8; --sk-tb-edge: #b9973f; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.5);
+  --sk-win-sh: 0 4px 14px rgba(30,25,10,.4); --sk-grip: #26331f; --sk-menu: linear-gradient(#fdfbf4, #f1e9d4); --sk-menu-fg: #2a2116; }
+
+/* fantasy: a forest at night — dark trunks, moonlight, a light that follows the pointer (fdLight), god rays and fireflies
+   moving on the desk; the panels are dark moss glass lit by the same light */
+.hub-dash.dash-look-fantasy {
+  --fx-light: radial-gradient(circle 340px at var(--fx-x, 68%) var(--fx-y, 24%), rgba(255,236,160,.5), rgba(255,220,140,.22) 22%, rgba(170,255,210,.12) 48%, transparent 74%) fixed;
+  --sk-desk: var(--fx-light), repeating-linear-gradient(90deg, transparent 0 140px, rgba(4,18,14,.82) 140px 166px, transparent 166px 262px, rgba(4,18,14,.6) 262px 274px, transparent 274px 410px),
+    radial-gradient(ellipse at 70% -10%, rgba(190,255,230,.35), transparent 55%), linear-gradient(transparent 60%, rgba(120,200,170,.18) 85%, rgba(20,60,45,.5)),
+    linear-gradient(#0d2a2a, #0b2a22 50%, #081a15);
+  --sk-blur: blur(8px) saturate(1.3);
+  --sk-side: var(--fx-light), linear-gradient(rgba(8,30,24,.82), rgba(6,22,18,.86));
+  --sk-side-fg: #dff7ea; --sk-side-hi: #ffffff; --sk-side-mute: #8fc4ab; --sk-side-ts: 0 0 6px rgba(140,255,200,.35); --sk-side-edge: rgba(140,230,190,.35); --sk-side-hover: rgba(140,255,200,.12);
+  --sk-side-sh: 0 0 18px rgba(0,0,0,.45); --sk-brand-i: #ffe58a;
+  --sk-on: linear-gradient(#57d3a0, #1f8f68); --sk-on-fg: #04140e; --sk-on-edge: #a8ffd8; --sk-on-ts: 0 1px 0 rgba(255,255,255,.35);
+  --sk-top: var(--fx-light), linear-gradient(rgba(10,36,30,.78), rgba(7,26,21,.82));
+  --sk-top-fg: #e8fff3; --sk-top-ts: 0 0 8px rgba(140,255,200,.4); --sk-top-edge: rgba(140,230,190,.35); --sk-top-sh: 0 0 20px rgba(0,0,0,.45);
+  --sk-clock-bg: rgba(255,229,138,.14); --sk-clock-fg: #ffe58a; --sk-clock-edge: rgba(255,229,138,.5);
+  --sk-btn: var(--fx-light), linear-gradient(rgba(30,70,58,.85), rgba(16,44,36,.9)); --sk-btn-fg: #e8fff3; --sk-btn-edge: rgba(140,230,190,.45); --sk-btn-hi: rgba(200,255,230,.25); --sk-btn-press: rgba(10,30,24,.9); --sk-btn-ts: 0 0 6px rgba(140,255,200,.4);
+  --sk-ink: #e6f7ee; --sk-mute: #9ccab4; --sk-head: #ffe9a6; --sk-link: #a8ffd8; --sk-line: rgba(140,230,190,.22); --sk-line-hi: transparent; --sk-row-hover: rgba(140,255,200,.10); --sk-emboss: 0 0 10px rgba(255,229,138,.45);
+  --sk-field: rgba(4,20,16,.7); --sk-field-edge: rgba(140,230,190,.45);
+  --sk-card: var(--fx-light), linear-gradient(rgba(14,44,36,.78), rgba(8,28,23,.84));
+  --sk-card-edge: rgba(140,230,190,.32); --sk-card-sh: 0 0 0 1px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.45), inset 0 0 24px rgba(120,255,200,.06); --sk-radius: 12px;
+  --sk-tb: var(--fx-light), linear-gradient(rgba(14,44,36,.92), rgba(8,28,23,.94)); --sk-tb-fg: #e8fff3; --sk-tb-edge: rgba(140,230,190,.35); --sk-tb-ts: 0 0 6px rgba(140,255,200,.35);
+  --sk-win-sh: 0 0 0 1px rgba(140,230,190,.25), 0 12px 34px rgba(0,0,0,.55); --sk-grip: #a8ffd8; --sk-menu: linear-gradient(rgba(12,40,33,.95), rgba(8,28,23,.96)); --sk-menu-fg: #e6f7ee; }
+
+/* treehouse: a room carved inside a trunk — tree rings for the walls, a lantern's glow, bark for the side bar, a mossy
+   beam on top, rounded plank panels */
+.hub-dash.dash-look-treehouse {
+  --sk-desk: radial-gradient(ellipse at 18% 12%, rgba(255,200,110,.45), transparent 42%), radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(30,15,5,.65) 100%),
+    repeating-radial-gradient(ellipse at 55% 125%, #8f6034 0 7px, #7b4f28 7px 10px, #976a3c 10px 19px, #84572e 19px 22px);
+  --sk-side: repeating-linear-gradient(90deg, rgba(0,0,0,.28) 0 3px, transparent 3px 7px, rgba(255,220,170,.06) 7px 9px, transparent 9px 15px),
+    repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 18px, transparent 18px 41px), linear-gradient(90deg, #4a311c, #3a2615);
+  --sk-side-fg: #f5e6cc; --sk-side-hi: #fff8ea; --sk-side-mute: #cfb48c; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.6); --sk-side-edge: #1f130a; --sk-side-hover: rgba(0,0,0,.28);
+  --sk-side-sh: 3px 0 10px rgba(20,10,0,.5); --sk-brand-i: #9fd06a;
+  --sk-on: linear-gradient(#9fd06a, #5e9a34); --sk-on-fg: #13240a; --sk-on-edge: #3f6b1f; --sk-on-ts: 0 1px 0 rgba(255,255,255,.35);
+  --sk-top: linear-gradient(transparent 0 calc(100% - 5px), #5f8a32 calc(100% - 5px)), repeating-linear-gradient(91deg, rgba(0,0,0,.10) 0 2px, transparent 2px 11px), linear-gradient(#6b4527, #50331c);
+  --sk-top-fg: #fbefd9; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-top-edge: #3f6b1f; --sk-top-sh: 0 3px 8px rgba(20,10,0,.45);
+  --sk-clock-bg: radial-gradient(circle at 50% 40%, #fff3c4, #f0c86a); --sk-clock-fg: #4a2f0e; --sk-clock-edge: #8a5a1e;
+  --sk-btn: linear-gradient(#e8c99a, #c99a60); --sk-btn-fg: #2e1c0a; --sk-btn-edge: #7a4d24; --sk-btn-hi: rgba(255,240,210,.7); --sk-btn-press: linear-gradient(#bd8c52, #d8b07a); --sk-btn-ts: 0 1px 0 rgba(255,240,210,.45);
+  --sk-ink: #2e1d0c; --sk-mute: #6e5233; --sk-head: #3b260f; --sk-link: #3f6b1f; --sk-line: #cfae7d; --sk-line-hi: rgba(255,245,225,.6); --sk-row-hover: rgba(120,70,30,.12); --sk-emboss: 0 1px 0 rgba(255,245,225,.7);
+  --sk-field: #fbf1df; --sk-field-edge: #7a4d24;
+  --sk-card: radial-gradient(ellipse 14px 9px at 86% 22%, #b07a45 0 40%, #c99a65 45%, transparent 75%), repeating-linear-gradient(0deg, transparent 0 34px, rgba(120,70,30,.22) 34px 36px),
+    linear-gradient(#f2dcb4, #e6c891);
+  --sk-card-edge: #8a5a2b; --sk-card-sh: inset 0 1px 0 rgba(255,250,235,.7), 0 4px 12px rgba(20,10,0,.45); --sk-radius: 18px;
+  --sk-tb: linear-gradient(transparent 0 calc(100% - 3px), #5f8a32 calc(100% - 3px)), linear-gradient(#7a5030, #5c3b21); --sk-tb-fg: #fbefd9; --sk-tb-edge: #3f6b1f; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.5);
+  --sk-win-sh: 0 6px 18px rgba(20,10,0,.55); --sk-grip: #9fd06a; --sk-menu: linear-gradient(#f6e4c3, #e8cc9a); --sk-menu-fg: #2e1d0c; }
+
+/* candy: cotton candy clouds on a pink-to-blue sky, a puffy pink side bar, a baby-blue marshmallow top bar,
+   marshmallow panels, pillowy buttons */
+.hub-dash.dash-look-candy {
+  --sk-desk: radial-gradient(circle at 18% 28%, rgba(255,255,255,.85) 0 60px, transparent 120px), radial-gradient(circle at 28% 24%, rgba(255,214,232,.9) 0 50px, transparent 110px),
+    radial-gradient(circle at 78% 70%, rgba(255,255,255,.8) 0 70px, transparent 140px), radial-gradient(circle at 70% 76%, rgba(206,232,255,.9) 0 60px, transparent 130px),
+    radial-gradient(circle at 55% 12%, rgba(255,235,245,.8) 0 40px, transparent 100px), linear-gradient(160deg, #ffd2e6, #f4dcf4 45%, #cfe6ff);
+  --sk-side: radial-gradient(circle at 30% 30%, rgba(255,255,255,.35) 0 3px, transparent 4px) 0 0 / 22px 22px, linear-gradient(#ffc9df, #ffb2d0);
+  --sk-side-fg: #6a2648; --sk-side-hi: #4a1030; --sk-side-mute: #9a5677; --sk-side-ts: 0 1px 0 rgba(255,255,255,.6); --sk-side-edge: #f08bb5; --sk-side-hover: rgba(255,255,255,.4);
+  --sk-side-sh: 4px 0 16px rgba(240,120,170,.3); --sk-brand-i: #5aa7ff;
+  --sk-on: linear-gradient(90deg, #ffa9cc, #9fd0ff); --sk-on-fg: #3a1d3a; --sk-on-edge: #e57aa8; --sk-on-ts: 0 1px 0 rgba(255,255,255,.6);
+  --sk-top: linear-gradient(#dcefff, #bcdcff); --sk-top-fg: #23446b; --sk-top-ts: 0 1px 0 rgba(255,255,255,.7); --sk-top-edge: #8fbcf0; --sk-top-sh: inset 0 2px 0 rgba(255,255,255,.8), 0 4px 14px rgba(110,160,230,.3);
+  --sk-clock-bg: linear-gradient(#ffffff, #ffe6f1); --sk-clock-fg: #a33467; --sk-clock-edge: #f5a6c8;
+  --sk-btn: linear-gradient(#ffffff, #ffe7f2); --sk-btn-fg: #5a2443; --sk-btn-edge: #f5b6d0; --sk-btn-hi: #ffffff; --sk-btn-press: linear-gradient(#ffd6e8, #fff2f8); --sk-btn-ts: 0 1px 0 #fff;
+  --sk-ink: #3e2a3f; --sk-mute: #8a6a87; --sk-head: #a33467; --sk-link: #2f6fd6; --sk-line: #f6d3e3; --sk-line-hi: rgba(255,255,255,.9); --sk-row-hover: rgba(255,180,215,.2); --sk-emboss: 0 1px 0 #fff;
+  --sk-field: #ffffff; --sk-field-edge: #f5b6d0;
+  --sk-card: radial-gradient(ellipse at 30% 0%, rgba(255,255,255,1), transparent 60%), linear-gradient(#fffafd, #fff0f7);
+  --sk-card-edge: #f7c3da; --sk-card-sh: inset 0 -4px 0 rgba(255,200,225,.35), 0 8px 22px rgba(240,130,180,.28); --sk-radius: 22px;
+  --sk-tb: linear-gradient(#e6f3ff, #c6e1ff); --sk-tb-fg: #23446b; --sk-tb-edge: #8fbcf0; --sk-tb-ts: 0 1px 0 rgba(255,255,255,.7);
+  --sk-win-sh: 0 10px 28px rgba(200,120,190,.35); --sk-grip: #ffa9cc; --sk-menu: linear-gradient(#ffffff, #fff0f7); --sk-menu-fg: #3e2a3f; }
+
+/* fresh: a white room — a white wall over a light oak floor, white shelves for the side bar, crisp white furniture
+   panels, sage green for what is chosen */
+.hub-dash.dash-look-fresh {
+  --sk-desk: linear-gradient(transparent 0 74%, #d9d7cf 74% 74.6%, #f4f3ef 74.6% 76%, transparent 76%),
+    repeating-linear-gradient(90deg, rgba(140,100,55,.16) 0 2px, transparent 2px 150px) 0 100% / 100% 24% no-repeat,
+    repeating-linear-gradient(0deg, rgba(140,100,55,.05) 0 1px, transparent 1px 5px) 0 100% / 100% 24% no-repeat, linear-gradient(#ead9ba, #dfc9a2) 0 100% / 100% 24% no-repeat,
+    radial-gradient(ellipse at 30% 0%, #ffffff, transparent 70%), linear-gradient(#fafaf8, #f0f1ed);
+  --sk-side: repeating-linear-gradient(0deg, transparent 0 62px, #e2e3de 62px 63px, #ffffff 63px 64px, rgba(0,0,0,.05) 64px 66px), linear-gradient(90deg, #ffffff, #f5f6f3);
+  --sk-side-fg: #2d3331; --sk-side-hi: #111614; --sk-side-mute: #6f7774; --sk-side-ts: none; --sk-side-edge: #dfe1dc; --sk-side-hover: rgba(95,143,114,.10);
+  --sk-side-sh: 2px 0 12px rgba(0,0,0,.06); --sk-brand-i: #5f8f72;
+  --sk-on: linear-gradient(#77a88a, #5f8f72); --sk-on-fg: #ffffff; --sk-on-edge: #4c7a5e; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.2);
+  --sk-top: linear-gradient(transparent 0 calc(100% - 3px), #e3d2b2 calc(100% - 3px)), #ffffff; --sk-top-fg: #1f2523; --sk-top-ts: none; --sk-top-edge: #e3e5e0; --sk-top-sh: 0 3px 12px rgba(0,0,0,.05);
+  --sk-clock-bg: #f6f7f4; --sk-clock-fg: #2d3331; --sk-clock-edge: #dfe1dc;
+  --sk-btn: linear-gradient(#ffffff, #f4f5f2); --sk-btn-fg: #1f2523; --sk-btn-edge: #d7dad4; --sk-btn-hi: #ffffff; --sk-btn-press: #eceee9;
+  --sk-ink: #1f2523; --sk-mute: #6f7774; --sk-head: #2d3331; --sk-link: #3f7a59; --sk-line: #eceee9; --sk-line-hi: transparent; --sk-row-hover: #f3f6f2; --sk-emboss: none;
+  --sk-field: #ffffff; --sk-field-edge: #d7dad4;
+  --sk-card: linear-gradient(#ffffff, #fdfdfb);
+  --sk-card-edge: #e6e8e3; --sk-card-sh: 0 1px 2px rgba(0,0,0,.04), 0 10px 24px -12px rgba(0,0,0,.18); --sk-radius: 10px;
+  --sk-tb: #ffffff; --sk-tb-fg: #1f2523; --sk-tb-edge: #e6e8e3;
+  --sk-win-sh: 0 1px 2px rgba(0,0,0,.05), 0 14px 30px -14px rgba(0,0,0,.25); --sk-grip: #c9b48e; --sk-menu: #ffffff; --sk-menu-fg: #1f2523; }
+
+/* cozy: a small pastel room — dotted peach wallpaper over a lavender wainscot, a mint shelf for the side bar,
+   a lavender top bar, knitted cream cushions for panels, peach for what is chosen */
+.hub-dash.dash-look-cozy {
+  --sk-desk: linear-gradient(transparent 0 76%, #d3c3ea 76% 77%, transparent 77%), repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 2px, transparent 2px 46px) 0 100% / 100% 23% no-repeat,
+    linear-gradient(#e3d6f3, #d8c8ee) 0 100% / 100% 23% no-repeat,
+    radial-gradient(circle, rgba(244,165,138,.35) 0 3px, transparent 4px) 0 0 / 34px 34px, radial-gradient(circle, rgba(150,200,180,.3) 0 2px, transparent 3px) 17px 17px / 34px 34px, linear-gradient(#fff1e8, #fde6d9);
+  --sk-side: repeating-linear-gradient(0deg, transparent 0 58px, rgba(70,130,105,.25) 58px 60px, rgba(255,255,255,.5) 60px 61px), linear-gradient(90deg, #d4f0e2, #c2e7d5);
+  --sk-side-fg: #2f4a40; --sk-side-hi: #1b2f27; --sk-side-mute: #5f7d71; --sk-side-ts: 0 1px 0 rgba(255,255,255,.6); --sk-side-edge: #9fcfb8; --sk-side-hover: rgba(255,255,255,.45);
+  --sk-side-sh: 3px 0 12px rgba(120,170,150,.25); --sk-brand-i: #e8876a;
+  --sk-on: linear-gradient(#f8bca6, #f09a7c); --sk-on-fg: #3a1d12; --sk-on-edge: #d97a5c; --sk-on-ts: 0 1px 0 rgba(255,255,255,.45);
+  --sk-top: linear-gradient(#ece3f9, #ddd0f2); --sk-top-fg: #3b3255; --sk-top-ts: 0 1px 0 rgba(255,255,255,.6); --sk-top-edge: #c4b2e4; --sk-top-sh: 0 3px 12px rgba(150,120,200,.2);
+  --sk-clock-bg: #fff7f0; --sk-clock-fg: #8a4a33; --sk-clock-edge: #f0c3ae;
+  --sk-btn: linear-gradient(#fffaf4, #fbe9dd); --sk-btn-fg: #4a3328; --sk-btn-edge: #ecc6b2; --sk-btn-hi: #ffffff; --sk-btn-press: linear-gradient(#f6dccd, #fff3ea);
+  --sk-ink: #3d302a; --sk-mute: #85706a; --sk-head: #8a4a33; --sk-link: #6a4fb0; --sk-line: #f1dfd3; --sk-line-hi: rgba(255,255,255,.8); --sk-row-hover: rgba(244,165,138,.14); --sk-emboss: 0 1px 0 rgba(255,255,255,.8);
+  --sk-field: #fffdf9; --sk-field-edge: #ecc6b2;
+  --sk-card: repeating-linear-gradient(45deg, rgba(220,180,150,.10) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, rgba(220,180,150,.10) 0 2px, transparent 2px 6px), linear-gradient(#fffaf3, #fbf0e4);
+  --sk-card-edge: #f0d4c2; --sk-card-sh: inset 0 0 0 4px rgba(255,255,255,.55), 0 6px 16px rgba(200,140,110,.25); --sk-radius: 16px;
+  --sk-tb: linear-gradient(#f2eafb, #e2d6f5); --sk-tb-fg: #3b3255; --sk-tb-edge: #c4b2e4; --sk-tb-ts: 0 1px 0 rgba(255,255,255,.6);
+  --sk-win-sh: 0 8px 22px rgba(160,120,190,.28); --sk-grip: #f09a7c; --sk-menu: linear-gradient(#fffaf3, #fbf0e4); --sk-menu-fg: #3d302a; }
+
+/* nebula: deep space with stars and drifting nebulae (live), dark glass panels with red-to-green gradient edges and
+   gradient buttons for what is chosen */
+.hub-dash.dash-look-nebula {
+  --nb-grad: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e);
+  --sk-desk: radial-gradient(ellipse at 50% 120%, rgba(90,60,140,.35), transparent 60%), linear-gradient(160deg, #05060f, #0b0f22 50%, #060812);
+  --sk-blur: blur(10px) saturate(1.4);
+  --sk-side: linear-gradient(90deg, transparent calc(100% - 2px), #27b86e calc(100% - 2px)) , linear-gradient(rgba(10,12,30,.78), rgba(8,9,22,.84));
+  --sk-side-fg: #e4e8ff; --sk-side-hi: #ffffff; --sk-side-mute: #9aa3cc; --sk-side-ts: 0 0 6px rgba(120,140,255,.35); --sk-side-edge: rgba(150,160,255,.25); --sk-side-hover: rgba(255,255,255,.08);
+  --sk-side-sh: 0 0 22px rgba(0,0,0,.5); --sk-brand-i: #ff6b81;
+  --sk-on: linear-gradient(90deg, #b92440, #9a5a1c 50%, #17834c); --sk-on-fg: #ffffff; --sk-on-edge: #3ddc8a; --sk-on-ts: 0 1px 2px rgba(0,0,0,.5);
+  --sk-top: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 100% / 100% 2px no-repeat, linear-gradient(rgba(10,12,30,.76), rgba(8,9,22,.82));
+  --sk-top-fg: #eef0ff; --sk-top-ts: 0 0 8px rgba(120,140,255,.35); --sk-top-edge: rgba(150,160,255,.2); --sk-top-sh: 0 0 22px rgba(0,0,0,.5);
+  --sk-clock-bg: linear-gradient(90deg, rgba(224,55,79,.25), rgba(39,184,110,.25)); --sk-clock-fg: #ffffff; --sk-clock-edge: rgba(255,255,255,.3);
+  --sk-btn: linear-gradient(rgba(36,40,80,.85), rgba(20,22,48,.9)); --sk-btn-fg: #e4e8ff; --sk-btn-edge: rgba(200,120,90,.55); --sk-btn-hi: rgba(255,255,255,.14); --sk-btn-press: rgba(12,14,32,.95);
+  --sk-ink: #e4e8ff; --sk-mute: #9aa3cc; --sk-head: #ffb3c0; --sk-link: #7ff0b4; --sk-line: rgba(150,160,255,.18); --sk-line-hi: transparent; --sk-row-hover: rgba(255,255,255,.07); --sk-emboss: 0 0 10px rgba(255,107,129,.45);
+  --sk-field: rgba(6,8,20,.75); --sk-field-edge: rgba(200,120,90,.55);
+  --sk-card: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 0 / 100% 3px no-repeat, linear-gradient(rgba(16,18,42,.78), rgba(10,11,28,.84));
+  --sk-card-edge: rgba(150,160,255,.22); --sk-card-sh: 0 12px 30px rgba(0,0,0,.5), inset 0 0 30px rgba(120,140,255,.05); --sk-radius: 12px;
+  --sk-tb: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 100% / 100% 2px no-repeat, linear-gradient(rgba(18,20,46,.94), rgba(12,13,32,.95)); --sk-tb-fg: #eef0ff; --sk-tb-edge: rgba(150,160,255,.2);
+  --sk-win-sh: 0 0 0 1px rgba(150,160,255,.2), 0 14px 36px rgba(0,0,0,.6); --sk-grip: linear-gradient(90deg, #e0374f, #27b86e); --sk-menu: linear-gradient(rgba(18,20,46,.96), rgba(12,13,32,.97)); --sk-menu-fg: #e4e8ff; }
+
+/* what holds text in the see-through themes blurs the live background behind it */
+.hub-dash.dash-look-fantasy .dash-side, .hub-dash.dash-look-fantasy .dash-top, .hub-dash.dash-look-fantasy .fd-dock, .hub-dash.dash-look-fantasy .dash-card, .hub-dash.dash-look-fantasy .dash-stat,
+.hub-dash.dash-look-nebula .dash-side, .hub-dash.dash-look-nebula .dash-top, .hub-dash.dash-look-nebula .fd-dock, .hub-dash.dash-look-nebula .dash-card, .hub-dash.dash-look-nebula .dash-stat {
+  backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-look-nebula .dash-btn.on, .hub-dash.dash-look-nebula .dash-item.on { box-shadow: 0 0 12px rgba(224,55,79,.35), 0 0 12px rgba(39,184,110,.35); }
+
+/* the live backgrounds: layers under everything on the desk (the home is z-index 1, windows above that) */
+.hub-dash.dash-look-fantasy #desktop::before, .hub-dash.dash-look-fantasy #desktop::after,
+.hub-dash.dash-look-nebula #desktop::before, .hub-dash.dash-look-nebula #desktop::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+/* fantasy: god rays that sway, fireflies that drift and glow */
+.hub-dash.dash-look-fantasy #desktop::before {
+  inset: -10% -20%; background: repeating-linear-gradient(105deg, transparent 0 70px, rgba(200,255,225,.07) 70px 110px, transparent 110px 190px, rgba(255,245,200,.05) 190px 215px, transparent 215px 300px);
+  -webkit-mask-image: linear-gradient(#000, transparent 80%); mask-image: linear-gradient(#000, transparent 80%); transform-origin: 50% 0; animation: fx-rays 16s ease-in-out infinite alternate; }
+.hub-dash.dash-look-fantasy #desktop::after {
+  background: radial-gradient(circle, rgba(255,244,160,.95) 0 1.5px, rgba(255,230,120,.35) 2.5px, transparent 6px) 0 0 / 180px 210px,
+    radial-gradient(circle, rgba(200,255,170,.9) 0 1.2px, rgba(170,255,140,.3) 2.5px, transparent 5px) 60px 90px / 240px 190px,
+    radial-gradient(circle, rgba(255,250,200,.85) 0 1px, rgba(255,240,170,.3) 2px, transparent 5px) 130px 40px / 300px 260px;
+  animation: fx-drift 60s linear infinite, fx-twinkle 3.4s ease-in-out infinite alternate; }
+@keyframes fx-rays { from { transform: skewX(-4deg) translateX(-2%); opacity: .7; } to { transform: skewX(4deg) translateX(2%); opacity: 1; } }
+@keyframes fx-drift { from { background-position: 0 0, 60px 90px, 130px 40px; } to { background-position: 180px -420px, 300px -290px, -170px -480px; } }
+@keyframes fx-twinkle { from { opacity: .45; } to { opacity: 1; } }
+/* nebula: stars that twinkle, nebulae (red and green) that turn and breathe slowly */
+.hub-dash.dash-look-nebula #desktop::before {
+  background: radial-gradient(circle, #fff 0 1px, transparent 1.5px) 0 0 / 97px 89px, radial-gradient(circle, rgba(200,210,255,.9) 0 .8px, transparent 1.3px) 31px 47px / 61px 71px,
+    radial-gradient(circle, rgba(255,220,220,.9) 0 1.2px, transparent 2px) 13px 7px / 173px 151px, radial-gradient(circle, rgba(255,255,255,.7) 0 .6px, transparent 1px) 7px 19px / 37px 41px;
+  animation: nb-twinkle 4.5s ease-in-out infinite alternate; }
+.hub-dash.dash-look-nebula #desktop::after {
+  inset: -25%; filter: blur(28px); opacity: .85;
+  background: radial-gradient(ellipse 34% 22% at 34% 40%, rgba(224,55,79,.55), transparent 70%), radial-gradient(ellipse 28% 30% at 62% 58%, rgba(39,184,110,.5), transparent 70%),
+    radial-gradient(ellipse 20% 14% at 48% 48%, rgba(255,190,120,.35), transparent 70%), radial-gradient(ellipse 40% 26% at 70% 30%, rgba(110,90,220,.35), transparent 70%);
+  animation: nb-drift 90s ease-in-out infinite alternate; }
+@keyframes nb-twinkle { from { opacity: .55; } to { opacity: 1; } }
+@keyframes nb-drift { from { transform: rotate(0deg) scale(1); } to { transform: rotate(24deg) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) {
+  .hub-dash.dash-look-fantasy #desktop::before, .hub-dash.dash-look-fantasy #desktop::after,
+  .hub-dash.dash-look-nebula #desktop::before, .hub-dash.dash-look-nebula #desktop::after { animation: none; }
+}
 
 /* ---------- calculator: keypad, registers, graph, scripts ---------- */
 .calc { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #f4f5f8; }

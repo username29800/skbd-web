@@ -649,7 +649,7 @@ function render(state) {
   WM.hub = 'modern'; WM.moArea = 'dash';
   Object.assign(WM, { area: WM_ORIG.area, moBands: WM_ORIG.moBands, setArea: WM_ORIG.setArea, tileLayout: WM_ORIG.tileLayout, dashShow: WM_ORIG.dashShow, moHomes: WM_ORIG.moHomes, snap: WM_ORIG.snap, focus: WM_ORIG.focus, changed: WM_ORIG.changed, snapRect: WM_ORIG.snapRect });
 }
-// the flat dashboard: themes (flat, or one of seven skeuomorphic ones), the settings app's button, and tiling of at most
+// the flat dashboard: themes (flat, or one of fourteen skeuomorphic ones), the settings app's button, and tiling of at most
 // two windows (prefs.dashboard: look, split, ratio, backdrop)
 {
   const doc = w.document, body = doc.body, saved = [], drawn = [], opened = [];
@@ -663,7 +663,8 @@ function render(state) {
   const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'my workspace' }); };
   const same = (x, y, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, m);
   const looks = Object.keys(WM.DASH_LOOKS);
-  assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'paper', 'grass'], 'seven skeuomorphic themes');
+  assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'tatami', 'paper', 'grass', 'fantasy', 'treehouse', 'candy', 'fresh', 'cozy', 'nebula'], 'fourteen skeuomorphic themes, in the spec\'s order');
+  assert.strictEqual(JSON.stringify(WM.DASH_LIGHT), '["fantasy"]', 'the fantasy forest has dynamic lighting');
   WM.applyPrefs();
   assert.ok(WM.dashPref().look === 'flat' && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
   draw();
@@ -702,7 +703,11 @@ function render(state) {
     assert.ok(body.classList.contains('dash-skeuo') && body.classList.contains('dash-look-' + k), k + ' is on');
     assert.ok(looks.filter(o => o !== k).every(o => !body.classList.contains('dash-look-' + o)), 'one theme at a time');
   }
-  assert.strictEqual(saved[saved.length - 1].dashboard.look, 'grass', 'the theme is saved with the other settings');
+  assert.strictEqual(saved[saved.length - 1].dashboard.look, 'nebula', 'the theme is saved with the other settings');
+  WM.setDashLook('fantasy');
+  assert.ok(body.classList.contains('dash-fx-light'), 'the fantasy forest turns the pointer light on');
+  WM.setDashLook('grass');
+  assert.ok(!body.classList.contains('dash-fx-light'), 'and other themes off');
   WM.hub = 'modern'; WM.applyPrefs();
   assert.ok(!body.classList.contains('dash-skeuo') && !body.classList.contains('dash-look-grass'), 'the themes belong to the flat dashboard only');
   WM.hub = 'dashboard'; WM.applyPrefs();
@@ -802,6 +807,10 @@ function render(state) {
   const css = fs.readFileSync(path.join(WEB, 'wspc.css'), 'utf8');
   for (const part of ['#desktop', '.dash-side', '.dash-top', '.dash-btn', '.dash-card', '.dash-search', '.win .tb']) assert.ok(css.includes('.hub-dash.dash-skeuo ' + part + ' {'), 'the skeuomorphic themes style ' + part);
   for (const k of looks) assert.ok(css.includes('.hub-dash.dash-look-' + k + ' {') && css.includes('.ds-prev.look-' + k + ' {'), k + ' has its styles and a sample in the settings app');
+  for (const k of ['fantasy', 'nebula']) assert.ok(new RegExp('\\.hub-dash\\.dash-look-' + k + ' #desktop::after \\{[^}]*animation:').test(css) && css.includes('.hub-dash.dash-look-' + k + ' #desktop::before {'), k + ' has a live background');
+  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{\s*\.hub-dash\.dash-look-fantasy #desktop::before[^}]*\{ animation: none; \}/.test(css), 'the live backgrounds stand still under reduced motion');
+  assert.ok(/--fx-light: radial-gradient\([^;]*var\(--fx-x[^;]*var\(--fx-y[^;]*fixed;/.test(css), 'the light follows the pointer and falls on the desk and the panels alike');
+  assert.ok(/--nb-grad: linear-gradient\(90deg, #e0374f/.test(css), 'the nebula UI has red-to-green gradients');
   assert.ok(/\.hub-dash \.win\.dash-on \{[^}]*var\(--dw/.test(css), 'shown windows take the place the tiling gives them');
   assert.ok(/--sk-blur: blur\(/.test(css) && /backdrop-filter: var\(--sk-blur\)/.test(css), 'the glass themes blur what is behind them');
   assert.ok(css.includes('.hub-dash.dash-look-glass.dash-aero-opaque {') && /\.hub-dash\.dash-look-glass\.aero-refract \{ --sk-blur: url\(#fd-aero-refract\)/.test(css), 'the glass: an opaque kind and the refraction');
