@@ -18,6 +18,10 @@
  *                     f (chained search) hides the window until Esc or Shift+F, hjkl 0 - moving the cursor meanwhile
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
  *   top row while it is asked and gives it back afterwards.
+ * The key button bar (top of the window; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
+ * state: navigation w e r hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
+ * the active window Enter, Shift+Enter and the switch between key code mode (keys typed straight in) and text field mode (a text field at the
+ * top: a touch keyboard types there as in any field; Enter puts the line in the window).
  * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
  */
 (function (root) {
@@ -108,7 +112,7 @@
       this.mode = 'nav'; this.win = null; this.prompt = null; this.menu = null; this.mark = null; this.chain = null;
       this.msg = ''; this.undoStack = []; this.rev = 0;
       this.history = o.history || HISTORY; this.ac = null; this.acOff = false; this.docW = null; this.docWRev = -1;
-      this.wrap = !!o.wrap; this.last = null; this.quiet = false;
+      this.wrap = !!o.wrap; this.last = null; this.quiet = false; this.noAc = false;
     }
     /* ---------- text ---------- */
     getText() { return this.lines.join('\n'); }
@@ -246,7 +250,7 @@
     /** the suggestion list for the active window -> { prefix, items, i (-1: none chosen) } | null; kept while the cursor stays */
     suggest() {
       const w = this.win;
-      if (!w || w.state !== 'active' || this.prompt || this.menu || this.acOff) return (this.ac = null);
+      if (!w || w.state !== 'active' || this.prompt || this.menu || this.acOff || this.noAc) return (this.ac = null);
       const a = this.ac;
       if (a && a.r === w.r && a.c === w.c && a.line === w.lines[w.r]) return a;
       const prefix = this.acPrefix(), items = prefix ? suggestions(prefix, this.history, this.docWords()) : [];
@@ -260,6 +264,23 @@
     }
     /** a word finished by what was just typed goes into the history */
     noteTyped() { const w = this.win, s = w.lines[w.r].slice(0, w.c); if (WORD_END.test(s)) return; const m = /([\p{L}\p{N}_]+)[^\p{L}\p{N}_]*$/u.exec(s); if (m) this.noteWord(m[1]); }
+    /* ---------- the key button bar ---------- */
+    /**
+     * The buttons for the state -> [{ key, label, mods? } | { action: 'shift' | 'input', on }]. shift: the bar's one-shot Shift is
+     * on (standby: the capitals). A prompt and the snippet menu (not in the spec's list) get what they need to finish:
+     * Enter and Esc (and Tab with completion); ↑ ↓ Enter x Esc.
+     */
+    barKeys(shift) {
+      const K = k => ({ key: k, label: k }), S = (key, label) => ({ key, label });
+      const moves = ['h', 'j', 'k', 'l', '0', '-'].map(K);
+      if (this.prompt) return [S('Enter', '⏎'), S('Escape', 'Esc')].concat(this.prompt.complete ? [S('Tab', 'Tab')] : []);
+      if (this.menu) return [S('k', '↑'), S('j', '↓'), S('Enter', '⏎'), K('x'), S('Escape', 'Esc')];
+      if (this.mode === 'nav') return ['w', 'e', 'r'].map(K).concat(moves);
+      const w = this.win;
+      if (w.state === 'active') return [{ action: 'input' }, S('Enter', '⏎'), { key: 'Enter', label: 'Shift+⏎', mods: { shift: true } }];
+      if (w.hidden) return [K('f'), S('F', 'Shift+F')].concat(moves);
+      return ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c'].map(k => K(shift ? k.toUpperCase() : k)).concat([{ action: 'shift', on: !!shift }]);
+    }
     /* ---------- the prompt on the window's top row ---------- */
     /** ask for a line of text -> Promise<string | null> (null: Esc). opts.complete: candidates for Tab */
     ask(label, value, opts) {
@@ -656,7 +677,8 @@
     opts = opts || {};
     const { $, esc } = WM;
     if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; }
-    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false }, DEFAULTS, await W.load('witmed', {}));
+    const touchUI = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); // a touch screen: the bar and the text field first
+    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false, bar: touchUI, field: touchUI }, DEFAULTS, await W.load('witmed', {}));
     const savePrefs = () => W.save('witmed', prefs);
     // which entry: given, or picked (wspc-sliss first); none -> an empty scratch buffer
     let eid = opts.eid || null;
@@ -672,8 +694,11 @@
 
     const win = WM.open({ title: 'witmed', icon: '⌨', width: 900, height: 560 });
     const box = $('div', 'witmed mono'), screen = $('div', 'wm-screen'), ime = $('textarea', 'wm-ime');
-    ime.spellcheck = false; ime.setAttribute('autocapitalize', 'off'); ime.setAttribute('aria-label', 'witmed');
-    box.append(screen, ime); win.body.append(box);
+    const bar = $('div', 'wm-bar'), flap = $('div', 'wm-flap');
+    ime.spellcheck = false; ime.setAttribute('autocapitalize', 'off'); ime.setAttribute('aria-label', 'witmed'); ime.rows = 1;
+    bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', _t('키바인딩'));
+    flap.innerHTML = `<div class="wm-flap-m" hidden><button type="button" class="wm-fi" data-a="bar"></button></div><button type="button" class="wm-flap-h" title="${esc(_t('메뉴'))}">⋯</button>`;
+    box.append(bar, screen, ime, flap); win.body.append(box);
     box.tabIndex = -1;
 
     let lang = W.Syntax.forExt(meta ? meta.ext : 'txt');
@@ -744,9 +769,9 @@
       cw = g.measureText('MMMMMMMMMM').width / 10 || 8;
       lh = parseFloat(getComputedStyle(screen).lineHeight) || 18;
       box.style.setProperty('--cw', cw + 'px'); box.style.setProperty('--lh', lh + 'px');
-      const r = box.getBoundingClientRect();
-      model.view.rows = Math.max(4, Math.floor((r.height - 4) / lh));
-      model.view.cols = Math.max(20, Math.floor((r.width - 4) / cw));
+      const r = screen.getBoundingClientRect(); // below the bar and the text field
+      model.view.rows = Math.max(4, Math.floor(r.height / lh));
+      model.view.cols = Math.max(20, Math.floor(r.width / cw));
       model.view.gutter = Math.max(4, String(model.lines.length).length + 2);
     }
 
@@ -762,6 +787,7 @@
     /* ---------- drawing ---------- */
     const pad = (s, n) => { s = String(s); const c = cells(s); return c >= n ? s : s + ' '.repeat(n - c); };
     function render() {
+      layout();
       measure();
       const m = model, R = m.docRows(), C = m.view.cols, G = m.view.gutter, TC = m.textCols();
       m.scroll(); m.winScroll();
@@ -824,9 +850,57 @@
       if (!caret) { const s = m.cursorScreen(); caret = { x: s.col, y: s.row, block: true, w: cellW(Array.from(m.lines[m.cur.l].slice(m.cur.c))[0] || ' ') }; }
       html += `<div class="wm-caret${caret.block ? ' block' : ''}" style="left:calc(${caret.x} * var(--cw));top:calc(${caret.y} * var(--lh));${caret.block ? `width:calc(${caret.w} * var(--cw))` : ''}"></div>`;
       screen.innerHTML = html;
-      ime.style.left = `calc(${caret.x} * var(--cw))`; ime.style.top = `calc(${caret.y} * var(--lh))`;
+      if (fieldOn()) { ime.style.left = ''; ime.style.top = ''; }
+      else { ime.style.left = `calc(${caret.x} * var(--cw) + 2px)`; ime.style.top = `calc(${caret.y} * var(--lh) + var(--top, 0px) + 2px)`; }
       WM.setTitle(win, `⌨ witmed · ${name}${m.dirty() ? ' ●' : ''}`);
     }
+    /* ---------- the key button bar (top), the flap menu (bottom), the text field mode ---------- */
+    let shift = false, barItems = [], barSig = '';
+    /** the active window takes text from the text field at the top (text field mode) */
+    const fieldOn = () => !!prefs.field && !!model.win && model.win.state === 'active' && !model.prompt && !model.menu;
+    const standbyBar = () => !!model.win && model.win.state === 'standby' && !model.win.hidden && !model.prompt && !model.menu;
+    function layout() {
+      if (!standbyBar()) shift = false;
+      model.noAc = !!prefs.field; // in text field mode the touch keyboard's own suggestions do the completing
+      bar.hidden = !prefs.bar;
+      if (prefs.bar) {
+        barItems = model.barKeys(shift);
+        const lab = it => it.action === 'shift' ? 'Shift' : it.action === 'input' ? (prefs.field ? '✎ ' + _t('텍스트 필드 모드') : '⌨ ' + _t('키 코드 모드')) + ' ⇄' : it.label;
+        const sig = JSON.stringify(barItems.map(lab)) + shift + prefs.field;
+        if (sig !== barSig) {
+          barSig = sig;
+          bar.innerHTML = barItems.map((it, i) => `<button type="button" class="wm-b${it.action ? ' wm-' + it.action : ''}${it.on ? ' on' : ''}" data-i="${i}"${it.action === 'input' ? ` title="${esc(_t('키 코드 모드: 키를 바로 받음 · 텍스트 필드 모드: 위의 텍스트 필드에 입력하고 Enter로 창에 넣음'))}"` : ''}>${esc(lab(it))}</button>`).join('');
+        }
+      }
+      const fo = fieldOn();
+      ime.classList.toggle('wm-field', fo);
+      ime.placeholder = fo ? _t('텍스트 입력 · Enter = 창에 넣고 줄바꿈 · 빈 칸에서 ⌫ = 창의 앞 글자 지우기') : '';
+      box.style.setProperty('--top', ((prefs.bar ? bar.offsetHeight : 0) + (fo ? FIELD_H : 0)) + 'px');
+      box.style.setProperty('--bar-h', (prefs.bar ? bar.offsetHeight : 0) + 'px');
+      flap.querySelector('.wm-fi').textContent = prefs.bar ? '▤ ' + _t('버튼 바 접기') : '▤ ' + _t('버튼 바 펴기');
+    }
+    const FIELD_H = 34;
+    /** the text field's line into the window */
+    function flushField() { const v = ime.value; if (!v) return; ime.value = ''; model.type(v); }
+    /** the keyboard where text is wanted; on a touch screen none elsewhere (the touch keyboard would cover the screen) */
+    function focusFor(pending) {
+      if (model.wantsText() || pending) ime.focus({ preventScroll: true });
+      else if (touchUI) ime.blur();
+    }
+    bar.addEventListener('click', e => {
+      const b = e.target.closest('.wm-b'), it = b && barItems[+b.dataset.i]; if (!it) return;
+      if (it.action === 'shift') { shift = !shift; render(); return; }
+      if (it.action === 'input') { flushField(); prefs.field = !prefs.field; savePrefs(); render(); focusFor(); return; }
+      shift = false;
+      if (fieldOn()) flushField(); // Enter / Shift+Enter from the bar: the text field's line first
+      const r = model.key(it.key, it.mods || {}), pending = r && typeof r.then === 'function';
+      run(r); focusFor(pending); // in the tap: a touch keyboard opens only for a focus given there
+    });
+    flap.addEventListener('click', e => {
+      const m = flap.querySelector('.wm-flap-m');
+      if (e.target.closest('.wm-flap-h')) { m.hidden = !m.hidden; return; }
+      if (e.target.closest('[data-a="bar"]')) { prefs.bar = !prefs.bar; savePrefs(); m.hidden = true; barSig = ''; render(); }
+    });
     function help() {
       const h = WM.open({ title: _t('witmed 키'), icon: '?', width: 620, height: 560 });
       h.body.innerHTML = `<div class="pad"><table class="grid">${[
@@ -849,17 +923,42 @@
 
     /* ---------- input: commands on keydown, text (IME, paste) through the hidden textarea ---------- */
     let composing = false;
-    const refocus = () => { if (box.isConnected && !box.contains(document.activeElement) && !document.querySelector('.sliss-ex, .win form.dialog')) ime.focus({ preventScroll: true }); };
+    const refocus = () => {
+      if (!box.isConnected || document.querySelector('.sliss-ex, .win form.dialog')) return;
+      if (touchUI && !model.wantsText()) { if (document.activeElement === ime) ime.blur(); return; }
+      if (!box.contains(document.activeElement)) ime.focus({ preventScroll: true });
+    };
+    /** typed text (key code mode, a prompt); a line break in it is Enter (a touch keyboard may send Enter only so) */
+    const feedText = v => { let r; String(v).replace(/\r\n?/g, '\n').split('\n').forEach((p, i) => { if (i) r = model.key('Enter', {}); if (p) model.type(p); }); return r; };
     // a key that waited for a prompt, the server or a dialog (wspc-sliss) draws again and takes the keyboard back
     const run = r => { render(); if (r && typeof r.then === 'function') r.then(() => { render(); refocus(); }, e => { model.msg = e.message; render(); refocus(); }); };
     ime.addEventListener('compositionstart', () => { composing = true; ime.classList.add('composing'); });
-    ime.addEventListener('compositionend', () => { composing = false; ime.classList.remove('composing'); const v = ime.value; ime.value = ''; if (v && model.type(v)) render(); });
-    ime.addEventListener('input', () => { if (composing) return; const v = ime.value; ime.value = ''; if (v && model.type(v)) render(); });
+    ime.addEventListener('compositionend', () => { composing = false; ime.classList.remove('composing'); if (fieldOn()) return; const v = ime.value; ime.value = ''; if (v) run(feedText(v)); });
+    ime.addEventListener('input', () => {
+      if (fieldOn()) { // text field mode: the line stays in the field; a line break (Enter sent as text) puts it in
+        if (!/[\r\n]/.test(ime.value)) return;
+        const parts = ime.value.replace(/\r\n?/g, '\n').split('\n'), rest = parts.pop();
+        let r; for (const p of parts) { if (p) model.type(p); r = model.key('Enter', { shift: true }); }
+        ime.value = fieldOn() ? rest : ''; if (rest && !fieldOn()) model.type(rest);
+        run(r); focusFor(); return;
+      }
+      if (composing) return;
+      const v = ime.value; ime.value = ''; if (v) run(feedText(v));
+    });
     ime.addEventListener('paste', e => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); if (t && model.type(t)) render(); });
     ime.addEventListener('keydown', e => {
       if (composing || e.isComposing) return;
       let k = e.key;
       const mods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
+      if (fieldOn()) { // text field mode: the field edits its line; Enter puts it in the window, keys past an empty field go to the window
+        const empty = ime.value === '';
+        if (k === 'Enter') { e.preventDefault(); flushField(); run(model.key('Enter', { shift: true })); focusFor(); return; }
+        if (!mods.ctrl && !mods.alt && (k.length === 1 || k === 'Process' || k === 'Unidentified' || e.keyCode === 229)) return;
+        if (!empty && !mods.ctrl && /^(Backspace|Delete|ArrowLeft|ArrowRight|Home|End)$/.test(k)) return;
+        flushField();
+        const r = model.key(k, mods); if (r === false) return;
+        e.preventDefault(); e.stopPropagation(); run(r); focusFor(); return;
+      }
       if (model.wantsText() && !mods.ctrl && !mods.alt && (k.length === 1 || k === 'Process' || e.keyCode === 229)) return; // text: the input event
       if (e.keyCode === 229 || k === 'Process' || (k.length === 1 && !/[\x20-\x7e]/.test(k))) { // a command typed with another keyboard layout (e.g. Hangul): the key's place
         const c = /^Key([A-Z])$/.exec(e.code); if (c) k = mods.shift ? c[1] : c[1].toLowerCase(); else if (e.code === 'Digit0') k = '0'; else if (e.code === 'Minus') k = '-';
@@ -872,7 +971,9 @@
       run(r);
     });
     box.addEventListener('mousedown', e => {
-      e.preventDefault(); ime.focus({ preventScroll: true });
+      if (e.target.closest('.wm-bar, .wm-flap')) { e.preventDefault(); return; } // buttons keep the keyboard where it is
+      if (e.target === ime && fieldOn()) return; // the text field places its own caret
+      e.preventDefault(); if (!touchUI || model.wantsText()) ime.focus({ preventScroll: true });
       if (model.prompt || model.menu || (model.win && model.win.state === 'active')) return;
       const r = screen.getBoundingClientRect(), row = Math.floor((e.clientY - r.top) / lh), x = Math.floor((e.clientX - r.left) / cw);
       if (row < 0 || row >= model.docRows()) return;
@@ -884,7 +985,7 @@
     if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (box.isConnected) render(); }); ro.observe(box); }
     win.onClose = () => { if (model.dirty() && !confirm(_t('witmed: 저장하지 않은 변경이 있습니다. 닫을까요?'))) return false; };
     render();
-    setTimeout(() => ime.focus({ preventScroll: true }), 0);
+    if (!touchUI) setTimeout(() => ime.focus({ preventScroll: true }), 0); // on a touch screen the keyboard waits for a tap
     win.witmed = model;
     return win;
   };

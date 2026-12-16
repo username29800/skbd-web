@@ -391,13 +391,45 @@ test('navigation r: the last action again, the count asked on the status line', 
   await rep(1); eq(m.lines[0], 'ababcdefgh', 'u again through r: the cut before it back');
 });
 
+test('the key button bar: the keys of the state', async () => {
+  const { m } = mk('foo bar\nfoo bar');
+  const keys = sh => m.barKeys(sh).map(x => x.key || x.action + (x.on ? '+' : ''));
+  eq(keys(), ['w', 'e', 'r', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r and hjkl0-');
+  m.key('i', {});
+  eq(keys(), ['input', 'Enter', 'Enter'], 'the active window: the input mode switch, Enter, Shift+Enter');
+  eq(m.barKeys().slice(1).map(x => [x.label, !!(x.mods && x.mods.shift)]), [['⏎', false], ['Shift+⏎', true]]);
+  m.type('fo'); m.setText('foo bar\nfoo bar\nfoo'); // a suggestion for "fo": Enter chooses, Shift+Enter breaks the line
+  assert.ok(m.suggest()); const se = m.barKeys()[2]; m.key(se.key, se.mods); eq(m.win.lines, ['fo', ''], 'the bar\'s Shift+Enter: a new line');
+  m.win.lines = ['']; m.win.r = 0; m.win.c = 0;
+  m.type('foo bar\n.'); m.key('Enter', {});
+  eq(keys(), ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c', 'shift'], 'standby');
+  eq(keys(true), ['I', 'A', 'F', 'R', 'B', 'D', 'S', 'P', 'E', 'C', 'shift+'], 'standby with the bar\'s Shift: the capitals (Shift+D, Shift+S)');
+  // the buttons are the keys: what they send does what the key does
+  for (const k of m.barKeys(true).filter(x => x.key === 'D')) { await m.key(k.key, {}); }
+  assert.ok(m.menu, 'Shift then d: the snippet menu');
+  eq(keys(), ['k', 'j', 'Enter', 'x', 'Escape'], 'the menu: up, down, look, delete, close');
+  m.key('Escape', {});
+  m.key('f', {}); assert.ok(m.win.hidden);
+  eq(keys(), ['f', 'F', 'h', 'j', 'k', 'l', '0', '-'], 'the chained search: f, Shift+F and hjkl0-');
+  eq(m.barKeys().find(x => x.key === 'F').label, 'Shift+F');
+  m.key('F', {});
+  const p = m.key('b', {});
+  eq(keys(), ['Enter', 'Escape'], 'a prompt: Enter and Esc');
+  m.key('Escape', {}); await p;
+  const q = m.key('p', {}); await new Promise(r => setTimeout(r, 0));
+  eq(keys(), ['Enter', 'Escape', 'Tab'], 'a prompt with completion: Tab too');
+  m.key('Escape', {}); await q;
+  // text field mode turns witmed's completion off (noAc)
+  m.key('e', {}); m.type(' fo'); assert.ok(m.suggest(), 'a suggestion'); m.noAc = true; eq(m.suggest(), null);
+});
+
 test('wspc-web loads witmed: a launcher, open with, the page', () => {
   assert.strictEqual(typeof W.apps.witmed, 'function');
   const html = read('wspc/web/index.html');
   assert.ok(html.indexOf('/wspc/web/witmed.js') > html.indexOf('/wspc/web/syntax.js') && html.indexOf('/wspc/web/witmed.js') < html.indexOf('WSPC.boot()'));
   assert.ok(/launch\('⌨', _t\('witmed \(windowed text editor\)'\), 'witmed'/.test(read('wspc/web/app.js')));
   assert.ok(/text: \['witmed'\]/.test(read('wspc/web/explorer.js')) && read('wspc/web/explorer.js').includes("app === 'witmed'"));
-  assert.ok(read('wspc/web/wspc.css').includes('.witmed .wm-win'));
+  assert.ok(read('wspc/web/wspc.css').includes('.witmed .wm-win') && read('wspc/web/wspc.css').includes('.witmed .wm-bar') && read('wspc/web/wspc.css').includes('.witmed .wm-flap'));
 });
 
 (async () => {
