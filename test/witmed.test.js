@@ -441,7 +441,7 @@ test('delete mode: d enters, x / d mark lines, Enter deletes them (one undo), Es
   const { m } = mk('one\ntwo\nthree\nfour\nfive');
   m.key('d', {}); assert.strictEqual(m.mode, 'del');
   const keys = () => m.barKeys().map(x => x.key);
-  eq(keys(), ['x', 'd', 'Enter', 'h', 'j', 'k', 'l', '0', '-'], 'the bar: x d Enter hjkl0-');
+  eq(keys(), ['x', 'd', 'Enter', 'q', 'h', 'j', 'k', 'l', '0', '-'], 'the bar: x d Enter q hjkl0-');
   m.key('x', {}); m.key('j', {}); m.key('j', {}); m.key('d', {}); m.key('j', {}); m.key('x', {}); m.key('x', {}); // lines 1 and 3 marked, 4 marked then unmarked
   eq([...m.del].sort(), [0, 2], 'x and d toggle the current line');
   eq(m.lines.length, 5, 'nothing deleted before Enter');
@@ -451,6 +451,8 @@ test('delete mode: d enters, x / d mark lines, Enter deletes them (one undo), Es
   m.key('u', {}); eq(m.lines, ['one', 'two', 'three', 'four', 'five'], 'one undo step');
   m.key('d', {}); m.key('x', {}); m.key('Escape', {});
   assert.strictEqual(m.mode, 'nav'); eq(m.lines.length, 5, 'Esc leaves without deleting');
+  m.key('d', {}); m.key('x', {}); m.key('q', {});
+  assert.strictEqual(m.mode, 'nav'); eq(m.lines.length, 5, 'q leaves without deleting too');
   m.key('d', {}); m.key('Enter', {}); assert.strictEqual(m.mode, 'del', 'Enter with nothing marked stays'); assert.ok(m.msg);
   m.key('w', {}); assert.strictEqual(m.mode, 'del', 'no window from delete mode'); assert.strictEqual(m.win, null);
   m.key('Escape', {});

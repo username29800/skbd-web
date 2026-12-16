@@ -24,7 +24,7 @@
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
  *   top row while it is asked and gives it back afterwards.
  * The key button bar (top of the window, or bottom / right / left: the position buttons at its two ends step on; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
- * state: navigation w e r d m hjkl0-, delete x d Enter hjkl0-, duplicate r s d w q hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
+ * state: navigation w e r d m hjkl0-, delete x d Enter q hjkl0-, duplicate r s d w q hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
  * the active window and a prompt the switch between key code mode (keys typed straight in) and text field mode (a text
  * field at the top: a touch keyboard types there as in any field; Enter puts the line in the window, or answers the
  * prompt), Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A and Ctrl+E.
@@ -286,7 +286,7 @@
       if (this.prompt) return edit;
       if (this.menu) return [S('k', '↑'), S('j', '↓'), S('Enter', '⏎'), K('x'), S('Escape', 'Esc')];
       if (this.mode === 'nav') return ['w', 'e', 'r', 'd', 'm'].map(K).concat(moves);
-      if (this.mode === 'del') return [K('x'), K('d'), S('Enter', '⏎')].concat(moves);
+      if (this.mode === 'del') return [K('x'), K('d'), S('Enter', '⏎'), K('q')].concat(moves); // q (leave without deleting): added at the user's request
       if (this.mode === 'dup') return ['r', 's', 'd', 'w', 'q'].map(K).concat(moves);
       const w = this.win;
       if (w.state === 'active') return edit;
