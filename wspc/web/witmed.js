@@ -900,9 +900,14 @@
     /* ---------- cell metrics ---------- */
     let cw = 8, lh = 18;
     function measure() {
-      const g = document.createElement('canvas').getContext('2d');
-      g.font = getComputedStyle(screen).font;
-      cw = g.measureText('MMMMMMMMMM').width / 10 || 8;
+      // the cell width from a run of text laid out on the screen itself: the same font as the rows (a canvas may resolve the
+      // font list, e.g. ui-monospace, to another font) and the same advance rounding, so the cursor keeps to the characters
+      const probe = document.createElement('span');
+      probe.textContent = 'M'.repeat(200); probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;left:0;top:0';
+      screen.appendChild(probe);
+      const sr = screen.getBoundingClientRect(), unscale = sr.width ? screen.offsetWidth / sr.width : 1; // a window still scaling in (CSS transform)
+      cw = probe.getBoundingClientRect().width * unscale / 200 || 8;
+      probe.remove();
       lh = parseFloat(getComputedStyle(screen).lineHeight) || 18;
       box.style.setProperty('--cw', cw + 'px'); box.style.setProperty('--lh', lh + 'px');
       const r = screen.getBoundingClientRect(); // below the bar and the text field
