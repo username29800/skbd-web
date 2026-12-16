@@ -704,7 +704,7 @@ witmed(windowed-input text mode editor)는 sboard 솔루션에 포함된 고급 
 | 상태 | 버튼 |
 |---|---|
 | 탐색 모드 | `w` `e` `r` `h` `j` `k` `l` `0` `-` |
-| 창 · 입력 | 키 코드 모드 ⇄ 텍스트 필드 모드 전환, `⏎`(Enter), `Shift+⏎`(Shift+Enter: 자동완성을 무시하고 줄바꿈) |
+| 창 · 입력 | 키 코드 모드 ⇄ 텍스트 필드 모드 전환, `⏎`(Enter), `Shift+⏎`(Shift+Enter: 자동완성을 무시하고 줄바꿈), `⌫`(Backspace: 앞 글자 지우기, 고른 자동완성 항목이 있으면 입력) |
 | 창 · 대기 | `i` `a` `f` `r` `b` `d` `s` `p` `e` `c` `Shift` |
 | 창 · 검색 (창 숨김) | `f` `Shift+F` `h` `j` `k` `l` `0` `-` |
 | 입력창 / 스니펫 메뉴 | `⏎` `Esc` (`Tab`) / `↑` `↓` `⏎` `x` `Esc` |

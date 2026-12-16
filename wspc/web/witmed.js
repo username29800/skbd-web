@@ -20,7 +20,7 @@
  *   top row while it is asked and gives it back afterwards.
  * The key button bar (top of the window; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
  * state: navigation w e r hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
- * the active window Enter, Shift+Enter and the switch between key code mode (keys typed straight in) and text field mode (a text field at the
+ * the active window Enter, Shift+Enter, Backspace and the switch between key code mode (keys typed straight in) and text field mode (a text field at the
  * top: a touch keyboard types there as in any field; Enter puts the line in the window).
  * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
  */
@@ -277,7 +277,7 @@
       if (this.menu) return [S('k', '↑'), S('j', '↓'), S('Enter', '⏎'), K('x'), S('Escape', 'Esc')];
       if (this.mode === 'nav') return ['w', 'e', 'r'].map(K).concat(moves);
       const w = this.win;
-      if (w.state === 'active') return [{ action: 'input' }, S('Enter', '⏎'), { key: 'Enter', label: 'Shift+⏎', mods: { shift: true } }];
+      if (w.state === 'active') return [{ action: 'input' }, S('Enter', '⏎'), { key: 'Enter', label: 'Shift+⏎', mods: { shift: true } }, S('Backspace', '⌫')];
       if (w.hidden) return [K('f'), S('F', 'Shift+F')].concat(moves);
       return ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c'].map(k => K(shift ? k.toUpperCase() : k)).concat([{ action: 'shift', on: !!shift }]);
     }
@@ -892,7 +892,13 @@
       if (it.action === 'shift') { shift = !shift; render(); return; }
       if (it.action === 'input') { flushField(); prefs.field = !prefs.field; savePrefs(); render(); focusFor(); return; }
       shift = false;
-      if (fieldOn()) flushField(); // Enter / Shift+Enter from the bar: the text field's line first
+      if (fieldOn() && it.key === 'Backspace' && ime.value) { // ⌫ with text in the field: the field's character (or selection) before its caret
+        let a = ime.selectionStart, b = ime.selectionEnd;
+        if (a === b) a = prevIdx(ime.value, a);
+        ime.value = ime.value.slice(0, a) + ime.value.slice(b); ime.setSelectionRange(a, a);
+        focusFor(); return;
+      }
+      if (fieldOn()) flushField(); // Enter / Shift+Enter / ⌫ past an empty field from the bar: the text field's line first
       const r = model.key(it.key, it.mods || {}), pending = r && typeof r.then === 'function';
       run(r); focusFor(pending); // in the tap: a touch keyboard opens only for a focus given there
     });

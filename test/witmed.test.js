@@ -396,8 +396,8 @@ test('the key button bar: the keys of the state', async () => {
   const keys = sh => m.barKeys(sh).map(x => x.key || x.action + (x.on ? '+' : ''));
   eq(keys(), ['w', 'e', 'r', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r and hjkl0-');
   m.key('i', {});
-  eq(keys(), ['input', 'Enter', 'Enter'], 'the active window: the input mode switch, Enter, Shift+Enter');
-  eq(m.barKeys().slice(1).map(x => [x.label, !!(x.mods && x.mods.shift)]), [['⏎', false], ['Shift+⏎', true]]);
+  eq(keys(), ['input', 'Enter', 'Enter', 'Backspace'], 'the active window: the input mode switch, Enter, Shift+Enter, Backspace');
+  eq(m.barKeys().slice(1).map(x => [x.label, !!(x.mods && x.mods.shift)]), [['⏎', false], ['Shift+⏎', true], ['⌫', false]]);
   m.type('fo'); m.setText('foo bar\nfoo bar\nfoo'); // a suggestion for "fo": Enter chooses, Shift+Enter breaks the line
   assert.ok(m.suggest()); const se = m.barKeys()[2]; m.key(se.key, se.mods); eq(m.win.lines, ['fo', ''], 'the bar\'s Shift+Enter: a new line');
   m.win.lines = ['']; m.win.r = 0; m.win.c = 0;
