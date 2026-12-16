@@ -743,6 +743,24 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ds-prev.look-nebula i { background: rgba(10,12,30,.8); border-right: 1px solid #27b86e; }
 .ds-prev.look-nebula b { background: linear-gradient(90deg, #e0374f, #27b86e) 0 100% / 100% 1px no-repeat, rgba(10,12,30,.8); }
 .ds-prev.look-nebula u { background: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 0 / 100% 2px no-repeat, rgba(16,18,42,.85); border-color: rgba(150,160,255,.25); }
+.ds-prev.look-garden { background: conic-gradient(from 166deg at 50% 38%, #e7e1d0 0deg 28deg, transparent 28deg), linear-gradient(transparent 0 32%, #2f5c57 32% 40%, transparent 40%), repeating-linear-gradient(90deg, #6ea896 0 10px, #5e9884 10px 20px) 0 100% / 100% 60% no-repeat, #d6e9ef; }
+.ds-prev.look-garden i { background: linear-gradient(90deg, #2f5a54, #284e49); }
+.ds-prev.look-garden b { background: repeating-linear-gradient(90deg, #dcd7ca 0 2px, #efece4 2px 6px); }
+.ds-prev.look-garden u { background: linear-gradient(#fcfbf8, #f2efe7); border-color: #d2ccbd; }
+.ds-prev.look-palace { background: repeating-linear-gradient(90deg, transparent 0 8px, #a8182f 8px 13px, transparent 13px 30px) 0 52% / 100% 22% no-repeat, repeating-linear-gradient(90deg, #e8dabb 0 12px, #cdb98f 12px 14px) 0 100% / 100% 50% no-repeat, linear-gradient(#4ea3e6, #d6ecfa); }
+.ds-prev.look-palace i { background: linear-gradient(90deg, #1f3a78, #2a4b94); border-right: 2px solid #d8b24c; }
+.ds-prev.look-palace b { background: linear-gradient(#f6ecd4, #e4d4ae); border-bottom: 2px solid #c9a13e; }
+.ds-prev.look-palace u { background: #fffaf0; border-color: #b48f3a; }
+.ds-prev.look-palacein { background: conic-gradient(from 160deg at 50% 70%, #9c1028 0deg 40deg, transparent 40deg), linear-gradient(#e9e2d2, #d8ceb8) 0 100% / 100% 30% no-repeat, repeating-linear-gradient(90deg, #f3ead7 0 14px, #a8182f 14px 20px, #f3ead7 20px 30px, #c9a13e 30px 31px); }
+.ds-prev.look-palacein i { background: linear-gradient(90deg, #5f0c1c, #7d1226); border-right: 2px solid #d8b24c; }
+.ds-prev.look-palacein b { background: linear-gradient(#7a1d2a, #5a1520); border-bottom: 2px solid #d8b24c; }
+.ds-prev.look-palacein u { background: #fbf9f4; border-color: #b48f3a; }
+.ds-prev.look-suit { background: linear-gradient(135deg, rgba(0,0,0,.08) 25%, transparent 25%) -3px 0 / 6px 6px, linear-gradient(225deg, rgba(0,0,0,.08) 25%, transparent 25%) -3px 0 / 6px 6px, #d6d3cc; }
+.ds-prev.look-suit i, .ds-prev.look-suit b { background: repeating-linear-gradient(90deg, rgba(255,255,255,.2) 0 1px, transparent 1px 5px), #1d2638; }
+.ds-prev.look-suit u { background: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 1px, transparent 1px 5px), #222b3f; border-color: #0d1320; }
+.dash-suit-dark .ds-prev.look-suit { background: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 1px, transparent 1px 7px), #2a2b2f; }
+.dash-suit-dark .ds-prev.look-suit i, .dash-suit-dark .ds-prev.look-suit b { background: #e2dfd8; }
+.dash-suit-dark .ds-prev.look-suit u { background: #ebe8e1; border-color: #a9a49a; }
 .ds-seg { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
 .ds-seg button { padding: 6px 14px; border: 0; border-left: 1px solid #d1d5db; background: #fff; color: #111827; cursor: pointer; }
 .ds-seg button:first-child { border-left: 0; }
@@ -775,8 +793,13 @@ table.grid tr:hover td { background: #f3f6fc; }
    --fx-x / --fx-y / --fx-a from wm.js fdLight, fixed-attached so it falls on the desk and the panels alike), treehouse (a room
    carved inside a trunk: tree rings, bark, a mossy beam), candy (cotton candy and marshmallow in pastel pink and blue),
    fresh (a white room: wall, light oak floor, white shelves), cozy (a pastel room: dotted wallpaper, mint shelves,
-   knitted cushions), nebula (deep space: stars twinkle and nebulae drift live, red-to-green gradients on the UI).
-   Text stays dark on light and light on dark. The live layers are slow ambient motion and are the point of those two
+   knitted cushions), nebula (deep space: stars twinkle and nebulae drift live, red-to-green gradients on the UI),
+   garden (a tended manor garden in blue-green: mown stripes, clipped hedges, a gravel walk, a stone balustrade),
+   palace (a stone palace under a clear sky, dressed for a celebration: velvet banners flutter on ::before, a gold and
+   crimson garland moves steadily along the cornice on ::after), palacein (inside the palace: velvet banners on the
+   walls between gilded pilasters, a long red carpet down a marble floor), suit (suit cloth — pinstripe, herringbone
+   and flannel — in two fabrics, body.dash-suit-dark: a light cloth behind and dark cloth for the UI, or the reverse).
+   Text stays dark on light and light on dark. The live layers are slow ambient motion and are the point of those
    themes, so they keep moving under prefers-reduced-motion too. */
 .hub-dash.dash-skeuo { --sk-blur: none; --sk-radius: 8px; --sk-press: inset 0 2px 4px rgba(0,0,0,.32); }
 .hub-dash.dash-skeuo #desktop { background: var(--sk-desk); }
@@ -1193,6 +1216,154 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-look-cozy .fd-app { background: linear-gradient(#fffaf3, #fbf0e4); border-color: #9fcfb8; color: #2f4a40; }
 .hub-dash.dash-look-tatami .fd-app:hover, .hub-dash.dash-look-treehouse .fd-app:hover, .hub-dash.dash-look-candy .fd-app:hover,
 .hub-dash.dash-look-fresh .fd-app:hover, .hub-dash.dash-look-cozy .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
+
+/* garden: a tended manor garden in calm blue-green — pale sky, a clipped hedge line, mown lawn stripes, a gravel walk
+   to the horizon; a hedge for the side bar, a stone balustrade on top, white stone panels */
+.hub-dash.dash-look-garden {
+  --sk-desk: conic-gradient(from 166deg at 50% 36%, #e7e1d0 0deg 28deg, transparent 28deg),
+    radial-gradient(circle at 50% 100%, #2f5c57 0 25px, transparent 26px) 0 calc(32% - 24px) / 62px 30px repeat-x,
+    linear-gradient(transparent 0 32%, #2f5c57 32% 37%, transparent 37%),
+    repeating-linear-gradient(90deg, #6ea896 0 90px, #5e9884 90px 180px) 0 100% / 100% 63% no-repeat,
+    radial-gradient(ellipse at 25% 8%, rgba(255,255,255,.8), transparent 40%), linear-gradient(#cfe5ee, #e6f1ee 34%);
+  --sk-side: radial-gradient(circle at 30% 30%, rgba(150,200,185,.30) 0 3px, transparent 4px) 0 0 / 14px 14px, radial-gradient(circle at 70% 70%, rgba(10,40,36,.40) 0 4px, transparent 5px) 0 0 / 17px 17px,
+    linear-gradient(90deg, #2f5a54, #284e49);
+  --sk-side-fg: #e9f4f0; --sk-side-hi: #ffffff; --sk-side-mute: #a9cbc2; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.45); --sk-side-edge: #1c3a36; --sk-side-hover: rgba(0,0,0,.22);
+  --sk-side-sh: 3px 0 10px rgba(20,50,45,.3); --sk-brand-i: #bfe3d6;
+  --sk-on: linear-gradient(#57a39c, #3b817b); --sk-on-fg: #ffffff; --sk-on-edge: #2b625d; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.3);
+  --sk-top: linear-gradient(#f4f2ec 0 6px, #d9d4c7 6px 7px, transparent 7px), repeating-linear-gradient(90deg, #dcd7ca 0 7px, #efece4 7px 21px), #efece4;
+  --sk-top-fg: #24302d; --sk-top-ts: 0 1px 0 rgba(255,255,255,.7); --sk-top-edge: #bdb6a5; --sk-top-sh: 0 3px 10px rgba(30,60,55,.18);
+  --sk-clock-bg: #f8f6f1; --sk-clock-fg: #2b4a45; --sk-clock-edge: #bdb6a5;
+  --sk-btn: linear-gradient(#fbfaf6, #ebe7dc); --sk-btn-fg: #24302d; --sk-btn-edge: #bdb6a5; --sk-btn-hi: #ffffff; --sk-btn-press: #e2ddd0;
+  --sk-ink: #22302d; --sk-mute: #5e716c; --sk-head: #2b4a45; --sk-link: #2b625d; --sk-line: #e2ded2; --sk-line-hi: rgba(255,255,255,.8); --sk-row-hover: rgba(87,163,156,.10); --sk-emboss: 0 1px 0 rgba(255,255,255,.8);
+  --sk-field: #fdfcf9; --sk-field-edge: #bdb6a5;
+  --sk-card: linear-gradient(#fcfbf8, #f2efe7);
+  --sk-card-edge: #d2ccbd; --sk-card-sh: 0 1px 0 rgba(255,255,255,.8) inset, 0 6px 16px rgba(30,60,55,.18); --sk-radius: 10px;
+  --sk-tb: linear-gradient(#f4f2ec, #e6e2d8); --sk-tb-fg: #24302d; --sk-tb-edge: #bdb6a5;
+  --sk-win-sh: 0 8px 22px rgba(30,60,55,.25); --sk-grip: #57a39c; --sk-menu: linear-gradient(#fcfbf8, #f2efe7); --sk-menu-fg: #22302d; }
+
+/* palace: a sandstone palace with spires under a clear blue sky, dressed for a celebration — royal blue velvet and gold
+   for the side bar, a gilded cornice on top, parchment panels in gold frames; the banners and the garland are live */
+.hub-dash.dash-look-palace {
+  --sk-desk: linear-gradient(transparent 0 47%, #b99a5a 47% 48%, #f2e6c8 48% 49.5%, #c9ad6f 49.5% 50%, transparent 50%),
+    repeating-linear-gradient(0deg, rgba(120,90,50,.22) 0 1px, transparent 1px 24px) 0 100% / 100% 50% no-repeat,
+    repeating-linear-gradient(90deg, #e8dabb 0 96px, #cdb98f 96px 102px, #f6ecd4 102px 120px, #ddcba4 120px 126px, #e8dabb 126px 140px) 0 100% / 100% 50% no-repeat,
+    linear-gradient(#e2d2ad, #d6c398) 6% 100% / 12% 72% no-repeat, linear-gradient(#e2d2ad, #d6c398) 94% 100% / 12% 72% no-repeat,
+    conic-gradient(from 150deg at 12% 16%, #355b97 0deg 60deg, transparent 60deg) 0 0 / 100% 30% no-repeat,
+    conic-gradient(from 150deg at 88% 16%, #355b97 0deg 60deg, transparent 60deg) 0 0 / 100% 30% no-repeat,
+    radial-gradient(ellipse 14% 5% at 26% 16%, rgba(255,255,255,.95), transparent 70%), radial-gradient(ellipse 18% 6% at 68% 10%, rgba(255,255,255,.9), transparent 70%),
+    radial-gradient(ellipse 10% 4% at 52% 24%, rgba(255,255,255,.8), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 40%, #d6ecfa 60%);
+  --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 2px, transparent 2px 5px), linear-gradient(90deg, transparent calc(100% - 5px), #d8b24c calc(100% - 5px) calc(100% - 2px), #8a6a1c calc(100% - 2px)),
+    linear-gradient(90deg, #1f3a78, #2a4b94 55%, #1d356d);
+  --sk-side-fg: #eef2ff; --sk-side-hi: #ffffff; --sk-side-mute: #b3c1e6; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-side-edge: #122554; --sk-side-hover: rgba(255,255,255,.12);
+  --sk-side-sh: 3px 0 12px rgba(10,20,50,.4); --sk-brand-i: #f2cd5c;
+  --sk-on: linear-gradient(#f6dd86, #d8ad3c 50%, #c99a26 52%, #e8c35a); --sk-on-fg: #2c1f04; --sk-on-edge: #8a6a1c; --sk-on-ts: 0 1px 0 rgba(255,245,200,.6);
+  --sk-top: linear-gradient(transparent 0 calc(100% - 4px), #c9a13e calc(100% - 4px) calc(100% - 2px), #8a6a1c calc(100% - 2px)), repeating-linear-gradient(90deg, rgba(150,120,70,.18) 0 2px, transparent 2px 26px), linear-gradient(#f6ecd4, #e4d4ae);
+  --sk-top-fg: #2e2410; --sk-top-ts: 0 1px 0 rgba(255,250,235,.7); --sk-top-edge: #8a6a1c; --sk-top-sh: 0 3px 10px rgba(60,45,15,.3);
+  --sk-clock-bg: linear-gradient(#f6dd86, #d8ad3c); --sk-clock-fg: #2c1f04; --sk-clock-edge: #8a6a1c;
+  --sk-btn: linear-gradient(#fbf4e2, #ecdcb6); --sk-btn-fg: #2e2410; --sk-btn-edge: #b48f3a; --sk-btn-hi: rgba(255,252,240,.9); --sk-btn-press: linear-gradient(#e2cf9f, #f3e6c6); --sk-btn-ts: 0 1px 0 rgba(255,250,235,.7);
+  --sk-ink: #2a2213; --sk-mute: #6e5f40; --sk-head: #1f3a78; --sk-link: #1f3a78; --sk-line: #e2d3ad; --sk-line-hi: rgba(255,252,240,.8); --sk-row-hover: rgba(31,58,120,.08); --sk-emboss: 0 1px 0 rgba(255,250,235,.8);
+  --sk-field: #fffcf4; --sk-field-edge: #b48f3a;
+  --sk-card: linear-gradient(#fffaf0, #f6ecd6);
+  --sk-card-edge: #b48f3a; --sk-card-sh: 0 0 0 3px #f3e2b4, 0 0 0 4px #b48f3a, 0 8px 20px rgba(40,50,90,.3); --sk-radius: 6px;
+  --sk-tb: linear-gradient(transparent 0 calc(100% - 3px), #c9a13e calc(100% - 3px)), linear-gradient(#2a4b94, #1f3a78); --sk-tb-fg: #f4f6ff; --sk-tb-edge: #8a6a1c; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.45);
+  --sk-win-sh: 0 0 0 1px #b48f3a, 0 10px 26px rgba(30,40,80,.4); --sk-grip: #d8ad3c; --sk-menu: linear-gradient(#fffaf0, #f3e6c8); --sk-menu-fg: #2a2213; }
+
+/* palacein: inside the palace — cream walls between gilded pilasters, crimson velvet banners with gold fringes, a
+   crimson ceiling band, a marble floor with a long red carpet to the far wall; crimson velvet side bar, gilded
+   moulding on top, marble panels in gold frames */
+.hub-dash.dash-look-palacein {
+  --sk-desk: conic-gradient(from 165deg at 50% 70%, #9c1028 0deg 30deg, transparent 30deg),
+    conic-gradient(from 163deg at 50% 70%, #c9a13e 0deg 34deg, transparent 34deg),
+    repeating-linear-gradient(90deg, rgba(110,90,60,.18) 0 1px, transparent 1px 96px) 0 100% / 100% 30% no-repeat,
+    repeating-linear-gradient(0deg, rgba(110,90,60,.18) 0 1px, transparent 1px 38px) 0 100% / 100% 30% no-repeat,
+    linear-gradient(#e9e2d2, #d8ceb8) 0 100% / 100% 30% no-repeat,
+    linear-gradient(transparent 0 69.4%, #c9a13e 69.4% 70%, transparent 70%),
+    radial-gradient(circle at 83px 50%, #e3bf56 0 9px, #a77f1f 10px 11px, transparent 12px) 0 37% / 196px 12% repeat-x,
+    repeating-linear-gradient(90deg, transparent 0 58px, #d8b24c 58px 108px, transparent 108px 196px) 0 60.4% / 100% 1.6% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 58px, #7d0f22 58px 64px, #a8182f 64px 84px, #8c1227 84px 102px, #6e0d1e 102px 108px, transparent 108px 196px) 0 26% / 100% 48% no-repeat,
+    linear-gradient(#5a1520 0 5%, #c9a13e 5% 6%, transparent 6%),
+    repeating-linear-gradient(90deg, #f3ead7 0 156px, #c9a13e 156px 159px, #ecdfc1 159px 193px, #c9a13e 193px 196px);
+  --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 2px, transparent 2px 5px), linear-gradient(90deg, transparent calc(100% - 5px), #d8b24c calc(100% - 5px) calc(100% - 2px), #6a4f12 calc(100% - 2px)),
+    linear-gradient(90deg, #5f0c1c, #7d1226 55%, #570a19);
+  --sk-side-fg: #fbecec; --sk-side-hi: #ffffff; --sk-side-mute: #e0b0b6; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #3a0610; --sk-side-hover: rgba(255,255,255,.12);
+  --sk-side-sh: 3px 0 12px rgba(40,5,10,.45); --sk-brand-i: #f2cd5c;
+  --sk-on: linear-gradient(#f6dd86, #d8ad3c 50%, #c99a26 52%, #e8c35a); --sk-on-fg: #2c1f04; --sk-on-edge: #8a6a1c; --sk-on-ts: 0 1px 0 rgba(255,245,200,.6);
+  --sk-top: linear-gradient(transparent 0 calc(100% - 4px), #d8b24c calc(100% - 4px) calc(100% - 2px), #6a4f12 calc(100% - 2px)), repeating-linear-gradient(90deg, rgba(216,178,76,.18) 0 2px, transparent 2px 18px), linear-gradient(#7a1d2a, #5a1520);
+  --sk-top-fg: #fff2e6; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-top-edge: #6a4f12; --sk-top-sh: 0 3px 10px rgba(40,5,10,.4);
+  --sk-clock-bg: linear-gradient(#f6dd86, #d8ad3c); --sk-clock-fg: #2c1f04; --sk-clock-edge: #8a6a1c;
+  --sk-btn: linear-gradient(#fdfbf6, #ebe3d2); --sk-btn-fg: #2b1d12; --sk-btn-edge: #b48f3a; --sk-btn-hi: #ffffff; --sk-btn-press: linear-gradient(#e2d8c2, #f4eee2);
+  --sk-ink: #2b1d12; --sk-mute: #6f5a48; --sk-head: #7d1226; --sk-link: #8c1227; --sk-line: #e4dac6; --sk-line-hi: rgba(255,255,255,.8); --sk-row-hover: rgba(140,18,39,.07); --sk-emboss: 0 1px 0 rgba(255,255,255,.8);
+  --sk-field: #fffdf9; --sk-field-edge: #b48f3a;
+  --sk-card: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,.9), transparent 50%), repeating-linear-gradient(125deg, rgba(150,140,125,.06) 0 2px, transparent 2px 23px), linear-gradient(#fbf9f4, #efe9dd);
+  --sk-card-edge: #b48f3a; --sk-card-sh: 0 0 0 3px #f1e2b6, 0 0 0 4px #b48f3a, 0 8px 20px rgba(60,10,15,.3); --sk-radius: 4px;
+  --sk-tb: linear-gradient(transparent 0 calc(100% - 3px), #d8b24c calc(100% - 3px)), linear-gradient(#7a1d2a, #5a1520); --sk-tb-fg: #fff2e6; --sk-tb-edge: #6a4f12; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.45);
+  --sk-win-sh: 0 0 0 1px #b48f3a, 0 10px 26px rgba(60,10,15,.4); --sk-grip: #d8ad3c; --sk-menu: linear-gradient(#fdfbf6, #efe7d6); --sk-menu-fg: #2b1d12; }
+
+/* suit: suit cloth. light (the default): a light grey herringbone behind, navy pinstripe wool for the UI, a burgundy
+   tie colour for what is chosen; dark (body.dash-suit-dark): a charcoal chalk-stripe behind, light grey flannel for
+   the UI, navy for what is chosen. Stitched edges (an inner line) on the panels */
+.hub-dash.dash-look-suit {
+  --sk-desk: linear-gradient(135deg, rgba(0,0,0,.05) 25%, transparent 25%) -7px 0 / 14px 14px, linear-gradient(225deg, rgba(0,0,0,.05) 25%, transparent 25%) -7px 0 / 14px 14px,
+    linear-gradient(315deg, rgba(255,255,255,.18) 25%, transparent 25%) 0 0 / 14px 14px, linear-gradient(45deg, rgba(255,255,255,.18) 25%, transparent 25%) 0 0 / 14px 14px,
+    repeating-linear-gradient(0deg, rgba(0,0,0,.02) 0 1px, transparent 1px 3px), linear-gradient(#d9d7d1, #cfccc5);
+  --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 1px, transparent 1px 16px), repeating-linear-gradient(45deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px), linear-gradient(90deg, #1d2638, #182033);
+  --sk-side-fg: #e6eaf3; --sk-side-hi: #ffffff; --sk-side-mute: #9aa4ba; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-side-edge: #0d1320; --sk-side-hover: rgba(255,255,255,.09);
+  --sk-side-sh: 3px 0 10px rgba(0,0,0,.3), inset -6px 0 0 -5px rgba(255,255,255,.22); --sk-brand-i: #c9a24a;
+  --sk-on: linear-gradient(#8e2638, #6e1a2a); --sk-on-fg: #ffffff; --sk-on-edge: #c9a24a; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.4);
+  --sk-top: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 1px, transparent 1px 16px), linear-gradient(#222c40, #1a2234);
+  --sk-top-fg: #eef1f7; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-top-edge: #0d1320; --sk-top-sh: inset 0 -4px 0 -3px rgba(255,255,255,.2), 0 2px 8px rgba(0,0,0,.3);
+  --sk-clock-bg: radial-gradient(circle at 40% 35%, #f3e6c4, #c9a24a); --sk-clock-fg: #2a1f08; --sk-clock-edge: #8a6a28;
+  --sk-btn: radial-gradient(circle at 35% 30%, rgba(255,255,255,.12), transparent 60%), linear-gradient(#2b3550, #1f2840); --sk-btn-fg: #eef1f7; --sk-btn-edge: #0d1320; --sk-btn-hi: rgba(255,255,255,.18); --sk-btn-press: #151c2c;
+  --sk-ink: #e6eaf3; --sk-mute: #9aa4ba; --sk-head: #f1dca2; --sk-link: #f1dca2; --sk-line: rgba(255,255,255,.12); --sk-line-hi: transparent; --sk-row-hover: rgba(255,255,255,.06); --sk-emboss: none;
+  --sk-field: #141b2a; --sk-field-edge: #3b4660;
+  --sk-card: repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 1px, transparent 1px 16px), linear-gradient(#222b3f, #1b2335);
+  --sk-card-edge: #0d1320; --sk-card-sh: inset 0 0 0 5px #1e2739, inset 0 0 0 6px rgba(255,255,255,.18), 0 6px 16px rgba(0,0,0,.3); --sk-radius: 6px;
+  --sk-tb: repeating-linear-gradient(90deg, rgba(255,255,255,.12) 0 1px, transparent 1px 16px), linear-gradient(#222c40, #1a2234); --sk-tb-fg: #eef1f7; --sk-tb-edge: #0d1320;
+  --sk-win-sh: 0 8px 22px rgba(0,0,0,.35); --sk-grip: #c9a24a; --sk-menu: linear-gradient(#222b3f, #1b2335); --sk-menu-fg: #e6eaf3; }
+.hub-dash.dash-look-suit.dash-suit-dark {
+  --sk-desk: repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 1px, transparent 1px 22px), repeating-linear-gradient(45deg, rgba(255,255,255,.02) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, rgba(0,0,0,.08) 0 1px, transparent 1px 3px), linear-gradient(#2c2d31, #232427);
+  --sk-side: repeating-linear-gradient(45deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px), repeating-linear-gradient(-45deg, rgba(255,255,255,.18) 0 1px, transparent 1px 3px), linear-gradient(90deg, #e4e1da, #d9d5cc);
+  --sk-side-fg: #26282d; --sk-side-hi: #111215; --sk-side-mute: #646770; --sk-side-ts: 0 1px 0 rgba(255,255,255,.6); --sk-side-edge: #a9a49a; --sk-side-hover: rgba(0,0,0,.06);
+  --sk-side-sh: 3px 0 10px rgba(0,0,0,.35), inset -6px 0 0 -5px rgba(0,0,0,.2); --sk-brand-i: #22355f;
+  --sk-on: linear-gradient(#2e4577, #22355f); --sk-on-fg: #ffffff; --sk-on-edge: #13203d; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.35);
+  --sk-top: repeating-linear-gradient(45deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px), linear-gradient(#ebe8e1, #dcd8cf);
+  --sk-top-fg: #1d1f23; --sk-top-ts: 0 1px 0 rgba(255,255,255,.6); --sk-top-edge: #a9a49a; --sk-top-sh: inset 0 -4px 0 -3px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.3);
+  --sk-clock-bg: radial-gradient(circle at 40% 35%, #4a4d55, #24262b); --sk-clock-fg: #f1ede4; --sk-clock-edge: #111215;
+  --sk-btn: radial-gradient(circle at 35% 30%, rgba(255,255,255,.7), transparent 60%), linear-gradient(#f1eee8, #dfdbd2); --sk-btn-fg: #1d1f23; --sk-btn-edge: #a9a49a; --sk-btn-hi: #ffffff; --sk-btn-press: #d4cfc5;
+  --sk-ink: #1d1f23; --sk-mute: #5d6069; --sk-head: #22355f; --sk-link: #22355f; --sk-line: #d6d1c7; --sk-line-hi: rgba(255,255,255,.7); --sk-row-hover: rgba(34,53,95,.07); --sk-emboss: 0 1px 0 rgba(255,255,255,.7);
+  --sk-field: #f9f8f5; --sk-field-edge: #a9a49a;
+  --sk-card: repeating-linear-gradient(45deg, rgba(0,0,0,.02) 0 1px, transparent 1px 3px), repeating-linear-gradient(-45deg, rgba(255,255,255,.3) 0 1px, transparent 1px 3px), linear-gradient(#efece6, #e3dfd6);
+  --sk-card-edge: #a9a49a; --sk-card-sh: inset 0 0 0 5px #e9e6df, inset 0 0 0 6px rgba(0,0,0,.16), 0 6px 18px rgba(0,0,0,.4);
+  --sk-tb: repeating-linear-gradient(45deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px), linear-gradient(#ebe8e1, #dcd8cf); --sk-tb-fg: #1d1f23; --sk-tb-edge: #a9a49a;
+  --sk-win-sh: 0 8px 24px rgba(0,0,0,.5); --sk-grip: #22355f; --sk-menu: linear-gradient(#f1eee8, #e3dfd6); --sk-menu-fg: #1d1f23; }
+.hub-dash.dash-look-garden .fd-app { background: linear-gradient(#fcfbf8, #efebe2); border-color: #8fb3aa; color: #22302d; }
+.hub-dash.dash-look-palace .fd-app { background: linear-gradient(#fffaf0, #f3e6c8); border-color: #b48f3a; color: #2a2213; }
+.hub-dash.dash-look-palacein .fd-app { background: linear-gradient(#fdfbf6, #ece4d3); border-color: #b48f3a; color: #2b1d12; }
+.hub-dash.dash-look-garden .fd-app:hover, .hub-dash.dash-look-palace .fd-app:hover, .hub-dash.dash-look-palacein .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
+
+/* palace, live: velvet banners hang from the cornice and ripple (a fold of light runs across them, the cloth sways),
+   a crimson and gold garland moves along the cornice at a steady pace */
+.hub-dash.dash-look-palace #desktop::before, .hub-dash.dash-look-palace #desktop::after { content: ""; position: absolute; z-index: 0; pointer-events: none; }
+.hub-dash.dash-look-palace #desktop::before {
+  left: 0; right: 0; top: 50%; height: 30%; transform-origin: 50% 0;
+  background: repeating-linear-gradient(90deg, transparent 0 22px, rgba(255,215,215,.22) 22px 34px, rgba(0,0,0,.26) 34px 54px, transparent 54px 90px),
+    radial-gradient(circle at 62px 58%, #f0cf62 0 9px, #a77f1f 10px 11px, transparent 12px) 0 0 / 280px 100% repeat-x,
+    repeating-linear-gradient(90deg, transparent 0 40px, #d8b24c 40px 43px, #7a0f24 43px 50px, #a8182f 50px 72px, #7a0f24 72px 81px, #d8b24c 81px 84px, transparent 84px 280px);
+  -webkit-mask-image: repeating-linear-gradient(90deg, transparent 0 40px, #000 40px 84px, transparent 84px 280px), linear-gradient(#000 0 88%, transparent 88%);
+  -webkit-mask-composite: source-in; mask-image: repeating-linear-gradient(90deg, transparent 0 40px, #000 40px 84px, transparent 84px 280px), linear-gradient(#000 0 88%, transparent 88%);
+  mask-composite: intersect;
+  animation: pl-ripple 2.6s linear infinite, pl-sway 3.8s ease-in-out infinite alternate; }
+.hub-dash.dash-look-palace #desktop::after {
+  left: -72px; right: -72px; top: calc(50% + 2px); height: 30px;
+  background: linear-gradient(#8a6a1c, #8a6a1c) 0 0 / 100% 2px no-repeat,
+    conic-gradient(from 150deg at 50% 0, #b51d33 0deg 60deg, transparent 60deg) 0 2px / 72px 26px repeat-x,
+    conic-gradient(from 150deg at 50% 0, #e3bf56 0deg 60deg, transparent 60deg) 36px 2px / 72px 26px repeat-x;
+  animation: pl-garland 7s linear infinite, pl-bob 3.5s ease-in-out infinite alternate; }
+@keyframes pl-ripple { from { background-position: 0 0, 0 0, 0 0; } to { background-position: 90px 0, 0 0, 0 0; } }
+@keyframes pl-sway { from { transform: skewX(-1.6deg) scaleY(1); } to { transform: skewX(1.6deg) scaleY(.985); } }
+@keyframes pl-garland { from { translate: 0 0; } to { translate: 72px 0; } }
+@keyframes pl-bob { from { transform: translateY(-2px); } to { transform: translateY(2px); } }
 
 /* what holds text in the see-through themes blurs the live background behind it */
 .hub-dash.dash-look-fantasy .dash-side, .hub-dash.dash-look-fantasy .dash-top, .hub-dash.dash-look-fantasy .fd-dock, .hub-dash.dash-look-fantasy .dash-card, .hub-dash.dash-look-fantasy .dash-stat,

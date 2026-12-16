@@ -29,20 +29,23 @@
     // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit }); pro: the
     // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries); aero: the glass theme's
     // kind — clear (translucent, Windows 7-like) or opaque (smoky, Vista-like); hide: the now panel and dock shrink to a
-    // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn)
-    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true },
+    // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn); suit: the suit theme's fabrics —
+    // light (a light cloth behind, dark cloth for the UI) or dark (a dark cloth behind, light cloth for the UI)
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, suit: 'light' },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 
   /** the flat dashboard's skeuomorphic themes (flat is the plain look), in the spec's order; an earlier single look
-   *  'skeuo' opens as metal. fantasy and nebula have a live background (wspc.css #desktop::before / ::after), fantasy
-   *  a light that wanders by itself too (DASH_LIGHT, fdLight) */
+   *  'skeuo' opens as metal. fantasy, nebula and palace have a live background (wspc.css #desktop::before / ::after),
+   *  fantasy a light that wanders by itself too (DASH_LIGHT, fdLight); suit comes in two fabrics (DASH_SUIT) */
   const DASH_LOOKS = {
     metal: _t('금속'), notepad: _t('가죽 표지 노란 노트'), glass: _t('투명한 유리'), frost: _t('반투명한 유리'),
     wood: _t('목제 테이블'), tatami: _t('다다미'), paper: _t('흰 종이'), grass: _t('풀숲'),
     fantasy: _t('판타지 숲'), treehouse: _t('나무 집'), candy: _t('솜사탕·마시멜로'), fresh: _t('산뜻한 방'), cozy: _t('포근한 방'),
-    nebula: _t('우주·성운'),
+    nebula: _t('우주·성운'), garden: _t('저택 정원'), palace: _t('궁전'), palacein: _t('궁전(실내)'), suit: _t('정장'),
   };
+  /** the suit theme's two fabrics (prefs.dashboard.suit) */
+  const DASH_SUIT = ['light', 'dark'];
   /** the looks lit by a light that follows the pointer (dynamic lighting) */
   const DASH_LIGHT = ['fantasy'];
   const DASH_LOOK_ALIAS = { skeuo: 'metal' };
@@ -50,7 +53,7 @@
   const DASH_AERO = ['clear', 'opaque'];
 
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
@@ -65,6 +68,7 @@
       p.pro = p.pro === true;
       p.hide = p.hide !== false;
       if (DASH_AERO.indexOf(p.aero) < 0) p.aero = 'clear';
+      if (DASH_SUIT.indexOf(p.suit) < 0) p.suit = 'light';
       return p;
     },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
@@ -149,6 +153,7 @@
       this.fdLight(DASH_LIGHT.indexOf(look) >= 0);
       const aero = look === 'glass' ? this.dashPref().aero : null;
       document.body.classList.toggle('dash-aero-opaque', aero === 'opaque');
+      document.body.classList.toggle('dash-suit-dark', look === 'suit' && this.dashPref().suit === 'dark');
       document.body.classList.toggle('aero-refract', !!aero && this.fdAeroFx());
       // hiding off (and not in pro mode): a shrunk panel comes back; the chrome is drawn again right after (setPrefs)
       if (this.hub === 'dashboard' && this.fdMin && (this.fdMin.now || this.fdMin.dock) && !this.fdHideOn()) {

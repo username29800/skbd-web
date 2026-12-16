@@ -319,11 +319,18 @@ api.every(1000, () => {
 
   /* ---------- the flat dashboard's settings app (flat dashboard only: WM.hooks.dashSettings) ----------
    * One window (dashOnly: it closes when another hub is picked) with three parts, all kept in prefs.dashboard:
-   * the theme (flat or one of the fourteen skeuomorphic themes, WM.DASH_LOOKS), the window layout (how two tiled windows
+   * the theme (flat or one of the eighteen skeuomorphic themes, WM.DASH_LOOKS; the glass and suit themes' kinds), the window layout (how two tiled windows
    * share the area: split auto | row | col, the ratio back to half), and the backdrop behind the two glass themes (a
    * preset, a colour, an image entry of this workspace or an image address, and how the image fits). */
   const DASH_GLASS = ['glass', 'frost'];
   const aeroKinds = () => [['clear', _t('반투명 (Windows 7 풍)')], ['opaque', _t('불투명 (Vista 풍)')]];
+  /** the suit theme's two fabrics (prefs.dashboard.suit) */
+  const suitKinds = () => [['light', _t('밝은 원단 배경 + 어두운 원단 UI')], ['dark', _t('어두운 원단 배경 + 밝은 원단 UI')]];
+  function suitSeg(cls, p, set) {
+    const sg = $('div', cls); sg.setAttribute('aria-label', _t('정장 원단'));
+    for (const [v, l] of suitKinds()) { const b = $('button', v === p.suit ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.suit = v; b.setAttribute('aria-pressed', v === p.suit ? 'true' : 'false'); b.onclick = () => set({ suit: v }); sg.append(b); }
+    return sg;
+  }
   const DASH_BACKDROPS = {
     lake: { label: _t('호수'), css: 'radial-gradient(ellipse at 20% 15%, rgba(255,255,255,.55), transparent 45%), linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c)' },
     sunset: { label: _t('노을'), css: 'radial-gradient(circle at 70% 72%, #ffe29a 0, #ffb36b 12%, transparent 40%), linear-gradient(#2c2f5e 0, #8a4f86 42%, #e8845f 72%, #f6c37a)' },
@@ -361,6 +368,8 @@ api.every(1000, () => {
       for (const [v, l] of aeroKinds()) { const b = $('button', v === p.aero ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.aero = v; b.setAttribute('aria-pressed', v === p.aero ? 'true' : 'false'); b.onclick = () => set({ aero: v }); ag.append(b); }
       th.append($('h4', 'ds-sub', esc(_t('유리 종류'))), ag, $('p', 'ds-hint', esc(_t('반투명은 맑은 유리(Windows 7 풍), 불투명은 짙게 물든 유리(Vista 풍)예요. 뒤에 보이는 배경은 아래 유리 테마 배경에서 바꿔요.'))));
     }
+    // the suit theme's fabrics: a light cloth behind and dark cloth for the UI, or the other way round
+    if (p.look === 'suit') th.append($('h4', 'ds-sub', esc(_t('정장 원단'))), suitSeg('ds-seg', p, set));
     // the window layout: at most two windows side by side or one above the other
     const ly = sec(_t('창 배치'), _t('창은 두 개까지 함께 보여요. 두 창 사이의 손잡이를 끌면 나누는 비율이 바뀌어요.')), seg = $('div', 'ds-seg');
     for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
@@ -416,6 +425,7 @@ api.every(1000, () => {
       for (const [v, l] of aeroKinds()) { const b = $('button', v === p.aero ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.aero = v; b.setAttribute('aria-pressed', v === p.aero ? 'true' : 'false'); b.onclick = () => set({ aero: v }); ag.append(b); }
       el.append(ag);
     }
+    if (p.look === 'suit') { sec(_t('정장 원단')); el.append(suitSeg('fd-seg', p, set)); }
     sec(_t('창 배치'));
     const seg = $('div', 'fd-seg');
     for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
