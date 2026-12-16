@@ -39,12 +39,14 @@
 
   /** the flat dashboard's skeuomorphic themes (flat is the plain look), in the spec's order; an earlier single look
    *  'skeuo' opens as metal. fantasy, nebula and palace have a live background (wspc.css #desktop::before / ::after),
-   *  fantasy a light that wanders by itself too (DASH_LIGHT, fdLight); suit comes in two fabrics (DASH_SUIT) */
+   *  fantasy a light that wanders by itself too (DASH_LIGHT, fdLight); suit comes in two fabrics (DASH_SUIT); meal, cafe
+   *  and dining lay PNG food (tools/make-food.js, wspc/web/food) on their tables */
   const DASH_LOOKS = {
     metal: _t('금속'), notepad: _t('가죽 표지 노란 노트'), glass: _t('투명한 유리'), frost: _t('반투명한 유리'),
     wood: _t('목제 테이블'), tatami: _t('다다미'), paper: _t('흰 종이'), grass: _t('풀숲'),
     fantasy: _t('판타지 숲'), treehouse: _t('나무 집'), candy: _t('솜사탕·마시멜로'), fresh: _t('산뜻한 방'), cozy: _t('포근한 방'),
     nebula: _t('우주·성운'), garden: _t('저택 정원'), palace: _t('궁전'), palacein: _t('궁전(실내)'), suit: _t('정장'),
+    meal: _t('식탁'), cafe: _t('디저트 카페'), dining: _t('파인 다이닝'),
   };
   /** the suit theme's two fabrics (prefs.dashboard.suit) */
   const DASH_SUIT = ['light', 'dark'];

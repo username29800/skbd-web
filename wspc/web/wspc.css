@@ -761,6 +761,18 @@ table.grid tr:hover td { background: #f3f6fc; }
 .dash-suit-dark .ds-prev.look-suit { background: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 1px, transparent 1px 7px), #2a2b2f; }
 .dash-suit-dark .ds-prev.look-suit i, .dash-suit-dark .ds-prev.look-suit b { background: #e2dfd8; }
 .dash-suit-dark .ds-prev.look-suit u { background: #ebe8e1; border-color: #a9a49a; }
+.ds-prev.look-meal { background: url(food/table-pizza.png) 88% 80% / 30px no-repeat, url(food/table-salad.png) 40% 30% / 22px no-repeat, linear-gradient(90deg, #5a3820, #694328); }
+.ds-prev.look-meal i { background: linear-gradient(90deg, #3a2416, #2c1b10); }
+.ds-prev.look-meal b { background: linear-gradient(#7a4f2e, #5e3b20); }
+.ds-prev.look-meal u { background: linear-gradient(#faf5ea, #f1e8d6); border-color: #c9b28c; }
+.ds-prev.look-cafe { background: url(food/cafe-latte.png) 88% 80% / 28px no-repeat, url(food/cafe-cake.png) 40% 30% / 22px no-repeat, linear-gradient(90deg, #4e3020, #5c3a26); }
+.ds-prev.look-cafe i { background: linear-gradient(90deg, #4a2f22, #3b2419); }
+.ds-prev.look-cafe b { background: linear-gradient(#f8efe3, #ecdcc6); }
+.ds-prev.look-cafe u { background: #fffaf2; border-color: #dcc3a4; border-radius: 5px; }
+.ds-prev.look-dining { background: url(food/dine-scallop.png) 92% 85% / 32px no-repeat, linear-gradient(135deg, #040507, #111c38); }
+.ds-prev.look-dining i { background: #0b1020; border-right: 1px solid rgba(212,184,120,.6); }
+.ds-prev.look-dining b { background: #0e1428; border-bottom: 1px solid rgba(212,184,120,.6); }
+.ds-prev.look-dining u { background: #141c34; border-color: rgba(212,184,120,.5); }
 .ds-seg { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
 .ds-seg button { padding: 6px 14px; border: 0; border-left: 1px solid #d1d5db; background: #fff; color: #111827; cursor: pointer; }
 .ds-seg button:first-child { border-left: 0; }
@@ -798,7 +810,9 @@ table.grid tr:hover td { background: #f3f6fc; }
    palace (a stone palace under a clear sky, dressed for a celebration: velvet banners flutter on ::before, a gold and
    crimson garland moves steadily along the cornice on ::after), palacein (inside the palace: velvet banners on the
    walls between gilded pilasters, a long red carpet down a marble floor), suit (suit cloth — pinstripe, herringbone
-   and flannel — in two fabrics, body.dash-suit-dark: a light cloth behind and dark cloth for the UI, or the reverse).
+   and flannel — in two fabrics, body.dash-suit-dark: a light cloth behind and dark cloth for the UI, or the reverse),
+   meal / cafe / dining (seen from above: food on a darkish wooden table, coffee and desserts on a café table, white
+   plates of fine dining on a black-to-navy table; the food is PNG pictures from tools/make-food.js, wspc/web/food).
    Text stays dark on light and light on dark. The live layers are slow ambient motion and are the point of those
    themes, so they keep moving under prefers-reduced-motion too. */
 .hub-dash.dash-skeuo { --sk-blur: none; --sk-radius: 8px; --sk-press: inset 0 2px 4px rgba(0,0,0,.32); }
@@ -1350,6 +1364,72 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-look-palace .fd-app { background: linear-gradient(#fffaf0, #f3e6c8); border-color: #b48f3a; color: #2a2213; }
 .hub-dash.dash-look-palacein .fd-app { background: linear-gradient(#fdfbf6, #ece4d3); border-color: #b48f3a; color: #2b1d12; }
 .hub-dash.dash-look-garden .fd-app:hover, .hub-dash.dash-look-palace .fd-app:hover, .hub-dash.dash-look-palacein .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
+
+/* meal: a darkish wooden dining table seen from above, set with pizza, salad, steak, bread, fruit and soup (PNG pictures,
+   wspc/web/food/table-*.png) around the edges; a walnut side bar, a wooden rail on top, linen placemat panels */
+.hub-dash.dash-look-meal {
+  --sk-desk: url(food/table-pizza.png) 1% 4% / 250px no-repeat, url(food/table-salad.png) 99% 3% / 220px no-repeat, url(food/table-steak.png) 0% 99% / 240px no-repeat,
+    url(food/table-soup.png) 100% 97% / 210px no-repeat, url(food/table-bread.png) 52% 103% / 230px no-repeat, url(food/table-fruit.png) 60% -2% / 200px no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 158px, rgba(10,4,0,.45) 158px 161px), repeating-linear-gradient(91deg, rgba(0,0,0,.08) 0 2px, transparent 2px 11px, rgba(255,200,150,.04) 11px 13px, transparent 13px 27px),
+    linear-gradient(90deg, #5a3820, #694328 30%, #563419 60%, #634026);
+  --sk-side: repeating-linear-gradient(178deg, rgba(0,0,0,.18) 0 2px, transparent 2px 9px), linear-gradient(90deg, #3a2416, #2c1b10);
+  --sk-side-fg: #f4e6d2; --sk-side-hi: #fff8ee; --sk-side-mute: #c9ad8a; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.6); --sk-side-edge: #1a0f08; --sk-side-hover: rgba(0,0,0,.28);
+  --sk-side-sh: 3px 0 10px rgba(20,10,0,.45); --sk-brand-i: #e8733a;
+  --sk-on: linear-gradient(#e2683a, #c24e22); --sk-on-fg: #ffffff; --sk-on-edge: #8a3412; --sk-on-ts: 0 -1px 0 rgba(0,0,0,.35);
+  --sk-top: repeating-linear-gradient(91deg, rgba(0,0,0,.10) 0 2px, transparent 2px 12px), linear-gradient(#7a4f2e, #5e3b20);
+  --sk-top-fg: #fbefdc; --sk-top-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-top-edge: #2c1b10; --sk-top-sh: 0 3px 10px rgba(20,10,0,.45);
+  --sk-clock-bg: linear-gradient(#f7efe0, #e7d8bd); --sk-clock-fg: #3a2414; --sk-clock-edge: #8a6a44;
+  --sk-btn: linear-gradient(#fbf6ec, #ece2d0); --sk-btn-fg: #3a2414; --sk-btn-edge: #a8885e; --sk-btn-hi: #ffffff; --sk-btn-press: #e2d6c0;
+  --sk-ink: #2e2014; --sk-mute: #6e5a44; --sk-head: #8a3412; --sk-link: #a23e16; --sk-line: #e2d5bf; --sk-line-hi: rgba(255,255,255,.7); --sk-row-hover: rgba(226,104,58,.08); --sk-emboss: 0 1px 0 rgba(255,255,255,.7);
+  --sk-field: #fffcf6; --sk-field-edge: #a8885e;
+  --sk-card: repeating-linear-gradient(0deg, rgba(150,120,80,.07) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(150,120,80,.07) 0 1px, transparent 1px 3px), linear-gradient(#faf5ea, #f1e8d6);
+  --sk-card-edge: #c9b28c; --sk-card-sh: inset 0 0 0 4px rgba(255,255,255,.4), 0 6px 18px rgba(20,10,0,.45); --sk-radius: 8px;
+  --sk-tb: linear-gradient(#7a4f2e, #5e3b20); --sk-tb-fg: #fbefdc; --sk-tb-edge: #2c1b10; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.5);
+  --sk-win-sh: 0 8px 24px rgba(20,10,0,.5); --sk-grip: #e2683a; --sk-menu: linear-gradient(#faf5ea, #efe5d1); --sk-menu-fg: #2e2014; }
+
+/* cafe: a darkish café table seen from above with a latte, an iced drink, a sundae, a strawberry cake, macarons and
+   donuts (wspc/web/food/cafe-*.png); a mocha side bar, a cream top bar, cream panels, caramel for what is chosen */
+.hub-dash.dash-look-cafe {
+  --sk-desk: url(food/cafe-latte.png) 1% 3% / 220px no-repeat, url(food/cafe-cake.png) 99% 4% / 240px no-repeat, url(food/cafe-sundae.png) 0% 98% / 220px no-repeat,
+    url(food/cafe-macaron.png) 100% 98% / 220px no-repeat, url(food/cafe-donut.png) 50% 104% / 230px no-repeat, url(food/cafe-iced.png) 58% -1% / 190px no-repeat,
+    repeating-linear-gradient(89deg, rgba(0,0,0,.09) 0 2px, transparent 2px 13px, rgba(255,210,170,.04) 13px 15px, transparent 15px 31px),
+    radial-gradient(ellipse at 50% 40%, rgba(255,220,170,.12), transparent 60%), linear-gradient(90deg, #4e3020, #5c3a26 35%, #4a2c1c 70%, #573624);
+  --sk-side: repeating-linear-gradient(178deg, rgba(0,0,0,.14) 0 2px, transparent 2px 10px), linear-gradient(90deg, #4a2f22, #3b2419);
+  --sk-side-fg: #f6e9dc; --sk-side-hi: #fffaf3; --sk-side-mute: #cdb29a; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #24150e; --sk-side-hover: rgba(0,0,0,.25);
+  --sk-side-sh: 3px 0 10px rgba(20,10,5,.45); --sk-brand-i: #f2b866;
+  --sk-on: linear-gradient(#e8b06a, #c98a3e); --sk-on-fg: #2e1a08; --sk-on-edge: #8a5a1e; --sk-on-ts: 0 1px 0 rgba(255,240,210,.5);
+  --sk-top: linear-gradient(#f8efe3, #ecdcc6); --sk-top-fg: #3d2618; --sk-top-ts: 0 1px 0 rgba(255,255,255,.6); --sk-top-edge: #b99a78; --sk-top-sh: 0 3px 10px rgba(30,15,5,.35);
+  --sk-clock-bg: linear-gradient(#6b4430, #4e3020); --sk-clock-fg: #fbe7cf; --sk-clock-edge: #2c1b10;
+  --sk-btn: linear-gradient(#fffaf2, #f1e3cf); --sk-btn-fg: #3d2618; --sk-btn-edge: #c9a882; --sk-btn-hi: #ffffff; --sk-btn-press: #ead9c1;
+  --sk-ink: #34221a; --sk-mute: #77604f; --sk-head: #6e3f22; --sk-link: #9a5418; --sk-line: #ecdccb; --sk-line-hi: rgba(255,255,255,.7); --sk-row-hover: rgba(201,138,62,.10); --sk-emboss: 0 1px 0 rgba(255,255,255,.7);
+  --sk-field: #fffdf8; --sk-field-edge: #c9a882;
+  --sk-card: radial-gradient(ellipse at 20% 0%, rgba(255,255,255,.9), transparent 50%), linear-gradient(#fffaf2, #f6eadb);
+  --sk-card-edge: #dcc3a4; --sk-card-sh: 0 6px 18px rgba(25,12,5,.45); --sk-radius: 14px;
+  --sk-tb: linear-gradient(#f8efe3, #ecdcc6); --sk-tb-fg: #3d2618; --sk-tb-edge: #b99a78;
+  --sk-win-sh: 0 8px 24px rgba(25,12,5,.5); --sk-grip: #e8b06a; --sk-menu: linear-gradient(#fffaf2, #f3e5d2); --sk-menu-fg: #34221a; }
+
+/* dining: fine dining seen from above — a table painted from black to deep navy, white plates with depth carrying
+   scallops, a steak and a chocolate dessert (wspc/web/food/dine-*.png); dark navy UI with champagne-gold details */
+.hub-dash.dash-look-dining {
+  --sk-desk: url(food/dine-scallop.png) 2% 6% / 250px no-repeat, url(food/dine-steak.png) 98% 50% / 270px no-repeat, url(food/dine-dessert.png) 4% 98% / 240px no-repeat,
+    radial-gradient(ellipse at 60% 35%, rgba(70,90,150,.18), transparent 55%), linear-gradient(135deg, #040507 0%, #0a0f1e 45%, #111c38 100%);
+  --sk-side: linear-gradient(90deg, transparent calc(100% - 1px), rgba(212,184,120,.55) calc(100% - 1px)), linear-gradient(90deg, #0b1020, #0e1530);
+  --sk-side-fg: #e8e6df; --sk-side-hi: #ffffff; --sk-side-mute: #9aa0b4; --sk-side-ts: none; --sk-side-edge: #04060d; --sk-side-hover: rgba(212,184,120,.10);
+  --sk-side-sh: 3px 0 16px rgba(0,0,0,.6); --sk-brand-i: #d4b878;
+  --sk-on: linear-gradient(#e2cc94, #c4a866); --sk-on-fg: #141826; --sk-on-edge: #8a7340; --sk-on-ts: none;
+  --sk-top: linear-gradient(transparent 0 calc(100% - 1px), rgba(212,184,120,.55) calc(100% - 1px)), linear-gradient(#0e1428, #0a0f1f);
+  --sk-top-fg: #eeece6; --sk-top-ts: none; --sk-top-edge: #04060d; --sk-top-sh: 0 3px 14px rgba(0,0,0,.6);
+  --sk-clock-bg: transparent; --sk-clock-fg: #d4b878; --sk-clock-edge: rgba(212,184,120,.5);
+  --sk-btn: linear-gradient(#18203a, #10162a); --sk-btn-fg: #e8e6df; --sk-btn-edge: rgba(212,184,120,.4); --sk-btn-hi: rgba(255,255,255,.08); --sk-btn-press: #0a0f1f;
+  --sk-ink: #e8e6df; --sk-mute: #9aa0b4; --sk-head: #d4b878; --sk-link: #e2cc94; --sk-line: rgba(212,184,120,.22); --sk-line-hi: transparent; --sk-row-hover: rgba(212,184,120,.08); --sk-emboss: none;
+  --sk-field: #0a0f1f; --sk-field-edge: rgba(212,184,120,.45);
+  --sk-card: linear-gradient(#141c34, #0c1122);
+  --sk-card-edge: rgba(212,184,120,.35); --sk-card-sh: 0 10px 30px rgba(0,0,0,.6); --sk-radius: 4px;
+  --sk-tb: linear-gradient(#141b33, #0e1428); --sk-tb-fg: #eeece6; --sk-tb-edge: rgba(212,184,120,.45);
+  --sk-win-sh: 0 0 0 1px rgba(212,184,120,.25), 0 14px 36px rgba(0,0,0,.7); --sk-grip: #d4b878; --sk-menu: linear-gradient(#141b33, #0e1428); --sk-menu-fg: #e8e6df; }
+.hub-dash.dash-look-meal .fd-app { background: linear-gradient(#faf5ea, #efe5d1); border-color: #a8885e; color: #2e2014; }
+.hub-dash.dash-look-cafe .fd-app { background: linear-gradient(#fffaf2, #f1e3cf); border-color: #c9a882; color: #3d2618; }
+.hub-dash.dash-look-meal .fd-app:hover, .hub-dash.dash-look-cafe .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
 
 /* palace, live: velvet banners hang from the cornice and ripple (a fold of light runs across them, the cloth sways),
    a crimson and gold garland moves along the cornice at a steady pace */

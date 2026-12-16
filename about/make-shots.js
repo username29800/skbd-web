@@ -213,7 +213,7 @@ const PAD_THEMES = Object.keys(globalThis.SBUI.THEMES); // every built-in sboard
 const SB_ED_THEMES = ['ember', 'sboard', 'neon', 'forest', 'paper']; // sboard presets in the text editor (opt-in), one per mood
 const ED_THEMES = ['paper', 'ocean', 'forest', 'ember', 'mono', 'solarized', 'monokai', 'dracula', 'nord', 'gruvbox', 'one', 'github', 'tokyonight', 'catppuccin'];
 const DESK_THEMES = ['kde3', 'plasma4', 'twm', 'cde', 'afterstep', 'gnome2', 'gnome3'];
-const DASH_LOOKS = ['flat', 'metal', 'notepad', 'glass', 'frost', 'wood', 'tatami', 'paper', 'grass', 'fantasy', 'treehouse', 'candy', 'fresh', 'cozy', 'nebula', 'garden', 'palace', 'palacein', 'suit']; // the flat dashboard's looks (wspc/web/wm.js DASH_LOOKS)
+const DASH_LOOKS = ['flat', 'metal', 'notepad', 'glass', 'frost', 'wood', 'tatami', 'paper', 'grass', 'fantasy', 'treehouse', 'candy', 'fresh', 'cozy', 'nebula', 'garden', 'palace', 'palacein', 'suit', 'meal', 'cafe', 'dining']; // the flat dashboard's looks (wspc/web/wm.js DASH_LOOKS)
 const want = prefix => !FILTERS.length || FILTERS.some(f => prefix.includes(f) || f.includes(prefix));
 
 async function shots(P, s) {

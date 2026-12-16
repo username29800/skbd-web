@@ -649,7 +649,7 @@ function render(state) {
   WM.hub = 'modern'; WM.moArea = 'dash';
   Object.assign(WM, { area: WM_ORIG.area, moBands: WM_ORIG.moBands, setArea: WM_ORIG.setArea, tileLayout: WM_ORIG.tileLayout, dashShow: WM_ORIG.dashShow, moHomes: WM_ORIG.moHomes, snap: WM_ORIG.snap, focus: WM_ORIG.focus, changed: WM_ORIG.changed, snapRect: WM_ORIG.snapRect });
 }
-// the flat dashboard: themes (flat, or one of eighteen skeuomorphic ones), the settings app's button, and tiling of at most
+// the flat dashboard: themes (flat, or one of twenty-one skeuomorphic ones), the settings app's button, and tiling of at most
 // two windows (prefs.dashboard: look, split, ratio, backdrop)
 {
   const doc = w.document, body = doc.body, saved = [], drawn = [], opened = [];
@@ -663,7 +663,7 @@ function render(state) {
   const draw = () => { chrome.children = []; WM.renderDash(chrome, () => new El('div'), { ws: 'my workspace' }); };
   const same = (x, y, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, m);
   const looks = Object.keys(WM.DASH_LOOKS);
-  assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'tatami', 'paper', 'grass', 'fantasy', 'treehouse', 'candy', 'fresh', 'cozy', 'nebula', 'garden', 'palace', 'palacein', 'suit'], 'eighteen skeuomorphic themes, in the spec\'s order');
+  assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'tatami', 'paper', 'grass', 'fantasy', 'treehouse', 'candy', 'fresh', 'cozy', 'nebula', 'garden', 'palace', 'palacein', 'suit', 'meal', 'cafe', 'dining'], 'twenty-one skeuomorphic themes, in the spec\'s order');
   assert.strictEqual(JSON.stringify(WM.DASH_LIGHT), '["fantasy"]', 'the fantasy forest has dynamic lighting');
   WM.applyPrefs();
   assert.ok(WM.dashPref().look === 'flat' && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
@@ -703,8 +703,9 @@ function render(state) {
     assert.ok(body.classList.contains('dash-skeuo') && body.classList.contains('dash-look-' + k), k + ' is on');
     assert.ok(looks.filter(o => o !== k).every(o => !body.classList.contains('dash-look-' + o)), 'one theme at a time');
   }
-  assert.strictEqual(saved[saved.length - 1].dashboard.look, 'suit', 'the theme is saved with the other settings');
+  assert.strictEqual(saved[saved.length - 1].dashboard.look, 'dining', 'the theme is saved with the other settings');
   // the suit theme's two fabrics (prefs.dashboard.suit): light (the default) or dark
+  WM.setDashLook('suit');
   assert.strictEqual(WM.dashPref().suit, 'light', 'a light cloth behind by default');
   assert.ok(!body.classList.contains('dash-suit-dark'));
   WM.setPrefs('dashboard', { suit: 'dark' });
@@ -825,6 +826,23 @@ function render(state) {
   assert.ok(/dash-look-palace #desktop::before \{[^}]*mask-image[^}]*animation: pl-ripple[^}]*pl-sway/.test(css), 'the palace banners flutter');
   assert.ok(/dash-look-palace #desktop::after \{[^}]*animation: pl-garland[^}]*linear infinite/.test(css), 'the palace garland moves at a steady pace');
   assert.ok(css.includes('.hub-dash.dash-look-suit.dash-suit-dark {') && css.includes('.dash-suit-dark .ds-prev.look-suit {'), 'the suit theme has its dark fabric and a sample of it');
+  // the food themes: PNG pictures (not SVG) drawn by tools/make-food.js, served from wspc/web/food, laid on the tables
+  const FOODDIR = path.join(WEB, 'food'), food = require('../tools/make-food.js');
+  const pngs = fs.readdirSync(FOODDIR).filter(f => f.endsWith('.png')).sort();
+  assert.deepStrictEqual(pngs, food.FOOD.map(n => n + '.png').sort(), 'every drawing is in wspc/web/food, and nothing else');
+  for (const f of pngs) {
+    const b = fs.readFileSync(path.join(FOODDIR, f));
+    assert.ok(b.slice(1, 4).toString() === 'PNG' && b.readUInt32BE(16) === food.N && b.readUInt32BE(20) === food.N && b[25] === 6, f + ' is a ' + food.N + ' px RGBA PNG');
+  }
+  assert.ok(food.draw('cafe-latte').equals(fs.readFileSync(path.join(FOODDIR, 'cafe-latte.png'))), 'the committed pictures are what tools/make-food.js draws (run it again)');
+  for (const [look, prefix] of [['meal', 'table-'], ['cafe', 'cafe-'], ['dining', 'dine-']]) {
+    const rule = (css.match(new RegExp('\\.hub-dash\\.dash-look-' + look + ' \\{[^}]*')) || [''])[0];
+    const want = food.FOOD.filter(n => n.startsWith(prefix));
+    assert.ok(want.length >= 3 && want.every(n => rule.includes('url(food/' + n + '.png)')), look + ' lays its food (' + want.join(', ') + ') on the table');
+    assert.ok(!/\.svg|data:image\/svg/.test(rule), look + ' uses PNG pictures, not SVG');
+  }
+  assert.ok(/linear-gradient\(135deg, #040507[^)]*#111c38/.test(css), 'the fine dining table goes from black to deep navy');
+  assert.ok(/\\\/wspc\\\/web\\\/food\\\/\(\[a-z0-9-\]\+\)\\\.png\$/.test(fs.readFileSync(path.join(WEB, '..', 'server.js'), 'utf8')), 'the server hands out the pictures');
   // the palaces' own backdrop (prefs.dashboard.palaceBackdrop): behind the palace (the sky) and through the windows inside
   assert.strictEqual(JSON.stringify(WM.PREFS.dashboard.palaceBackdrop), JSON.stringify({ kind: 'theme', value: '', fit: 'cover' }), 'the palaces keep their own clear sky by default');
   for (const k of ['palace', 'palacein']) assert.ok(new RegExp('\\.hub-dash\\.dash-look-' + k + ' \\{[^}]*var\\(--dash-backdrop, ').test(css), k + ' puts the backdrop behind its scene, its sky as the default');

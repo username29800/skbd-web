@@ -1553,6 +1553,14 @@ module.exports = function mountWspc(ctx) {
     res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.end(data);
   });
+  // the flat dashboard's food themes: pictures drawn by tools/make-food.js (wspc/web/food/<name>.png)
+  route('GET', /^\/wspc\/web\/food\/([a-z0-9-]+)\.png$/, (req, res, m) => {
+    const f = path.join(WEB, 'food', m[1] + '.png');
+    if (!fs.existsSync(f)) return send(res, 404, 'not found');
+    const data = fs.readFileSync(f);
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+    res.end(data);
+  });
   const STATIC = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   route('GET', /^\/wspc\/web\/([a-z-]+)\.(js|css)$/, (req, res, m) => {
     const f = path.join(WEB, `${m[1]}.${m[2]}`);
