@@ -25,12 +25,13 @@ function chunk(type, data) {
   const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
   return Buffer.concat([len, td, crc]);
 }
-function png(size, rgba) {
+/** rgba (w * h * 4 bytes) -> PNG bytes; h defaults to w (a square) */
+function png(w, rgba, h = w) {
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8; ihdr[9] = 6;
-  const raw = Buffer.alloc(size * (size * 4 + 1));
-  for (let y = 0; y < size; y++) { raw[y * (size * 4 + 1)] = 0; Buffer.from(rgba.buffer, y * size * 4, size * 4).copy(raw, y * (size * 4 + 1) + 1); }
+  const raw = Buffer.alloc(h * (w * 4 + 1));
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; Buffer.from(rgba.buffer, y * w * 4, w * 4).copy(raw, y * (w * 4 + 1) + 1); }
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr),
     chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
@@ -75,11 +76,11 @@ const heart = (cx, cy, s) => union(circle(cx - s * 0.5, cy - s * 0.2, s * 0.55),
 
 /* ---------------- the canvas ---------------- */
 class Canvas {
-  constructor() { this.d = new Float32Array(N * N * 4); }
+  constructor(w = N, h = w) { this.w = w; this.h = h; this.d = new Float32Array(w * h * 4); }
   /** fill sdf with colour fn (x, y, d) -> [r, g, b] or [r, g, b, a]; soft: edge width in pixels (1 = crisp) */
   fill(sdf, col, soft = 1, alpha = 1) {
-    const d = this.d;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const d = this.d, W = this.w, H = this.h;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const px = x + 0.5, py = y + 0.5, s = sdf(px, py);
       if (s > soft) continue;
       const cov = soft === 1 ? clamp(0.5 - s, 0, 1) : smooth(soft, -soft, s);
@@ -87,7 +88,7 @@ class Canvas {
       const c = typeof col === 'function' ? col(px, py, s) : col;
       const a = cov * alpha * (c.length > 3 ? c[3] : 1);
       if (a <= 0) continue;
-      const i = (y * N + x) * 4, da = d[i + 3], oa = a + da * (1 - a);
+      const i = (y * W + x) * 4, da = d[i + 3], oa = a + da * (1 - a);
       for (let k = 0; k < 3; k++) d[i + k] = oa > 0 ? (c[k] * a + d[i + k] * da * (1 - a)) / oa : 0;
       d[i + 3] = oa;
     }
@@ -95,7 +96,7 @@ class Canvas {
   }
   /** a soft drop shadow of sdf, moved by (dx, dy) */
   shadow(sdf, dx = 6, dy = 9, blur = 12, alpha = 0.42) { return this.fill((x, y) => sdf(x - dx, y - dy) + blur * 0.3, [10, 6, 2], blur, alpha); }
-  bytes() { const o = new Uint8Array(N * N * 4); for (let i = 0; i < o.length; i++) o[i] = Math.round(clamp(i % 4 === 3 ? this.d[i] * 255 : this.d[i], 0, 255)); return o; }
+  bytes() { const o = new Uint8Array(this.w * this.h * 4); for (let i = 0; i < o.length; i++) o[i] = Math.round(clamp(i % 4 === 3 ? this.d[i] * 255 : this.d[i], 0, 255)); return o; }
 }
 
 /* lighting: from the top left; a dome of radius r at (cx, cy) -> brightness factor */
@@ -346,4 +347,6 @@ if (require.main === module) {
   fs.mkdirSync(OUT, { recursive: true });
   for (const name of FOOD) { fs.writeFileSync(path.join(OUT, name + '.png'), draw(name)); console.log('wrote wspc/web/food/' + name + '.png'); }
 }
-module.exports = { FOOD, draw, N };
+module.exports = { FOOD, draw, N,
+  // the painter, for tools/make-scenes.js
+  paint: { png, hex, mix, shade, clamp, smooth, hash, vnoise, fbm, rng, rot, circle, ellipse, ring, box, arc, seg, union, inter, minus, Canvas, dome, spec } };

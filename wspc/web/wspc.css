@@ -743,15 +743,15 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ds-prev.look-nebula i { background: rgba(10,12,30,.8); border-right: 1px solid #27b86e; }
 .ds-prev.look-nebula b { background: linear-gradient(90deg, #e0374f, #27b86e) 0 100% / 100% 1px no-repeat, rgba(10,12,30,.8); }
 .ds-prev.look-nebula u { background: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 0 / 100% 2px no-repeat, rgba(16,18,42,.85); border-color: rgba(150,160,255,.25); }
-.ds-prev.look-garden { background: conic-gradient(from 166deg at 50% 38%, #e7e1d0 0deg 28deg, transparent 28deg), linear-gradient(transparent 0 32%, #2f5c57 32% 40%, transparent 40%), repeating-linear-gradient(90deg, #6ea896 0 10px, #5e9884 10px 20px) 0 100% / 100% 60% no-repeat, #d6e9ef; }
+.ds-prev.look-garden { background: url(scene/garden.png) center 60% / cover no-repeat, #6ea896; }
 .ds-prev.look-garden i { background: linear-gradient(90deg, #2f5a54, #284e49); }
 .ds-prev.look-garden b { background: repeating-linear-gradient(90deg, #dcd7ca 0 2px, #efece4 2px 6px); }
 .ds-prev.look-garden u { background: linear-gradient(#fcfbf8, #f2efe7); border-color: #d2ccbd; }
-.ds-prev.look-palace { background: repeating-linear-gradient(90deg, transparent 0 8px, #a8182f 8px 13px, transparent 13px 30px) 0 52% / 100% 22% no-repeat, repeating-linear-gradient(90deg, #e8dabb 0 12px, #cdb98f 12px 14px) 0 100% / 100% 50% no-repeat, linear-gradient(#4ea3e6, #d6ecfa); }
+.ds-prev.look-palace { background: url(scene/palace.png) center bottom / auto 100% repeat-x, url(scene/palace-sky.png) center / cover; }
 .ds-prev.look-palace i { background: linear-gradient(90deg, #1f3a78, #2a4b94); border-right: 2px solid #d8b24c; }
 .ds-prev.look-palace b { background: linear-gradient(#f6ecd4, #e4d4ae); border-bottom: 2px solid #c9a13e; }
 .ds-prev.look-palace u { background: #fffaf0; border-color: #b48f3a; }
-.ds-prev.look-palacein { background: conic-gradient(from 160deg at 50% 70%, #9c1028 0deg 40deg, transparent 40deg), linear-gradient(#e9e2d2, #d8ceb8) 0 100% / 100% 30% no-repeat, repeating-linear-gradient(90deg, #f3ead7 0 14px, #a8182f 14px 20px, #f3ead7 20px 30px, #c9a13e 30px 31px); }
+.ds-prev.look-palacein { background: url(scene/palacein.png) center / cover no-repeat, url(scene/palace-sky.png) center / cover; }
 .ds-prev.look-palacein i { background: linear-gradient(90deg, #5f0c1c, #7d1226); border-right: 2px solid #d8b24c; }
 .ds-prev.look-palacein b { background: linear-gradient(#7a1d2a, #5a1520); border-bottom: 2px solid #d8b24c; }
 .ds-prev.look-palacein u { background: #fbf9f4; border-color: #b48f3a; }
@@ -1231,14 +1231,11 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-look-tatami .fd-app:hover, .hub-dash.dash-look-treehouse .fd-app:hover, .hub-dash.dash-look-candy .fd-app:hover,
 .hub-dash.dash-look-fresh .fd-app:hover, .hub-dash.dash-look-cozy .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
 
-/* garden: a tended manor garden in calm blue-green — pale sky, a clipped hedge line, mown lawn stripes, a gravel walk
-   to the horizon; a hedge for the side bar, a stone balustrade on top, white stone panels */
+/* garden: a tended manor garden in calm blue-green — a PNG picture (tools/make-scenes.js, wspc/web/scene/garden.png):
+   pale sky, the tree line, a clipped hedge with blue flower beds, mown lawn stripes, a gravel walk to a fountain,
+   topiary; a hedge for the side bar, a stone balustrade on top, white stone panels */
 .hub-dash.dash-look-garden {
-  --sk-desk: conic-gradient(from 166deg at 50% 36%, #e7e1d0 0deg 28deg, transparent 28deg),
-    radial-gradient(circle at 50% 100%, #2f5c57 0 25px, transparent 26px) 0 calc(32% - 24px) / 62px 30px repeat-x,
-    linear-gradient(transparent 0 32%, #2f5c57 32% 37%, transparent 37%),
-    repeating-linear-gradient(90deg, #6ea896 0 90px, #5e9884 90px 180px) 0 100% / 100% 63% no-repeat,
-    radial-gradient(ellipse at 25% 8%, rgba(255,255,255,.8), transparent 40%), linear-gradient(#cfe5ee, #e6f1ee 34%);
+  --sk-desk: url(scene/garden.png) center bottom / cover no-repeat, #6ea896;
   --sk-side: radial-gradient(circle at 30% 30%, rgba(150,200,185,.30) 0 3px, transparent 4px) 0 0 / 14px 14px, radial-gradient(circle at 70% 70%, rgba(10,40,36,.40) 0 4px, transparent 5px) 0 0 / 17px 17px,
     linear-gradient(90deg, #2f5a54, #284e49);
   --sk-side-fg: #e9f4f0; --sk-side-hi: #ffffff; --sk-side-mute: #a9cbc2; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.45); --sk-side-edge: #1c3a36; --sk-side-hover: rgba(0,0,0,.22);
@@ -1255,18 +1252,14 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-tb: linear-gradient(#f4f2ec, #e6e2d8); --sk-tb-fg: #24302d; --sk-tb-edge: #bdb6a5;
   --sk-win-sh: 0 8px 22px rgba(30,60,55,.25); --sk-grip: #57a39c; --sk-menu: linear-gradient(#fcfbf8, #f2efe7); --sk-menu-fg: #22302d; }
 
-/* palace: a sandstone palace with spires under a clear blue sky (--dash-backdrop when the settings give the palaces a
-   backdrop of their own), dressed for a celebration — royal blue velvet and gold
-   for the side bar, a gilded cornice on top, parchment panels in gold frames; the banners and the garland are live */
+/* palace: a stone palace under a clear blue sky, dressed for a celebration — PNG pictures (tools/make-scenes.js):
+   wspc/web/scene/palace.png (towers with spires, a dome, the balustrade, the gilded cornice at half height, columns,
+   windows; transparent above the roofs, drawn auto 100% and repeated sideways) over the palace backdrop of the settings
+   (--dash-backdrop) or its own sky (palace-sky.png); royal blue velvet and gold for the side bar, a gilded cornice on
+   top, parchment panels in gold frames; the banners and the garland are live (below) */
 .hub-dash.dash-look-palace {
-  --sk-desk: linear-gradient(transparent 0 47%, #b99a5a 47% 48%, #f2e6c8 48% 49.5%, #c9ad6f 49.5% 50%, transparent 50%),
-    repeating-linear-gradient(0deg, rgba(120,90,50,.22) 0 1px, transparent 1px 24px) 0 100% / 100% 50% no-repeat,
-    repeating-linear-gradient(90deg, #e8dabb 0 96px, #cdb98f 96px 102px, #f6ecd4 102px 120px, #ddcba4 120px 126px, #e8dabb 126px 140px) 0 100% / 100% 50% no-repeat,
-    linear-gradient(#e2d2ad, #d6c398) 6% 100% / 12% 72% no-repeat, linear-gradient(#e2d2ad, #d6c398) 94% 100% / 12% 72% no-repeat,
-    conic-gradient(from 150deg at 12% 16%, #355b97 0deg 60deg, transparent 60deg) 0 0 / 100% 30% no-repeat,
-    conic-gradient(from 150deg at 88% 16%, #355b97 0deg 60deg, transparent 60deg) 0 0 / 100% 30% no-repeat,
-    var(--dash-backdrop, radial-gradient(ellipse 14% 5% at 26% 16%, rgba(255,255,255,.95), transparent 70%), radial-gradient(ellipse 18% 6% at 68% 10%, rgba(255,255,255,.9), transparent 70%),
-    radial-gradient(ellipse 10% 4% at 52% 24%, rgba(255,255,255,.8), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 40%, #d6ecfa 60%));
+  --sk-desk: url(scene/palace.png) center bottom / auto 100% repeat-x,
+    var(--dash-backdrop, url(scene/palace-sky.png) center top / cover no-repeat);
   --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 2px, transparent 2px 5px), linear-gradient(90deg, transparent calc(100% - 5px), #d8b24c calc(100% - 5px) calc(100% - 2px), #8a6a1c calc(100% - 2px)),
     linear-gradient(90deg, #1f3a78, #2a4b94 55%, #1d356d);
   --sk-side-fg: #eef2ff; --sk-side-hi: #ffffff; --sk-side-mute: #b3c1e6; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-side-edge: #122554; --sk-side-hover: rgba(255,255,255,.12);
@@ -1283,29 +1276,13 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-tb: linear-gradient(transparent 0 calc(100% - 3px), #c9a13e calc(100% - 3px)), linear-gradient(#2a4b94, #1f3a78); --sk-tb-fg: #f4f6ff; --sk-tb-edge: #8a6a1c; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.45);
   --sk-win-sh: 0 0 0 1px #b48f3a, 0 10px 26px rgba(30,40,80,.4); --sk-grip: #d8ad3c; --sk-menu: linear-gradient(#fffaf0, #f3e6c8); --sk-menu-fg: #2a2213; }
 
-/* palacein: inside the palace — cream walls between gilded pilasters, crimson velvet banners with gold fringes, tall
-   gold-framed windows looking out on the backdrop (--dash-backdrop: the palace backdrop of the settings, the clear sky
-   by default), a crimson ceiling band, a marble floor with a long red carpet to the far wall; crimson velvet side bar,
-   gilded moulding on top, marble panels in gold frames */
+/* palacein: inside the palace — a PNG picture (wspc/web/scene/palacein.png): cream walls between gilded pilasters,
+   crimson banners, a grand door, tall gold-framed windows whose panes are transparent (the palace backdrop of the
+   settings, --dash-backdrop, or the clear sky shows through), a marble floor in perspective with a long red carpet;
+   crimson velvet side bar, gilded moulding on top, marble panels in gold frames */
 .hub-dash.dash-look-palacein {
-  --sk-desk: conic-gradient(from 165deg at 50% 70%, #9c1028 0deg 30deg, transparent 30deg),
-    conic-gradient(from 163deg at 50% 70%, #c9a13e 0deg 34deg, transparent 34deg),
-    repeating-linear-gradient(90deg, rgba(110,90,60,.18) 0 1px, transparent 1px 96px) 0 100% / 100% 30% no-repeat,
-    repeating-linear-gradient(0deg, rgba(110,90,60,.18) 0 1px, transparent 1px 38px) 0 100% / 100% 30% no-repeat,
-    linear-gradient(#e9e2d2, #d8ceb8) 0 100% / 100% 30% no-repeat,
-    linear-gradient(transparent 0 69.4%, #c9a13e 69.4% 70%, transparent 70%),
-    radial-gradient(circle at 39px 50%, #e3bf56 0 9px, #a77f1f 10px 11px, transparent 12px) 0 37% / 196px 12% repeat-x,
-    repeating-linear-gradient(90deg, transparent 0 14px, #d8b24c 14px 64px, transparent 64px 196px) 0 60.4% / 100% 1.6% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 14px, #7d0f22 14px 20px, #a8182f 20px 40px, #8c1227 40px 58px, #6e0d1e 58px 64px, transparent 64px 196px) 0 26% / 100% 48% no-repeat,
-    linear-gradient(#5a1520 0 5%, #c9a13e 5% 6%, transparent 6%),
-    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 152px, transparent 152px 196px) 0 14.08% / 100% .6% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 152px, transparent 152px 196px) 0 37.2% / 100% .6% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 152px, transparent 152px 196px) 0 59.76% / 100% .6% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 86px, transparent 86px 116px, #c9a13e 116px 119px, transparent 119px 148px, #c9a13e 148px 152px, transparent 152px 196px) 0 25.9% / 100% 46% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 82px, #f3ead7 82px 152px, transparent 152px 196px) 0 0 / 100% 14% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 82px, #f3ead7 82px 152px, transparent 152px 196px) 0 100% / 100% 40% no-repeat,
-    repeating-linear-gradient(90deg, #f3ead7 0 82px, transparent 82px 152px, #f3ead7 152px 156px, #c9a13e 156px 159px, #ecdfc1 159px 193px, #c9a13e 193px 196px),
-    var(--dash-backdrop, radial-gradient(ellipse 30% 10% at 30% 22%, rgba(255,255,255,.9), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 40%, #d6ecfa 60%));
+  --sk-desk: url(scene/palacein.png) center / cover no-repeat,
+    var(--dash-backdrop, url(scene/palace-sky.png) center top / cover no-repeat);
   --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 2px, transparent 2px 5px), linear-gradient(90deg, transparent calc(100% - 5px), #d8b24c calc(100% - 5px) calc(100% - 2px), #6a4f12 calc(100% - 2px)),
     linear-gradient(90deg, #5f0c1c, #7d1226 55%, #570a19);
   --sk-side-fg: #fbecec; --sk-side-hi: #ffffff; --sk-side-mute: #e0b0b6; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #3a0610; --sk-side-hover: rgba(255,255,255,.12);
@@ -1431,25 +1408,22 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-look-cafe .fd-app { background: linear-gradient(#fffaf2, #f1e3cf); border-color: #c9a882; color: #3d2618; }
 .hub-dash.dash-look-meal .fd-app:hover, .hub-dash.dash-look-cafe .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
 
-/* palace, live: velvet banners hang from the cornice and ripple (a fold of light runs across them, the cloth sways),
-   a crimson and gold garland moves along the cornice at a steady pace */
+/* palace, live: the velvet banners (palace-banners.png, placed like palace.png) ripple — a fold of light runs across
+   them, masked by the picture so it falls on the cloth only — and sway; the garland (palace-garland.png, one 72 px
+   piece) moves along the cornice at a steady pace */
 .hub-dash.dash-look-palace #desktop::before, .hub-dash.dash-look-palace #desktop::after { content: ""; position: absolute; z-index: 0; pointer-events: none; }
 .hub-dash.dash-look-palace #desktop::before {
-  left: 0; right: 0; top: 50%; height: 30%; transform-origin: 50% 0;
+  left: 0; right: 0; top: 0; bottom: 0; transform-origin: 50% 50%;
   background: repeating-linear-gradient(90deg, transparent 0 22px, rgba(255,215,215,.22) 22px 34px, rgba(0,0,0,.26) 34px 54px, transparent 54px 90px),
-    radial-gradient(circle at 62px 58%, #f0cf62 0 9px, #a77f1f 10px 11px, transparent 12px) 0 0 / 280px 100% repeat-x,
-    repeating-linear-gradient(90deg, transparent 0 40px, #d8b24c 40px 43px, #7a0f24 43px 50px, #a8182f 50px 72px, #7a0f24 72px 81px, #d8b24c 81px 84px, transparent 84px 280px);
-  -webkit-mask-image: repeating-linear-gradient(90deg, transparent 0 40px, #000 40px 84px, transparent 84px 280px), linear-gradient(#000 0 88%, transparent 88%);
-  -webkit-mask-composite: source-in; mask-image: repeating-linear-gradient(90deg, transparent 0 40px, #000 40px 84px, transparent 84px 280px), linear-gradient(#000 0 88%, transparent 88%);
-  mask-composite: intersect;
+    url(scene/palace-banners.png) center bottom / auto 100% repeat-x;
+  -webkit-mask-image: url(scene/palace-banners.png); -webkit-mask-size: auto 100%; -webkit-mask-position: center bottom; -webkit-mask-repeat: repeat-x;
+  mask-image: url(scene/palace-banners.png); mask-size: auto 100%; mask-position: center bottom; mask-repeat: repeat-x;
   animation: pl-ripple 2.6s linear infinite, pl-sway 3.8s ease-in-out infinite alternate; }
 .hub-dash.dash-look-palace #desktop::after {
-  left: -72px; right: -72px; top: calc(50% + 2px); height: 30px;
-  background: linear-gradient(#8a6a1c, #8a6a1c) 0 0 / 100% 2px no-repeat,
-    conic-gradient(from 150deg at 50% 0, #b51d33 0deg 60deg, transparent 60deg) 0 2px / 72px 26px repeat-x,
-    conic-gradient(from 150deg at 50% 0, #e3bf56 0deg 60deg, transparent 60deg) 36px 2px / 72px 26px repeat-x;
+  left: -72px; right: -72px; top: 51.2%; height: 30px;
+  background: url(scene/palace-garland.png) 0 0 / 72px 30px repeat-x;
   animation: pl-garland 7s linear infinite, pl-bob 3.5s ease-in-out infinite alternate; }
-@keyframes pl-ripple { from { background-position: 0 0, 0 0, 0 0; } to { background-position: 90px 0, 0 0, 0 0; } }
+@keyframes pl-ripple { from { background-position: 0 0, center bottom; } to { background-position: 90px 0, center bottom; } }
 @keyframes pl-sway { from { transform: skewX(-1.6deg) scaleY(1); } to { transform: skewX(1.6deg) scaleY(.985); } }
 @keyframes pl-garland { from { translate: 0 0; } to { translate: 72px 0; } }
 @keyframes pl-bob { from { transform: translateY(-2px); } to { transform: translateY(2px); } }

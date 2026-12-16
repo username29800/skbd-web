@@ -852,7 +852,17 @@ function render(state) {
     assert.ok(!/\.svg|data:image\/svg/.test(rule), look + ' uses PNG pictures, not SVG');
   }
   assert.ok(/linear-gradient\(135deg, #040507[^)]*#111c38/.test(css), 'the fine dining table goes from black to deep navy');
-  assert.ok(/\\\/wspc\\\/web\\\/food\\\/\(\[a-z0-9-\]\+\)\\\.png\$/.test(fs.readFileSync(path.join(WEB, '..', 'server.js'), 'utf8')), 'the server hands out the pictures');
+  assert.ok(fs.readFileSync(path.join(WEB, '..', 'server.js'), 'utf8').includes("route('GET', /^\\/wspc\\/web\\/(food|scene)\\/([a-z0-9-]+)\\.png$/"), 'the server hands out the pictures (food and scenes)');
+  // the garden and the palaces: PNG scenes from tools/make-scenes.js (wspc/web/scene), not CSS drawings
+  const scenes = require('../tools/make-scenes.js'), SCDIR = path.join(WEB, 'scene');
+  assert.deepStrictEqual(fs.readdirSync(SCDIR).filter(f => f.endsWith('.png')).sort(), scenes.SCENES.map(n => n + '.png').sort(), 'every scene is in wspc/web/scene');
+  for (const n of scenes.SCENES) { const b = fs.readFileSync(path.join(SCDIR, n + '.png')); assert.ok(b.slice(1, 4).toString() === 'PNG' && b[25] === 6, n + ' is an RGBA PNG'); }
+  assert.ok(scenes.draw('palace-garland').equals(fs.readFileSync(path.join(SCDIR, 'palace-garland.png'))), 'the committed scenes are what tools/make-scenes.js draws (run it again)');
+  for (const [look, pics] of [['garden', ['garden']], ['palace', ['palace', 'palace-sky']], ['palacein', ['palacein', 'palace-sky']]]) {
+    const deskVal = ((css.match(new RegExp('\\.hub-dash\\.dash-look-' + look + ' \\{[^}]*?--sk-desk:([^;]*);')) || [])[1] || '');
+    assert.ok(pics.every(n => deskVal.includes('url(scene/' + n + '.png)')) && !/gradient/.test(deskVal.replace(/var\(--dash-backdrop, url\([^)]*\)[^)]*\)/, '')), look + ' draws its scene from PNG pictures: ' + deskVal);
+  }
+  assert.ok(/dash-look-palace #desktop::before \{[^}]*url\(scene\/palace-banners\.png\)[^}]*mask-image: url\(scene\/palace-banners\.png\)/.test(css) && /dash-look-palace #desktop::after \{[^}]*url\(scene\/palace-garland\.png\)/.test(css), 'the live banners and garland are pictures too');
   // the palaces' own backdrop (prefs.dashboard.palaceBackdrop): behind the palace (the sky) and through the windows inside
   assert.strictEqual(JSON.stringify(WM.PREFS.dashboard.palaceBackdrop), JSON.stringify({ kind: 'theme', value: '', fit: 'cover' }), 'the palaces keep their own clear sky by default');
   for (const k of ['palace', 'palacein']) assert.ok(new RegExp('\\.hub-dash\\.dash-look-' + k + ' \\{[^}]*var\\(--dash-backdrop, ').test(css), k + ' puts the backdrop behind its scene, its sky as the default');
