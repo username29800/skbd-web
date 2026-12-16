@@ -898,18 +898,29 @@
     if (W.Syntax.sboardKey(prefs.theme) == null && String(prefs.theme).startsWith(W.Syntax.SB_PREFIX)) loadSboardThemes().then(() => { applyTheme(); render(); });
 
     /* ---------- cell metrics ---------- */
-    let cw = 8, lh = 18;
-    function measure() {
-      // the cell width from a run of text laid out on the screen itself: the same font as the rows (a canvas may resolve the
-      // font list, e.g. ui-monospace, to another font) and the same advance rounding, so the cursor keeps to the characters
+    let cw = 8, lh = 18, measuredAt = -Infinity, remeasure = true;
+    const PROBE_N = 320, REMEASURE_MS = 400;
+    /**
+     * One cell's geometry (--cw, --lh) from an invisible run of PROBE_N characters laid out on the screen itself: the same
+     * font as the rows (a canvas may resolve the font list, e.g. ui-monospace, to another font) and the same advance
+     * rounding, so the cursor keeps to the characters. Done again when the window's size changes (remeasure) and at a
+     * render more than REMEASURE_MS after the last time.
+     */
+    function measureCell() {
       const probe = document.createElement('span');
-      probe.textContent = 'M'.repeat(200); probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;left:0;top:0';
+      probe.textContent = 'M'.repeat(PROBE_N); probe.className = 'wm-probe'; probe.setAttribute('aria-hidden', 'true');
+      probe.style.cssText = 'position:absolute;display:inline-block;visibility:hidden;white-space:pre;left:0;top:0'; // inline-block: its height is the line height
       screen.appendChild(probe);
-      const sr = screen.getBoundingClientRect(), unscale = sr.width ? screen.offsetWidth / sr.width : 1; // a window still scaling in (CSS transform)
-      cw = probe.getBoundingClientRect().width * unscale / 200 || 8;
+      const sr = screen.getBoundingClientRect(), ow = screen.offsetWidth, unscale = sr.width && Math.abs(ow - sr.width) > 2 ? ow / sr.width : 1; // a window still scaling in (CSS transform); offsetWidth is whole pixels, so only a real scale counts
+      const pr = probe.getBoundingClientRect();
       probe.remove();
-      lh = parseFloat(getComputedStyle(screen).lineHeight) || 18;
+      cw = pr.width * unscale / PROBE_N || 8;
+      lh = pr.height * unscale || parseFloat(getComputedStyle(screen).lineHeight) || 18;
       box.style.setProperty('--cw', cw + 'px'); box.style.setProperty('--lh', lh + 'px');
+      measuredAt = Date.now(); remeasure = false;
+    }
+    function measure() {
+      if (remeasure || Date.now() - measuredAt > REMEASURE_MS) measureCell();
       const r = screen.getBoundingClientRect(); // below the bar and the text field
       model.view.rows = Math.max(4, Math.floor(r.height / lh));
       model.view.cols = Math.max(20, Math.floor(r.width / cw));
@@ -1185,7 +1196,7 @@
       model.cur.l = p.l; model.cur.c = p.c; model.wantX = null; model.mark = null; model.chain = null;
       render();
     });
-    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (box.isConnected) render(); }); ro.observe(box); }
+    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { remeasure = true; if (box.isConnected) render(); }); ro.observe(box); } // a new window size: the cell measured again
     win.onClose = () => { if (model.dirty() && !confirm(_t('witmed: 저장하지 않은 변경이 있습니다. 닫을까요?'))) return false; };
     render();
     if (!touchUI) setTimeout(() => ime.focus({ preventScroll: true }), 0); // on a touch screen the keyboard waits for a tap
