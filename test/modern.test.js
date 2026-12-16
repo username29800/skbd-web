@@ -673,8 +673,18 @@ function render(state) {
   assert.ok(now && now.querySelector('.dash-title') && now.querySelector('.fd-tip') && now.querySelector('.fd-now-r'), 'the now panel: the name, a tip, the clock');
   assert.ok(WM.FD_TIPS.includes(now.querySelector('.fd-tip').textContent), 'the tip is one of the flat dashboard\'s');
   const dbtn = dock.querySelectorAll('.fd-dbtn');
-  assert.deepStrictEqual(dbtn.map(b => b.querySelector('.i').textContent), ['☰', '⌂', '⚙'], 'the dock: dash, home, settings');
+  assert.deepStrictEqual(dbtn.map(b => b.querySelector('.i').textContent), ['☰', '⌂', '▦', '⚙'], 'the dock: dash, home, the widget desktop, settings');
   assert.ok(dbtn.every(b => b.getAttribute('aria-label') && !hiddenBy(sels, b)), 'with their names, never hidden');
+  // ▦: the widget desktop (griddesk.js, hooks.fdDeskShow; desktop/flat/) in place of the home page, ⌂ back
+  const deskShown = []; WM.hooks.fdDeskShow = el => deskShown.push(el);
+  assert.ok(WM.fdDeskEl && WM.fdDeskEl.hidden && !WM.homeEl.hidden, 'the home page first, the desktop hidden');
+  dispatch(doc, 'click', dbtn[2], {});
+  assert.ok(WM.fdDesk && !WM.fdDeskEl.hidden && WM.homeEl.hidden && deskShown.length === 1 && deskShown[0] === WM.fdDeskEl, '▦ shows the widget desktop instead of the home page');
+  draw();
+  assert.ok(chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[2].classList.contains('on') && !chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[1].classList.contains('on'), 'and is the pressed one');
+  dispatch(doc, 'click', chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[1], {});
+  assert.ok(!WM.fdDesk && WM.fdDeskEl.hidden && !WM.homeEl.hidden, '⌂ goes back to the home page');
+  draw();
   assert.ok(!chrome.querySelector('.dash-look') && !chrome.querySelector('.fd-panel'), 'no panel is open to begin with');
   dispatch(doc, 'click', dbtn[0], {});
   assert.strictEqual(WM.fdPanel, 'left', '☰ opens the dash panel');

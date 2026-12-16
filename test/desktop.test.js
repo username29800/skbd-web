@@ -179,6 +179,33 @@ async function server() {
     const mine = (await root('POST', `${W2}/folders`, { name: 'desktop' })).data;
     r = await root('POST', `${W2}/desktops`, {});
     assert.strictEqual(r.data.folder.id, mine.id, 'the folder that was there is taken');
+
+    // the flat dashboard's widget desktops: desktop/flat/ (space: 'flat'), widgets only
+    const ws3 = (await root('POST', '/wspc/api/ws', { name: 'Three' })).data.id, W3 = `/wspc/api/ws/${ws3}`;
+    r = await root('GET', `${W3}/desktops?space=flat`);
+    assert.ok(r.status === 200 && r.data.folder === null && r.data.mayCreate === true && r.data.desktops.length === 0, 'no flat desktops at first: ' + JSON.stringify(r.data));
+    r = await root('POST', `${W3}/desktops`, { space: 'flat', cols: 6, rows: 4 });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+    const fl = r.data.desktop, flatF = r.data.folder;
+    const L3 = (await root('GET', `${W3}`)).data;
+    const deskF = L3.folders.find(f => f.parent === 'root' && f.name === 'desktop'), flatRow = L3.folders.find(f => f.id === flatF.id);
+    assert.ok(deskF && flatRow && flatRow.name === 'flat' && flatRow.parent === deskF.id, 'the layouts live in desktop/flat/: ' + JSON.stringify(L3.folders));
+    assert.strictEqual(L3.entries.find(e => e.id === fl.id).folder, flatF.id, 'the first flat desktop is an entry of desktop/flat/');
+    assert.strictEqual((await root('GET', `${W3}/desktops`)).data.desktops.length, 0, 'the modern dashboard\'s desktops are not the flat ones');
+    assert.strictEqual((await root('GET', `${W3}/desktops?space=flat`)).data.desktops.length, 1);
+    let fdoc = JSON.parse(JSON.stringify(fl.doc));
+    fdoc.desktop.items.push({ id: 'w1', kind: 'widget', widget: 'clock', x: 0, y: 0, w: 2, h: 1 }, { id: 'w2', kind: 'widget', widget: 'memo', opts: { text: 'hi' }, x: 2, y: 0, w: 3, h: 2 });
+    r = await root('POST', `${W3}/desktops/${fl.id}`, { doc: fdoc, base: fdoc.savedAt });
+    assert.strictEqual(r.status, 200, 'widgets go on a flat desktop: ' + JSON.stringify(r.data));
+    fdoc.savedAt = r.data.savedAt;
+    const withEntry = JSON.parse(JSON.stringify(fdoc)); withEntry.desktop.items.push({ id: 'e1', kind: 'entry', entry: fl.id, x: 0, y: 3, w: 1, h: 1 });
+    r = await root('POST', `${W3}/desktops/${fl.id}`, { doc: withEntry });
+    assert.ok(r.status === 400 && /only widgets/.test(r.data.error || r.data.message || JSON.stringify(r.data)), 'but no entries: ' + JSON.stringify(r.data));
+    assert.deepStrictEqual((await root('GET', `${W3}/desktops?space=flat`)).data.desktops[0].doc.desktop.items.map(i => i.widget), ['clock', 'memo'], 'the widgets were kept');
+    r = await root('POST', `${W3}/folders/${flatF.id}`, { name: 'other' });
+    assert.strictEqual(r.status, 403, 'desktop/flat keeps its name');
+    r = await root('POST', `${W3}/desktops`, { space: 'flat' });
+    assert.strictEqual(r.data.folder.id, flatF.id, 'a second flat desktop goes in the same folder');
     console.log('desktop folder and routes: ok');
   } finally { srv.kill(); await sleep(200); fs.rmSync(data, { recursive: true, force: true }); }
 }
@@ -229,6 +256,7 @@ async function browser() {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'griddesk.js'), 'utf8'), ctx, { filename: 'griddesk.js' });
   assert.ok(typeof WM.hooks.deskShow === 'function' && W.grid, 'griddesk.js sets the hook and W.grid');
+  assert.ok(typeof WM.hooks.fdDeskShow === 'function' && W.flatGrid && W.flatGrid !== W.grid, 'and the flat dashboard\'s widget desktops, a second set (W.flatGrid)');
 
   const el = new El('div');
   await WM.hooks.deskShow(el);

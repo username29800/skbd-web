@@ -233,7 +233,7 @@
       if (win) { win.min = false; win.el.classList.remove('hidden'); this.dashPut(win); }
       if (!win && this.hub === 'dashboard' && this.fdMin) this.fdBarAll(false); // the home page: the now panel and dock open at once
       this.dashLayout();
-      if (this.homeEl) { this.homeEl.hidden = !!this.dashCur; if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
+      this.fdHomes(true);
     },
 
     /* ---------- flat dashboard: a tiling window manager for at most two windows ----------
@@ -859,6 +859,7 @@
       const ctx = el => el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); this.menu(e.clientX, e.clientY, this.themeItems(e.clientX, e.clientY).filter(i => i !== '-').concat(['-', { label: ('✦  ' + _t('테마') + '…'), fn: () => this.themeMenu(e.clientX, e.clientY) }]), THEMES[this.theme]); });
       const taskClick = w => () => (w === this.focused && !w.min ? this.minimize(w) : this.restore(w));
       if (this.deskEl && this.hub !== 'modern') this.deskEl.hidden = true; // the grid desktop is the modern hub's
+      if (this.fdDeskEl && this.hub !== 'dashboard') this.fdDeskEl.hidden = true; // the widget desktop is the flat dashboard's
       if (this.hub === 'dashboard') { this.renderDash(c, clock, st); return; }
       if (this.hub === 'modern') { this.renderModern(c, clock, st); return; }
       if (HOST_THEMES[this.theme]) return; // the host draws its own surroundings
@@ -1111,11 +1112,24 @@
         if (on() && a && a.tagName === 'IFRAME' && this.wins.some(w => w.el.contains(a))) this.fdBarAll(true);
       }, 0));
     },
+    /** the flat dashboard's page under the windows: the home (⌂) or the widget desktop (▦, fdDesk; griddesk.js draws it
+     *  through hooks.fdDeskShow, its layouts kept in the workspace's desktop/flat/ folder) — shown when no window is.
+     *  redraw: draw the home again (as dashShow always did) */
+    fdDesk: false,
+    fdHomes(redraw) {
+      const desk = this.hub === 'dashboard' && this.fdDesk && !this.dashCur;
+      if (this.homeEl) { const was = this.homeEl.hidden; this.homeEl.hidden = !!this.dashCur || desk; if (!this.homeEl.hidden && (redraw || was) && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
+      if (this.fdDeskEl) { const was = this.fdDeskEl.hidden; this.fdDeskEl.hidden = !desk; if (desk && was && this.hooks.fdDeskShow) this.hooks.fdDeskShow(this.fdDeskEl); }
+    },
+    /** go to the home page (desk false) or the widget desktop (desk true), the windows out of view */
+    fdShowPage(desk) { this.fdDesk = !!desk; this.fdClose(); this.dashShow(null); this.changed(); },
+    fdShowDesk() { this.fdShowPage(true); },
     fdTip() { return this.FD_TIPS[Math.floor(Date.now() / 60000) % this.FD_TIPS.length]; },
     fdPanel: null,
     renderDash(c, clock, st) {
-      if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.desktop.append(this.homeEl); if (!this.dashCur && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
-      this.homeEl.hidden = !!this.dashCur;
+      if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.homeEl.hidden = true; this.desktop.append(this.homeEl); }
+      if (!this.fdDeskEl) { this.fdDeskEl = $('div', 'fd-desk'); this.fdDeskEl.hidden = true; this.fdDeskEl.setAttribute('role', 'region'); this.fdDeskEl.setAttribute('aria-label', _t('바탕 화면')); this.desktop.append(this.fdDeskEl); }
+      this.fdHomes(false);
       const cur = this.dashCur, pro = this.fdPro(), shownWins = this.fdWins();
       this.fdBarWatch();
       if (!this.fdShown()) { this.fdBarMin('now', false); this.fdBarMin('dock', false); } // no window on screen: both stay open
@@ -1170,7 +1184,8 @@
       }
       if (!shownWins.length) wins.append($('span', 'fd-dempty', _t('열린 창이 없습니다')));
       dock.append(btn('fd-dbtn', '☰', '', _t('dash — 앱, 열린 창, 워크스페이스, 허브'), () => this.fdToggle('left'), this.fdPanel === 'left'),
-        btn('fd-dbtn', '⌂', '', _t('홈'), () => { this.fdClose(); this.dashShow(null); this.changed(); }, !cur), wins,
+        btn('fd-dbtn', '⌂', '', _t('홈'), () => this.fdShowPage(false), !cur && !this.fdDesk),
+        btn('fd-dbtn fd-deskbtn', '▦', '', _t('바탕 화면 — 위젯을 놓는 곳'), () => this.fdShowPage(true), !cur && this.fdDesk), wins,
         btn('fd-dbtn', '⚙', '', _t('설정 — 테마, 창 배치, 배경, 언어'), () => this.fdToggle('right'), this.fdPanel === 'right'));
       this.fdBar(dock, 'dock');
       c.append(dock);
@@ -1204,7 +1219,8 @@
         if (extra) d.append(extra); return d;
       };
       const sec = t => $('div', 'dash-sec', `<span class="l">${esc(t)}</span>`);
-      body.append(item('⌂', _t('홈'), !this.dashCur, () => { this.dashShow(null); this.changed(); }));
+      body.append(item('⌂', _t('홈'), !this.dashCur && !this.fdDesk, () => this.fdShowPage(false)),
+        item('▦', _t('바탕 화면'), !this.dashCur && this.fdDesk, () => this.fdShowPage(true)));
       const open = this.fdWins();
       if (open.length) {
         body.append(sec(_t('열린 창')));
@@ -1329,7 +1345,8 @@
     fdPalItems() {
       const out = [], cur = this.dashCur, add = (group, icon, label, hint, run) => out.push({ group, icon, label, hint: hint || '', run });
       for (const [k, w] of this.fdWins().entries()) add('@', w.icon, w.title, (w === cur ? _t('선택된 창') : w.min ? _t('최소화됨') : '') + (k < 9 ? `  Alt+${k + 1}` : ''), () => this.focus(w));
-      add('>', '⌂', _t('홈'), 'Alt+0', () => { this.dashShow(null); this.changed(); });
+      add('>', '⌂', _t('홈'), 'Alt+0', () => this.fdShowPage(false));
+      add('>', '▦', _t('바탕 화면'), '', () => this.fdShowPage(true));
       if (this.dashPair.length === 2) { add('>', '⇄', _t('두 창 자리 바꾸기'), 'Alt+X', () => this.fdSwap()); add('>', '⇥', _t('다른 창으로'), 'Alt+O', () => this.fdOther()); }
       if (cur) {
         if (this.hasRibbon(cur)) add('>', '▤', cur.ribbonOff ? _t('리본 보이기') : _t('리본 숨기기'), 'Alt+R', () => { this.setRibbon(cur); this.renderChrome(); });

@@ -45,6 +45,8 @@
   '산뜻한 방': ['すっきりした部屋', 'Fresh room', 'Habitación luminosa', 'Pièce claire', 'Helles Zimmer', 'Quarto claro'],
   '포근한 방': ['ほっこりした部屋', 'Cozy room', 'Habitación acogedora', 'Pièce douillette', 'Gemütliches Zimmer', 'Quarto aconchegante'],
   '우주·성운': ['宇宙・星雲', 'Space & nebula', 'Espacio y nebulosa', 'Espace et nébuleuse', 'Weltraum & Nebel', 'Espaço e nebulosa'],
+  '바탕 화면 — 위젯을 놓는 곳': ['デスクトップ — ウィジェットを置くところ', 'Desktop — where widgets go', 'Escritorio — donde van los widgets', 'Bureau — là où vont les widgets', 'Desktop — hier kommen Widgets hin', 'Área de trabalho — onde ficam os widgets'],
+  '"{0}" 바탕 화면을 지워요. 놓여 있던 위젯과 배치가 사라져요.': ['「{0}」デスクトップを削除します。置いてあったウィジェットと配置は消えます。', 'Delete the desktop "{0}". Its widgets and their layout go with it.', 'Se borra el escritorio "{0}". Sus widgets y su disposición desaparecen.', 'Supprimer le bureau « {0} ». Ses widgets et leur disposition disparaissent.', 'Den Desktop „{0}“ löschen. Seine Widgets und ihre Anordnung verschwinden.', 'Excluir a área de trabalho "{0}". Os widgets e a disposição somem.'],
   '식탁': ['食卓', 'Dining table', 'Mesa de comedor', 'Table à manger', 'Esstisch', 'Mesa de jantar'],
   '디저트 카페': ['デザートカフェ', 'Dessert café', 'Cafetería de postres', 'Café pâtisserie', 'Dessertcafé', 'Café de sobremesas'],
   '파인 다이닝': ['ファインダイニング', 'Fine dining', 'Alta cocina', 'Gastronomie', 'Fine Dining', 'Alta gastronomia'],

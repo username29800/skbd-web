@@ -664,7 +664,7 @@ module.exports = function mountWspc(ctx) {
     const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), f = folderOf(w.id, m[2]);
     const list = folders(w.id);
     mayFolder(a, w, list, f.id, 'sys/canvas', 'rename or move it');
-    if (f.desktop && ((b.name != null && String(b.name).trim() !== f.name) || (b.parent != null && b.parent !== f.parent))) throw bad('the desktop folder keeps its name and place: the modern dashboard keeps its desktops there', 'forbidden');
+    if (f.desktop && ((b.name != null && String(b.name).trim() !== f.name) || (b.parent != null && b.parent !== f.parent))) throw bad(f.desktop === 'flat' ? 'desktop/flat keeps its name and place: the flat dashboard keeps its widget desktops there' : 'the desktop folder keeps its name and place: the modern dashboard keeps its desktops there', 'forbidden');
     if (b.parent != null) mayFolder(a, w, list, b.parent, 'sys/canvas', 'move a folder into it');
     if (b.name != null) { const n = String(b.name).trim(); if (!NAME_RE.test(n)) throw bad('bad folder name'); f.name = n; }
     if (b.parent != null && f.id !== 'root') {
@@ -1430,8 +1430,20 @@ module.exports = function mountWspc(ctx) {
    *   POST ws/<ws>/desktops { name, cols?, rows? }   a new desktop (and the folder, the first time)
    *   POST ws/<ws>/desktops/<eid> { doc, base?, name? }   save a layout; base = the savedAt it was read at (409 when it
    *                                    changed since); name renames the desktop (entry and document)
-   * Deleting a desktop is deleting its entry (DELETE ws/<ws>/entries/<eid>, sys/destructive). */
+   * Deleting a desktop is deleting its entry (DELETE ws/<ws>/entries/<eid>, sys/destructive).
+   * The flat dashboard's widget desktops: the same layouts in desktop/flat/ — a folder "flat" in the desktop folder,
+   * marked desktop: 'flat' (made with the first one; both keep their name and place) — holding widgets only
+   * (DK.check widgetsOnly). Ask for them with ?space=flat (GET) or space: 'flat' (POST …/desktops); saving a layout
+   * there checks it widgets-only. */
   const desktopFolder = w => folders(w.id).find(f => f.desktop === true) || null;
+  const flatFolder = w => { const d = desktopFolder(w); return d ? folders(w.id).find(f => f.parent === d.id && (f.desktop === 'flat' || (f.name === 'flat' && !f.desktop))) || null : null; };
+  function ensureFlatFolder(w, a) {
+    const d = ensureDesktopFolder(w, a), have = flatFolder(w);
+    if (have) { if (have.desktop !== 'flat') { have.desktop = 'flat'; writeAtomic(path.join(folderDir(w.id, have.id), 'folder.json'), JSON.stringify(have)); } return have; }
+    mayFolder(a, w, folders(w.id), d.id, 'sys/canvas', 'create the flat dashboard\'s folder in it');
+    return makeFolder(w.id, 'flat', d.id, null, { by: who(a), desktop: 'flat' });
+  }
+  const isFlat = b => b && b.space === 'flat';
   function ensureDesktopFolder(w, a) {
     const have = desktopFolder(w);
     if (have) return have;
@@ -1443,31 +1455,33 @@ module.exports = function mountWspc(ctx) {
   }
   /** the layouts of the desktop folder that the actor may read, in their order */
   function desktopsOf(a, w, f) {
+    const flat = f.desktop === 'flat';
     const list = folders(w.id), dir = path.join(folderDir(w.id, f.id), 'entries'), out = [];
     if (!fs.existsSync(dir)) return out;
     for (const eid of fs.readdirSync(dir)) {
       let meta; try { meta = readMeta(path.join(dir, eid)); } catch (e) { continue; }
       if (meta.desktop !== 'layout' || !canUse(a, w, list, f.id, meta, false)) continue;
-      let doc; try { doc = DK.decode(fs.readFileSync(path.join(dir, eid, 'content.' + meta.ext), 'utf8')); } catch (e) { continue; } // a broken file is left to the explorer
+      let doc; try { doc = DK.decode(fs.readFileSync(path.join(dir, eid, 'content.' + meta.ext), 'utf8'), { widgetsOnly: flat }); } catch (e) { continue; } // a broken file is left to the explorer
       out.push({ id: eid, name: meta.name, created: meta.created, writable: canUse(a, w, list, f.id, meta, true), doc });
     }
     return out.sort((x, y) => (x.doc.desktop.order - y.doc.desktop.order) || (x.created - y.created));
   }
   const MAX_LAYOUT = 2 * 1024 * 1024;
-  function writeLayout(e, doc) {
-    const body = DK.encode(doc);
+  function writeLayout(e, doc, flat) {
+    const body = DK.encode(doc, { widgetsOnly: !!flat });
     if (Buffer.byteLength(body) > MAX_LAYOUT) throw bad('a desktop layout holds at most 2 MiB', 'too-large');
     writeAtomic(contentFile(e), body); writeAtomic(verFile(e, 0, 'snap'), body);
     Object.assign(e.meta, { size: Buffer.byteLength(body), updated: now() }); writeMeta(e.dir, e.meta);
   }
   wsRoute('GET', '\\/desktops', (req, res, m) => {
-    const a = actorOf(req, null), w = access(a, m[1]), f = desktopFolder(w), list = folders(w.id);
-    if (!f) return send(res, 200, { folder: null, mayCreate: mayDo(a, w, list, 'root', null, 'sys/canvas'), desktops: [] });
+    const a = actorOf(req, null), w = access(a, m[1]), flat = /[?&]space=flat(&|$)/.test(req.url || ''), list = folders(w.id);
+    const f = flat ? flatFolder(w) : desktopFolder(w);
+    if (!f) { const up = flat && desktopFolder(w); return send(res, 200, { folder: null, mayCreate: mayDo(a, w, list, up ? up.id : 'root', null, 'sys/canvas'), desktops: [] }); }
     send(res, 200, { folder: { id: f.id, name: f.name }, mayCreate: mayDo(a, w, list, f.id, null, 'sys/canvas'), desktops: desktopsOf(a, w, f) });
   });
   wsRoute('POST', '\\/desktops', async (req, res, m) => {
     const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]);
-    const f = ensureDesktopFolder(w, a);
+    const f = isFlat(b) ? ensureFlatFolder(w, a) : ensureDesktopFolder(w, a);
     mayFolder(a, w, folders(w.id), f.id, 'sys/canvas', 'add a desktop to it');
     const have = desktopsOf(a, w, f), taken = entryNames(w.id, f.id);
     const name = String(b.name || '').trim() || `desktop ${have.length + 1}`;
@@ -1476,7 +1490,7 @@ module.exports = function mountWspc(ctx) {
     if (b.cols != null) grid.cols = b.cols;
     if (b.rows != null) grid.rows = b.rows;
     const doc = DK.blank(name, have.reduce((o, d) => Math.max(o, d.doc.desktop.order + 1), 0), grid);
-    const e = createEntry(w, a, { folder: f.id, type: 'data', ext: 'skbd', name: freeName(name, taken, n => `${n}.skbd`), body: DK.encode(doc) });
+    const e = createEntry(w, a, { folder: f.id, type: 'data', ext: 'skbd', name: freeName(name, taken, n => `${n}.skbd`), body: DK.encode(doc, { widgetsOnly: isFlat(b) }) });
     e.meta.desktop = 'layout'; writeMeta(e.dir, e.meta);
     send(res, 201, { folder: { id: f.id, name: f.name }, desktop: { id: e.meta.id, name: e.meta.name, created: e.meta.created, writable: true, doc } });
   });
@@ -1484,6 +1498,7 @@ module.exports = function mountWspc(ctx) {
     const b = await readJSONBody(req), a = actorOf(req, b), w = access(a, m[1]), e = entryOf(m[2]), list = folders(w.id);
     if (e.ws !== w.id || e.meta.desktop !== 'layout') throw bad('no such desktop in this workspace', 'not-found');
     if (!canUse(a, w, list, e.fid, e.meta, true)) throw bad(`desktop ${e.meta.name} is not open to instance ${a.inst} for changes`, 'forbidden');
+    const home = list.find(f => f.id === e.fid), flat = !!home && home.desktop === 'flat'; // the flat dashboard's: widgets only
     const cur = DK.decode(fs.readFileSync(contentFile(e), 'utf8'));
     if (b.base != null && b.base !== cur.savedAt) throw bad(`behind: desktop ${e.meta.name} was saved since (${cur.savedAt})`, 'behind');
     const doc = b.doc != null ? b.doc : cur;
@@ -1494,9 +1509,9 @@ module.exports = function mountWspc(ctx) {
       e.meta.name = n;
       if (doc && doc.desktop) doc.desktop.name = n;
     }
-    try { DK.check(doc); } catch (err) { throw bad('invalid desktop: ' + err.message); }
+    try { DK.check(doc, { widgetsOnly: flat }); } catch (err) { throw bad('invalid desktop: ' + err.message); }
     doc.savedAt = Math.max(now(), (cur.savedAt || 0) + 1); // always moves on, so a base read before this save is behind
-    writeLayout(e, doc);
+    writeLayout(e, doc, flat);
     send(res, 200, { id: e.meta.id, name: e.meta.name, savedAt: doc.savedAt });
   });
 

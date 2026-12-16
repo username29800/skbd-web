@@ -15,6 +15,9 @@
  *   entry        the placed entry's id; from = the folder it came from (taken back there when it leaves the desktop)
  *   widget       one of WIDGETS; each kind has a minimum size (min: [w, h]) and a size it starts with (size)
  *   opts         the widget's settings: memo { text } (at most MEMO_MAX characters), app { app } (a launcher's short name)
+ *
+ * The flat dashboard's widget desktops use the same document in the folder desktop/flat/ (a folder "flat" in the
+ * desktop folder, marked desktop: 'flat'): widgets only — check(doc, { widgetsOnly: true }) refuses entry items.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -80,8 +83,10 @@
   /** can the item move or be resized to r (in the grid, its minimum size kept, nothing covered)? */
   function canSet(d, it, r) { const m = minOf(it); return r.w >= m[0] && r.h >= m[1] && fits(d, r, it.id); }
 
-  /** check a layout document (throws with code 'invalid'); returns the document */
-  function check(doc) {
+  /** check a layout document (throws with code 'invalid'); returns the document. opts.widgetsOnly: no entry items
+   *  (the flat dashboard's desktops) */
+  function check(doc, opts) {
+    const widgetsOnly = !!(opts && opts.widgetsOnly);
     if (!isObj(doc) || doc.format !== 'skbd' || doc.kind !== KIND) throw fail('not a wspc desktop document');
     if (doc.version !== VERSION) throw fail(`unsupported desktop document version ${doc.version}`);
     const d = doc.desktop;
@@ -95,6 +100,7 @@
       if (!isObj(it) || typeof it.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(it.id) || ids.has(it.id)) throw fail('every item has its own id');
       ids.add(it.id);
       if (it.kind === 'entry') {
+        if (widgetsOnly) throw fail('only widgets go on this desktop');
         if (typeof it.entry !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(it.entry)) throw fail('an entry item names its entry');
         if (entries.has(it.entry)) throw fail('an entry is placed once on a desktop');
         entries.add(it.entry);
@@ -114,12 +120,12 @@
     }
     return doc;
   }
-  function decode(text) {
+  function decode(text, opts) {
     let doc;
     try { doc = JSON.parse(String(text || '').replace(/^﻿/, '')); } catch (e) { throw fail('not a valid desktop document (bad JSON)'); }
-    return check(doc);
+    return check(doc, opts);
   }
-  const encode = doc => JSON.stringify(check(doc), null, 1);
+  const encode = (doc, opts) => JSON.stringify(check(doc, opts), null, 1);
   let seq = 0;
   const itemId = () => 'i' + Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 5);
 

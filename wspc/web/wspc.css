@@ -1787,6 +1787,19 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .gd-dot.on { background: var(--mo-acc); opacity: 1; height: 22px; border-radius: 6px; }
 .gd-dot.add { width: 18px; height: 18px; display: grid; place-items: center; background: transparent; color: var(--mo-fg); opacity: .8; font-size: 15px; line-height: 1; }
 @media (max-width: 640px) { .gd-grid { gap: 6px; } .gd-ic { font-size: 20px; } .gd-lb { font-size: 11px; } }
+/* the flat dashboard's widget desktop (griddesk.js, cfg.flat; ▦ in the dock): the same grid between the now panel and
+   the dock, its colours taken from the flat look or the skeuomorphic theme (the --mo-* names the grid's rules use) */
+.fd-desk { position: absolute; z-index: 1; display: none; }
+.hub-dash .fd-desk { display: block; left: 16px; right: 16px; top: calc(var(--fd-now) + 12px); bottom: calc(var(--fd-dock) + 12px); color: var(--mo-fg);
+  --mo-fg: #111827; --mo-mute: #6b7280; --mo-line: rgba(17,24,39,.12); --mo-acc: #2563eb; --mo-base: #f3f5f8; --mo-surf: #ffffff; --mo-glass: none;
+  --mo-out-s: 0 2px 10px rgba(17,24,39,.10); --mo-in: inset 0 1px 3px rgba(17,24,39,.16); --mo-r: 12px; }
+.hub-dash .fd-desk[hidden] { display: none; }
+.hub-dash.dash-skeuo .fd-desk { --mo-fg: var(--sk-ink); --mo-mute: var(--sk-mute); --mo-line: var(--sk-card-edge); --mo-acc: var(--sk-on-edge); --mo-base: var(--sk-field);
+  --mo-surf: var(--sk-card); --mo-glass: var(--sk-blur); --mo-out-s: var(--sk-card-sh); --mo-in: inset 0 1px 3px rgba(0,0,0,.2); --mo-r: var(--sk-radius); }
+/* on a patterned or dark desk the name, the messages and the pager sit on the theme's card */
+.hub-dash .fd-desk .gd-name, .hub-dash .fd-desk .gd-msg { background: var(--mo-surf); color: var(--mo-fg); border: 1px solid var(--mo-line); border-radius: 10px; padding: 2px 12px; box-shadow: var(--mo-out-s); }
+.hub-dash .fd-desk .gd-msg { padding: 14px 22px; }
+@media (max-width: 640px) { .hub-dash .fd-desk { left: 8px; right: 8px; } }
 /* the settings panel's desktop list (desk.js) */
 .mo-desk-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .mo-desk-row button { flex: 1 1 auto; border: 0; border-radius: 12px; padding: 8px 10px; background: var(--mo-base); color: var(--mo-fg); box-shadow: var(--mo-out-s); font-family: inherit; font-size: 12px; cursor: pointer; }
