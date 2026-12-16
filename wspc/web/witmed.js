@@ -20,8 +20,9 @@
  *   top row while it is asked and gives it back afterwards.
  * The key button bar (top of the window; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
  * state: navigation w e r hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
- * the active window Enter, Shift+Enter, Backspace and the switch between key code mode (keys typed straight in) and text field mode (a text field at the
- * top: a touch keyboard types there as in any field; Enter puts the line in the window).
+ * the active window and a prompt the switch between key code mode (keys typed straight in) and text field mode (a text
+ * field at the top: a touch keyboard types there as in any field; Enter puts the line in the window, or answers the
+ * prompt), Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A and Ctrl+E.
  * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
  */
 (function (root) {
@@ -267,17 +268,19 @@
     /* ---------- the key button bar ---------- */
     /**
      * The buttons for the state -> [{ key, label, mods? } | { action: 'shift' | 'input', on }]. shift: the bar's one-shot Shift is
-     * on (standby: the capitals). A prompt and the snippet menu (not in the spec's list) get what they need to finish:
-     * Enter and Esc (and Tab with completion); ↑ ↓ Enter x Esc.
+     * on (standby: the capitals). The active window and a prompt share the editing keys; the snippet menu (not in the
+     * spec's list) gets what it needs to finish: ↑ ↓ Enter x Esc.
      */
     barKeys(shift) {
       const K = k => ({ key: k, label: k }), S = (key, label) => ({ key, label });
       const moves = ['h', 'j', 'k', 'l', '0', '-'].map(K);
-      if (this.prompt) return [S('Enter', '⏎'), S('Escape', 'Esc')].concat(this.prompt.complete ? [S('Tab', 'Tab')] : []);
+      const edit = [{ action: 'input' }, S('Tab', 'Tab'), S('Enter', '⏎'), { key: 'Enter', label: 'Shift+⏎', mods: { shift: true } }, S('Backspace', '⌫'), S('Escape', 'Esc'),
+        S('ArrowLeft', '←'), S('ArrowUp', '↑'), S('ArrowDown', '↓'), S('ArrowRight', '→'), { key: 'a', label: 'Ctrl+A', mods: { ctrl: true } }, { key: 'e', label: 'Ctrl+E', mods: { ctrl: true } }];
+      if (this.prompt) return edit;
       if (this.menu) return [S('k', '↑'), S('j', '↓'), S('Enter', '⏎'), K('x'), S('Escape', 'Esc')];
       if (this.mode === 'nav') return ['w', 'e', 'r'].map(K).concat(moves);
       const w = this.win;
-      if (w.state === 'active') return [{ action: 'input' }, S('Enter', '⏎'), { key: 'Enter', label: 'Shift+⏎', mods: { shift: true } }, S('Backspace', '⌫')];
+      if (w.state === 'active') return edit;
       if (w.hidden) return [K('f'), S('F', 'Shift+F')].concat(moves);
       return ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c'].map(k => K(shift ? k.toUpperCase() : k)).concat([{ action: 'shift', on: !!shift }]);
     }
@@ -292,6 +295,7 @@
     }
     promptKey(k, m) {
       const p = this.prompt;
+      if (m.ctrl && !m.alt && /^[ae]$/i.test(k)) { p.caret = k.toLowerCase() === 'a' ? 0 : p.value.length; return true; } // Ctrl+A / Ctrl+E: start / end
       if (m.ctrl || m.alt) return false; // paste and the browser's own keys
       if (k !== 'Tab') p.tab = null;
       if (k === 'Enter') { p.resolve(p.value); return true; }
@@ -855,9 +859,9 @@
       WM.setTitle(win, `⌨ witmed · ${name}${m.dirty() ? ' ●' : ''}`);
     }
     /* ---------- the key button bar (top), the flap menu (bottom), the text field mode ---------- */
-    let shift = false, barItems = [], barSig = '';
-    /** the active window takes text from the text field at the top (text field mode) */
-    const fieldOn = () => !!prefs.field && !!model.win && model.win.state === 'active' && !model.prompt && !model.menu;
+    let shift = false, barItems = [], barSig = '', fieldTarget = null;
+    /** the active window or a prompt takes text from the text field at the top (text field mode) */
+    const fieldOn = () => !!prefs.field && !model.menu && (!!model.prompt || (!!model.win && model.win.state === 'active'));
     const standbyBar = () => !!model.win && model.win.state === 'standby' && !model.win.hidden && !model.prompt && !model.menu;
     function layout() {
       if (!standbyBar()) shift = false;
@@ -874,14 +878,32 @@
       }
       const fo = fieldOn();
       ime.classList.toggle('wm-field', fo);
-      ime.placeholder = fo ? _t('텍스트 입력 · Enter = 창에 넣고 줄바꿈 · 빈 칸에서 ⌫ = 창의 앞 글자 지우기') : '';
+      ime.placeholder = fo ? (model.prompt ? model.prompt.label : _t('텍스트 입력 · Enter = 창에 넣고 줄바꿈 · 빈 칸에서 ⌫ = 창의 앞 글자 지우기')) : '';
+      // what the field holds: a prompt's value (kept the same both ways), or the window's line being typed
+      const target = fo ? (model.prompt || 'win') : null;
+      if (target !== fieldTarget) { if (target && target !== 'win') ime.value = target.value; else if (fieldTarget && fieldTarget !== 'win') ime.value = ''; fieldTarget = target; }
+      if (fo && model.prompt) {
+        const p = model.prompt;
+        if (ime.value !== p.value) ime.value = p.value;
+        if (document.activeElement === ime && (ime.selectionStart !== p.caret || ime.selectionEnd !== p.caret)) ime.setSelectionRange(p.caret, p.caret);
+      }
       box.style.setProperty('--top', ((prefs.bar ? bar.offsetHeight : 0) + (fo ? FIELD_H : 0)) + 'px');
       box.style.setProperty('--bar-h', (prefs.bar ? bar.offsetHeight : 0) + 'px');
       flap.querySelector('.wm-fi').textContent = prefs.bar ? '▤ ' + _t('버튼 바 접기') : '▤ ' + _t('버튼 바 펴기');
     }
     const FIELD_H = 34;
     /** the text field's line into the window */
-    function flushField() { const v = ime.value; if (!v) return; ime.value = ''; model.type(v); }
+    function flushField() { if (model.prompt) return; const v = ime.value; if (!v) return; ime.value = ''; model.type(v); }
+    /** a bar key that edits the window's line while it is in the field (⌫ ← → Ctrl+A Ctrl+E) -> whether it did */
+    function fieldEdit(it) {
+      const v = ime.value, c = !!(it.mods && it.mods.ctrl); let a = ime.selectionStart, b = ime.selectionEnd;
+      if (it.key === 'Backspace' && !c) { if (a === b) a = prevIdx(v, a); ime.value = v.slice(0, a) + v.slice(b); ime.setSelectionRange(a, a); return true; }
+      if (it.key === 'ArrowLeft') { const x = a === b ? prevIdx(v, a) : a; ime.setSelectionRange(x, x); return true; }
+      if (it.key === 'ArrowRight') { const x = a === b ? nextIdx(v, b) : b; ime.setSelectionRange(x, x); return true; }
+      if (c && it.key === 'a') { ime.setSelectionRange(0, 0); return true; }
+      if (c && it.key === 'e') { ime.setSelectionRange(v.length, v.length); return true; }
+      return false;
+    }
     /** the keyboard where text is wanted; on a touch screen none elsewhere (the touch keyboard would cover the screen) */
     function focusFor(pending) {
       if (model.wantsText() || pending) ime.focus({ preventScroll: true });
@@ -892,13 +914,11 @@
       if (it.action === 'shift') { shift = !shift; render(); return; }
       if (it.action === 'input') { flushField(); prefs.field = !prefs.field; savePrefs(); render(); focusFor(); return; }
       shift = false;
-      if (fieldOn() && it.key === 'Backspace' && ime.value) { // ⌫ with text in the field: the field's character (or selection) before its caret
-        let a = ime.selectionStart, b = ime.selectionEnd;
-        if (a === b) a = prevIdx(ime.value, a);
-        ime.value = ime.value.slice(0, a) + ime.value.slice(b); ime.setSelectionRange(a, a);
-        focusFor(); return;
+      if (fieldOn()) {
+        if (model.prompt) { model.prompt.value = ime.value; model.prompt.caret = ime.selectionStart; } // the prompt does the key; the field follows it
+        else if (ime.value && fieldEdit(it)) { focusFor(); return; } // with text in the field: ⌫ ← → Ctrl+A Ctrl+E edit it
+        else flushField(); // other keys (and any key past an empty field): the field's line into the window first
       }
-      if (fieldOn()) flushField(); // Enter / Shift+Enter / ⌫ past an empty field from the bar: the text field's line first
       const r = model.key(it.key, it.mods || {}), pending = r && typeof r.then === 'function';
       run(r); focusFor(pending); // in the tap: a touch keyboard opens only for a focus given there
     });
@@ -941,6 +961,12 @@
     ime.addEventListener('compositionstart', () => { composing = true; ime.classList.add('composing'); });
     ime.addEventListener('compositionend', () => { composing = false; ime.classList.remove('composing'); if (fieldOn()) return; const v = ime.value; ime.value = ''; if (v) run(feedText(v)); });
     ime.addEventListener('input', () => {
+      if (fieldOn() && model.prompt) { // a prompt in text field mode: the field is its value; a line break (Enter sent as text) answers it
+        const p = model.prompt, v = ime.value, nl = v.search(/[\r\n]/);
+        p.value = nl < 0 ? v : v.slice(0, nl); p.caret = Math.min(ime.selectionStart, p.value.length);
+        if (nl >= 0) { run(model.key('Enter', {})); focusFor(); return; }
+        render(); return;
+      }
       if (fieldOn()) { // text field mode: the line stays in the field; a line break (Enter sent as text) puts it in
         if (!/[\r\n]/.test(ime.value)) return;
         const parts = ime.value.replace(/\r\n?/g, '\n').split('\n'), rest = parts.pop();
@@ -956,6 +982,12 @@
       if (composing || e.isComposing) return;
       let k = e.key;
       const mods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
+      if (fieldOn() && model.prompt) { // a prompt in text field mode: the field edits the value; Enter, Esc, Tab and Ctrl keys go to the prompt
+        if (!(k === 'Enter' || k === 'Escape' || k === 'Tab' || mods.ctrl || mods.alt)) return;
+        model.prompt.value = ime.value; model.prompt.caret = ime.selectionStart;
+        const r = model.key(k, mods); if (r === false) return;
+        e.preventDefault(); e.stopPropagation(); run(r); focusFor(); return;
+      }
       if (fieldOn()) { // text field mode: the field edits its line; Enter puts it in the window, keys past an empty field go to the window
         const empty = ime.value === '';
         if (k === 'Enter') { e.preventDefault(); flushField(); run(model.key('Enter', { shift: true })); focusFor(); return; }

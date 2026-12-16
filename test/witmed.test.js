@@ -396,10 +396,15 @@ test('the key button bar: the keys of the state', async () => {
   const keys = sh => m.barKeys(sh).map(x => x.key || x.action + (x.on ? '+' : ''));
   eq(keys(), ['w', 'e', 'r', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r and hjkl0-');
   m.key('i', {});
-  eq(keys(), ['input', 'Enter', 'Enter', 'Backspace'], 'the active window: the input mode switch, Enter, Shift+Enter, Backspace');
-  eq(m.barKeys().slice(1).map(x => [x.label, !!(x.mods && x.mods.shift)]), [['⏎', false], ['Shift+⏎', true], ['⌫', false]]);
+  const EDIT = ['input', 'Tab', 'Enter', 'Enter', 'Backspace', 'Escape', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'a', 'e'];
+  eq(keys(), EDIT, 'the active window: the input mode switch, Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A, Ctrl+E');
+  eq(m.barKeys().slice(1).map(x => [x.label, x.mods ? Object.keys(x.mods)[0] : '']),
+    [['Tab', ''], ['⏎', ''], ['Shift+⏎', 'shift'], ['⌫', ''], ['Esc', ''], ['←', ''], ['↑', ''], ['↓', ''], ['→', ''], ['Ctrl+A', 'ctrl'], ['Ctrl+E', 'ctrl']]);
+  const press = label => { const it = m.barKeys().find(x => x.label === label); return m.key(it.key, it.mods || {}); };
+  m.type('ab'); press('Ctrl+A'); eq(m.win.c, 0, 'Ctrl+A: line start'); press('Ctrl+E'); eq(m.win.c, 2, 'Ctrl+E: line end');
+  press('←'); eq(m.win.c, 1); press('→'); eq(m.win.c, 2); press('⌫'); eq(m.win.lines, ['a']); press('⌫');
   m.type('fo'); m.setText('foo bar\nfoo bar\nfoo'); // a suggestion for "fo": Enter chooses, Shift+Enter breaks the line
-  assert.ok(m.suggest()); const se = m.barKeys()[2]; m.key(se.key, se.mods); eq(m.win.lines, ['fo', ''], 'the bar\'s Shift+Enter: a new line');
+  assert.ok(m.suggest()); press('Shift+⏎'); eq(m.win.lines, ['fo', ''], 'the bar\'s Shift+Enter: a new line');
   m.win.lines = ['']; m.win.r = 0; m.win.c = 0;
   m.type('foo bar\n.'); m.key('Enter', {});
   eq(keys(), ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c', 'shift'], 'standby');
@@ -414,10 +419,12 @@ test('the key button bar: the keys of the state', async () => {
   eq(m.barKeys().find(x => x.key === 'F').label, 'Shift+F');
   m.key('F', {});
   const p = m.key('b', {});
-  eq(keys(), ['Enter', 'Escape'], 'a prompt: Enter and Esc');
+  eq(keys(), EDIT, 'a prompt: the same editing keys');
+  m.prompt.value = ''; m.prompt.caret = 0; m.type('12'); press('Ctrl+A'); eq(m.prompt.caret, 0, 'Ctrl+A in a prompt'); press('Ctrl+E'); eq(m.prompt.caret, 2, 'Ctrl+E in a prompt');
+  press('←'); press('⌫'); eq([m.prompt.value, m.prompt.caret], ['2', 0], '← and ⌫ in a prompt');
   m.key('Escape', {}); await p;
   const q = m.key('p', {}); await new Promise(r => setTimeout(r, 0));
-  eq(keys(), ['Enter', 'Escape', 'Tab'], 'a prompt with completion: Tab too');
+  eq(keys(), EDIT, 'a prompt with completion: the same');
   m.key('Escape', {}); await q;
   // text field mode turns witmed's completion off (noAc)
   m.key('e', {}); m.type(' fo'); assert.ok(m.suggest(), 'a suggestion'); m.noAc = true; eq(m.suggest(), null);
