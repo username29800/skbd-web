@@ -1,0 +1,302 @@
+// witmed (wspc/web/witmed.js): the editing model outside a browser — modes, window placement, every standby key,
+// the escape pattern, snippets and saving. node test/witmed.test.js
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+const I18NENV = require('./i18n-env');
+
+const ROOT = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const W = { apps: {} };
+vm.runInNewContext(read('wspc/web/witmed.js'), Object.assign({ window: { WSPC: W } }, I18NENV.ctx()));
+const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt } = W.Witmed;
+const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
+
+let n = 0;
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+
+/** a model with a fake host that records what it was asked */
+function mk(text, more) {
+  const log = [], snips = [{ name: 'greet', text: 'hello world', store: 'root' }, { name: 'sig', text: '-- me', store: 'public' }];
+  const host = {
+    log, snips,
+    snippets: async () => snips.slice(),
+    saveSnippet: async (name, t) => { log.push(['snippet', name, t]); snips.push({ name, text: t, store: 'root' }); },
+    deleteSnippet: async s => { log.push(['delete', s.name]); snips.splice(snips.findIndex(x => x.name === s.name), 1); },
+    commit: async (t, msg) => { log.push(['commit', t, msg]); return { version: 2 }; },
+    saveAs: async (name, ext, t) => { log.push(['saveAs', name, ext, t]); return { name, ext, eid: 'e2' }; },
+    saveSettings: s => log.push(['settings', fmtSettings(s)]),
+  };
+  const m = new Model(text, Object.assign({ name: 'note', ext: 'md', eid: 'e1', host, view: { rows: 20, cols: 60, gutter: 4 } }, more));
+  return { m, host, log };
+}
+const keys = (m, ...ks) => { for (const k of ks) m.key(k, {}); };
+/** a key that asks on the window's top row: answer it */
+async function answer(m, k, value, mods) {
+  const p = m.key(k, mods || {});
+  assert.ok(m.prompt, `${k} asks on the window's top row`);
+  if (value != null) { m.prompt.value = ''; m.prompt.caret = 0; m.type(value); }
+  m.key(value == null ? 'Escape' : 'Enter', {});
+  await p;
+}
+/** w with the settings kept, the text typed and the escape pattern: a window in standby */
+async function windowWith(m, text) {
+  await answer(m, 'w', fmtSettings(m.settings));
+  m.type(text + '\n' + m.settings.esc); m.key('Enter', {});
+  assert.strictEqual(m.win.state, 'standby');
+}
+
+test('cells, columns and tokens', () => {
+  assert.strictEqual(cells('ab한글'), 6, 'Hangul takes two cells');
+  assert.strictEqual(cells('\t'), 4);
+  assert.strictEqual(indexAtCell('a한b', 2), 1, 'a cell inside a wide character -> before it');
+  assert.strictEqual(indexAtCell('a한b', 3), 2);
+  eq(nextToken('foo bar  baz', 1), { from: 4, to: 7 }, 'the word after the one holding pos-1');
+  assert.strictEqual(nextToken('foo', 3), null);
+  eq(parseSettings('20x5 ;;'), { w: 20, h: 5, esc: ';;' });
+  eq(parseSettings(' 30 × 6 ', { esc: ':q' }), { w: 30, h: 6, esc: ':q' }, 'the escape pattern is kept when left out');
+  eq(parseSettings('999x0 .'), { w: 240, h: 1, esc: '.' }, 'clamped');
+  assert.strictEqual(parseSettings('big'), null);
+  assert.strictEqual(typeForExt('md'), 'markdown'); assert.strictEqual(typeForExt('svg'), 'xml'); assert.strictEqual(typeForExt('sbml'), 'data'); assert.strictEqual(typeForExt('js'), 'text');
+});
+
+test('navigation mode: hjkl, arrows, 0 and -', () => {
+  const { m } = mk('hello\nworld wide\n한글 줄');
+  assert.strictEqual(m.mode, 'nav');
+  keys(m, 'l', 'l'); eq(m.cur, { l: 0, c: 2 });
+  keys(m, 'j'); eq(m.cur, { l: 1, c: 2 });
+  keys(m, '-'); eq(m.cur, { l: 1, c: 10 }, '- = last character');
+  keys(m, '0'); eq(m.cur, { l: 1, c: 0 }, '0 = first character');
+  keys(m, 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown'); eq(m.cur, { l: 2, c: 2 }, 'the cell column is kept: 4 cells = after 한글');
+  keys(m, 'k', 'h'); eq(m.cur, { l: 1, c: 3 });
+  keys(m, 'ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'h'); eq(m.cur, { l: 0, c: 0 }, 'stops at the start');
+  assert.strictEqual(m.key('z', {}), false, 'other keys are not taken');
+  assert.strictEqual(m.key('c', { ctrl: true }), false, 'Ctrl keys stay with the browser');
+  assert.ok(!m.dirty());
+});
+
+test('window placement: top-left at the cursor, another corner near the edges', () => {
+  eq(place(2, 3, 10, 5, 20, 60), { top: 2, left: 3, corner: 'tl' });
+  eq(place(18, 3, 10, 5, 20, 60), { top: 14, left: 3, corner: 'bl' }, 'near the bottom: the bottom-left corner on the cursor');
+  eq(place(2, 55, 10, 5, 20, 60), { top: 2, left: 46, corner: 'tr' }, 'near the right: the top-right corner');
+  eq(place(18, 55, 10, 5, 20, 60), { top: 14, left: 46, corner: 'br' });
+  eq(place(1, 1, 10, 30, 20, 60), { top: 0, left: 1, corner: 'tl' }, 'taller than the screen: clamped');
+  // a model: the window's frame (settings + 2) at the cursor cell, the gutter counted
+  const { m } = mk(Array.from({ length: 30 }, (_, i) => 'line ' + i).join('\n'), { settings: { w: 10, h: 3, esc: '.' } });
+  m.openWindow('active');
+  eq(m.win.pos, { top: 0, left: 4, corner: 'tl' }); eq([m.win.w, m.win.h], [10, 3]);
+  m.closeWindow();
+  for (let i = 0; i < 18; i++) m.key('j', {});
+  m.key('-', {});
+  m.openWindow('active');
+  eq(m.win.pos, { top: 14, left: 11, corner: 'bl' }, 'the bottom row of the screen: the window grows upward');
+  m.closeWindow();
+  m.lines[18] = 'x'.repeat(58); m.key('-', {});
+  m.openWindow('active');
+  eq(m.win.pos, { top: 14, left: 40, corner: 'br' }, 'and the right edge: the bottom-right corner (scrolled: cursor cell 51)');
+});
+
+test('w: the window asks for its size and escape pattern on its top row', async () => {
+  const { m, log } = mk('abc');
+  const p = m.key('w', {});
+  assert.strictEqual(m.mode, 'window'); assert.ok(m.win, 'the window is there while it asks');
+  assert.strictEqual(m.prompt.value, '40x8 .', 'filled in with the current settings');
+  assert.ok(m.wantsText());
+  m.key('Backspace', {}); m.type(';;'); m.key('Home', {}); m.key('Delete', {}); m.key('Delete', {}); m.type('12');
+  assert.strictEqual(m.prompt.value, '12x8 ;;');
+  m.key('Enter', {}); await p;
+  assert.strictEqual(m.prompt, null, 'the prompt goes away');
+  eq([m.win.w, m.win.h, m.win.esc, m.win.state], [12, 8, ';;', 'active']);
+  eq(log, [['settings', '12x8 ;;']], 'the settings are kept for the next window');
+  // Esc while it asks: no window
+  const { m: m2 } = mk('abc');
+  const p2 = m2.key('w', {}); m2.key('Escape', {}); await p2;
+  eq([m2.mode, m2.win], ['nav', null]);
+});
+
+test('active window: free input, Ctrl+p/n/f/b/a/e, the escape pattern', async () => {
+  const { m } = mk('doc');
+  await answer(m, 'w', '20x4 .');
+  m.type('first'); m.key('Enter', {}); m.type('second line');
+  eq(m.win.lines, ['first', 'second line']);
+  m.key('p', { ctrl: true }); eq([m.win.r, m.win.c], [0, 5], 'Ctrl+p: previous row');
+  m.key('a', { ctrl: true }); eq(m.win.c, 0, 'Ctrl+a: line start');
+  m.key('f', { ctrl: true }); m.key('f', { ctrl: true }); eq(m.win.c, 2, 'Ctrl+f: next column');
+  m.key('b', { ctrl: true }); eq(m.win.c, 1, 'Ctrl+b: previous column');
+  m.key('n', { ctrl: true }); eq([m.win.r, m.win.c], [1, 1], 'Ctrl+n: next row');
+  m.key('e', { ctrl: true }); eq(m.win.c, 11, 'Ctrl+e: line end');
+  m.key('h', {}); eq(m.win.lines[1], 'second lineh', 'letters are text here');
+  m.key('Backspace', {});
+  m.key('Enter', {}); m.type('a.'); m.key('Enter', {});
+  assert.strictEqual(m.win.state, 'active', 'the pattern inside other text is text');
+  m.type('.'); m.key('Escape', {});
+  assert.strictEqual(m.win.state, 'active', 'Esc only explains');
+  m.key('Enter', {});
+  assert.strictEqual(m.win.state, 'standby', 'the pattern alone + Enter: standby');
+  eq(m.win.lines, ['first', 'second line', 'a.'], 'the escape line is removed');
+  assert.ok(!m.wantsText(), 'standby takes no text');
+  assert.strictEqual(m.type('x'), false);
+  assert.strictEqual(m.getText(), 'doc', 'the document is untouched so far');
+  // a multi-character escape pattern
+  const { m: m2 } = mk('');
+  await answer(m2, 'w', '20x4 :wq');
+  m2.type('x\n:wq'); m2.key('Enter', {});
+  eq([m2.win.state, m2.win.lines], ['standby', ['x']]);
+});
+
+test('standby i and a: the window\'s text into the document, then navigation mode', async () => {
+  const { m } = mk('hello world\nsecond');
+  keys(m, 'l', 'l', 'l', 'l', 'l');
+  await windowWith(m, ',');
+  m.key('i', {});
+  eq([m.getText(), m.mode, m.win], ['hello, world\nsecond', 'nav', null]);
+  eq(m.cur, { l: 0, c: 6 }, 'the cursor after what was put in');
+  keys(m, 'j');
+  await windowWith(m, '!\nthird');
+  m.key('a', {});
+  assert.strictEqual(m.getText(), 'hello, world\nsecond!\nthird', 'a: at the end of the line');
+  assert.strictEqual(m.mode, 'nav');
+  assert.ok(m.dirty());
+  m.key('u', {}); assert.strictEqual(m.getText(), 'hello, world\nsecond', 'u undoes');
+});
+
+test('standby f: chained keyword search', async () => {
+  const { m } = mk('foo bar baz\nfoo bar qux foo');
+  await windowWith(m, 'foo bar');
+  const at = () => m.getText().slice(m.mark.from, m.mark.to) + '@' + m.mark.from;
+  m.key('f', {}); assert.strictEqual(at(), 'foo@0', 'the first word from the cursor');
+  m.key('f', {}); assert.strictEqual(at(), 'bar@4', 'the next word matches the window\'s next word');
+  eq(m.cur, { l: 0, c: 4 }, 'the cursor goes to what is shown');
+  m.key('f', {}); assert.strictEqual(at(), 'foo@12', 'no more window words: the first word after the one just found');
+  m.key('f', {}); assert.strictEqual(at(), 'bar@16');
+  m.key('f', {}); assert.strictEqual(at(), 'foo@24', '"qux" is not the next window word: the first word again');
+  m.key('f', {}); assert.ok(/foo/.test(m.msg), 'nothing more: a message');
+  // another key breaks the chain: the search starts from the cursor again
+  const { m: m2 } = mk('a b a c a b');
+  await windowWith(m2, 'a b');
+  m2.key('f', {}); m2.key('f', {}); assert.strictEqual(m2.mark.from, 2);
+  m2.key('ArrowRight', {}); assert.strictEqual(m2.mark, null);
+  m2.key('f', {}); assert.strictEqual(m2.mark.from, 4, 'from the cursor (3): the next "a"');
+  m2.key('f', {}); assert.strictEqual(m2.mark.from, 8, '"c" after it is not "b": the next "a"');
+  m2.key('f', {}); assert.strictEqual(m2.mark.from, 10, 'then "b" right after it');
+});
+
+test('standby r, b and d: moving text into the window and deleting', async () => {
+  const { m } = mk('one\ntwo\nthree four');
+  await windowWith(m, '');
+  m.key('r', {});
+  eq([m.lines, m.win.lines], [['', 'two', 'three four'], ['one']], 'r: the line into the window, an empty line left');
+  m.key('ArrowDown', {}); m.key('r', {});
+  eq([m.lines, m.win.lines], [['', '', 'three four'], ['one', 'two']], 'r again: a line of its own');
+  m.key('ArrowDown', {});
+  await answer(m, 'b', '5');
+  eq([m.lines[2], m.win.lines], [' four', ['one', 'twothree']], 'b: K characters after the cursor to the end of the window');
+  await answer(m, 'b', 'x'); assert.ok(m.msg, 'K must be a number');
+  m.key('ArrowUp', {});
+  assert.strictEqual(m.lines[m.cur.l], '');
+  m.key('d', {});
+  eq([m.lines, m.mode, m.win], [['', ' four'], 'nav', null], 'd on an empty line: the window and the line go');
+  // d on a line with text keeps the line
+  const { m: m2 } = mk('keep\nme');
+  await windowWith(m2, 'gone');
+  m2.key('d', {});
+  eq([m2.lines, m2.mode], [['keep', 'me'], 'nav']);
+});
+
+test('delete mode (x) and input mode (i) from navigation', async () => {
+  const { m } = mk('a\nb\nc');
+  m.key('j', {}); m.key('x', {});
+  eq([m.mode, m.win.state, m.win.lines, m.lines], ['window', 'standby', ['b'], ['a', '', 'c']]);
+  m.key('d', {});
+  eq([m.lines, m.mode], [['a', 'c'], 'nav'], 'x then d deletes the line');
+  m.key('x', {}); eq(m.lines, ['a', '']); m.key('i', {});
+  assert.strictEqual(m.getText(), 'a\nc', 'x then i puts the line back');
+  m.key('i', {});
+  eq([m.mode, m.win.state, m.prompt], ['window', 'active', null], 'i: a window ready for input, no settings asked');
+  m.type('new'); m.type('\n.'); m.key('Enter', {}); m.key('i', {});
+  assert.strictEqual(m.getText(), 'a\ncnew');
+});
+
+test('snippets: s saves, l replaces, p adds, Shift+D looks and deletes', async () => {
+  const { m, log, host } = mk('x');
+  await windowWith(m, 'my text');
+  await answer(m, 's', 'mine');
+  eq(log.pop(), ['snippet', 'mine', 'my text']);
+  // l with Tab completion
+  const p = m.key('l', {});
+  await new Promise(r => setTimeout(r, 0));
+  m.type('gr'); m.key('Tab', {}); assert.strictEqual(m.prompt.value, 'greet', 'Tab completes the name');
+  m.key('Enter', {}); await p;
+  eq(m.win.lines, ['hello world'], 'l: the window holds the snippet');
+  const p2 = m.key('p', {}); await new Promise(r => setTimeout(r, 0));
+  m.type('sig'); m.key('Enter', {}); await p2;
+  eq(m.win.lines, ['hello world-- me'], 'p: the snippet at the end');
+  const p3 = m.key('p', {}); await new Promise(r => setTimeout(r, 0));
+  m.type('nope'); m.key('Enter', {}); await p3;
+  assert.ok(/nope/.test(m.msg), 'an unknown name: a message');
+  // the menu
+  await m.key('D', {});
+  assert.ok(m.menu && m.menu.items.length === 3);
+  m.key('j', {}); m.key('Enter', {}); assert.strictEqual(m.menu.view.name, 'sig', 'Enter shows a snippet');
+  m.key('q', {}); assert.ok(m.menu && !m.menu.view, 'any key closes the view');
+  const d = m.key('x', {}); assert.ok(m.prompt);
+  m.type('y'); m.key('Enter', {}); await d;
+  eq(log.pop(), ['delete', 'sig']);
+  eq(host.snips.map(s => s.name), ['greet', 'mine']); eq(m.menu.items.length, 2);
+  m.key('Escape', {}); assert.strictEqual(m.menu, null);
+  assert.strictEqual(m.win.state, 'standby');
+});
+
+test('standby e and c: input again, new settings', async () => {
+  const { m } = mk('');
+  await windowWith(m, 'ab');
+  m.key('e', {});
+  eq([m.win.state, m.win.r, m.win.c], ['active', 0, 2]);
+  m.type('c\n.'); m.key('Enter', {});
+  eq(m.win.lines, ['abc']);
+  await answer(m, 'c', '16x3 ##');
+  eq([m.win.w, m.win.h, m.win.esc, m.win.state], [16, 3, '##', 'standby']);
+  await answer(m, 'c', 'nonsense'); assert.ok(m.msg); eq(m.win.w, 16, 'a bad answer keeps the settings');
+  await answer(m, 'c', null); eq(m.win.w, 16);
+});
+
+test('Shift+S: the same name commits, another name saves through the host (wspc-sliss)', async () => {
+  const { m, log } = mk('v1');
+  await windowWith(m, '');
+  await answer(m, 'S', 'note.md'); assert.ok(/바뀐/.test(m.msg), 'nothing to commit');
+  m.key('r', {}); // the line into the window: the document changed
+  const p = m.key('S', {});
+  assert.strictEqual(m.prompt.value, 'note.md', 'filled in with the opened entry');
+  m.key('Enter', {});
+  await new Promise(r => setTimeout(r, 0));
+  assert.ok(m.prompt, 'a commit message is asked');
+  m.type('emptied'); m.key('Enter', {}); await p;
+  eq(log.pop(), ['commit', '', 'emptied']);
+  assert.ok(!m.dirty(), 'committed: clean');
+  m.key('i', {}); // the line back in
+  await windowWith(m, '');
+  await answer(m, 'S', 'other.txt');
+  eq(log.pop(), ['saveAs', 'other', 'txt', 'v1']);
+  eq([m.name, m.ext, m.eid, m.dirty()], ['other', 'txt', 'e2', false], 'now bound to the new entry');
+  await answer(m, 'S', 'plain'); eq(log.pop(), ['saveAs', 'plain', 'txt', 'v1'], 'no extension: the current one');
+  // a scratch buffer has no name to fill in
+  const { m: s } = mk('t', { name: '', eid: null, ext: 'txt' });
+  s.key('x', {}); const q = s.key('S', {}); assert.strictEqual(s.prompt.value, ''); s.key('Escape', {}); await q;
+});
+
+test('wspc-web loads witmed: a launcher, open with, the page', () => {
+  assert.strictEqual(typeof W.apps.witmed, 'function');
+  const html = read('wspc/web/index.html');
+  assert.ok(html.indexOf('/wspc/web/witmed.js') > html.indexOf('/wspc/web/syntax.js') && html.indexOf('/wspc/web/witmed.js') < html.indexOf('WSPC.boot()'));
+  assert.ok(/launch\('⌨', _t\('witmed \(windowed text editor\)'\), 'witmed'/.test(read('wspc/web/app.js')));
+  assert.ok(/text: \['witmed'\]/.test(read('wspc/web/explorer.js')) && read('wspc/web/explorer.js').includes("app === 'witmed'"));
+  assert.ok(read('wspc/web/wspc.css').includes('.witmed .wm-win'));
+});
+
+(async () => {
+  for (const [name, fn] of tests) { await fn(); n++; console.log('ok', name); }
+  console.log(`witmed: ${n} tests passed`);
+})().catch(e => { console.error(e); process.exit(1); });

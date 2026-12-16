@@ -211,5 +211,9 @@
     "universal viewer": ["유니버설 뷰어", "ユニバーサルビューア", "visor universal", "visionneuse universelle", "Universalbetrachter", "visualizador universal"],
     "universal subsession explorer": ["유니버설 서브세션 탐색기", "ユニバーサル・サブセッション・エクスプローラー", "explorador universal de subsesiones", "explorateur universel de sous-sessions", "universeller Subsession-Explorer", "explorador universal de subsessões"],
     "universal input form": ["유니버설 입력 폼", "ユニバーサル入力フォーム", "formulario de entrada universal", "formulaire de saisie universel", "universelles Eingabeformular", "formulário de entrada universal"],
+    // witmed (witmed.js)
+    "witmed (windowed text editor)": ["witmed (창 입력 텍스트 편집기)", "witmed (ウィンドウ入力テキストエディター)", "witmed (editor de texto con ventanas)", "witmed (éditeur de texte à fenêtres)", "witmed (Texteditor mit Fenstern)", "witmed (editor de texto com janelas)"],
+    "witmed": ["witmed", "witmed", "witmed", "witmed", "witmed", "witmed"],
+    "committed version {0}": ["버전 {0} 커밋", "バージョン {0} をコミット", "versión {0} confirmada", "version {0} validée", "Version {0} committet", "versão {0} confirmada"],
   });
 })(typeof self !== 'undefined' ? self.I18N : typeof global !== 'undefined' ? global.I18N : null);

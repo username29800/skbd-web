@@ -173,6 +173,7 @@
         launch('🗂', _t('Workspace explorer'), 'explorer', () => W.apps.explorer()),
         launch('🧩', _t('sliss launcher'), 'sliss', () => W.apps.sliss ? W.apps.sliss() : W.toast(_t('wspc-sliss를 불러오지 못했습니다'))),
         launch('✎', _t('Text editor (scratch)'), 'editor', () => W.apps.editor({ scratch: true })),
+        launch('⌨', _t('witmed (windowed text editor)'), 'witmed', () => W.apps.witmed ? W.apps.witmed() : W.toast(_t('witmed를 불러오지 못했습니다'))),
         launch('∑', _t('Calculator & graph'), 'calc', () => W.apps.calc()),
         launch('☁', _t('Word cloud'), 'cloud', () => W.apps.cloud()),
         launch('⬡', _t('Diagram & knowledge graph'), 'graph', () => W.apps.diagram()),

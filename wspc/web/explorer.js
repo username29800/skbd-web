@@ -29,8 +29,8 @@
     text: 'editor', markdown: 'editor', xml: 'editor', data: 'editor', canvas: 'canvas', pdf: 'pdf', image: 'image', comment: 'comment',
     link: 'browser', entryref: 'follow', folderref: 'folder', cloudobj: 'download',
   };
-  const MORE = { link: ['webview'], canvas: ['pad'] }; // further apps offered by "open with"
-  const APP_LABEL = { editor: ('✎ ' + _t('text editor')), canvas: ('🖌 ' + _t('canvas viewer')), pdf: ('📕 ' + _t('PDF viewer')), image: ('🖼 ' + _t('image viewer')), comment: ('💬 ' + _t('comment editor')),
+  const MORE = { link: ['webview'], canvas: ['pad'], text: ['witmed'], markdown: ['witmed'], xml: ['witmed'], data: ['witmed'] }; // further apps offered by "open with"
+  const APP_LABEL = { editor: ('✎ ' + _t('text editor')), canvas: ('🖌 ' + _t('canvas viewer')), pdf: ('📕 ' + _t('PDF viewer')), image: ('🖼 ' + _t('image viewer')), comment: ('💬 ' + _t('comment editor')), witmed: ('⌨ ' + _t('witmed (windowed text editor)')),
     browser: ('🌐 ' + _t('web browser (new tab)')), webview: ('🌐 ' + _t('wspc web browser')), pad: ('🖊 ' + _t('sboard pad (this canvas)')), follow: ('↪ ' + _t('open the target')), folder: ('📁 ' + _t('open the folder')), props: ('✎ ' + _t('edit the entry')), history: ('🕘 ' + _t('history')), raw: ('⇩ ' + _t('raw file (new tab)')), download: ('⇩ ' + _t('download (cloud object)')), chat: ('💬 ' + _t('workspace chat (enter the channel)')) };
   const appsFor = (type, chat) => type === 'cloudobj' ? ['download'] : (chat ? ['chat', 'editor'] : [ASSOC[type]]).concat(MORE[type] || [], ['link', 'entryref', 'folderref'].includes(type) ? ['props'] : [], ['history', 'raw']);
   /** open an entry with the app for its type (or `via`); opts.showFolder(folderId) shows a folder in the caller's pane */
@@ -50,6 +50,7 @@
         if (!/^https?:\/\//i.test(l.url || '')) return W.toast(_t('열 수 없는 주소입니다'));
         window.open(l.url, '_blank', 'noopener'); return W.toast(`↗ ${l.url}`);
       }
+      if (app === 'witmed') return W.apps.witmed({ eid: e.id });
       if (app === 'webview') { const l = await ref(); return W.apps.browser({ url: l.url }); }
       if (app === 'pad') { const r = await W.wsApi('POST', `/entries/${e.id}/pad`, { fresh: false }); W.toast(_t('pad canvas {0}: 편집하고 커밋한 뒤, 캔버스 뷰어에서 "패드 상태를 커밋"', r.canvas)); return W.apps.pad({ canvas: r.canvas }); }
       if (app === 'follow') {

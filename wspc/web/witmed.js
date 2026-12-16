@@ -1,0 +1,695 @@
+/* witmed — windowed-input text mode editor (a component of the sboard solution, part of wspc-web)
+ * An upgraded line editor with a full text-mode interface (a grid of character cells, a status line), code highlighting
+ * (wspc/web/syntax.js rule files) and colour themes (the sboard colour themes and the editor schemes). It opens the
+ * text entries the wspc-web text editor opens (text, markdown, xml, data) and commits them through the wspc API.
+ *
+ * Modal editing:
+ *   navigation mode   hjkl / arrows, 0 (first character) and - (last character); w windowed mode, i input mode
+ *                     (a window that takes text at once), x delete mode (the current line taken into a window in
+ *                     standby: d then deletes it); u undo, t / T colour theme / dark-light, ? keys
+ *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near),
+ *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
+ *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby
+ *     standby         one-stroke keys i a f r b d s l p e c D S (below); arrows, 0 and - still move the document cursor
+ *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
+ *   top row while it is asked and gives it back afterwards.
+ * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
+ */
+(function (root) {
+  'use strict';
+  const W = root.WSPC;
+  const TEXTUAL = ['text', 'markdown', 'xml', 'data'];
+  const DEFAULTS = { w: 40, h: 8, esc: '.' };
+  const LIMITS = { wMin: 4, wMax: 240, hMin: 1, hMax: 120 };
+
+  /* ---------- character cells: wide (East Asian, emoji) characters take two, a tab four ---------- */
+  const WIDE = /^(?:[ᄀ-ᅟ⌚⌛〈〉⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏ꥠ-꥿가-힣豈-﫿︐-︙︰-﹯＀-｠￠-￦]|[\ud83c-\ud83e][\udc00-\udfff]|[\ud840-\ud87f][\udc00-\udfff])$/;
+  const TAB = 4;
+  const cellW = ch => ch === '\t' ? TAB : WIDE.test(ch) ? 2 : 1;
+  const cells = s => { let n = 0; for (const ch of String(s)) n += cellW(ch); return n; };
+  /** the UTF-16 index of line s whose cell column is nearest to (not past) cell x */
+  function indexAtCell(s, x) { let n = 0, i = 0; for (const ch of s) { const w = cellW(ch); if (n + w > x) break; n += w; i += ch.length; } return i; }
+  const nextIdx = (s, i) => i >= s.length ? s.length : i + (/[\ud800-\udbff]/.test(s[i]) && /[\udc00-\udfff]/.test(s[i + 1] || '') ? 2 : 1);
+  const prevIdx = (s, i) => i <= 0 ? 0 : i - (/[\udc00-\udfff]/.test(s[i - 1]) && /[\ud800-\udbff]/.test(s[i - 2] || '') ? 2 : 1);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* ---------- window settings: "<cols>x<rows> <escape pattern>" ---------- */
+  function parseSettings(s, prev) {
+    prev = prev || DEFAULTS;
+    const m = /^\s*(\d{1,3})\s*[xX×*]\s*(\d{1,3})(?:\s+(\S+))?\s*$/.exec(String(s == null ? '' : s));
+    if (!m) return null;
+    return { w: clamp(+m[1], LIMITS.wMin, LIMITS.wMax), h: clamp(+m[2], LIMITS.hMin, LIMITS.hMax), esc: m[3] || prev.esc || DEFAULTS.esc };
+  }
+  const fmtSettings = s => `${s.w}x${s.h} ${s.esc}`;
+
+  /**
+   * Where a window of W×H cells goes for the cursor cell (row, col) on a screen of rows×cols cells: its top-left corner
+   * on the cursor, or — when there is no room below or to the right — the bottom and/or right corner on it (the side with
+   * more room wins when neither fits); clamped to the screen. -> { top, left, corner: 'tl' | 'tr' | 'bl' | 'br' }
+   */
+  function place(row, col, Wd, Ht, rows, cols) {
+    let top = row, left = col, v = 't', h = 'l';
+    if (row + Ht > rows && (row - Ht + 1 >= 0 || row > rows - 1 - row)) { top = row - Ht + 1; v = 'b'; }
+    if (col + Wd > cols && (col - Wd + 1 >= 0 || col > cols - 1 - col)) { left = col - Wd + 1; h = 'r'; }
+    return { top: clamp(top, 0, Math.max(0, rows - Ht)), left: clamp(left, 0, Math.max(0, cols - Wd)), corner: v + h };
+  }
+
+  /** the whitespace-separated token after the one that holds position pos-1 (the next word) -> { from, to } | null */
+  function nextToken(text, pos) {
+    let i = pos;
+    while (i < text.length && !/\s/.test(text[i])) i++;
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (i >= text.length) return null;
+    let j = i; while (j < text.length && !/\s/.test(text[j])) j++;
+    return { from: i, to: j };
+  }
+
+  /* ================= the editing model ================= */
+  class Model {
+    /** o: { name, ext, eid, host, view: { rows, cols, gutter }, settings: { w, h, esc } }
+     *  host (all optional, may return promises): snippets() -> [{ name, text, store }], saveSnippet(name, text),
+     *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text) -> { name, ext, eid } | null,
+     *  saveSettings(settings), theme(), dark(), help() */
+    constructor(text, o) {
+      o = o || {};
+      this.lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+      this.base = this.getText();
+      this.name = o.name || ''; this.ext = o.ext || 'txt'; this.eid = o.eid || null;
+      this.host = o.host || {};
+      this.view = Object.assign({ rows: 24, cols: 80, gutter: 0 }, o.view);
+      this.settings = Object.assign({}, DEFAULTS, o.settings);
+      this.cur = { l: 0, c: 0 }; this.wantX = null;
+      this.top = 0; this.left = 0;
+      this.mode = 'nav'; this.win = null; this.prompt = null; this.menu = null; this.mark = null; this.chain = null;
+      this.msg = ''; this.undoStack = []; this.rev = 0;
+    }
+    /* ---------- text ---------- */
+    getText() { return this.lines.join('\n'); }
+    dirty() { return this.getText() !== this.base; }
+    setText(t) { this.lines = String(t).split('\n'); this.clampCur(); this.changed(); }
+    changed() { this.rev++; }
+    off(l, c) { let o = 0; for (let i = 0; i < l; i++) o += this.lines[i].length + 1; return o + c; }
+    pos(o) { let l = 0; while (l < this.lines.length - 1 && o > this.lines[l].length) { o -= this.lines[l].length + 1; l++; } return { l, c: clamp(o, 0, this.lines[l].length) }; }
+    offset() { return this.off(this.cur.l, this.cur.c); }
+    clampCur() { this.cur.l = clamp(this.cur.l, 0, this.lines.length - 1); this.cur.c = clamp(this.cur.c, 0, this.lines[this.cur.l].length); }
+    pushUndo() { this.undoStack.push({ text: this.getText(), l: this.cur.l, c: this.cur.c }); if (this.undoStack.length > 200) this.undoStack.shift(); }
+    undo() { const s = this.undoStack.pop(); if (!s) { this.msg = _t('되돌릴 것이 없습니다'); return; } this.lines = s.text.split('\n'); this.cur = { l: s.l, c: s.c }; this.clampCur(); this.changed(); }
+    /* ---------- the screen: document rows above one status row; the gutter (line numbers) on the left ---------- */
+    docRows() { return Math.max(1, this.view.rows - 1); }
+    textCols() { return Math.max(1, this.view.cols - this.view.gutter); }
+    curCell() { return cells(this.lines[this.cur.l].slice(0, this.cur.c)); }
+    scroll() {
+      const R = this.docRows(), C = this.textCols(), x = this.curCell();
+      if (this.cur.l < this.top) this.top = this.cur.l; else if (this.cur.l >= this.top + R) this.top = this.cur.l - R + 1;
+      if (x < this.left) this.left = Math.max(0, x - 4); else if (x >= this.left + C) this.left = x - C + 1 + Math.min(8, C >> 2);
+    }
+    /** the cursor's cell on the screen (after scrolling it into view) */
+    cursorScreen() { this.scroll(); return { row: this.cur.l - this.top, col: this.view.gutter + this.curCell() - this.left }; }
+    /* ---------- navigation (vi-style) ---------- */
+    moveH(d) { const s = this.lines[this.cur.l]; this.cur.c = d < 0 ? prevIdx(s, this.cur.c) : nextIdx(s, this.cur.c); this.wantX = null; }
+    moveV(d) {
+      if (this.wantX == null) this.wantX = this.curCell();
+      this.cur.l = clamp(this.cur.l + d, 0, this.lines.length - 1);
+      this.cur.c = indexAtCell(this.lines[this.cur.l], this.wantX);
+    }
+    lineStart() { this.cur.c = 0; this.wantX = null; }
+    lineEnd() { this.cur.c = this.lines[this.cur.l].length; this.wantX = null; }
+    /** cursor keys shared by navigation mode and the window's standby (hjkl only in navigation: l is a standby key) */
+    moveKey(k, vi) {
+      if (k === 'ArrowLeft' || (vi && k === 'h')) this.moveH(-1);
+      else if (k === 'ArrowRight' || (vi && k === 'l')) this.moveH(1);
+      else if (k === 'ArrowDown' || (vi && k === 'j')) this.moveV(1);
+      else if (k === 'ArrowUp' || (vi && k === 'k')) this.moveV(-1);
+      else if (k === '0' || k === 'Home') this.lineStart();
+      else if (k === '-' || k === 'End') this.lineEnd();
+      else if (k === 'PageDown' || k === 'PageUp') this.moveV((k === 'PageUp' ? -1 : 1) * Math.max(1, this.docRows() - 1));
+      else return false;
+      return true;
+    }
+    /* ---------- the window ---------- */
+    winText() { return this.win ? this.win.lines.join('\n') : ''; }
+    winEmpty() { return !this.win || (this.win.lines.length === 1 && this.win.lines[0] === ''); }
+    setWinText(t) { const w = this.win; w.lines = String(t).split('\n'); w.r = w.lines.length - 1; w.c = w.lines[w.r].length; }
+    /** open a window at the cursor in state 'active' or 'standby', holding text */
+    openWindow(state, text) {
+      const p = this.cursorScreen();
+      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null };
+      if (text != null) this.setWinText(text);
+      this.mode = 'window'; this.mark = null; this.chain = null;
+      this.shape();
+    }
+    /** size and place the window from the settings and its anchor (the cursor cell it was opened at) */
+    shape() {
+      const w = this.win, s = this.settings, R = this.docRows(), C = this.view.cols;
+      const Wd = Math.min(s.w + 2, C), Ht = Math.min(s.h + 2, R); // a one-cell frame around the content
+      w.w = Math.max(1, Wd - 2); w.h = Math.max(1, Ht - 2); w.esc = s.esc;
+      w.pos = place(w.anchor.row, w.anchor.col, Wd, Ht, R, C);
+    }
+    closeWindow() { this.win = null; this.mode = 'nav'; this.menu = null; this.mark = null; this.chain = null; }
+    /** keep the window's cursor in its view */
+    winScroll() {
+      const w = this.win; if (!w) return;
+      if (w.r < w.scroll) w.scroll = w.r; else if (w.r >= w.scroll + w.h) w.scroll = w.r - w.h + 1;
+      const x = cells(w.lines[w.r].slice(0, w.c));
+      if (x < w.hs) w.hs = Math.max(0, x - 2); else if (x >= w.hs + w.w) w.hs = x - w.w + 1;
+    }
+    /* ---------- the prompt on the window's top row ---------- */
+    /** ask for a line of text -> Promise<string | null> (null: Esc). opts.complete: candidates for Tab */
+    ask(label, value, opts) {
+      if (this.prompt) this.prompt.resolve(null);
+      return new Promise(resolve => {
+        const v = value == null ? '' : String(value);
+        this.prompt = { label, value: v, caret: v.length, complete: (opts && opts.complete) || null, tab: null, resolve: x => { this.prompt = null; resolve(x); } };
+      });
+    }
+    promptKey(k, m) {
+      const p = this.prompt;
+      if (m.ctrl || m.alt) return false; // paste and the browser's own keys
+      if (k !== 'Tab') p.tab = null;
+      if (k === 'Enter') { p.resolve(p.value); return true; }
+      if (k === 'Escape') { p.resolve(null); return true; }
+      if (k === 'Backspace') { if (p.caret > 0) { const a = prevIdx(p.value, p.caret); p.value = p.value.slice(0, a) + p.value.slice(p.caret); p.caret = a; } return true; }
+      if (k === 'Delete') { p.value = p.value.slice(0, p.caret) + p.value.slice(nextIdx(p.value, p.caret)); return true; }
+      if (k === 'ArrowLeft') { p.caret = prevIdx(p.value, p.caret); return true; }
+      if (k === 'ArrowRight') { p.caret = nextIdx(p.value, p.caret); return true; }
+      if (k === 'Home') { p.caret = 0; return true; }
+      if (k === 'End') { p.caret = p.value.length; return true; }
+      if (k === 'Tab') {
+        if (p.complete) {
+          if (!p.tab) p.tab = { base: p.value, i: -1 };
+          const list = p.complete.filter(x => x.startsWith(p.tab.base));
+          if (list.length) { p.tab.i = (p.tab.i + 1) % list.length; p.value = list[p.tab.i]; p.caret = p.value.length; }
+        }
+        return true;
+      }
+      if (k.length === 1 || (k.length === 2 && /[\ud800-\udbff]/.test(k[0]))) { this.typePrompt(k); return true; }
+      return true; // nothing else leaves the prompt
+    }
+    typePrompt(str) { const p = this.prompt; str = String(str).replace(/[\r\n]+/g, ' '); p.value = p.value.slice(0, p.caret) + str + p.value.slice(p.caret); p.caret += str.length; }
+    /* ---------- input ---------- */
+    /** is text typed now (letters, IME) taken as text rather than as commands? */
+    wantsText() { return !!this.prompt || (!this.menu && !!this.win && this.win.state === 'active'); }
+    /** text from the keyboard (IME, paste): into the prompt or the active window */
+    type(str) {
+      if (!str) return false;
+      if (this.prompt) { this.typePrompt(str); return true; }
+      if (!this.wantsText()) return false;
+      const parts = String(str).replace(/\r\n?/g, '\n').split('\n');
+      parts.forEach((s, i) => { if (i) this.winNewline(); this.winInsert(s); });
+      return true;
+    }
+    winInsert(s) { const w = this.win, line = w.lines[w.r]; w.lines[w.r] = line.slice(0, w.c) + s + line.slice(w.c); w.c += s.length; }
+    winNewline() { const w = this.win, line = w.lines[w.r]; w.lines.splice(w.r, 1, line.slice(0, w.c), line.slice(w.c)); w.r++; w.c = 0; }
+    /**
+     * One key. k: KeyboardEvent.key ('a', 'Enter', 'ArrowUp' …), m: { ctrl, alt, shift }. -> true when it was taken;
+     * a key that needs more input (a prompt, the server) returns a promise that settles when it is done.
+     */
+    key(k, m) {
+      m = m || {};
+      if (k !== 'f') this.chain = null;
+      if (this.prompt) return this.promptKey(k, m);
+      if (this.menu) return this.menuKey(k, m);
+      this.msg = '';
+      if (this.mode === 'nav') return this.navKey(k, m);
+      if (this.win.state === 'active') return this.activeKey(k, m);
+      return this.standbyKey(k, m);
+    }
+    navKey(k, m) {
+      this.mark = null;
+      if (m.ctrl || m.alt) return false;
+      if (this.moveKey(k, true)) return true;
+      switch (k) {
+        case 'w': return this.startWindow();
+        case 'i': this.openWindow('active'); return true; // input mode
+        case 'x': this.takeLine(true); return true; // delete mode
+        case 'u': this.undo(); return true;
+        case 't': if (this.host.theme) this.host.theme(); return true;
+        case 'T': if (this.host.dark) this.host.dark(); return true;
+        case '?': if (this.host.help) this.host.help(); return true;
+      }
+      return false;
+    }
+    /** w: the window opens at once, with its settings asked on its top row (Enter keeps them, Esc closes it) */
+    async startWindow() {
+      this.openWindow('active');
+      const v = await this.ask(_t('창 크기와 이스케이프 패턴 (가로x세로 패턴)'), fmtSettings(this.settings));
+      if (v == null) { this.closeWindow(); return true; }
+      const s = parseSettings(v, this.settings);
+      if (!s) { this.msg = _t('설정 형식: 40x8 .'); } else this.applySettings(s);
+      return true;
+    }
+    applySettings(s) { this.settings = s; if (this.host.saveSettings) this.host.saveSettings(s); if (this.win) { this.shape(); this.winScroll(); } }
+    activeKey(k, m) {
+      const w = this.win, line = () => w.lines[w.r];
+      if (m.ctrl && !m.alt) { // Emacs / Bash-style movement
+        const c = k.toLowerCase();
+        if (c === 'p') { if (w.r > 0) { w.r--; w.c = Math.min(w.c, line().length); } return true; }
+        if (c === 'n') { if (w.r < w.lines.length - 1) { w.r++; w.c = Math.min(w.c, line().length); } return true; }
+        if (c === 'f') { w.c = nextIdx(line(), w.c); return true; }
+        if (c === 'b') { w.c = prevIdx(line(), w.c); return true; }
+        if (c === 'a') { w.c = 0; return true; }
+        if (c === 'e') { w.c = line().length; return true; }
+        return false;
+      }
+      if (m.alt) return false;
+      switch (k) {
+        case 'Enter':
+          if (line() === w.esc) { // the escape pattern alone on its line: the line goes, the window goes to standby
+            w.lines.splice(w.r, 1); if (!w.lines.length) w.lines = [''];
+            w.r = Math.min(w.r, w.lines.length - 1); w.c = w.lines[w.r].length; w.state = 'standby';
+            return true;
+          }
+          this.winNewline(); return true;
+        case 'Backspace':
+          if (w.c > 0) { const a = prevIdx(line(), w.c); w.lines[w.r] = line().slice(0, a) + line().slice(w.c); w.c = a; }
+          else if (w.r > 0) { const p = w.lines[w.r - 1]; w.lines.splice(w.r - 1, 2, p + line()); w.r--; w.c = p.length; }
+          return true;
+        case 'Delete':
+          if (w.c < line().length) w.lines[w.r] = line().slice(0, w.c) + line().slice(nextIdx(line(), w.c));
+          else if (w.r < w.lines.length - 1) w.lines.splice(w.r, 2, line() + w.lines[w.r + 1]);
+          return true;
+        case 'ArrowLeft': w.c = prevIdx(line(), w.c); return true;
+        case 'ArrowRight': w.c = nextIdx(line(), w.c); return true;
+        case 'ArrowUp': if (w.r > 0) { w.r--; w.c = Math.min(w.c, line().length); } return true;
+        case 'ArrowDown': if (w.r < w.lines.length - 1) { w.r++; w.c = Math.min(w.c, line().length); } return true;
+        case 'Home': w.c = 0; return true;
+        case 'End': w.c = line().length; return true;
+        case 'Tab': this.winInsert('  '); return true;
+        case 'Escape': this.msg = _t('대기 상태로: 빈 줄에 {0} 입력 후 Enter', w.esc); return true;
+      }
+      if (k.length === 1 || (k.length === 2 && /[\ud800-\udbff]/.test(k[0]))) { this.winInsert(k); return true; }
+      return false;
+    }
+    standbyKey(k, m) {
+      if (k !== 'f') this.mark = null;
+      if (m.ctrl || m.alt) return false;
+      if (this.moveKey(k, false)) return true;
+      switch (k) {
+        case 'i': this.insertWindow(false); return true;
+        case 'a': this.insertWindow(true); return true;
+        case 'f': this.findChain(); return true;
+        case 'r': this.takeLine(false); return true;
+        case 'b': return this.takeChars();
+        case 'd': this.discard(); return true;
+        case 's': return this.saveSnippet();
+        case 'l': return this.useSnippet(true);
+        case 'p': return this.useSnippet(false);
+        case 'e': { const w = this.win; w.state = 'active'; w.r = w.lines.length - 1; w.c = w.lines[w.r].length; return true; }
+        case 'c': return this.configure();
+        case 'D': return this.snippetMenu();
+        case 'S': return this.save();
+        case 'Escape': this.msg = _t('대기 상태: i a f r b d s l p e c · Shift+D Shift+S'); return true;
+      }
+      return false;
+    }
+    /** i: the window's text at the cursor; a: at the end of the line. The window closes (navigation mode). */
+    insertWindow(atEnd) {
+      const t = this.winText();
+      this.pushUndo();
+      if (atEnd) this.cur.c = this.lines[this.cur.l].length;
+      const o = this.offset(), text = this.getText();
+      this.lines = (text.slice(0, o) + t + text.slice(o)).split('\n');
+      this.cur = this.pos(o + t.length); this.changed();
+      this.closeWindow();
+    }
+    /** r (and delete mode): the current line into the window (a line of its own after what it holds); an empty line stays */
+    takeLine(open) {
+      const l = this.cur.l, line = this.lines[l];
+      this.pushUndo();
+      this.lines[l] = ''; this.cur.c = 0; this.changed();
+      if (open) { this.openWindow('standby', line); return; }
+      if (this.winEmpty()) this.setWinText(line); else this.setWinText(this.winText() + '\n' + line);
+    }
+    /** b: K characters after the cursor into the window (at the end of what it holds); K is asked on the window's top row */
+    async takeChars() {
+      const v = await this.ask(_t('옮길 글자 수 K'), '1');
+      if (v == null) return true;
+      const K = parseInt(v, 10);
+      if (!(K > 0)) { this.msg = _t('K는 1 이상의 정수입니다'); return true; }
+      const s = this.lines[this.cur.l]; let e = this.cur.c;
+      for (let n = 0; n < K && e < s.length; n++) e = nextIdx(s, e);
+      const part = s.slice(this.cur.c, e);
+      if (!part) { this.msg = _t('커서 뒤에 글자가 없습니다'); return true; }
+      this.pushUndo();
+      this.lines[this.cur.l] = s.slice(0, this.cur.c) + s.slice(e); this.changed();
+      this.setWinText(this.winText() + part);
+      return true;
+    }
+    /** d: the window and what it holds go; on an empty line the line itself goes too */
+    discard() {
+      if (this.lines[this.cur.l] === '' && this.lines.length > 1) {
+        this.pushUndo(); this.lines.splice(this.cur.l, 1); this.clampCur(); this.changed();
+      }
+      this.closeWindow();
+    }
+    /**
+     * f: chained keyword search. The window's first word is looked for from the cursor; pressed again, the word right
+     * after the one just found is shown when it is the window's next word, else the first word is looked for after it.
+     */
+    findChain() {
+      const words = this.winText().match(/\S+/g);
+      if (!words) { this.msg = _t('창에 찾을 단어가 없습니다'); return; }
+      const text = this.getText(), st = this.chain;
+      let hit = null;
+      if (st) {
+        const nx = nextToken(text, st.to);
+        if (st.k + 1 < words.length && nx && text.slice(nx.from, nx.to) === words[st.k + 1]) hit = { k: st.k + 1, from: nx.from, to: nx.to };
+      }
+      if (!hit) {
+        const i = text.indexOf(words[0], st ? st.to : this.offset());
+        if (i >= 0) hit = { k: 0, from: i, to: i + words[0].length };
+      }
+      if (!hit) { this.msg = _t('"{0}"을(를) 더 찾지 못했습니다', words[0]); this.mark = st ? { from: st.from, to: st.to } : null; return; }
+      this.chain = hit; this.mark = { from: hit.from, to: hit.to };
+      this.cur = this.pos(hit.from); this.wantX = null;
+    }
+    /* ---------- snippets ---------- */
+    async snippetList() { try { return (await (this.host.snippets ? this.host.snippets() : [])) || []; } catch (e) { this.msg = e.message; return []; } }
+    async saveSnippet() {
+      const name = await this.ask(_t('스니펫 이름'), '');
+      if (name == null || !name.trim()) return true;
+      try { if (this.host.saveSnippet) await this.host.saveSnippet(name.trim(), this.winText()); this.msg = _t('스니펫 "{0}"을(를) 저장했습니다', name.trim()); }
+      catch (e) { this.msg = e.message; }
+      return true;
+    }
+    /** l: the window's text replaced by a snippet; p: a snippet added at its end */
+    async useSnippet(replace) {
+      const list = await this.snippetList();
+      const name = await this.ask(replace ? _t('창을 대체할 스니펫 (Tab 완성)') : _t('덧붙일 스니펫 (Tab 완성)'), '', { complete: list.map(s => s.name) });
+      if (name == null || !name.trim()) return true;
+      const s = list.find(x => x.name === name.trim());
+      if (!s) { this.msg = _t('스니펫 "{0}"이(가) 없습니다', name.trim()); return true; }
+      this.setWinText(replace ? s.text : this.winText() + s.text);
+      return true;
+    }
+    /** D: the snippet menu (look at a snippet or delete it) inside the window */
+    async snippetMenu() { this.menu = { items: await this.snippetList(), i: 0, view: null }; return true; }
+    menuKey(k, m) {
+      const mn = this.menu;
+      if (m.ctrl || m.alt) return false;
+      if (mn.view) { mn.view = null; return true; } // any key closes the view
+      if (k === 'Escape' || k === 'q') { this.menu = null; return true; }
+      if (!mn.items.length) return true;
+      if (k === 'ArrowDown' || k === 'j') { mn.i = (mn.i + 1) % mn.items.length; return true; }
+      if (k === 'ArrowUp' || k === 'k') { mn.i = (mn.i + mn.items.length - 1) % mn.items.length; return true; }
+      if (k === 'Enter' || k === 'v') { mn.view = mn.items[mn.i]; return true; }
+      if (k === 'x' || k === 'Delete') return this.menuDelete();
+      return true;
+    }
+    async menuDelete() {
+      const mn = this.menu, s = mn.items[mn.i];
+      const v = await this.ask(_t('스니펫 "{0}"을(를) 지울까요? (y)', s.name), '');
+      if (v == null || !/^y/i.test(v.trim())) return true;
+      try { if (this.host.deleteSnippet) await this.host.deleteSnippet(s); mn.items = await this.snippetList(); mn.i = Math.min(mn.i, Math.max(0, mn.items.length - 1)); this.msg = _t('스니펫 "{0}"을(를) 지웠습니다', s.name); }
+      catch (e) { this.msg = e.message; }
+      return true;
+    }
+    /** c: the window's size and escape pattern again */
+    async configure() {
+      const v = await this.ask(_t('창 크기와 이스케이프 패턴 (가로x세로 패턴)'), fmtSettings(this.settings));
+      if (v == null) return true;
+      const s = parseSettings(v, this.settings);
+      if (!s) this.msg = _t('설정 형식: 40x8 .'); else this.applySettings(s);
+      return true;
+    }
+    /* ---------- saving ---------- */
+    fullName() { return this.name ? `${this.name}.${this.ext}` : ''; }
+    /**
+     * S: the entry name (no path) is asked, filled in with the opened entry's. The same name commits (with a message);
+     * another name saves a new entry, its place chosen through wspc-sliss (host.saveAs).
+     */
+    async save() {
+      const v = await this.ask(_t('엔트리 이름'), this.fullName());
+      if (v == null) return true;
+      const nm = v.trim(); if (!nm) return true;
+      const text = this.getText();
+      if (this.eid && (nm === this.fullName() || nm === this.name)) {
+        if (text === this.base) { this.msg = _t('바뀐 내용이 없습니다'); return true; }
+        const msg = await this.ask(_t('커밋 메시지'), '');
+        if (msg == null) return true;
+        try { const r = await this.host.commit(text, msg); this.base = text; this.msg = _t('committed version {0}', r && r.version != null ? r.version : '?'); }
+        catch (e) { this.msg = (_t('커밋 실패') + ': ') + e.message; }
+        return true;
+      }
+      const dot = nm.lastIndexOf('.'), name = dot > 0 ? nm.slice(0, dot) : nm, ext = dot > 0 ? nm.slice(dot + 1).toLowerCase() : this.ext;
+      try {
+        const r = this.host.saveAs ? await this.host.saveAs(name, ext, text) : null;
+        if (!r) return true;
+        this.name = r.name; this.ext = r.ext; this.eid = r.eid; this.base = text;
+        this.msg = _t('저장했습니다: {0}', this.fullName());
+      } catch (e) { this.msg = (_t('저장 실패') + ': ') + e.message; }
+      return true;
+    }
+  }
+
+  /** which entry type a new entry of extension ext is (as the editor's "save as entry") */
+  const typeForExt = ext => ext === 'md' || ext === 'markdown' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text';
+
+  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, DEFAULTS, TEXTUAL };
+
+  /* ================= the window (browser only) ================= */
+  /** split highlighted html (flat spans of escaped text) into [{ cls, text }] */
+  function segments(html) {
+    const un = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const out = [];
+    for (const m of html.matchAll(/<span class="tk-([a-z]+)">([\s\S]*?)<\/span>|([^<]+)/g)) out.push(m[3] != null ? { cls: '', text: un(m[3]) } : { cls: 'tk-' + m[1], text: un(m[2]) });
+    return out;
+  }
+  /** cells [from, from + n) of a line's segments as html on the cell grid (wide and other non-ASCII characters in boxes) */
+  function cellHtml(segs, from, n, mark) {
+    const esc = WM.esc;
+    let x = 0, out = '', run = '', runCls = null, off = 0;
+    const flush = () => { if (run) out += runCls ? `<span class="${runCls}">${esc(run)}</span>` : esc(run); run = ''; };
+    for (const sg of segs) {
+      for (const ch of sg.text) {
+        const w = cellW(ch), o = off; off += ch.length;
+        if (x + w <= from) { x += w; continue; }
+        if (x >= from + n) { flush(); return out; }
+        const cls = (sg.cls + (mark && o >= mark[0] && o < mark[1] ? ' wm-mark' : '')).trim();
+        if (x < from || x + w > from + n) { flush(); out += ' '.repeat(Math.min(x + w, from + n) - Math.max(x, from)); x += w; continue; } // a wide character cut at an edge
+        if (ch === '\t') { if (cls !== runCls) flush(); runCls = cls; run += ' '.repeat(TAB); x += w; continue; }
+        if (ch.charCodeAt(0) < 128) { if (cls !== runCls) flush(); runCls = cls; run += ch; x += w; continue; }
+        flush(); out += `<span class="wm-c${cls ? ' ' + cls : ''}" style="width:calc(${w} * var(--cw))">${esc(ch)}</span>`; x += w;
+      }
+    }
+    flush(); return out;
+  }
+
+  W.apps.witmed = async function (opts) {
+    opts = opts || {};
+    const { $, esc } = WM;
+    if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; }
+    const prefs = Object.assign({ theme: 'sb:sboard', dark: true }, DEFAULTS, await W.load('witmed', {}));
+    const savePrefs = () => W.save('witmed', prefs);
+    // which entry: given, or picked (wspc-sliss first); none -> an empty scratch buffer
+    let eid = opts.eid || null;
+    if (!eid && !opts.scratch) {
+      const filter = e => TEXTUAL.includes(e.type);
+      if (W.sliss && W.sliss.on()) { const m = await W.sliss.explorer({ mode: 'open', title: _t('witmed: 열 텍스트 엔트리'), filter, features: ['preview', 'new'] }); eid = m ? m.id : null; }
+      else { const v = await W.form(_t('witmed: 열 텍스트 엔트리'), [{ name: 'eid', label: _t('엔트리 (비우면 새 문서)'), type: 'entry', types: TEXTUAL }], _t('열기')); eid = v && v.eid ? v.eid : null; }
+    }
+    let meta = eid ? W.entry(eid) : null;
+    if (meta && !TEXTUAL.includes(meta.type)) { W.toast(_t('witmed는 텍스트 엔트리만 엽니다')); meta = null; }
+    let base = { body: '', stamp: 0, version: 0 };
+    if (meta) { const r = await W.wsApi('GET', `/entries/${meta.id}`); meta = r.meta; base = { body: r.body, stamp: r.meta.stamp, version: r.version }; }
+
+    const win = WM.open({ title: 'witmed', icon: '⌨', width: 900, height: 560 });
+    const box = $('div', 'witmed mono'), screen = $('div', 'wm-screen'), ime = $('textarea', 'wm-ime');
+    ime.spellcheck = false; ime.setAttribute('autocapitalize', 'off'); ime.setAttribute('aria-label', 'witmed');
+    box.append(screen, ime); win.body.append(box);
+    box.tabIndex = -1;
+
+    let lang = W.Syntax.forExt(meta ? meta.ext : 'txt');
+    const host = {
+      async snippets() {
+        const me = W.INST || 'root';
+        const [a, b] = await Promise.all([W.wsApi('GET', '/snippets').catch(() => []), W.wsApi('GET', '/snippets?store=' + me).catch(() => [])]);
+        return a.concat(b).filter(s => s.type === 'text');
+      },
+      saveSnippet: (name, text) => W.wsApi('POST', '/snippets', { name, store: W.INST || 'root', text }),
+      deleteSnippet: s => W.wsApi('DELETE', `/snippets/${encodeURIComponent(s.name)}?store=${encodeURIComponent(s.store)}`),
+      async commit(text, message) {
+        const r = await W.commit(meta.id, base, text, message);
+        const d = await W.wsApi('GET', `/entries/${meta.id}`); meta = d.meta; base = { body: d.body, stamp: d.meta.stamp, version: d.version };
+        return r;
+      },
+      async saveAs(name, ext, text) {
+        const here = meta ? meta.folder : (W.listing.folders.find(f => f.inScope !== false) || { id: 'root' }).id;
+        const v = W.sliss && W.sliss.on()
+          ? await W.sliss.explorer({ host: win, mode: 'save', title: _t('witmed: 저장할 곳'), folder: here, name, ext })
+          : await W.form(_t('witmed: 저장할 곳'), [{ name: 'name', label: _t('새 이름'), value: name }, { name: 'ext', label: _t('확장자'), value: ext }, { name: 'folder', label: _t('폴더'), type: 'folder', value: here }], _t('저장'));
+        if (!v) return null;
+        const nm = String(v.name || name).trim() || name, ex = String(v.ext || ext || 'txt').toLowerCase().replace(/^\./, '');
+        const m = await W.wsApi('POST', '/entries', { folder: v.folder, type: typeForExt(ex), name: nm, ext: ex, body: text });
+        await W.refresh();
+        const d = await W.wsApi('GET', `/entries/${m.id}`); meta = d.meta; base = { body: d.body, stamp: d.meta.stamp, version: d.version };
+        lang = W.Syntax.forExt(meta.ext); hl = null;
+        return { name: meta.name, ext: meta.ext, eid: meta.id };
+      },
+      saveSettings(s) { Object.assign(prefs, s); savePrefs(); },
+      theme: () => themeMenu(),
+      dark: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); render(); },
+      help: () => help(),
+    };
+    const model = new Model(base.body, { name: meta ? meta.name : '', ext: meta ? meta.ext : 'txt', eid: meta ? meta.id : null, host, settings: { w: prefs.w, h: prefs.h, esc: prefs.esc } });
+
+    /* ---------- theme ---------- */
+    function applyTheme() {
+      const v = W.Syntax.themeVars(prefs.theme, prefs.dark);
+      for (const k in v) box.style.setProperty(k, v[k]);
+      box.classList.toggle('dark', !!prefs.dark);
+    }
+    async function loadSboardThemes() { if (!root.SBUI) return; try { const r = await fetch('/api/themes'); if (r.ok) SBUI.setCustomThemes((await r.json()).presets); } catch (e) { /* built-in presets only */ } }
+    async function themeMenu() {
+      await loadSboardThemes();
+      const r = box.getBoundingClientRect(), items = [], set = k => { prefs.theme = k; savePrefs(); applyTheme(); render(); };
+      const sb = W.Syntax.sboardKey(prefs.theme);
+      if (root.SBUI) for (const g of SBUI.themeGroups()) {
+        if (!g.themes.length) continue;
+        items.push({ label: `— ${_t(g.ko)} —`, fn: () => themeMenu() });
+        for (const k of g.themes) items.push({ label: `${sb === k ? '●' : '○'} ${SBUI.THEMES[k].label}${SBUI.THEMES[k].custom ? ' ✎' : ''}`, fn: () => set(W.Syntax.SB_PREFIX + k) });
+      }
+      const T = W.Syntax.THEMES;
+      items.push('-');
+      for (const k of Object.keys(T).filter(x => !T[x].host)) items.push({ label: `${prefs.theme === k ? '●' : '○'} ${T[k].label}`, fn: () => set(k) });
+      items.push('-', { label: prefs.dark ? ('☀ ' + _t('라이트 모드로')) : ('◐ ' + _t('다크 모드로')), fn: () => host.dark() });
+      WM.menu(r.left + 20, r.top + 20, items, _t('색 테마'));
+    }
+    applyTheme();
+    if (W.Syntax.sboardKey(prefs.theme) == null && String(prefs.theme).startsWith(W.Syntax.SB_PREFIX)) loadSboardThemes().then(() => { applyTheme(); render(); });
+
+    /* ---------- cell metrics ---------- */
+    let cw = 8, lh = 18;
+    function measure() {
+      const g = document.createElement('canvas').getContext('2d');
+      g.font = getComputedStyle(screen).font;
+      cw = g.measureText('MMMMMMMMMM').width / 10 || 8;
+      lh = parseFloat(getComputedStyle(screen).lineHeight) || 18;
+      box.style.setProperty('--cw', cw + 'px'); box.style.setProperty('--lh', lh + 'px');
+      const r = box.getBoundingClientRect();
+      model.view.rows = Math.max(4, Math.floor((r.height - 4) / lh));
+      model.view.cols = Math.max(20, Math.floor((r.width - 4) / cw));
+      model.view.gutter = Math.max(4, String(model.lines.length).length + 2);
+    }
+
+    /* ---------- highlighting: one state per line, recomputed when the text changes ---------- */
+    let hl = null, hlRev = -1;
+    function lineSegs(l) {
+      if (hlRev !== model.rev || !hl) { hl = []; hlRev = model.rev; }
+      if (!lang) return [{ cls: '', text: model.lines[l] }];
+      for (let i = hl.length; i <= l; i++) { const r = W.Syntax.highlight(lang, model.lines[i], i ? hl[i - 1].state : null); hl.push({ segs: segments(r.html), state: r.state }); }
+      return hl[l].segs;
+    }
+
+    /* ---------- drawing ---------- */
+    const pad = (s, n) => { s = String(s); const c = cells(s); return c >= n ? s : s + ' '.repeat(n - c); };
+    function render() {
+      measure();
+      const m = model, R = m.docRows(), C = m.view.cols, G = m.view.gutter, TC = m.textCols();
+      m.scroll(); m.winScroll();
+      const markOff = m.mark ? [m.mark.from, m.mark.to] : null;
+      let html = '';
+      for (let r = 0; r < R; r++) {
+        const l = m.top + r;
+        if (l >= m.lines.length) { html += `<div class="wm-row"><span class="wm-gut">${pad('~', G)}</span></div>`; continue; }
+        const lineOff = m.off(l, 0), mk = markOff && markOff[1] > lineOff && markOff[0] <= lineOff + m.lines[l].length ? [markOff[0] - lineOff, markOff[1] - lineOff] : null;
+        html += `<div class="wm-row${l === m.cur.l ? ' cur' : ''}"><span class="wm-gut">${pad(String(l + 1).padStart(G - 1), G)}</span>${cellHtml(lineSegs(l), m.left, TC, mk)}</div>`;
+      }
+      // the status line: mode, entry, position, message
+      const modeName = m.mode === 'nav' ? _t('탐색') : m.win.state === 'active' ? _t('창 · 입력') : _t('창 · 대기');
+      const name = m.fullName() || _t('새 문서');
+      const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)} `;
+      const hint = m.msg || (m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
+      html += `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'nav' ? 'nav' : m.win.state}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
+      // the window: a frame of cells, its content, its top-row prompt
+      let caret = null;
+      if (m.win) {
+        const w = m.win, p = w.pos, ox = p.left, oy = p.top;
+        const title = ` witmed · ${w.state === 'active' ? _t('입력') : _t('대기')} `;
+        let body = '';
+        if (m.menu) {
+          const mn = m.menu;
+          if (mn.view) { const ls = mn.view.text.split('\n'); for (let i = 0; i < w.h; i++) body += `<div class="wm-wrow">${esc(ls[i] != null ? ls[i] : '')}</div>`; }
+          else {
+            const vis = Math.max(1, w.h - 1), first = Math.max(0, mn.i - vis + 1), rows = [`${_t('스니펫')} (${mn.items.length}) · ↑↓ · Enter ${_t('보기')} · x ${_t('지우기')} · Esc`];
+            for (const s of mn.items.slice(first, first + vis)) rows.push(`${mn.items.indexOf(s) === mn.i ? '▶' : ' '} ${s.name} [${s.store}] ${s.text.split('\n')[0]}`);
+            if (!mn.items.length) rows.push(_t('스니펫이 없습니다'));
+            rows.forEach((t, i) => { body += `<div class="wm-wrow${i && first + i - 1 === mn.i ? ' sel' : ''}">${esc(t)}</div>`; });
+          }
+        } else {
+          for (let i = 0; i < w.h; i++) { const l = w.scroll + i; body += `<div class="wm-wrow">${l < w.lines.length ? cellHtml([{ cls: '', text: w.lines[l] }], w.hs, w.w, null) : ''}</div>`; }
+        }
+        let prompt = '';
+        if (m.prompt) {
+          const v = cells(m.prompt.value), room = Math.max(4, w.w - Math.min(v + 1, Math.max(8, w.w >> 1)));
+          let label = m.prompt.label + ': ';
+          if (cells(label) > room) label = m.prompt.label.slice(0, indexAtCell(m.prompt.label, room - 3)) + '…: '; // the value keeps its room
+          prompt = `<div class="wm-prompt">${esc(label)}${cellHtml([{ cls: '', text: m.prompt.value }], 0, Math.max(1, w.w - cells(label)), null)}</div>`;
+          caret = { x: ox + 1 + Math.min(w.w - 1, cells(label) + cells(m.prompt.value.slice(0, m.prompt.caret))), y: oy + 1 };
+        } else if (w.state === 'active' && !m.menu) caret = { x: ox + 1 + cells(w.lines[w.r].slice(0, w.c)) - w.hs, y: oy + 1 + w.r - w.scroll };
+        html += `<div class="wm-win wm-${w.state} wm-${p.corner}" style="left:calc(${ox} * var(--cw));top:calc(${oy} * var(--lh));width:calc(${w.w + 2} * var(--cw));height:calc(${w.h + 2} * var(--lh))"><div class="wm-title">${esc(title)}</div><div class="wm-body">${body}</div>${prompt}</div>`;
+      }
+      if (!caret) { const s = m.cursorScreen(); caret = { x: s.col, y: s.row, block: true, w: cellW(Array.from(m.lines[m.cur.l].slice(m.cur.c))[0] || ' ') }; }
+      html += `<div class="wm-caret${caret.block ? ' block' : ''}" style="left:calc(${caret.x} * var(--cw));top:calc(${caret.y} * var(--lh));${caret.block ? `width:calc(${caret.w} * var(--cw))` : ''}"></div>`;
+      screen.innerHTML = html;
+      ime.style.left = `calc(${caret.x} * var(--cw))`; ime.style.top = `calc(${caret.y} * var(--lh))`;
+      WM.setTitle(win, `⌨ witmed · ${name}${m.dirty() ? ' ●' : ''}`);
+    }
+    function help() {
+      const h = WM.open({ title: _t('witmed 키'), icon: '?', width: 620, height: 560 });
+      h.body.innerHTML = `<div class="pad"><table class="grid">${[
+        [_t('탐색 모드'), 'h j k l · ← ↓ ↑ → · 0 · -', _t('왼쪽, 아래, 위, 오른쪽, 첫 글자, 끝 글자')],
+        ['', 'w', _t('창 모드: 커서 자리에 창을 열고 맨 윗줄에서 크기와 이스케이프 패턴을 받음 (Enter = 그대로)')],
+        ['', 'i', _t('입력 모드: 지금 설정으로 창을 열어 바로 입력')], ['', 'x', _t('삭제 모드: 현재 줄을 창으로 옮긴 대기 상태 (d = 줄 삭제, i = 되돌려 넣기)')],
+        ['', 'u · t · Shift+T · ?', _t('되돌리기 · 색 테마 · 다크/라이트 · 이 도움말')],
+        [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],
+        ['', _t('빈 줄에 이스케이프 패턴 + Enter'), _t('그 줄을 지우고 대기 상태로')],
+        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f', _t('키워드 연쇄 검색')],
+        ['', 'r · b', _t('현재 줄을 창으로 (빈 줄이 남음) · 커서 뒤 K글자를 창으로')], ['', 'd', _t('창 버리기 (빈 줄에서는 그 줄도 삭제) 후 탐색 모드로')],
+        ['', 's · l · p', _t('스니펫으로 저장 · 스니펫으로 대체 · 스니펫 덧붙이기')], ['', 'e · c', _t('다시 입력 상태로 · 창 크기와 이스케이프 패턴 재설정')],
+        ['', 'Shift+D · Shift+S', _t('스니펫 메뉴 (보기, 지우기) · 저장 (같은 이름이면 커밋, 다른 이름이면 새 엔트리)')],
+        ['', '← → ↑ ↓ · 0 · -', _t('대기 상태에서도 문서 커서 이동')],
+      ].map(([a, b, c]) => `<tr><td>${esc(a)}</td><td class="mono">${esc(b)}</td><td>${esc(c)}</td></tr>`).join('')}</table></div>`;
+    }
+
+    /* ---------- input: commands on keydown, text (IME, paste) through the hidden textarea ---------- */
+    let composing = false;
+    const refocus = () => { if (box.isConnected && !box.contains(document.activeElement) && !document.querySelector('.sliss-ex, .win form.dialog')) ime.focus({ preventScroll: true }); };
+    // a key that waited for a prompt, the server or a dialog (wspc-sliss) draws again and takes the keyboard back
+    const run = r => { render(); if (r && typeof r.then === 'function') r.then(() => { render(); refocus(); }, e => { model.msg = e.message; render(); refocus(); }); };
+    ime.addEventListener('compositionstart', () => { composing = true; ime.classList.add('composing'); });
+    ime.addEventListener('compositionend', () => { composing = false; ime.classList.remove('composing'); const v = ime.value; ime.value = ''; if (v && model.type(v)) render(); });
+    ime.addEventListener('input', () => { if (composing) return; const v = ime.value; ime.value = ''; if (v && model.type(v)) render(); });
+    ime.addEventListener('paste', e => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); if (t && model.type(t)) render(); });
+    ime.addEventListener('keydown', e => {
+      if (composing || e.isComposing) return;
+      let k = e.key;
+      const mods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
+      if (model.wantsText() && !mods.ctrl && !mods.alt && (k.length === 1 || k === 'Process' || e.keyCode === 229)) return; // text: the input event
+      if (e.keyCode === 229 || k === 'Process' || (k.length === 1 && !/[\x20-\x7e]/.test(k))) { // a command typed with another keyboard layout (e.g. Hangul): the key's place
+        const c = /^Key([A-Z])$/.exec(e.code); if (c) k = mods.shift ? c[1] : c[1].toLowerCase(); else if (e.code === 'Digit0') k = '0'; else if (e.code === 'Minus') k = '-';
+        ime.value = '';
+      }
+      if (mods.shift && /^[a-z]$/.test(k)) k = k.toUpperCase(); // Shift+letter is the capital (Shift+D, Shift+S, Shift+T) whatever the layout said
+      const r = model.key(k, mods);
+      if (r === false) return;
+      e.preventDefault(); e.stopPropagation();
+      run(r);
+    });
+    box.addEventListener('mousedown', e => {
+      e.preventDefault(); ime.focus({ preventScroll: true });
+      if (model.prompt || model.menu || (model.win && model.win.state === 'active')) return;
+      const r = screen.getBoundingClientRect(), row = Math.floor((e.clientY - r.top) / lh), col = Math.floor((e.clientX - r.left) / cw) - model.view.gutter + model.left;
+      if (row < 0 || row >= model.docRows() || model.top + row >= model.lines.length) return;
+      if (model.win && e.target.closest('.wm-win')) return;
+      model.cur.l = model.top + row; model.cur.c = indexAtCell(model.lines[model.cur.l], Math.max(0, col)); model.wantX = null; model.mark = null; model.chain = null;
+      render();
+    });
+    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (box.isConnected) render(); }); ro.observe(box); }
+    win.onClose = () => { if (model.dirty() && !confirm(_t('witmed: 저장하지 않은 변경이 있습니다. 닫을까요?'))) return false; };
+    render();
+    setTimeout(() => ime.focus({ preventScroll: true }), 0);
+    win.witmed = model;
+    return win;
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

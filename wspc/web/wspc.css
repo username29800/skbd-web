@@ -1389,3 +1389,30 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .sliss-tile:hover { border-color: #2f6fde; }
 .sliss-tile .sliss-ti { font-size: 26px; }
 .sliss-tile .muted { font-size: 12px; }
+
+/* witmed: a text-mode screen of character cells (--cw x --lh); the window in the theme's inverse colours, framed */
+.witmed { position: relative; height: 100%; overflow: hidden; background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); outline: none; cursor: text; }
+.witmed .wm-screen { position: absolute; inset: 2px; font-size: 14px; line-height: 18px; white-space: pre; }
+.witmed .wm-row { height: var(--lh); overflow: hidden; }
+.witmed .wm-row.cur { background: var(--ed-cur, transparent); }
+.witmed .wm-gut { color: var(--ed-gut-fg, #888); background: var(--ed-gut-bg, transparent); }
+.witmed .wm-c { display: inline-block; overflow: hidden; vertical-align: top; text-align: center; }
+.witmed .wm-mark { background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); }
+.witmed .wm-status { background: var(--ed-fg, #ddd); color: var(--ed-bg, #111); }
+.witmed .wm-mode { font-weight: bold; }
+.witmed .wm-mode.wm-active, .witmed .wm-mode.wm-standby { text-decoration: underline; }
+.witmed .wm-msg { opacity: .85; }
+.witmed .wm-win { position: absolute; box-sizing: border-box; background: var(--ed-fg, #ddd); color: var(--ed-bg, #111); box-shadow: calc(var(--cw) / 2) calc(var(--lh) / 3) 0 rgba(0, 0, 0, .45); }
+.witmed .wm-win::before { content: ""; position: absolute; left: calc(var(--cw) / 2); right: calc(var(--cw) / 2); top: calc(var(--lh) / 2); bottom: calc(var(--lh) / 2); border: 3px double var(--ed-bg, #111); pointer-events: none; }
+.witmed .wm-win.wm-standby::before { border-style: dashed; border-width: 2px; }
+.witmed .wm-title { position: absolute; top: 0; left: calc(var(--cw) * 2); height: var(--lh); background: var(--ed-fg, #ddd); font-weight: bold; }
+.witmed .wm-body { position: absolute; top: var(--lh); left: var(--cw); right: var(--cw); bottom: var(--lh); overflow: hidden; }
+.witmed .wm-standby .wm-body { opacity: .82; }
+.witmed .wm-wrow { height: var(--lh); overflow: hidden; }
+.witmed .wm-wrow.sel { background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); }
+.witmed .wm-prompt { position: absolute; top: var(--lh); left: var(--cw); right: var(--cw); height: var(--lh); overflow: hidden; background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); }
+.witmed .wm-caret { position: absolute; width: 2px; height: var(--lh); background: #fff; mix-blend-mode: difference; animation: blink 1s steps(1) infinite; pointer-events: none; }
+.witmed .wm-caret.block { animation: wm-blink 1s steps(1) infinite; }
+@keyframes wm-blink { 50% { opacity: .35; } }
+.witmed .wm-ime { position: absolute; width: 2em; height: var(--lh); padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; font: inherit; font-size: 14px; z-index: 5; opacity: 0; }
+.witmed .wm-ime.composing { opacity: 1; color: var(--ed-fg, #ddd); background: var(--ed-bg, #111); width: auto; min-width: 2em; box-shadow: 0 0 0 1px var(--ed-caret, #fc0); }
