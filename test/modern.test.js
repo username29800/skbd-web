@@ -705,7 +705,7 @@ function render(state) {
   }
   assert.strictEqual(saved[saved.length - 1].dashboard.look, 'nebula', 'the theme is saved with the other settings');
   WM.setDashLook('fantasy');
-  assert.ok(body.classList.contains('dash-fx-light'), 'the fantasy forest turns the pointer light on');
+  assert.ok(body.classList.contains('dash-fx-light'), 'the fantasy forest turns its wandering light on');
   WM.setDashLook('grass');
   assert.ok(!body.classList.contains('dash-fx-light'), 'and other themes off');
   WM.hub = 'modern'; WM.applyPrefs();
@@ -808,8 +808,11 @@ function render(state) {
   for (const part of ['#desktop', '.dash-side', '.dash-top', '.dash-btn', '.dash-card', '.dash-search', '.win .tb']) assert.ok(css.includes('.hub-dash.dash-skeuo ' + part + ' {'), 'the skeuomorphic themes style ' + part);
   for (const k of looks) assert.ok(css.includes('.hub-dash.dash-look-' + k + ' {') && css.includes('.ds-prev.look-' + k + ' {'), k + ' has its styles and a sample in the settings app');
   for (const k of ['fantasy', 'nebula']) assert.ok(new RegExp('\\.hub-dash\\.dash-look-' + k + ' #desktop::after \\{[^}]*animation:').test(css) && css.includes('.hub-dash.dash-look-' + k + ' #desktop::before {'), k + ' has a live background');
-  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{\s*\.hub-dash\.dash-look-fantasy #desktop::before[^}]*\{ animation: none; \}/.test(css), 'the live backgrounds stand still under reduced motion');
-  assert.ok(/--fx-light: radial-gradient\([^;]*var\(--fx-x[^;]*var\(--fx-y[^;]*fixed;/.test(css), 'the light follows the pointer and falls on the desk and the panels alike');
+  assert.ok(!/prefers-reduced-motion[^{]*\{[^@]*dash-look-(fantasy|nebula) #desktop/.test(css), 'the live backgrounds keep moving: they are what those themes are');
+  assert.ok(/--fx-light: radial-gradient\([^;]*var\(--fx-x[^;]*var\(--fx-y[^;]*var\(--fx-a[^;]*fixed;/.test(css), 'the wandering light falls on the desk and the panels alike');
+  const wmSrc = fs.readFileSync(path.join(WEB, 'wm.js'), 'utf8'), fdl = wmSrc.slice(wmSrc.indexOf('fdLight(on) {'), wmSrc.indexOf('fdLight(on) {') + 1500);
+  assert.ok(/Math\.random/.test(fdl) && /requestAnimationFrame/.test(fdl) && !/pointermove/.test(fdl), 'the light moves by itself, at random, not after the pointer');
+  assert.ok(/#desktop::after \{[^}]*animation: nb-drift/.test(css) && /@keyframes nb-drift \{[^\n]*translate/.test(css), 'the nebulae move');
   assert.ok(/--nb-grad: linear-gradient\(90deg, #e0374f/.test(css), 'the nebula UI has red-to-green gradients');
   assert.ok(/\.hub-dash \.win\.dash-on \{[^}]*var\(--dw/.test(css), 'shown windows take the place the tiling gives them');
   assert.ok(/--sk-blur: blur\(/.test(css) && /backdrop-filter: var\(--sk-blur\)/.test(css), 'the glass themes blur what is behind them');

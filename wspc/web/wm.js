@@ -36,7 +36,7 @@
 
   /** the flat dashboard's skeuomorphic themes (flat is the plain look), in the spec's order; an earlier single look
    *  'skeuo' opens as metal. fantasy and nebula have a live background (wspc.css #desktop::before / ::after), fantasy
-   *  a light that follows the pointer too (DASH_LIGHT, fdLight) */
+   *  a light that wanders by itself too (DASH_LIGHT, fdLight) */
   const DASH_LOOKS = {
     metal: _t('금속'), notepad: _t('가죽 표지 노란 노트'), glass: _t('투명한 유리'), frost: _t('반투명한 유리'),
     wood: _t('목제 테이블'), tatami: _t('다다미'), paper: _t('흰 종이'), grass: _t('풀숲'),
@@ -69,20 +69,27 @@
     },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
     dashSkeuo() { return this.dashPref().look !== 'flat'; },
-    /** dynamic lighting (the fantasy forest): body.dash-fx-light, and a light that follows the pointer — the pointer's
-     *  place in --fx-x / --fx-y on body, at most once a frame; wspc.css draws it with fixed-attached gradients so it falls
-     *  on the desk and the panels alike. It stays put under prefers-reduced-motion (the light keeps its last place). */
+    /** dynamic lighting (the fantasy forest): body.dash-fx-light, and a light that wanders by itself — every 2.5–6 s
+     *  it heads for a new random place in the upper part of the screen (x 40–88 %, y 8–46 %) with a new random strength
+     *  (0.75–1.2), eased there; --fx-x / --fx-y (% of the screen) and --fx-a on body, about 25 times a second. wspc.css
+     *  draws it with fixed-attached gradients so it falls on the desk and the panels alike. It stops with the theme and
+     *  waits while the page is hidden (requestAnimationFrame). */
     fdLight(on) {
       document.body.classList.toggle('dash-fx-light', !!on);
-      if (!on || this.fdLightOn || typeof document.addEventListener !== 'function') return;
-      this.fdLightOn = true;
-      let raf = 0, x = 0, y = 0;
-      const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      document.addEventListener('pointermove', e => {
-        if (!document.body.classList.contains('dash-fx-light') || still()) return;
-        x = e.clientX; y = e.clientY;
-        if (!raf) raf = requestAnimationFrame(() => { raf = 0; const st = document.body.style; st.setProperty('--fx-x', x + 'px'); st.setProperty('--fx-y', y + 'px'); });
-      }, { passive: true });
+      if (!on || this.fdLightRaf || typeof requestAnimationFrame !== 'function') return;
+      const st = document.body.style, rnd = (a, b) => a + Math.random() * (b - a);
+      let cur = { x: 68, y: 24, a: 1 }, from = cur, to = cur, t0 = 0, dur = 1, last = 0;
+      const step = now => {
+        if (!document.body.classList.contains('dash-fx-light')) { this.fdLightRaf = 0; return; }
+        this.fdLightRaf = requestAnimationFrame(step);
+        if (now - last < 40) return; // a slow light: no need for every frame
+        last = now;
+        if (!t0 || now - t0 >= dur) { from = cur; to = { x: rnd(40, 88), y: rnd(8, 46), a: rnd(0.75, 1.2) }; t0 = now; dur = rnd(2500, 6000); }
+        const k = Math.min(1, (now - t0) / dur), e = k * k * (3 - 2 * k);
+        cur = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, a: from.a + (to.a - from.a) * e };
+        st.setProperty('--fx-x', cur.x.toFixed(2) + '%'); st.setProperty('--fx-y', cur.y.toFixed(2) + '%'); st.setProperty('--fx-a', cur.a.toFixed(3));
+      };
+      this.fdLightRaf = requestAnimationFrame(step);
     },
     /** the glass theme's refraction: an SVG filter (#fd-aero-refract — a soft turbulence that bends what is behind the
      *  glass) put in the page once, used by wspc.css through backdrop-filter. Only where that works: Chromium (it has

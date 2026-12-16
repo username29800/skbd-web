@@ -771,12 +771,13 @@ table.grid tr:hover td { background: #f3f6fc; }
    panes over the backdrop chosen in the settings app; what holds text blurs the backdrop behind it), frost (the whole
    UI, windows included, translucent and blurred), wood (a wooden table, maple panels), paper (white sheets on paper),
    grass (a lawn, leafy side bar, sunlit panels), tatami (straw mats with cloth borders, a shoji side bar, washi panels),
-   fantasy (a night forest: god rays and fireflies live on #desktop::before / ::after, a light that follows the pointer —
-   --fx-x / --fx-y from wm.js fdLight, fixed-attached so it falls on the desk and the panels alike), treehouse (a room
+   fantasy (a night forest: god rays and fireflies live on #desktop::before / ::after, a light that wanders by itself —
+   --fx-x / --fx-y / --fx-a from wm.js fdLight, fixed-attached so it falls on the desk and the panels alike), treehouse (a room
    carved inside a trunk: tree rings, bark, a mossy beam), candy (cotton candy and marshmallow in pastel pink and blue),
    fresh (a white room: wall, light oak floor, white shelves), cozy (a pastel room: dotted wallpaper, mint shelves,
    knitted cushions), nebula (deep space: stars twinkle and nebulae drift live, red-to-green gradients on the UI).
-   Text stays dark on light and light on dark. The live layers stop under prefers-reduced-motion. */
+   Text stays dark on light and light on dark. The live layers are slow ambient motion and are the point of those two
+   themes, so they keep moving under prefers-reduced-motion too. */
 .hub-dash.dash-skeuo { --sk-blur: none; --sk-radius: 8px; --sk-press: inset 0 2px 4px rgba(0,0,0,.32); }
 .hub-dash.dash-skeuo #desktop { background: var(--sk-desk); }
 .hub-dash.dash-skeuo .dash-side { background: var(--sk-side); color: var(--sk-side-fg); border-right: 1px solid var(--sk-side-edge); box-shadow: var(--sk-side-sh, none); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
@@ -1056,10 +1057,10 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-tb: linear-gradient(#2e3d55, #1f2a3c); --sk-tb-fg: #f1ead8; --sk-tb-edge: #b9973f; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.5);
   --sk-win-sh: 0 4px 14px rgba(30,25,10,.4); --sk-grip: #26331f; --sk-menu: linear-gradient(#fdfbf4, #f1e9d4); --sk-menu-fg: #2a2116; }
 
-/* fantasy: a forest at night — dark trunks, moonlight, a light that follows the pointer (fdLight), god rays and fireflies
+/* fantasy: a forest at night — dark trunks, moonlight, a light that wanders by itself (fdLight), god rays and fireflies
    moving on the desk; the panels are dark moss glass lit by the same light */
 .hub-dash.dash-look-fantasy {
-  --fx-light: radial-gradient(circle 340px at var(--fx-x, 68%) var(--fx-y, 24%), rgba(255,236,160,.5), rgba(255,220,140,.22) 22%, rgba(170,255,210,.12) 48%, transparent 74%) fixed;
+  --fx-light: radial-gradient(circle 360px at var(--fx-x, 68%) var(--fx-y, 24%), rgba(255,236,160,calc(.5 * var(--fx-a, 1))), rgba(255,220,140,calc(.22 * var(--fx-a, 1))) 22%, rgba(170,255,210,calc(.12 * var(--fx-a, 1))) 48%, transparent 74%) fixed;
   --sk-desk: var(--fx-light), repeating-linear-gradient(90deg, transparent 0 140px, rgba(4,18,14,.82) 140px 166px, transparent 166px 262px, rgba(4,18,14,.6) 262px 274px, transparent 274px 410px),
     radial-gradient(ellipse at 70% -10%, rgba(190,255,230,.35), transparent 55%), linear-gradient(transparent 60%, rgba(120,200,170,.18) 85%, rgba(20,60,45,.5)),
     linear-gradient(#0d2a2a, #0b2a22 50%, #081a15);
@@ -1220,16 +1221,17 @@ table.grid tr:hover td { background: #f3f6fc; }
     radial-gradient(circle, rgba(255,220,220,.9) 0 1.2px, transparent 2px) 13px 7px / 173px 151px, radial-gradient(circle, rgba(255,255,255,.7) 0 .6px, transparent 1px) 7px 19px / 37px 41px;
   animation: nb-twinkle 4.5s ease-in-out infinite alternate; }
 .hub-dash.dash-look-nebula #desktop::after {
-  inset: -25%; filter: blur(28px); opacity: .85;
-  background: radial-gradient(ellipse 34% 22% at 34% 40%, rgba(224,55,79,.55), transparent 70%), radial-gradient(ellipse 28% 30% at 62% 58%, rgba(39,184,110,.5), transparent 70%),
-    radial-gradient(ellipse 20% 14% at 48% 48%, rgba(255,190,120,.35), transparent 70%), radial-gradient(ellipse 40% 26% at 70% 30%, rgba(110,90,220,.35), transparent 70%);
-  animation: nb-drift 90s ease-in-out infinite alternate; }
+  inset: -30%; filter: blur(20px) saturate(1.3); opacity: 1; will-change: transform;
+  background: radial-gradient(ellipse 26% 16% at 36% 42%, rgba(240,60,90,.85), rgba(224,55,79,.35) 45%, transparent 72%),
+    radial-gradient(ellipse 22% 24% at 60% 56%, rgba(50,210,130,.8), rgba(39,184,110,.3) 45%, transparent 72%),
+    radial-gradient(ellipse 14% 10% at 48% 49%, rgba(255,210,140,.7), transparent 70%),
+    radial-gradient(ellipse 30% 18% at 70% 32%, rgba(120,95,235,.55), transparent 72%),
+    radial-gradient(ellipse 18% 26% at 26% 64%, rgba(40,170,200,.45), transparent 72%),
+    radial-gradient(ellipse 12% 8% at 78% 70%, rgba(255,90,140,.5), transparent 72%);
+  animation: nb-drift 38s ease-in-out infinite alternate, nb-breathe 11s ease-in-out infinite alternate; }
 @keyframes nb-twinkle { from { opacity: .55; } to { opacity: 1; } }
-@keyframes nb-drift { from { transform: rotate(0deg) scale(1); } to { transform: rotate(24deg) scale(1.12); } }
-@media (prefers-reduced-motion: reduce) {
-  .hub-dash.dash-look-fantasy #desktop::before, .hub-dash.dash-look-fantasy #desktop::after,
-  .hub-dash.dash-look-nebula #desktop::before, .hub-dash.dash-look-nebula #desktop::after { animation: none; }
-}
+@keyframes nb-drift { 0% { transform: translate(-4%, -2%) rotate(0deg) scale(1); } 50% { transform: translate(3%, 3%) rotate(14deg) scale(1.1); } 100% { transform: translate(-2%, 5%) rotate(28deg) scale(1.04); } }
+@keyframes nb-breathe { from { opacity: .7; } to { opacity: 1; } }
 
 /* ---------- calculator: keypad, registers, graph, scripts ---------- */
 .calc { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #f4f5f8; }
