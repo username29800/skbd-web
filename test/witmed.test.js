@@ -340,6 +340,57 @@ test('active window: completion from the keyword history and the document', asyn
   const { m: m2 } = mk(''); m2.key('i', {}); m2.key('Tab', {}); eq(m2.win.lines, ['  ']);
 });
 
+test('navigation e: line wrapping on the screen only', () => {
+  const { m, log } = mk('0123456789abcdefghij\nshort\n가나다라마바사');
+  m.host.saveWrap = on => log.push(['wrap', on]);
+  m.view = { rows: 6, cols: 14, gutter: 4 }; // 10 text columns, 5 document rows
+  eq(m.visualRows().map(r => r.l), [0, 1, 2], 'not wrapping: a row a line');
+  m.key('e', {});
+  eq([m.wrap, log.pop()], [true, ['wrap', true]], 'e: on, remembered through the host');
+  eq(m.wrapStarts(0), [0, 10], 'a line broken at the text width');
+  eq(m.wrapStarts(2), [0, 5], 'wide characters: 5 in 10 columns');
+  eq(m.visualRows().map(r => [r.l, r.sub, r.start, r.end]), [[0, 0, 0, 10], [0, 1, 10, 20], [1, 0, 0, 5], [2, 0, 0, 5], [2, 1, 5, 7]]);
+  eq(m.getText(), '0123456789abcdefghij\nshort\n가나다라마바사', 'the text is untouched');
+  m.key('-', {}); eq([m.cur, m.cursorScreen()], [{ l: 0, c: 20 }, { row: 1, col: 4 + 10 }], 'the end of a wrapped line: its last row');
+  m.key('0', {}); m.key('l', {}); eq(m.cursorScreen(), { row: 0, col: 5 });
+  m.key('j', {}); m.key('j', {}); m.key('-', {}); eq(m.cursorScreen(), { row: 4, col: 4 + 4 }, 'wide characters counted in cells');
+  eq(m.posAt(1, 4 + 3), { l: 0, c: 13 }, 'a click on a wrapped row');
+  eq(m.posAt(0, 40), { l: 0, c: 9 }, 'past a wrapped row: its last character');
+  // scrolling keeps the cursor's row on the screen
+  m.setText(Array.from({ length: 8 }, (_, i) => 'x'.repeat(25) + i).join('\n')); m.cur = { l: 0, c: 0 }; m.top = 0;
+  m.key('j', {}); m.key('j', {}); m.key('-', {});
+  assert.ok(m.cursorScreen().row < m.docRows(), 'in view');
+  eq([m.top, m.cursorScreen()], [2, { row: 2, col: 4 + 6 }], 'three rows a line, five on the screen: the lines above scrolled away');
+  m.key('e', {}); eq([m.wrap, m.visualRows().length], [false, 5], 'e again: off');
+});
+
+test('navigation r: the last action again, the count asked on the status line', async () => {
+  const { m } = mk('abcdefgh\n1\n2\n3\n4\n5\n6');
+  const rep = async (n) => { const p = m.key('r', {}); assert.ok(m.prompt && !m.win, 'asked without a window'); m.prompt.value = ''; m.prompt.caret = 0; m.type(String(n)); m.key('Enter', {}); await p; };
+  { const p = m.key('r', {}); await p; assert.ok(/반복|repeat/i.test(m.msg) && !m.prompt, 'nothing yet: a message'); }
+  m.key('l', {}); await rep(3); eq(m.cur, { l: 0, c: 4 }, 'a move: 3 more');
+  m.key('j', {}); await rep(2); eq(m.cur.l, 3, 'j: 2 more lines');
+  // the window's text put in
+  m.cur = { l: 0, c: 0 };
+  await windowWith(m, 'ab'); m.key('i', {}); eq(m.lines[0], 'ababcdefgh');
+  await rep(2); eq(m.lines[0], 'ababababcdefgh', 'i: the same text twice more, after the cursor');
+  m.key('u', {}); eq(m.lines[0], 'ababcdefgh', 'one undo step for the whole repeat');
+  // a cut through the window: x then d deletes the line; r deletes more lines
+  m.cur = { l: 1, c: 0 };
+  m.key('x', {}); m.key('d', {}); eq(m.lines, ['ababcdefgh', '2', '3', '4', '5', '6']);
+  await rep(2); eq(m.lines, ['ababcdefgh', '4', '5', '6'], 'x d again: two more lines');
+  // b (K characters) then d
+  m.cur = { l: 0, c: 0 };
+  await windowWith(m, ''); await answer(m, 'b', '2'); m.key('d', {}); eq(m.lines[0], 'abcdefgh');
+  await rep(3); eq(m.lines[0], 'gh', 'b 2 then d: 2 characters, 3 times');
+  // a bad count, and Esc
+  { const p = m.key('r', {}); m.prompt.value = 'x'; m.key('Enter', {}); await p; assert.ok(/1/.test(m.msg)); }
+  { const p = m.key('r', {}); m.key('Escape', {}); await p; eq(m.lines[0], 'gh', 'Esc: nothing'); }
+  // u repeated
+  m.key('u', {}); eq(m.lines[0], 'abcdefgh', 'u: the whole repeat back');
+  await rep(1); eq(m.lines[0], 'ababcdefgh', 'u again through r: the cut before it back');
+});
+
 test('wspc-web loads witmed: a launcher, open with, the page', () => {
   assert.strictEqual(typeof W.apps.witmed, 'function');
   const html = read('wspc/web/index.html');

@@ -6,7 +6,8 @@
  * Modal editing:
  *   navigation mode   hjkl / arrows, 0 (first character) and - (last character); w windowed mode, i input mode
  *                     (a window that takes text at once), x delete mode (the current line taken into a window in
- *                     standby: d then deletes it); u undo, t / T colour theme / dark-light, ? keys
+ *                     standby: d then deletes it); u undo, e line wrapping on / off (display only), r the last action
+ *                     again a number of times (asked on the status line), t / T colour theme / dark-light, ? keys
  *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near),
  *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
  *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby;
@@ -93,7 +94,7 @@
     /** o: { name, ext, eid, host, view: { rows, cols, gutter }, settings: { w, h, esc } }
      *  host (all optional, may return promises): snippets() -> [{ name, text, store }], saveSnippet(name, text),
      *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text) -> { name, ext, eid } | null,
-     *  saveSettings(settings), theme(), dark(), help(); history: the keyword history array (default: the page's) */
+     *  saveSettings(settings), saveWrap(on), theme(), dark(), help(); wrap: lines wrapped on the screen; history: the keyword history array (default: the page's) */
     constructor(text, o) {
       o = o || {};
       this.lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
@@ -107,6 +108,7 @@
       this.mode = 'nav'; this.win = null; this.prompt = null; this.menu = null; this.mark = null; this.chain = null;
       this.msg = ''; this.undoStack = []; this.rev = 0;
       this.history = o.history || HISTORY; this.ac = null; this.acOff = false; this.docW = null; this.docWRev = -1;
+      this.wrap = !!o.wrap; this.last = null; this.quiet = false;
     }
     /* ---------- text ---------- */
     getText() { return this.lines.join('\n'); }
@@ -117,19 +119,70 @@
     pos(o) { let l = 0; while (l < this.lines.length - 1 && o > this.lines[l].length) { o -= this.lines[l].length + 1; l++; } return { l, c: clamp(o, 0, this.lines[l].length) }; }
     offset() { return this.off(this.cur.l, this.cur.c); }
     clampCur() { this.cur.l = clamp(this.cur.l, 0, this.lines.length - 1); this.cur.c = clamp(this.cur.c, 0, this.lines[this.cur.l].length); }
-    pushUndo() { this.undoStack.push({ text: this.getText(), l: this.cur.l, c: this.cur.c }); if (this.undoStack.length > 200) this.undoStack.shift(); }
+    pushUndo() { if (this.quiet) return; this.undoStack.push({ text: this.getText(), l: this.cur.l, c: this.cur.c }); if (this.undoStack.length > 200) this.undoStack.shift(); }
     undo() { const s = this.undoStack.pop(); if (!s) { this.msg = _t('되돌릴 것이 없습니다'); return; } this.lines = s.text.split('\n'); this.cur = { l: s.l, c: s.c }; this.clampCur(); this.changed(); }
     /* ---------- the screen: document rows above one status row; the gutter (line numbers) on the left ---------- */
     docRows() { return Math.max(1, this.view.rows - 1); }
     textCols() { return Math.max(1, this.view.cols - this.view.gutter); }
     curCell() { return cells(this.lines[this.cur.l].slice(0, this.cur.c)); }
+    /* line wrapping (display only): a line takes as many screen rows as its cells need, broken before the character
+       that would not fit; the document, the cursor and hjkl stay on whole lines */
+    /** the UTF-16 index each screen row of line l starts at ([0] when not wrapping) */
+    wrapStarts(l) {
+      const s = this.lines[l], out = [0];
+      if (!this.wrap) return out;
+      const TC = this.textCols(); let x = 0, i = 0;
+      for (const ch of s) { const w = cellW(ch); if (x + w > TC && x > 0) { out.push(i); x = 0; } x += w; i += ch.length; }
+      return out;
+    }
+    rowsOf(l) { return this.wrapStarts(l).length; }
+    /** which screen row of its line the cursor is on -> { k, start } */
+    curSub() { const st = this.wrapStarts(this.cur.l); let k = st.length - 1; while (k > 0 && st[k] > this.cur.c) k--; return { k, start: st[k] }; }
     scroll() {
       const R = this.docRows(), C = this.textCols(), x = this.curCell();
+      if (this.wrap) {
+        this.left = 0;
+        if (this.cur.l < this.top) { this.top = this.cur.l; return; }
+        if (this.cur.l - this.top >= R) this.top = this.cur.l - R + 1; // each line takes a row at least
+        let need = this.curSub().k + 1;
+        for (let l = this.top; l < this.cur.l; l++) need += this.rowsOf(l);
+        while (need > R && this.top < this.cur.l) { need -= this.rowsOf(this.top); this.top++; }
+        return;
+      }
       if (this.cur.l < this.top) this.top = this.cur.l; else if (this.cur.l >= this.top + R) this.top = this.cur.l - R + 1;
       if (x < this.left) this.left = Math.max(0, x - 4); else if (x >= this.left + C) this.left = x - C + 1 + Math.min(8, C >> 2);
     }
     /** the cursor's cell on the screen (after scrolling it into view) */
-    cursorScreen() { this.scroll(); return { row: this.cur.l - this.top, col: this.view.gutter + this.curCell() - this.left }; }
+    cursorScreen() {
+      this.scroll();
+      if (!this.wrap) return { row: this.cur.l - this.top, col: this.view.gutter + this.curCell() - this.left };
+      const sub = this.curSub(); let row = sub.k;
+      for (let l = this.top; l < this.cur.l; l++) row += this.rowsOf(l);
+      return { row, col: this.view.gutter + cells(this.lines[this.cur.l].slice(sub.start, this.cur.c)) };
+    }
+    /** the document rows on the screen, top to bottom -> [{ l, sub, start, end }] (UTF-16 range of line l) */
+    visualRows() {
+      this.scroll();
+      const R = this.docRows(), out = [];
+      for (let l = this.top; l < this.lines.length && out.length < R; l++) {
+        const st = this.wrapStarts(l), n = this.lines[l].length;
+        for (let k = 0; k < st.length && out.length < R; k++) out.push({ l, sub: k, start: st[k], end: k + 1 < st.length ? st[k + 1] : n });
+      }
+      return out;
+    }
+    /** the document position at screen row row, screen column x (the gutter included) -> { l, c } | null */
+    posAt(row, x) {
+      const vr = this.visualRows()[row]; if (!vr) return null;
+      const s = this.lines[vr.l], cx = Math.max(0, x - this.view.gutter + (this.wrap ? 0 : this.left));
+      let c = vr.start + indexAtCell(s.slice(vr.start, vr.end), cx);
+      if (vr.end < s.length && c >= vr.end) c = prevIdx(s, vr.end); // past a wrapped row: its last character
+      return { l: vr.l, c };
+    }
+    toggleWrap() {
+      this.wrap = !this.wrap; this.left = 0;
+      this.msg = this.wrap ? _t('줄 바꿈 켬') : _t('줄 바꿈 끔');
+      if (this.host.saveWrap) this.host.saveWrap(this.wrap);
+    }
     /* ---------- navigation (vi-style) ---------- */
     moveH(d) { const s = this.lines[this.cur.l]; this.cur.c = d < 0 ? prevIdx(s, this.cur.c) : nextIdx(s, this.cur.c); this.wantX = null; }
     moveV(d) {
@@ -159,7 +212,7 @@
     /** open a window at the cursor in state 'active' or 'standby', holding text */
     openWindow(state, text) {
       const p = this.cursorScreen();
-      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null };
+      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null, takes: [] }; // takes: what r / b / x cut, for the repeat
       if (text != null) this.setWinText(text);
       this.mode = 'window'; this.mark = null; this.chain = null; this.win.hidden = false;
       this.shape();
@@ -276,17 +329,48 @@
     navKey(k, m) {
       this.mark = null;
       if (m.ctrl || m.alt) return false;
-      if (this.moveKey(k, true)) return true;
+      if (this.moveKey(k, true)) { this.last = { kind: 'move', k }; return true; }
       switch (k) {
         case 'w': return this.startWindow();
         case 'i': this.openWindow('active'); return true; // input mode
         case 'x': this.takeLine(true); return true; // delete mode
-        case 'u': this.undo(); return true;
+        case 'u': this.undo(); this.last = { kind: 'undo' }; return true;
+        case 'e': this.toggleWrap(); return true;
+        case 'r': return this.repeatAsk();
         case 't': if (this.host.theme) this.host.theme(); return true;
         case 'T': if (this.host.dark) this.host.dark(); return true;
         case '?': if (this.host.help) this.host.help(); return true;
       }
       return false;
+    }
+    /**
+     * r: the last action again, n times (n asked on the status line). Actions: a move (hjkl, arrows, 0, -, Home, End,
+     * PageUp/Down), u, the window's text put in (standby i / a: the same text again) and a cut through the window (what
+     * x / r / b took, then d: the same cuts at the cursor, and the empty line deleted as d did). One undo step for all.
+     */
+    async repeatAsk() {
+      const a = this.last;
+      if (!a) { this.msg = _t('반복할 동작이 없습니다'); return true; }
+      const v = await this.ask(_t('반복 횟수'), '1');
+      if (v == null) return true;
+      const n = parseInt(v, 10);
+      if (!(n > 0)) { this.msg = _t('횟수는 1 이상의 정수입니다'); return true; }
+      this.repeat(a, Math.min(n, 10000));
+      return true;
+    }
+    repeat(a, n) {
+      if (a.kind === 'move') { for (let i = 0; i < n; i++) this.moveKey(a.k, true); return; }
+      if (a.kind === 'undo') { for (let i = 0; i < n && this.undoStack.length; i++) this.undo(); return; }
+      const before = this.getText();
+      this.pushUndo(); this.quiet = true;
+      try {
+        for (let i = 0; i < n; i++) {
+          if (a.kind === 'insert') this.putText(a.text, a.atEnd);
+          else { for (const t of a.takes) { if (t.line) this.cutLine(); else this.cutChars(t.k); } if (a.del) this.dropEmptyLine(); }
+        }
+      } finally { this.quiet = false; }
+      if (this.getText() === before) this.undoStack.pop();
+      this.changed();
     }
     /** w: the window opens at once, with its settings asked on its top row (Enter keeps them, Esc closes it) */
     async startWindow() {
@@ -379,20 +463,42 @@
     /** i: the window's text at the cursor; a: at the end of the line. The window closes (navigation mode). */
     insertWindow(atEnd) {
       const t = this.winText();
+      this.putText(t, atEnd);
+      this.last = { kind: 'insert', text: t, atEnd };
+      this.closeWindow();
+    }
+    /** text at the cursor (atEnd: at the end of the line); the cursor after it */
+    putText(t, atEnd) {
       this.pushUndo();
       if (atEnd) this.cur.c = this.lines[this.cur.l].length;
       const o = this.offset(), text = this.getText();
       this.lines = (text.slice(0, o) + t + text.slice(o)).split('\n');
       this.cur = this.pos(o + t.length); this.changed();
-      this.closeWindow();
     }
     /** r (and delete mode): the current line into the window (a line of its own after what it holds); an empty line stays */
     takeLine(open) {
-      const l = this.cur.l, line = this.lines[l];
+      const line = this.cutLine();
+      if (open) this.openWindow('standby', line);
+      else if (this.winEmpty()) this.setWinText(line); else this.setWinText(this.winText() + '\n' + line);
+      this.win.takes.push({ line: true });
+    }
+    /** the current line emptied -> what it held */
+    cutLine() { const l = this.cur.l, line = this.lines[l]; this.pushUndo(); this.lines[l] = ''; this.cur.c = 0; this.changed(); return line; }
+    /** K characters after the cursor removed -> them ('' when there are none) */
+    cutChars(K) {
+      const s = this.lines[this.cur.l]; let e = this.cur.c;
+      for (let n = 0; n < K && e < s.length; n++) e = nextIdx(s, e);
+      const part = s.slice(this.cur.c, e);
+      if (!part) return '';
       this.pushUndo();
-      this.lines[l] = ''; this.cur.c = 0; this.changed();
-      if (open) { this.openWindow('standby', line); return; }
-      if (this.winEmpty()) this.setWinText(line); else this.setWinText(this.winText() + '\n' + line);
+      this.lines[this.cur.l] = s.slice(0, this.cur.c) + s.slice(e); this.changed();
+      return part;
+    }
+    /** an empty current line deleted (not the last line of the document) -> whether it was */
+    dropEmptyLine() {
+      if (this.lines[this.cur.l] !== '' || this.lines.length < 2) return false;
+      this.pushUndo(); this.lines.splice(this.cur.l, 1); this.clampCur(); this.changed();
+      return true;
     }
     /** b: K characters after the cursor into the window (at the end of what it holds); K is asked on the window's top row */
     async takeChars() {
@@ -400,20 +506,16 @@
       if (v == null) return true;
       const K = parseInt(v, 10);
       if (!(K > 0)) { this.msg = _t('K는 1 이상의 정수입니다'); return true; }
-      const s = this.lines[this.cur.l]; let e = this.cur.c;
-      for (let n = 0; n < K && e < s.length; n++) e = nextIdx(s, e);
-      const part = s.slice(this.cur.c, e);
+      const part = this.cutChars(K);
       if (!part) { this.msg = _t('커서 뒤에 글자가 없습니다'); return true; }
-      this.pushUndo();
-      this.lines[this.cur.l] = s.slice(0, this.cur.c) + s.slice(e); this.changed();
       this.setWinText(this.winText() + part);
+      this.win.takes.push({ k: K });
       return true;
     }
     /** d: the window and what it holds go; on an empty line the line itself goes too */
     discard() {
-      if (this.lines[this.cur.l] === '' && this.lines.length > 1) {
-        this.pushUndo(); this.lines.splice(this.cur.l, 1); this.clampCur(); this.changed();
-      }
+      const takes = this.win.takes, del = this.dropEmptyLine();
+      if (takes.length || del) this.last = { kind: 'cut', takes: takes.slice(), del };
       this.closeWindow();
     }
     /**
@@ -554,7 +656,7 @@
     opts = opts || {};
     const { $, esc } = WM;
     if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; }
-    const prefs = Object.assign({ theme: 'sb:sboard', dark: true }, DEFAULTS, await W.load('witmed', {}));
+    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false }, DEFAULTS, await W.load('witmed', {}));
     const savePrefs = () => W.save('witmed', prefs);
     // which entry: given, or picked (wspc-sliss first); none -> an empty scratch buffer
     let eid = opts.eid || null;
@@ -602,11 +704,12 @@
         return { name: meta.name, ext: meta.ext, eid: meta.id };
       },
       saveSettings(s) { Object.assign(prefs, s); savePrefs(); },
+      saveWrap(on) { prefs.wrap = on; savePrefs(); },
       theme: () => themeMenu(),
       dark: () => { prefs.dark = !prefs.dark; savePrefs(); applyTheme(); render(); },
       help: () => help(),
     };
-    const model = new Model(base.body, { name: meta ? meta.name : '', ext: meta ? meta.ext : 'txt', eid: meta ? meta.id : null, host, settings: { w: prefs.w, h: prefs.h, esc: prefs.esc } });
+    const model = new Model(base.body, { name: meta ? meta.name : '', ext: meta ? meta.ext : 'txt', eid: meta ? meta.id : null, host, wrap: prefs.wrap, settings: { w: prefs.w, h: prefs.h, esc: prefs.esc } });
 
     /* ---------- theme ---------- */
     function applyTheme() {
@@ -664,19 +767,25 @@
       m.scroll(); m.winScroll();
       const markOff = m.mark ? [m.mark.from, m.mark.to] : null;
       let html = '';
+      const vrows = m.visualRows();
       for (let r = 0; r < R; r++) {
-        const l = m.top + r;
-        if (l >= m.lines.length) { html += `<div class="wm-row"><span class="wm-gut">${pad('~', G)}</span></div>`; continue; }
-        const lineOff = m.off(l, 0), mk = markOff && markOff[1] > lineOff && markOff[0] <= lineOff + m.lines[l].length ? [markOff[0] - lineOff, markOff[1] - lineOff] : null;
-        html += `<div class="wm-row${l === m.cur.l ? ' cur' : ''}"><span class="wm-gut">${pad(String(l + 1).padStart(G - 1), G)}</span>${cellHtml(lineSegs(l), m.left, TC, mk)}</div>`;
+        const vr = vrows[r];
+        if (!vr) { html += `<div class="wm-row"><span class="wm-gut">${pad('~', G)}</span></div>`; continue; }
+        const l = vr.l, s = m.lines[l];
+        const lineOff = m.off(l, 0), mk = markOff && markOff[1] > lineOff && markOff[0] <= lineOff + s.length ? [markOff[0] - lineOff, markOff[1] - lineOff] : null;
+        const gut = vr.sub ? pad(' '.repeat(G - 2) + '↪', G) : pad(String(l + 1).padStart(G - 1), G); // a wrapped row: ↪ in the gutter
+        const body = m.wrap ? cellHtml(lineSegs(l), cells(s.slice(0, vr.start)), cells(s.slice(vr.start, vr.end)), mk) : cellHtml(lineSegs(l), m.left, TC, mk);
+        html += `<div class="wm-row${l === m.cur.l ? ' cur' : ''}"><span class="wm-gut">${gut}</span>${body}</div>`;
       }
       // the status line: mode, entry, position, message
       const modeName = m.mode === 'nav' ? _t('탐색') : m.win.state === 'active' ? _t('창 · 입력') : m.win.hidden ? _t('창 · 검색') : _t('창 · 대기');
       const name = m.fullName() || _t('새 문서');
-      const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)} `;
+      const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)}${m.wrap ? ' │ ↩ ' + _t('줄 바꿈') : ''} `;
       const acl = m.suggest();
-      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Shift+Enter 줄바꿈 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
-      html += `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'nav' ? 'nav' : m.win.state}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
+      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Shift+Enter 줄바꿈 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · x 삭제 · u 되돌리기 · e 줄 바꿈 · r 반복 · t 테마 · ? 도움말') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
+      const navAsk = m.prompt && !m.win ? ' ' + m.prompt.label + ': ' : null; // a prompt in navigation mode (r: the count) takes the status line
+      html += navAsk != null ? `<div class="wm-row wm-status wm-nprompt">${esc(navAsk)}${cellHtml([{ cls: '', text: m.prompt.value }], 0, Math.max(1, C - cells(navAsk)), null)}</div>`
+        : `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'nav' ? 'nav' : m.win.state}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
       // the window: a frame of cells, its content, its top-row prompt
       let caret = null;
       if (m.win && !m.win.hidden) {
@@ -711,6 +820,7 @@
           html += `<div class="wm-ac" style="left:calc(${x} * var(--cw));top:calc(${y} * var(--lh));width:calc(${wd} * var(--cw))">${acl.items.map((t, i) => `<div class="wm-wrow${i === acl.i ? ' sel' : ''}"> ${cellHtml([{ cls: '', text: t }], 0, wd - 2, null)} </div>`).join('')}</div>`;
         }
       }
+      if (navAsk != null) caret = { x: Math.min(C - 1, cells(navAsk) + cells(m.prompt.value.slice(0, m.prompt.caret))), y: R };
       if (!caret) { const s = m.cursorScreen(); caret = { x: s.col, y: s.row, block: true, w: cellW(Array.from(m.lines[m.cur.l].slice(m.cur.c))[0] || ' ') }; }
       html += `<div class="wm-caret${caret.block ? ' block' : ''}" style="left:calc(${caret.x} * var(--cw));top:calc(${caret.y} * var(--lh));${caret.block ? `width:calc(${caret.w} * var(--cw))` : ''}"></div>`;
       screen.innerHTML = html;
@@ -723,6 +833,8 @@
         [_t('탐색 모드'), 'h j k l · ← ↓ ↑ → · 0 · -', _t('왼쪽, 아래, 위, 오른쪽, 첫 글자, 끝 글자')],
         ['', 'w', _t('창 모드: 커서 자리에 창을 열고 맨 윗줄에서 크기와 이스케이프 패턴을 받음 (Enter = 그대로)')],
         ['', 'i', _t('입력 모드: 지금 설정으로 창을 열어 바로 입력')], ['', 'x', _t('삭제 모드: 현재 줄을 창으로 옮긴 대기 상태 (d = 줄 삭제, i = 되돌려 넣기)')],
+        ['', 'e', _t('줄 바꿈 켜고 끄기 (화면에서만)')],
+        ['', 'r', _t('방금 한 동작을 반복 (상태 줄에서 횟수를 물음): 이동, 되돌리기, 창 내용 넣기 (i · a), 창으로 지우기 (x · r · b 후 d)')],
         ['', 'u · t · Shift+T · ?', _t('되돌리기 · 색 테마 · 다크/라이트 · 이 도움말')],
         [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],
         ['', _t('빈 줄에 이스케이프 패턴 + Enter'), _t('그 줄을 지우고 대기 상태로')],
@@ -762,10 +874,11 @@
     box.addEventListener('mousedown', e => {
       e.preventDefault(); ime.focus({ preventScroll: true });
       if (model.prompt || model.menu || (model.win && model.win.state === 'active')) return;
-      const r = screen.getBoundingClientRect(), row = Math.floor((e.clientY - r.top) / lh), col = Math.floor((e.clientX - r.left) / cw) - model.view.gutter + model.left;
-      if (row < 0 || row >= model.docRows() || model.top + row >= model.lines.length) return;
+      const r = screen.getBoundingClientRect(), row = Math.floor((e.clientY - r.top) / lh), x = Math.floor((e.clientX - r.left) / cw);
+      if (row < 0 || row >= model.docRows()) return;
       if (model.win && e.target.closest('.wm-win')) return;
-      model.cur.l = model.top + row; model.cur.c = indexAtCell(model.lines[model.cur.l], Math.max(0, col)); model.wantX = null; model.mark = null; model.chain = null;
+      const p = model.posAt(row, x); if (!p) return;
+      model.cur.l = p.l; model.cur.c = p.c; model.wantX = null; model.mark = null; model.chain = null;
       render();
     });
     if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (box.isConnected) render(); }); ro.observe(box); }
