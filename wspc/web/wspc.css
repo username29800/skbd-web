@@ -717,7 +717,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .ds-prev.look-grass b { background: linear-gradient(#2f6a26, #24561e); }
 .ds-prev.look-grass u { background: linear-gradient(#fbfdf3, #eef5dc); border-color: #a7c48a; }
 .ds-prev.look-tatami { background: repeating-linear-gradient(90deg, #26331f 0 3px, transparent 3px 60px), repeating-linear-gradient(0deg, rgba(95,90,30,.2) 0 1px, transparent 1px 3px), linear-gradient(#d2cd93, #c4bf7d); }
-.ds-prev.look-tatami i { background: repeating-linear-gradient(0deg, #5e4127 0 1px, transparent 1px 9px), repeating-linear-gradient(90deg, #5e4127 0 1px, transparent 1px 9px), #f4efe2; }
+.ds-prev.look-tatami i { background: repeating-linear-gradient(0deg, rgba(94,65,39,.45) 0 1px, transparent 1px 16px), repeating-linear-gradient(90deg, rgba(94,65,39,.45) 0 1px, transparent 1px 11px), #f4efe2; }
 .ds-prev.look-tatami b { background: linear-gradient(#2e3d55, #1f2a3c); border-bottom: 1px solid #b9973f; }
 .ds-prev.look-tatami u { background: linear-gradient(#fdfbf4, #f3eddd); border-color: #8c6a3f; border-radius: 1px; }
 .ds-prev.look-fantasy { background: radial-gradient(circle 18px at 70% 30%, rgba(255,236,160,.5), transparent), radial-gradient(circle, rgba(255,240,150,.9) 0 1px, transparent 2px) 0 0 / 17px 13px, repeating-linear-gradient(90deg, transparent 0 18px, rgba(4,18,14,.8) 18px 21px, transparent 21px 34px), linear-gradient(#0d2a2a, #081a15); }
@@ -1040,7 +1040,7 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-desk: repeating-linear-gradient(90deg, #26331f 0 9px, transparent 9px 372px), repeating-linear-gradient(0deg, #26331f 0 9px, transparent 9px 190px),
     repeating-linear-gradient(0deg, rgba(95,90,30,.20) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(255,255,220,.05) 0 1px, transparent 1px 5px),
     linear-gradient(100deg, #d2cd93, #c4bf7d 45%, #cfca8c);
-  --sk-side: repeating-linear-gradient(0deg, #5e4127 0 3px, transparent 3px 46px), repeating-linear-gradient(90deg, #5e4127 0 3px, transparent 3px 46px),
+  --sk-side: repeating-linear-gradient(0deg, rgba(94,65,39,.32) 0 2px, transparent 2px 124px), repeating-linear-gradient(90deg, rgba(94,65,39,.32) 0 2px, transparent 2px 92px),
     radial-gradient(ellipse at 50% 30%, #fbf8ef, #ece5d2);
   --sk-side-fg: #2a2116; --sk-side-hi: #120d07; --sk-side-mute: #6b5a44; --sk-side-ts: 0 1px 0 rgba(255,255,255,.8); --sk-side-edge: #4a321d; --sk-side-hover: rgba(94,65,39,.14);
   --sk-side-sh: 3px 0 8px rgba(40,30,10,.25); --sk-brand-i: #b23a22;
@@ -1182,6 +1182,16 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-card-edge: rgba(150,160,255,.22); --sk-card-sh: 0 12px 30px rgba(0,0,0,.5), inset 0 0 30px rgba(120,140,255,.05); --sk-radius: 12px;
   --sk-tb: linear-gradient(90deg, #e0374f, #c8762e 50%, #27b86e) 0 100% / 100% 2px no-repeat, linear-gradient(rgba(18,20,46,.94), rgba(12,13,32,.95)); --sk-tb-fg: #eef0ff; --sk-tb-edge: rgba(150,160,255,.2);
   --sk-win-sh: 0 0 0 1px rgba(150,160,255,.2), 0 14px 36px rgba(0,0,0,.6); --sk-grip: linear-gradient(90deg, #e0374f, #27b86e); --sk-menu: linear-gradient(rgba(18,20,46,.96), rgba(12,13,32,.97)); --sk-menu-fg: #e4e8ff; }
+
+/* the dash panel's app tiles sit on a patterned side bar (shoji, bark, shelves, puffs): an opaque face keeps the pattern
+   out from behind their icons and names (the see-through fantasy and nebula keep their glass) */
+.hub-dash.dash-look-tatami .fd-app { background: linear-gradient(#fdfbf4, #f1e9d4); border-color: #b59a6a; color: #2a2116; box-shadow: 0 1px 2px rgba(60,40,10,.18); }
+.hub-dash.dash-look-treehouse .fd-app { background: linear-gradient(#5e3e24, #4a301b); border-color: #2a1a0d; color: #f5e6cc; box-shadow: inset 0 1px 0 rgba(255,220,170,.15), 0 1px 2px rgba(0,0,0,.35); }
+.hub-dash.dash-look-candy .fd-app { background: linear-gradient(#ffffff, #fff0f6); border-color: #f5b6d0; color: #5a2443; }
+.hub-dash.dash-look-fresh .fd-app { background: #ffffff; border-color: #dfe1dc; color: #1f2523; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.hub-dash.dash-look-cozy .fd-app { background: linear-gradient(#fffaf3, #fbf0e4); border-color: #9fcfb8; color: #2f4a40; }
+.hub-dash.dash-look-tatami .fd-app:hover, .hub-dash.dash-look-treehouse .fd-app:hover, .hub-dash.dash-look-candy .fd-app:hover,
+.hub-dash.dash-look-fresh .fd-app:hover, .hub-dash.dash-look-cozy .fd-app:hover { border-color: var(--sk-on-edge); filter: brightness(1.04); }
 
 /* what holds text in the see-through themes blurs the live background behind it */
 .hub-dash.dash-look-fantasy .dash-side, .hub-dash.dash-look-fantasy .dash-top, .hub-dash.dash-look-fantasy .fd-dock, .hub-dash.dash-look-fantasy .dash-card, .hub-dash.dash-look-fantasy .dash-stat,
