@@ -18,7 +18,7 @@
  *                 tendency (+), the preset they match, and a preset to load into the fields
  *   빈도 보정      the frequency correction factor (shared/odcs.js "frequency correction"): the factor now, when the
  *                 next recovery step comes and what it brings, the factor set by hand (or back to 1), and the recovery
- *                 time (settings.freq.every, minutes)
+ *                 time (settings.freq.every, minutes); the last change an interaction rolled (반감, 회복 or both)
  *   파생 값        what the state leads to: the emote answer's state, its face overlay (flustered / drowsy) and bond,
  *                 how a touch on each spot lands now,
  *                 whether a touch could be answered through the LLM (the intimacy gate and the cooldown),
@@ -212,10 +212,12 @@
 
     /* 빈도 보정: the frequency correction factor, its next recovery step and the recovery time */
     function drawFreq(c) {
+      const ROLL = () => ({ drop: _t('반감'), regain: _t('회복'), both: _t('반감 후 회복') }), pct = x => `${Math.round(x * 100)}%`;
       const s = sec(_t('빈도 보정')), fv = view.freq, L = fv.limits;
       const next = fv.next == null ? _t('최대 (회복할 것 없음)') : _t('{0} 뒤 {1}', fmtLag(fv.left), fv.after);
       s.append(kv([
         [_t('빈도 보정 계수'), `<code>${esc(fv.f)}</code> <small>(×${esc(fv.f)})</small>`],
+        [_t('지난 변화'), esc(fv.roll ? ROLL()[fv.roll] : '—')],
         [_t('다음 회복'), esc(next)],
       ]));
       const fr = h('div', 'odcs-row'), fi = h('input');
@@ -233,7 +235,7 @@
         btn('odcs-btn main', esc(_t('회복 시간 저장')), _t('회복 시간 저장'), async () => {
           const x = await send({ settings: { freq: { every: Number(ei.value) } } }); if (x) opts.toast(_t('저장했어요'));
         }));
-      s.append(r, h('p', 'odcs-note', esc(_t('상호작용(감정표현, 건드리기, 메시지, 말 걸기, 식사, 일상, 재우기, 깨우기)마다 기분·상태·정서 변화량에 이 계수를 곱한 뒤 계수를 반으로 줄여요. 회복 시간마다 계수가 {0}보다 작으면 {1}로, {0} 이상이면 {2} − {2} × 계수만큼 올라 1까지 돌아와요. 친밀도·호감도에는 곱하지 않아요.', L.low, L.reset, L.gain))));
+      s.append(r, h('p', 'odcs-note', esc(_t('상호작용(감정표현, 건드리기, 메시지, 말 걸기, 식사, 일상, 재우기, 깨우기)마다 기분·상태·정서 변화량에 이 계수를 곱한 뒤 계수가 바뀌어요. {0} 확률로 반으로 줄고, {1} 확률로 {2} − {2} × 계수만큼 오르고, {3} 확률로 반으로 줄어든 다음 다시 올라요. 회복 시간마다 계수가 {4}보다 작으면 {5}로, {4} 이상이면 {6} − {6} × 계수만큼 올라 1까지 돌아와요. 친밀도·호감도에는 곱하지 않아요.', pct(fv.odds.drop), pct(fv.odds.regain), fv.regain, pct(fv.odds.both), L.low, L.reset, L.gain))));
     }
 
     /* 파생 값: what the state leads to */
