@@ -30,8 +30,10 @@
     // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries); aero: the glass theme's
     // kind — clear (translucent, Windows 7-like) or opaque (smoky, Vista-like); hide: the now panel and dock shrink to a
     // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn); suit: the suit theme's fabrics —
-    // light (a light cloth behind, dark cloth for the UI) or dark (a dark cloth behind, light cloth for the UI)
-    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, suit: 'light' },
+    // light (a light cloth behind, dark cloth for the UI) or dark (a dark cloth behind, light cloth for the UI);
+    // palaceBackdrop: the palace themes' own backdrop (the sky, the view through the windows) — kind 'theme' is their sky
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, suit: 'light',
+      palaceBackdrop: { kind: 'theme', value: '', fit: 'cover' } },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
   };
 

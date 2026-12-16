@@ -65,6 +65,16 @@ api.every(1000, () => {
   async function applyWallpaper() {
     const d = WM.desktop; if (!d) return;
     if (WM.hub === 'modern') return setWall(d, mo().wallpaper || PREFS_MO.wallpaper, wp => graphicCss(wp.value, moPalette()), moPalette().bg);
+    const bs = document.body.style;
+    if (WM.hub === 'dashboard' && DASH_PALACE.indexOf(WM.dashPref().look) >= 0) {
+      // the palaces draw their own scene and put their backdrop (prefs.dashboard.palaceBackdrop) behind it, through
+      // --dash-backdrop on body: outside it is the sky, inside it is what the windows look out on; 'theme' = the palace's sky
+      d.style.background = '';
+      const bp = Object.assign({}, WM.PREFS.dashboard.palaceBackdrop, WM.dashPref().palaceBackdrop);
+      if (bp.kind === 'theme') { bs.removeProperty('--dash-backdrop'); return; }
+      return setWall(d, bp, wp => (DASH_BACKDROPS[wp.value] || DASH_BACKDROPS.lake).css, '#8ec8f2', css => bs.setProperty('--dash-backdrop', css));
+    }
+    bs.removeProperty('--dash-backdrop');
     if (WM.hub === 'dashboard') { // the flat dashboard: only the glass themes show a backdrop; the others draw their own desk
       const dp = WM.dashPref();
       if (DASH_GLASS.indexOf(dp.look) < 0) { d.style.background = ''; return; }
@@ -73,19 +83,21 @@ api.every(1000, () => {
     if (WM.hub !== 'desktop' || WM.theme !== 'gnome2') { d.style.background = ''; return; }
     return setWall(d, g2().wallpaper || { kind: 'preset', value: 'tango' }, wp => (WALLPAPERS[wp.value] || WALLPAPERS.tango).css, '#2b4f80');
   }
-  /** a wallpaper { kind: color | url | entry (an image entry of this workspace) | preset / graphic, value, fit } */
-  async function setWall(d, wp, presetCss, under) {
+  /** a wallpaper { kind: color | url | entry (an image entry of this workspace) | preset / graphic, value, fit }, as d's
+   *  background — or handed to put (the palaces' --dash-backdrop) */
+  async function setWall(d, wp, presetCss, under, put) {
+    put = put || (css => { d.style.background = css; });
     const seq = ++wallSeq, fit = wp.fit || 'cover';
     const sizing = fit === 'tile' || fit === 'center' ? 'auto' : fit === 'contain' ? 'contain' : 'cover', repeat = fit === 'tile' ? 'repeat' : 'no-repeat';
     const img = url => `${under} url("${url.replace(/["\\]/g, encodeURIComponent)}") center / ${sizing} ${repeat}`;
-    if (wp.kind === 'color' && /^#[0-9a-f]{6}$/i.test(wp.value)) d.style.background = wp.value;
-    else if (wp.kind === 'url' && /^(https?:|data:image\/)/i.test(wp.value)) d.style.background = img(wp.value);
+    if (wp.kind === 'color' && /^#[0-9a-f]{6}$/i.test(wp.value)) put(wp.value);
+    else if (wp.kind === 'url' && /^(https?:|data:image\/)/i.test(wp.value)) put(img(wp.value));
     else if (wp.kind === 'entry' && wp.value) {
       try {
         if (wallFor !== wp.value) { const blob = await (await W.wsApi('GET', `/entries/${wp.value}/raw`, null, true)).blob(); if (wallUrl) URL.revokeObjectURL(wallUrl); wallUrl = URL.createObjectURL(blob); wallFor = wp.value; }
-        if (seq === wallSeq) d.style.background = img(wallUrl);
-      } catch (e) { W.toast((_t('배경 그림을 불러오지 못했습니다') + ': ') + e.message); if (seq === wallSeq) d.style.background = presetCss({ value: '' }); }
-    } else d.style.background = presetCss(wp);
+        if (seq === wallSeq) put(img(wallUrl));
+      } catch (e) { W.toast((_t('배경 그림을 불러오지 못했습니다') + ': ') + e.message); if (seq === wallSeq) put(presetCss({ value: '' })); }
+    } else put(presetCss(wp));
   }
 
   /* ---------- the modern dashboard hub: sboard colour themes, neumorphism, wallpaper, translucency ----------
@@ -323,6 +335,13 @@ api.every(1000, () => {
    * share the area: split auto | row | col, the ratio back to half), and the backdrop behind the two glass themes (a
    * preset, a colour, an image entry of this workspace or an image address, and how the image fits). */
   const DASH_GLASS = ['glass', 'frost'];
+  /** the themes with a backdrop of their own (prefs.dashboard.palaceBackdrop; 'theme' = the palace's own sky) */
+  const DASH_PALACE = ['palace', 'palacein'];
+  const PALACE_SKY = 'radial-gradient(ellipse 30% 12% at 30% 30%, rgba(255,255,255,.95), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 50%, #d6ecfa)';
+  /** which backdrop the settings edit for the look: the palaces' own, else the glass themes' */
+  const bdFor = p => DASH_PALACE.indexOf(p.look) >= 0
+    ? { key: 'palaceBackdrop', palace: true, bd: Object.assign({}, WM.PREFS.dashboard.palaceBackdrop, p.palaceBackdrop) }
+    : { key: 'backdrop', palace: false, bd: Object.assign({ kind: 'preset', value: 'lake', fit: 'cover' }, p.backdrop) };
   const aeroKinds = () => [['clear', _t('반투명 (Windows 7 풍)')], ['opaque', _t('불투명 (Vista 풍)')]];
   /** the suit theme's two fabrics (prefs.dashboard.suit) */
   const suitKinds = () => [['light', _t('밝은 원단 배경 + 어두운 원단 UI')], ['dark', _t('어두운 원단 배경 + 밝은 원단 UI')]];
@@ -378,13 +397,18 @@ api.every(1000, () => {
     reset.type = 'button'; reset.disabled = Math.abs(p.ratio - 0.5) < 0.005; reset.onclick = () => set({ ratio: 0.5 });
     rr.append($('span', 'ds-note', esc(_t('지금 비율: {0}% / {1}%', Math.round(p.ratio * 100), 100 - Math.round(p.ratio * 100)))), reset);
     ly.append(rr, $('p', 'ds-hint', esc(_t('자동은 넓은 화면에서 좌우로, 높은 화면에서 위아래로 나눠요. 폭이 640 px 이하이면 늘 위아래로 놓여요.'))));
-    // the glass themes' backdrop
-    const bd = Object.assign({ kind: 'preset', value: 'lake', fit: 'cover' }, p.backdrop);
-    const gs = sec(_t('유리 테마 배경'), _t('투명한 유리·반투명한 유리 테마에서 뒤에 보이는 배경이에요.') + (DASH_GLASS.indexOf(p.look) < 0 ? ' ' + _t('지금 테마에서는 보이지 않아요.') : ''));
+    // the backdrop: the glass themes', or the palaces' own while a palace theme is on
+    const { key: bkey, palace, bd } = bdFor(p);
+    const gs = palace ? sec(_t('궁전 테마 배경'), _t('궁전 테마에서는 궁전 뒤의 하늘로, 궁전(실내) 테마에서는 창밖으로 보이는 배경이에요. 기본 하늘은 테마의 맑은 하늘이에요.'))
+      : sec(_t('유리 테마 배경'), _t('투명한 유리·반투명한 유리 테마에서 뒤에 보이는 배경이에요.') + (DASH_GLASS.indexOf(p.look) < 0 ? ' ' + _t('지금 테마에서는 보이지 않아요.') : ''));
     const walls = $('div', 'ds-walls');
+    if (palace) {
+      const t = $('button', 'ds-wall' + (bd.kind === 'theme' ? ' on' : ''), `<i style="background:${PALACE_SKY.replace(/"/g, "'")}"></i><span>${esc(_t('기본 하늘'))}</span>`);
+      t.type = 'button'; t.dataset.backdrop = 'theme'; t.onclick = () => set({ [bkey]: { kind: 'theme', value: '', fit: bd.fit } }); walls.append(t);
+    }
     for (const [k, v] of Object.entries(DASH_BACKDROPS)) {
       const t = $('button', 'ds-wall' + (bd.kind === 'preset' && bd.value === k ? ' on' : ''), `<i style="background:${v.css.replace(/"/g, "'")}"></i><span>${esc(v.label)}</span>`);
-      t.type = 'button'; t.dataset.backdrop = k; t.onclick = () => set({ backdrop: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
+      t.type = 'button'; t.dataset.backdrop = k; t.onclick = () => set({ [bkey]: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
     }
     gs.append(walls);
     const imgs = W.listing ? W.listing.entries.filter(e => e.type === 'image') : [];
@@ -396,10 +420,10 @@ api.every(1000, () => {
     gs.append(f);
     const q = sel => f.querySelector(sel);
     if (!imgs.length) q('[data-e]').disabled = true;
-    q('[data-c]').onchange = () => set({ backdrop: { kind: 'color', value: q('[data-c]').value, fit: bd.fit } });
-    q('[data-e]').onchange = () => { if (q('[data-e]').value) set({ backdrop: { kind: 'entry', value: q('[data-e]').value, fit: q('[data-f]').value } }); };
-    q('[data-ua]').onclick = () => { const u = q('[data-u]').value.trim(); if (!/^(https?:|data:image\/)/i.test(u)) return W.toast(_t('http(s) 주소나 data:image 주소를 넣으세요')); set({ backdrop: { kind: 'url', value: u, fit: q('[data-f]').value } }); };
-    q('[data-f]').onchange = () => set({ backdrop: Object.assign({}, bd, { fit: q('[data-f]').value }) });
+    q('[data-c]').onchange = () => set({ [bkey]: { kind: 'color', value: q('[data-c]').value, fit: bd.fit } });
+    q('[data-e]').onchange = () => { if (q('[data-e]').value) set({ [bkey]: { kind: 'entry', value: q('[data-e]').value, fit: q('[data-f]').value } }); };
+    q('[data-ua]').onclick = () => { const u = q('[data-u]').value.trim(); if (!/^(https?:|data:image\/)/i.test(u)) return W.toast(_t('http(s) 주소나 data:image 주소를 넣으세요')); set({ [bkey]: { kind: 'url', value: u, fit: q('[data-f]').value } }); };
+    q('[data-f]').onchange = () => set({ [bkey]: Object.assign({}, bd, { fit: q('[data-f]').value }) });
     body.scrollTop = top;
   }
 
@@ -433,12 +457,17 @@ api.every(1000, () => {
     const reset = $('button', 'fd-pbtn', esc(_t('비율을 반반으로 되돌리기'))); reset.type = 'button';
     reset.disabled = Math.abs(p.ratio - 0.5) < 0.005; reset.onclick = () => set({ ratio: 0.5 });
     el.append(reset);
-    sec(_t('유리 테마 배경'));
-    if (DASH_GLASS.indexOf(p.look) < 0) el.append($('p', 'fd-hint', esc(_t('지금 테마에서는 보이지 않아요.'))));
-    const bd = Object.assign({}, WM.PREFS.dashboard.backdrop, p.backdrop), walls = $('div', 'fd-walls');
+    const { key: bkey, palace, bd } = bdFor(p);
+    sec(palace ? _t('궁전 테마 배경') : _t('유리 테마 배경'));
+    if (!palace && DASH_GLASS.indexOf(p.look) < 0) el.append($('p', 'fd-hint', esc(_t('지금 테마에서는 보이지 않아요.'))));
+    const walls = $('div', 'fd-walls');
+    if (palace) {
+      const t = $('button', 'fd-wall' + (bd.kind === 'theme' ? ' on' : ''), `<i style="background:${PALACE_SKY.replace(/"/g, "'")}"></i><span>${esc(_t('기본 하늘'))}</span>`);
+      t.type = 'button'; t.dataset.backdrop = 'theme'; t.title = _t('기본 하늘'); t.onclick = () => set({ [bkey]: { kind: 'theme', value: '', fit: bd.fit } }); walls.append(t);
+    }
     for (const [k, v] of Object.entries(DASH_BACKDROPS)) {
       const t = $('button', 'fd-wall' + (bd.kind === 'preset' && bd.value === k ? ' on' : ''), `<i style="background:${v.css.replace(/"/g, "'")}"></i><span>${esc(v.label)}</span>`);
-      t.type = 'button'; t.dataset.backdrop = k; t.title = v.label; t.onclick = () => set({ backdrop: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
+      t.type = 'button'; t.dataset.backdrop = k; t.title = v.label; t.onclick = () => set({ [bkey]: { kind: 'preset', value: k, fit: bd.fit } }); walls.append(t);
     }
     el.append(walls);
     // hiding the now panel and dock: a switch, held on in pro mode

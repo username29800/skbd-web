@@ -1241,7 +1241,8 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-tb: linear-gradient(#f4f2ec, #e6e2d8); --sk-tb-fg: #24302d; --sk-tb-edge: #bdb6a5;
   --sk-win-sh: 0 8px 22px rgba(30,60,55,.25); --sk-grip: #57a39c; --sk-menu: linear-gradient(#fcfbf8, #f2efe7); --sk-menu-fg: #22302d; }
 
-/* palace: a sandstone palace with spires under a clear blue sky, dressed for a celebration — royal blue velvet and gold
+/* palace: a sandstone palace with spires under a clear blue sky (--dash-backdrop when the settings give the palaces a
+   backdrop of their own), dressed for a celebration — royal blue velvet and gold
    for the side bar, a gilded cornice on top, parchment panels in gold frames; the banners and the garland are live */
 .hub-dash.dash-look-palace {
   --sk-desk: linear-gradient(transparent 0 47%, #b99a5a 47% 48%, #f2e6c8 48% 49.5%, #c9ad6f 49.5% 50%, transparent 50%),
@@ -1250,8 +1251,8 @@ table.grid tr:hover td { background: #f3f6fc; }
     linear-gradient(#e2d2ad, #d6c398) 6% 100% / 12% 72% no-repeat, linear-gradient(#e2d2ad, #d6c398) 94% 100% / 12% 72% no-repeat,
     conic-gradient(from 150deg at 12% 16%, #355b97 0deg 60deg, transparent 60deg) 0 0 / 100% 30% no-repeat,
     conic-gradient(from 150deg at 88% 16%, #355b97 0deg 60deg, transparent 60deg) 0 0 / 100% 30% no-repeat,
-    radial-gradient(ellipse 14% 5% at 26% 16%, rgba(255,255,255,.95), transparent 70%), radial-gradient(ellipse 18% 6% at 68% 10%, rgba(255,255,255,.9), transparent 70%),
-    radial-gradient(ellipse 10% 4% at 52% 24%, rgba(255,255,255,.8), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 40%, #d6ecfa 60%);
+    var(--dash-backdrop, radial-gradient(ellipse 14% 5% at 26% 16%, rgba(255,255,255,.95), transparent 70%), radial-gradient(ellipse 18% 6% at 68% 10%, rgba(255,255,255,.9), transparent 70%),
+    radial-gradient(ellipse 10% 4% at 52% 24%, rgba(255,255,255,.8), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 40%, #d6ecfa 60%));
   --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 2px, transparent 2px 5px), linear-gradient(90deg, transparent calc(100% - 5px), #d8b24c calc(100% - 5px) calc(100% - 2px), #8a6a1c calc(100% - 2px)),
     linear-gradient(90deg, #1f3a78, #2a4b94 55%, #1d356d);
   --sk-side-fg: #eef2ff; --sk-side-hi: #ffffff; --sk-side-mute: #b3c1e6; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.5); --sk-side-edge: #122554; --sk-side-hover: rgba(255,255,255,.12);
@@ -1268,9 +1269,10 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-tb: linear-gradient(transparent 0 calc(100% - 3px), #c9a13e calc(100% - 3px)), linear-gradient(#2a4b94, #1f3a78); --sk-tb-fg: #f4f6ff; --sk-tb-edge: #8a6a1c; --sk-tb-ts: 0 -1px 0 rgba(0,0,0,.45);
   --sk-win-sh: 0 0 0 1px #b48f3a, 0 10px 26px rgba(30,40,80,.4); --sk-grip: #d8ad3c; --sk-menu: linear-gradient(#fffaf0, #f3e6c8); --sk-menu-fg: #2a2213; }
 
-/* palacein: inside the palace — cream walls between gilded pilasters, crimson velvet banners with gold fringes, a
-   crimson ceiling band, a marble floor with a long red carpet to the far wall; crimson velvet side bar, gilded
-   moulding on top, marble panels in gold frames */
+/* palacein: inside the palace — cream walls between gilded pilasters, crimson velvet banners with gold fringes, tall
+   gold-framed windows looking out on the backdrop (--dash-backdrop: the palace backdrop of the settings, the clear sky
+   by default), a crimson ceiling band, a marble floor with a long red carpet to the far wall; crimson velvet side bar,
+   gilded moulding on top, marble panels in gold frames */
 .hub-dash.dash-look-palacein {
   --sk-desk: conic-gradient(from 165deg at 50% 70%, #9c1028 0deg 30deg, transparent 30deg),
     conic-gradient(from 163deg at 50% 70%, #c9a13e 0deg 34deg, transparent 34deg),
@@ -1278,11 +1280,18 @@ table.grid tr:hover td { background: #f3f6fc; }
     repeating-linear-gradient(0deg, rgba(110,90,60,.18) 0 1px, transparent 1px 38px) 0 100% / 100% 30% no-repeat,
     linear-gradient(#e9e2d2, #d8ceb8) 0 100% / 100% 30% no-repeat,
     linear-gradient(transparent 0 69.4%, #c9a13e 69.4% 70%, transparent 70%),
-    radial-gradient(circle at 83px 50%, #e3bf56 0 9px, #a77f1f 10px 11px, transparent 12px) 0 37% / 196px 12% repeat-x,
-    repeating-linear-gradient(90deg, transparent 0 58px, #d8b24c 58px 108px, transparent 108px 196px) 0 60.4% / 100% 1.6% no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 58px, #7d0f22 58px 64px, #a8182f 64px 84px, #8c1227 84px 102px, #6e0d1e 102px 108px, transparent 108px 196px) 0 26% / 100% 48% no-repeat,
+    radial-gradient(circle at 39px 50%, #e3bf56 0 9px, #a77f1f 10px 11px, transparent 12px) 0 37% / 196px 12% repeat-x,
+    repeating-linear-gradient(90deg, transparent 0 14px, #d8b24c 14px 64px, transparent 64px 196px) 0 60.4% / 100% 1.6% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 14px, #7d0f22 14px 20px, #a8182f 20px 40px, #8c1227 40px 58px, #6e0d1e 58px 64px, transparent 64px 196px) 0 26% / 100% 48% no-repeat,
     linear-gradient(#5a1520 0 5%, #c9a13e 5% 6%, transparent 6%),
-    repeating-linear-gradient(90deg, #f3ead7 0 156px, #c9a13e 156px 159px, #ecdfc1 159px 193px, #c9a13e 193px 196px);
+    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 152px, transparent 152px 196px) 0 14.08% / 100% .6% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 152px, transparent 152px 196px) 0 37.2% / 100% .6% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 152px, transparent 152px 196px) 0 59.76% / 100% .6% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 82px, #c9a13e 82px 86px, transparent 86px 116px, #c9a13e 116px 119px, transparent 119px 148px, #c9a13e 148px 152px, transparent 152px 196px) 0 25.9% / 100% 46% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 82px, #f3ead7 82px 152px, transparent 152px 196px) 0 0 / 100% 14% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 82px, #f3ead7 82px 152px, transparent 152px 196px) 0 100% / 100% 40% no-repeat,
+    repeating-linear-gradient(90deg, #f3ead7 0 82px, transparent 82px 152px, #f3ead7 152px 156px, #c9a13e 156px 159px, #ecdfc1 159px 193px, #c9a13e 193px 196px),
+    var(--dash-backdrop, radial-gradient(ellipse 30% 10% at 30% 22%, rgba(255,255,255,.9), transparent 70%), linear-gradient(#4ea3e6, #8ec8f2 40%, #d6ecfa 60%));
   --sk-side: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 2px, transparent 2px 5px), linear-gradient(90deg, transparent calc(100% - 5px), #d8b24c calc(100% - 5px) calc(100% - 2px), #6a4f12 calc(100% - 2px)),
     linear-gradient(90deg, #5f0c1c, #7d1226 55%, #570a19);
   --sk-side-fg: #fbecec; --sk-side-hi: #ffffff; --sk-side-mute: #e0b0b6; --sk-side-ts: 0 -1px 0 rgba(0,0,0,.55); --sk-side-edge: #3a0610; --sk-side-hover: rgba(255,255,255,.12);

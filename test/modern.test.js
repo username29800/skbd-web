@@ -825,6 +825,13 @@ function render(state) {
   assert.ok(/dash-look-palace #desktop::before \{[^}]*mask-image[^}]*animation: pl-ripple[^}]*pl-sway/.test(css), 'the palace banners flutter');
   assert.ok(/dash-look-palace #desktop::after \{[^}]*animation: pl-garland[^}]*linear infinite/.test(css), 'the palace garland moves at a steady pace');
   assert.ok(css.includes('.hub-dash.dash-look-suit.dash-suit-dark {') && css.includes('.dash-suit-dark .ds-prev.look-suit {'), 'the suit theme has its dark fabric and a sample of it');
+  // the palaces' own backdrop (prefs.dashboard.palaceBackdrop): behind the palace (the sky) and through the windows inside
+  assert.strictEqual(JSON.stringify(WM.PREFS.dashboard.palaceBackdrop), JSON.stringify({ kind: 'theme', value: '', fit: 'cover' }), 'the palaces keep their own clear sky by default');
+  for (const k of ['palace', 'palacein']) assert.ok(new RegExp('\\.hub-dash\\.dash-look-' + k + ' \\{[^}]*var\\(--dash-backdrop, ').test(css), k + ' puts the backdrop behind its scene, its sky as the default');
+  const deskSrc = fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8');
+  assert.ok(/DASH_PALACE = \['palace', 'palacein'\]/.test(deskSrc) && /bs\.setProperty\('--dash-backdrop', css\)/.test(deskSrc) && /bp\.kind === 'theme'\) \{ bs\.removeProperty\('--dash-backdrop'\)/.test(deskSrc), 'applyWallpaper hands the palace backdrop to --dash-backdrop (none: the theme\'s sky)');
+  assert.ok((deskSrc.match(/_t\('궁전 테마 배경'\)/g) || []).length >= 2 && (deskSrc.match(/dataset\.backdrop = 'theme'/g) || []).length === 2, 'the settings app and panel set the palace backdrop, the default sky among the choices');
+  assert.ok(!/set\(\{ backdrop: /.test(deskSrc), 'the backdrop choices set the backdrop of the look (bkey)');
   for (const k of ['dataset.suit', "aria-label', _t('정장 원단')"]) assert.ok(fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8').includes(k), 'the settings offer the suit fabric: ' + k);
   assert.ok(/if \(p\.look === 'suit'\) th\.append/.test(fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8')) && /if \(p\.look === 'suit'\) \{ sec\(/.test(fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8')), 'both in the settings app and in the settings panel');
   assert.ok(/--nb-grad: linear-gradient\(90deg, #e0374f/.test(css), 'the nebula UI has red-to-green gradients');
