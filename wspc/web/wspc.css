@@ -603,6 +603,15 @@ table.grid tr:hover td { background: #f3f6fc; }
 .fd-panel.dash-side .fd-seg button { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .18); color: inherit; }
 .fd-panel.dash-side .fd-seg button.on { background: var(--dash-acc); border-color: var(--dash-acc); color: #fff; }
 .fd-set { background: #fff; color: #111827; font-size: 13px; border-left: 1px solid #e5e7eb; }
+/* the theme picker's categories (desk.js lookPicker): tabs, the category's line, then its looks */
+.fd-groups, .ds-groups { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 6px; }
+.fd-group, .ds-group { padding: 3px 10px; border: 1px solid rgba(127, 127, 127, .45); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.fd-group.has, .ds-group.has { border-color: var(--dash-acc, #2563eb); }
+.fd-group.on, .ds-group.on { background: var(--dash-acc, #2563eb); border-color: var(--dash-acc, #2563eb); color: #fff; font-weight: 700; }
+.hub-dash.dash-skeuo .fd-group.on { background: var(--sk-on); border-color: var(--sk-on-edge); color: var(--sk-on-fg); }
+.hub-dash.dash-skeuo .fd-group.has:not(.on) { border-color: var(--sk-on-edge); }
+.fd-gtag, .ds-gtag { margin: 0 0 6px; font-size: 12px; opacity: .85; }
+.fd-gtag b, .ds-gtag b { margin-right: 4px; }
 .fd-looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px; }
 .fd-look { display: grid; gap: 4px; padding: 5px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #111827; font: inherit; font-size: 12px; cursor: pointer; text-align: center; min-width: 0; }
 .fd-look .ds-prev { height: 40px; }

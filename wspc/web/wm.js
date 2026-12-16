@@ -50,6 +50,18 @@
   };
   /** the suit theme's two fabrics (prefs.dashboard.suit) */
   const DASH_SUIT = ['light', 'dark'];
+  /** the categories the settings show the looks in (every look, flat included, in exactly one), in order: a name, a
+   *  line that says what it is, its looks */
+  const DASH_GROUPS = [
+    { key: 'noble', tag: _t('고귀한 데스크탑. 품격있는 테마.'), looks: ['dining', 'tatami', 'suit'] },
+    { key: 'progressive', tag: _t('남다른 데스크탑. 한 발 앞서나가는 테마.'), looks: ['nebula', 'fantasy'] },
+    { key: 'advanced', tag: _t('재미있는 디자인을 원한다면'), looks: ['palace', 'palacein', 'garden'] },
+    { key: 'humane', tag: _t('데스크탑 또한 사람 사는 곳.'), looks: ['treehouse', 'meal', 'cafe'] },
+    { key: 'pastel', tag: _t('포근한 색깔. 포근한 데스크탑.'), looks: ['candy', 'cozy'] },
+    { key: 'office', tag: _t('깔끔. 시야에 들어오는 그 무엇보다도.'), looks: ['flat', 'paper', 'fresh'] },
+    { key: 'glass', tag: _t('반짝반짝 작은 별, 추억의 유리 테마'), looks: ['glass', 'frost'] },
+    { key: 'legacy', tag: _t('구관이 명관, 스큐어모피즘의 자취'), looks: ['metal', 'notepad', 'wood', 'grass'] },
+  ];
   /** the looks lit by a light that follows the pointer (dynamic lighting) */
   const DASH_LIGHT = ['fantasy'];
   const DASH_LOOK_ALIAS = { skeuo: 'metal' };
@@ -57,7 +69,7 @@
   const DASH_AERO = ['clear', 'opaque'];
 
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, DASH_GROUPS, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
@@ -75,6 +87,8 @@
       if (DASH_SUIT.indexOf(p.suit) < 0) p.suit = 'light';
       return p;
     },
+    /** the category of a look (DASH_GROUPS; an unknown look: the first) */
+    dashGroupOf(look) { return (DASH_GROUPS.find(g => g.looks.indexOf(look) >= 0) || DASH_GROUPS[0]).key; },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
     dashSkeuo() { return this.dashPref().look !== 'flat'; },
     /** dynamic lighting (the fantasy forest): body.dash-fx-light, and a light that wanders by itself — every 2.5–6 s

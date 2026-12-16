@@ -331,7 +331,8 @@ api.every(1000, () => {
 
   /* ---------- the flat dashboard's settings app (flat dashboard only: WM.hooks.dashSettings) ----------
    * One window (dashOnly: it closes when another hub is picked) with three parts, all kept in prefs.dashboard:
-   * the theme (flat or one of the twenty-one skeuomorphic themes, WM.DASH_LOOKS; the glass and suit themes' kinds), the window layout (how two tiled windows
+   * the theme (flat or one of the twenty-one skeuomorphic themes, WM.DASH_LOOKS, picked within their categories,
+   *   WM.DASH_GROUPS — lookPicker; the glass and suit themes' kinds), the window layout (how two tiled windows
    * share the area: split auto | row | col, the ratio back to half), and the backdrop behind the two glass themes (a
    * preset, a colour, an image entry of this workspace or an image address, and how the image fits). */
   const DASH_GLASS = ['glass', 'frost'];
@@ -343,6 +344,36 @@ api.every(1000, () => {
     ? { key: 'palaceBackdrop', palace: true, bd: Object.assign({}, WM.PREFS.dashboard.palaceBackdrop, p.palaceBackdrop) }
     : { key: 'backdrop', palace: false, bd: Object.assign({ kind: 'preset', value: 'lake', fit: 'cover' }, p.backdrop) };
   const aeroKinds = () => [['clear', _t('반투명 (Windows 7 풍)')], ['opaque', _t('불투명 (Vista 풍)')]];
+  /**
+   * The theme picker of the settings app and the settings panel: the categories (WM.DASH_GROUPS) as tabs, the chosen
+   * one's line, its looks with their samples. It opens on the current look's category; a tab only changes what is shown
+   * (lookGroup, kept while the page is open), a look is picked as before (WM.setDashLook). k: 'ds' (the app) or 'fd'
+   * (the panel); redraw: draw the picker's place again after a tab is pressed.
+   */
+  let lookGroup = null;
+  function lookPicker(p, k, redraw) {
+    const groups = WM.DASH_GROUPS, cur = groups.find(g => g.key === lookGroup) || groups.find(g => g.key === WM.dashGroupOf(p.look));
+    const box = $('div', k + '-lookpick');
+    const tabs = $('div', k + '-groups'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', _t('테마 분류'));
+    for (const g of groups) {
+      const has = g.looks.indexOf(p.look) >= 0;
+      const b = $('button', k + '-group' + (g === cur ? ' on' : '') + (has ? ' has' : ''), esc(g.key));
+      b.type = 'button'; b.dataset.group = g.key; b.title = g.tag + (has ? ' — ' + _t('지금 테마가 있는 분류') : '');
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', g === cur ? 'true' : 'false');
+      b.onclick = () => { lookGroup = g.key; redraw(); };
+      tabs.append(b);
+    }
+    const grid = $('div', k + '-looks'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', cur.key + ' — ' + cur.tag);
+    for (const lk of cur.looks) {
+      const label = lk === 'flat' ? _t('플랫 (기본)') : WM.DASH_LOOKS[lk];
+      const b = $('button', k + '-look' + (p.look === lk ? ' on' : ''), `<span class="ds-prev look-${lk}"><i></i><b></b><u></u></span><span class="l">${esc(label)}</span>`);
+      b.type = 'button'; b.dataset.look = lk; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.look === lk ? 'true' : 'false');
+      b.onclick = () => { lookGroup = cur.key; WM.setDashLook(lk); };
+      grid.append(b);
+    }
+    box.append(tabs, $('p', k + '-gtag', `<b>${esc(cur.key)}</b> ${esc(cur.tag)}`), grid);
+    return box;
+  }
   /** the suit theme's two fabrics (prefs.dashboard.suit) */
   const suitKinds = () => [['light', _t('밝은 원단 배경 + 어두운 원단 UI')], ['dark', _t('어두운 원단 배경 + 밝은 원단 UI')]];
   function suitSeg(cls, p, set) {
@@ -372,15 +403,8 @@ api.every(1000, () => {
     body.innerHTML = '';
     const sec = (title, hint) => { const s = $('section', 'ds-sec'); s.append($('h3', '', esc(title))); if (hint) s.append($('p', 'ds-hint', esc(hint))); body.append(s); return s; };
     // the theme: flat, then the skeuomorphic themes (each tile a small sample of the look)
-    const th = sec(_t('테마'), _t('플랫 대시보드의 모양이에요. 스큐어모피즘 테마는 실제 재질처럼 보여요.')), grid = $('div', 'ds-looks');
-    grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', _t('테마'));
-    for (const [k, label] of [['flat', _t('플랫 (기본)')]].concat(Object.entries(WM.DASH_LOOKS))) {
-      const b = $('button', 'ds-look' + (p.look === k ? ' on' : ''), `<span class="ds-prev look-${k}"><i></i><b></b><u></u></span><span class="l">${esc(label)}</span>`);
-      b.type = 'button'; b.dataset.look = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.look === k ? 'true' : 'false');
-      b.onclick = () => WM.setDashLook(k);
-      grid.append(b);
-    }
-    th.append(grid);
+    const th = sec(_t('테마'), _t('플랫 대시보드의 모양이에요. 스큐어모피즘 테마는 실제 재질처럼 보여요.') + ' ' + _t('분류를 고르고 그 안에서 테마를 골라요.'));
+    th.append(lookPicker(p, 'ds', () => drawDashSettings(body)));
     // the glass theme's kind: clear (Windows 7-like) or opaque (Vista-like)
     if (p.look === 'glass') {
       const ag = $('div', 'ds-seg'); ag.setAttribute('aria-label', _t('유리 종류'));
@@ -435,14 +459,7 @@ api.every(1000, () => {
     const p = WM.dashPref(), set = patch => WM.setPrefs('dashboard', patch);
     const sec = t => el.append($('div', 'dash-sec', `<span class="l">${esc(t)}</span>`));
     sec(_t('테마'));
-    const looks = $('div', 'fd-looks'); looks.setAttribute('role', 'radiogroup'); looks.setAttribute('aria-label', _t('테마'));
-    for (const [k, label] of [['flat', _t('플랫 (기본)')]].concat(Object.entries(WM.DASH_LOOKS))) {
-      const b = $('button', 'fd-look' + (p.look === k ? ' on' : ''), `<span class="ds-prev look-${k}"><i></i><b></b><u></u></span><span class="l">${esc(label)}</span>`);
-      b.type = 'button'; b.dataset.look = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', p.look === k ? 'true' : 'false');
-      b.onclick = () => WM.setDashLook(k);
-      looks.append(b);
-    }
-    el.append(looks);
+    el.append(lookPicker(p, 'fd', () => WM.renderChrome()));
     if (p.look === 'glass') {
       sec(_t('유리 종류'));
       const ag = $('div', 'fd-seg');

@@ -665,6 +665,15 @@ function render(state) {
   const looks = Object.keys(WM.DASH_LOOKS);
   assert.deepStrictEqual(looks, ['metal', 'notepad', 'glass', 'frost', 'wood', 'tatami', 'paper', 'grass', 'fantasy', 'treehouse', 'candy', 'fresh', 'cozy', 'nebula', 'garden', 'palace', 'palacein', 'suit', 'meal', 'cafe', 'dining'], 'twenty-one skeuomorphic themes, in the spec\'s order');
   assert.strictEqual(JSON.stringify(WM.DASH_LIGHT), '["fantasy"]', 'the fantasy forest has dynamic lighting');
+  // the categories the settings show the looks in: every look (flat too) in exactly one, in this order
+  const GR = JSON.parse(JSON.stringify(WM.DASH_GROUPS));
+  assert.deepStrictEqual(GR.map(g => [g.key, g.looks]), [['noble', ['dining', 'tatami', 'suit']], ['progressive', ['nebula', 'fantasy']], ['advanced', ['palace', 'palacein', 'garden']],
+    ['humane', ['treehouse', 'meal', 'cafe']], ['pastel', ['candy', 'cozy']], ['office', ['flat', 'paper', 'fresh']], ['glass', ['glass', 'frost']], ['legacy', ['metal', 'notepad', 'wood', 'grass']]], 'eight categories');
+  assert.deepStrictEqual(GR.flatMap(g => g.looks).sort(), ['flat'].concat(looks).sort(), 'every look in exactly one');
+  assert.ok(GR.every(g => g.tag), 'each with its line');
+  assert.ok(WM.dashGroupOf('suit') === 'noble' && WM.dashGroupOf('flat') === 'office' && WM.dashGroupOf('nope') === 'noble', 'a look\'s category');
+  const deskJs = fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8');
+  assert.ok((deskJs.match(/lookPicker\(p, '(ds|fd)'/g) || []).length === 2 && !/Object\.entries\(WM\.DASH_LOOKS\)/.test(deskJs), 'the settings app and the settings panel both pick themes within categories');
   WM.applyPrefs();
   assert.ok(WM.dashPref().look === 'flat' && !body.classList.contains('dash-skeuo'), 'the flat look is the default');
   draw();
