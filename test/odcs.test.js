@@ -157,9 +157,9 @@ function model() {
     assert.strictEqual(AV.faceOf(g, 'nope'), 0, g + ' unknown -> the first drawing');
   }
   assert.ok(!('partsOf' in AV), 'no customization');
-  assert.deepStrictEqual(fs.readdirSync(path.join(__dirname, '..', 'odcs/web/img')).sort(), ['female-faces.webp', 'female-pastel-faces.webp', 'female-pastel-sd.webp', 'female-pastel-stand.webp',
+  assert.deepStrictEqual(fs.readdirSync(path.join(__dirname, '..', 'odcs/web/img')).sort(), ['female-faces.webp', 'female-pastel-faces.webp', 'female-pastel-scenes.webp', 'female-pastel-sd.webp', 'female-pastel-stand.webp',
     'female-street-faces.webp', 'female-street-sd.webp', 'female-street-stand.webp', 'male-faces.webp', 'male-street-faces.webp', 'male-street-sd.webp', 'male-street-stand.webp'],
-  'the two classic sheets and each new look\'s faces, full body and SD drawing (no recolouring masks)');
+  'the two classic sheets and each new look\'s faces, full body and SD drawing, and the pastel look\'s everyday scenes (no recolouring masks)');
   looks();
   // the mascot draws its nine faces: the newer names land on one of them
   for (const ex of O.EXPRESSIONS) assert.ok(['neutral', 'smile', 'joy', 'surprise', 'sad', 'shy', 'pout', 'sleepy', 'thinking'].indexOf(AV.MASCOT[ex] || ex) >= 0, 'mascot ' + ex);
@@ -877,7 +877,7 @@ function looks() {
   assert.deepStrictEqual(Object.keys(AV.LOOKS).sort(), sets.map(([g, l]) => g + ' ' + l).sort(), 'one table per look drawn');
   for (const [g, l] of sets) {
     const L = AV.lookArt(g, l), tag = `${g} ${l}`;
-    const NB = { 'female street': 4, 'female pastel': 52, 'male street': 12 }[tag];
+    const NB = { 'female street': 4, 'female pastel': 68, 'male street': 12 }[tag], NS = L.scenes ? L.scenes.length : 0;
     assert.ok(L && L.busts.length === NB, `${tag}: ${NB} busts`);
     // every expression shows a group of the drawings (its own first, no repeats), and every drawing is used
     const used = new Set();
@@ -887,8 +887,14 @@ function looks() {
       assert.strictEqual(AV.drawingOf(g, l, ex), grp[0], `${tag} ${ex}: its own drawing first`);
       for (const d of grp) { assert.ok(d === 'stand' || (Number.isInteger(d) && d >= 0 && d < NB), `${tag} ${ex} -> ${d}`); used.add(d); }
     }
-    for (const ds of Object.values(L.cues || {})) for (const d of ds) used.add(d); // some drawings are only for a moment (cues)
-    assert.strictEqual(used.size, NB + 1, tag + ': the full body and every bust are used');
+    // some drawings are only for a moment (cues: busts and the everyday scenes) or for an affinity tier (bond, bondAdd)
+    const ok = d => d === 'stand' || (Number.isInteger(d) && d >= 0 && d < NB) || (/^s\d+$/.test(d) && +d.slice(1) < NS);
+    for (const ds of Object.values(L.cues || {})) for (const d of ds) { assert.ok(ok(d), `${tag} cue -> ${d}`); used.add(d); }
+    for (const T of [L.bond, L.bondAdd]) for (const [tier, m] of Object.entries(T || {})) {
+      assert.ok(AV.BONDS.indexOf(tier) >= 0, `${tag}: ${tier} is a tier`);
+      for (const [ex, ds] of Object.entries(m)) { assert.ok(O.EXPRESSIONS.indexOf(ex) >= 0, `${tag} ${tier}: ${ex}`); for (const d of ds) { assert.ok(ok(d), `${tag} ${tier} ${ex} -> ${d}`); used.add(d); } }
+    }
+    assert.strictEqual(used.size, NB + 1 + NS, tag + ': the full body, every bust and every scene are used');
     assert.deepStrictEqual([AV.drawingOf(g, l, 'neutral'), AV.drawingOf(g, l, 'smile'), AV.drawingOf(g, l, 'nope')], ['stand', 'stand', 'stand'], tag + ': calm -> the full body');
     for (const ex of O.EXPRESSIONS) assert.strictEqual(AV.drawingOf(g, l, ex, true), 'sd', tag + ': small -> the SD drawing');
     // the SVG: well formed, its files exist, one drawing, the look named on it
@@ -914,8 +920,10 @@ function looks() {
     for (const [f, wh] of [['stand', L.stand], ['sd', L.sd]]) assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-${f}.webp`)), wh, `${tag} ${f} size`);
     assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-faces.webp`)), [L.bust[0], L.bust[1] * NB], tag + ' faces: the busts in a column');
     assert.strictEqual(L.busts.length, NB);
+    if (NS) assert.deepStrictEqual(webpSize(img(`/odcs/web/img/${g}-${l}-scenes.webp`)), [L.scene[0], L.scene[1] * NS], tag + ' scenes: framed alike in a column');
+    if (NS) assert.strictEqual(L.spots.scenes.length, NS, tag + ': spots for every scene');
     // touch: every spot of the humanoid can be reached on each drawing, and only those
-    for (const d of ['stand', 0, 'sd']) {
+    for (const d of ['stand', 0, 'sd', ...Array.from({ length: NS }, (_, i) => 's' + i)]) {
       const found = new Set(), size = d === 'sd' ? L.sd : [120, 120 * L.bust[1] / L.bust[0]];
       for (let x = 0; x <= size[0]; x += 1) for (let y = 0; y <= size[1]; y += 1) { const r = AV.regionAt('human', g, x, y, l, d); if (r) found.add(r); }
       assert.deepStrictEqual([...found].sort(), O.TOUCH_REGIONS.human.slice().sort(), `${tag} ${d}: every spot can be reached`);
@@ -937,11 +945,33 @@ function looks() {
   groups(AV);
   crops(AV);
   cues(AV);
+  bonds(AV);
+}
+
+/** the affinity tiers (avatar.js bond / bondAdd, shared/odcs.js bondTier): cool and fond show the affection sheet's
+ *  drawings in place of the usual group, warm adds some to it; a cue comes first; other looks are unchanged */
+function bonds(AV) {
+  assert.deepStrictEqual([AV.BONDS, O.BONDS], [['cool', 'warm', 'fond'], ['cool', 'warm', 'fond']]);
+  assert.deepStrictEqual([0, 399, 400, 600, 899, 900, 2000].map(O.bondTier), ['cool', 'cool', 'warm', 'warm', 'warm', 'fond', 'fond']);
+  assert.strictEqual(O.bondTier(O.START.companion.affinity), 'warm', 'a new companion starts warm');
+  const B = (ex, b, cue) => AV.drawingsOf('female', 'pastel', ex, false, cue, b), P = ex => AV.drawingsOf('female', 'pastel', ex);
+  assert.deepStrictEqual(['neutral', 'smile', 'surprise', 'confused', 'serious', 'sad', 'pout'].map(ex => B(ex, 'cool')), [[52], [52], [53], [53, 54], [54], [55], [55]]);
+  assert.deepStrictEqual(['neutral', 'smile', 'joy', 'excited', 'shy', 'crying'].map(ex => B(ex, 'fond')), [['stand', 63], [63, 61], [60, 63], [60], [61], [62]]);
+  assert.deepStrictEqual(['smile', 'joy', 'pout'].map(ex => B(ex, 'warm')), [P('smile').concat([57, 59]), P('joy').concat([56, 57]), P('pout').concat([58])]);
+  assert.deepStrictEqual([B('angry', 'cool'), B('angry', 'fond'), B('angry', 'warm'), B('smile', null)], [P('angry'), P('angry'), P('angry'), P('smile')], 'no drawing for the tier: the usual group');
+  assert.deepStrictEqual([B('smile', 'fond', 'eat'), B('tired', 'cool', 'night')], [[41, 21, 44], [16, 17]], 'a cue comes first');
+  assert.deepStrictEqual([AV.drawingsOf('female', 'pastel', 'smile', true, null, 'fond'), AV.drawingsOf('male', 'street', 'smile', false, null, 'fond'),
+    AV.drawingsOf('female', 'classic', 'smile', false, null, 'cool')], [['sd'], AV.drawingsOf('male', 'street', 'smile'), AV.drawingsOf('female', 'classic', 'smile')]);
+  for (let n = 0; n < 10; n++) assert.ok([63, 61].indexOf(AV.pickDrawing('female', 'pastel', 'smile', false, null, () => n / 10, null, 'fond')) >= 0, 'the pick follows the tier');
+  // a drawing from outside the group (a cue's, a tier's) is shown as asked
+  assert.ok(AV.portraitSVG('female', 'smile', false, 'pastel', 63).includes('data-i="63"') && AV.portraitSVG('female', 'tired', false, 'pastel', 's1').includes('data-i="s1"'));
+  assert.ok(AV.portraitSVG('female', 'smile', false, 'pastel', 99).includes('data-i="stand"'), 'no such drawing: the group\'s own');
 }
 
 /** cues (avatar.js CUES): a moment for which a look keeps some drawings of an expression's group */
 function cues(AV) {
-  const LIFE = ['sleep', 'wake', 'groggy', 'eat', 'full', 'read', 'doodle', 'music', 'daydream', 'exercise', 'game', 'window'];
+  const LIFE = ['sleep', 'wake', 'groggy', 'eat', 'full', 'read', 'doodle', 'music', 'daydream', 'exercise', 'game', 'window',
+    'stretch', 'tidy', 'stumble', 'outing', 'walk', 'shopping', 'selfie'];
   assert.deepStrictEqual(AV.CUES, Object.assign({ night: 'tired', idle: 'tired' }, Object.fromEntries(LIFE.map(c => [c, '*']))));
   for (const c of LIFE.slice(5)) assert.ok(O.DAILY_IDS.indexOf(c) >= 0, c + ' is an everyday activity');
   for (const [k, L] of Object.entries(AV.LOOKS)) {
@@ -950,7 +980,7 @@ function cues(AV) {
       assert.ok(AV.CUES[cue], `${k}: ${cue} is a cue`);
       if (AV.CUES[cue] === '*') { // a daily-life moment: its drawings whatever the expression, the SD drawing in small places
         for (const ex of O.EXPRESSIONS) assert.deepStrictEqual(AV.drawingsOf(g, l, ex, false, cue), ds, `${k} ${cue}: ${ex} shows the moment`);
-        assert.ok(ds.length && ds.every(d => Number.isInteger(d) && d >= 0 && d < L.busts.length), `${k} ${cue}: busts`);
+        assert.ok(ds.length && ds.every(d => (Number.isInteger(d) && d >= 0 && d < L.busts.length) || (/^s\d+$/.test(d) && +d.slice(1) < (L.scenes || []).length)), `${k} ${cue}: busts or scenes`);
         assert.deepStrictEqual(AV.drawingsOf(g, l, 'joy', true, cue), ['sd'], `${k} ${cue}: small places show the SD drawing`);
         continue;
       }
@@ -970,19 +1000,25 @@ function cues(AV) {
   // at least one group; each group keeps its own drawing first)
   const P = ex => AV.drawingsOf('female', 'pastel', ex);
   assert.deepStrictEqual(['joy', 'excited', 'wink', 'shy', 'confused', 'tired', 'pout', 'horrified'].map(P),
-    [[0, 5, 21, 32, 38], [6, 5, 26, 19, 38], [15, 0, 26, 31], [8, 25, 23, 32], [13, 20, 24, 35, 37, 42], [14, 16, 17, 18, 27, 50], [3, 9, 18], [7, 1, 22, 29]]);
+    [[0, 5, 21, 32, 38, 67], [6, 5, 26, 19, 38], [15, 0, 26, 31, 66], [8, 25, 23, 32, 64], [13, 20, 24, 35, 37, 42], [14, 16, 17, 18, 27, 50], [3, 9, 18], [7, 1, 22, 29, 64]]);
   assert.deepStrictEqual(['smile', 'gentle', 'smug', 'surprise', 'sad', 'irritated', 'frustrated'].map(P),
-    [['stand', 4, 28], [4, 'stand', 39], [15, 36, 31], [1, 7, 37], [12, 34, 30], [10, 3, 33, 35], [10, 9, 33]]);
+    [['stand', 4, 28, 65], [4, 'stand', 39, 65, 67], [15, 36, 31, 66], [1, 7, 37], [12, 34, 30], [10, 3, 33, 35], [10, 9, 33]]);
   const shown = new Set(O.EXPRESSIONS.flatMap(P));
   for (let i = 28; i < 40; i++) assert.ok(shown.has(i), `pastel bust ${i} is in a group`);
   // the fourth extended sheet (40-51): everyday moments; the blank stare and the cold also join groups
   const C = c => AV.drawingsOf('female', 'pastel', 'smile', false, c);
   assert.deepStrictEqual(['sleep', 'wake', 'groggy', 'eat', 'full', 'read', 'doodle', 'music', 'daydream', 'exercise', 'game', 'window'].map(C),
-    [[40, 16], [51, 43], [17], [41, 21, 44], [44, 49, 39], [46], [46], [45], [42], [48], [47], [49]]);
+    [[40, 16], [51, 43], [17], [41, 21, 44], [44, 49, 39], [46], [46], [45], [42, 's4'], [48], [47], [49]]);
   assert.deepStrictEqual(['confused', 'tired'].map(P), [[13, 20, 24, 35, 37, 42], [14, 16, 17, 18, 27, 50]]);
   for (let i = 40; i < 52; i++) assert.ok(shown.has(i) || Object.values(AV.LOOKS['female pastel'].cues).some(ds => ds.indexOf(i) >= 0), `pastel bust ${i} is shown`);
-  // an activity without drawings of its own (stretch, tidy, stumble) shows the expression's group
-  for (const c of ['stretch', 'tidy', 'stumble', 'nope']) assert.deepStrictEqual(AV.drawingsOf('female', 'pastel', 'joy', false, c), P('joy'), c);
+  // the daily sheet (64-67 and the scenes s0-s4): the three activities that had no drawing get a bust, the four new
+  // ones (and daydreaming, on a bench) a full-body scene
+  assert.deepStrictEqual(['stretch', 'tidy', 'stumble', 'outing', 'walk', 'shopping', 'selfie'].map(C), [[65], [67], [64], ['s0'], ['s1'], ['s2'], ['s3']]);
+  for (const c of ['outing', 'walk', 'shopping', 'selfie']) assert.ok(O.DAILY_IDS.indexOf(c) >= 0 && O.DAILY_NOTES[c], c + ' is an everyday activity');
+  for (let i = 52; i < 68; i++) assert.ok(new Set([...shown, ...Object.values(AV.LOOKS['female pastel'].cues).flat(),
+    ...['bond', 'bondAdd'].flatMap(k => Object.values(AV.LOOKS['female pastel'][k]).flatMap(m => Object.values(m).flat()))]).has(i), `pastel bust ${i} is shown`);
+  // a moment without drawings of its own shows the expression's group
+  assert.deepStrictEqual(AV.drawingsOf('female', 'pastel', 'joy', false, 'nope'), P('joy'));
   assert.deepStrictEqual(AV.drawingsOf('male', 'street', 'joy', false, 'eat'), AV.drawingsOf('male', 'street', 'joy'), 'a look without the moment');
 }
 
@@ -1017,6 +1053,12 @@ function crops(AV) {
   assert.ok(n > 19 * 5, 'every drawing of every group was checked');
   // and every drawing a moment (cue) shows
   for (const [k, L] of Object.entries(AV.LOOKS)) for (const ds of Object.values(L.cues || {})) for (const d of ds) check(AV.cellFor(...k.split(' '), d), `${k} cue ${d}`);
+  // and every drawing an affinity tier shows; a scene's crop is one whole scene
+  for (const [k, L] of Object.entries(AV.LOOKS)) for (const T of [L.bond, L.bondAdd]) for (const m of Object.values(T || {})) for (const ds of Object.values(m)) for (const d of ds) check(AV.cellFor(...k.split(' '), d), `${k} bond ${d}`);
+  for (const [k, L] of Object.entries(AV.LOOKS)) for (let i = 0; i < (L.scenes || []).length; i++) {
+    const vb = AV.cellFor(...k.split(' '), 's' + i).match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    assert.deepStrictEqual(vb, [0, i * L.scene[1], L.scene[0], L.scene[1]], `${k} scene ${i}`);
+  }
   // a bust's crop is one whole bust: its top is a multiple of the bust height, and the sheet holds exactly the busts
   for (const [k, L] of Object.entries(AV.LOOKS)) {
     const [g, l] = k.split(' ');
@@ -1750,11 +1792,20 @@ function avatarLive() {
   cv.express('tired', 0, 'idle');
   assert.strictEqual(ctop(), '18', 'bored');
   cv.express('joy', 2600);
-  assert.ok(['0', '5', '21', '32', '38'].indexOf(ctop()) >= 0, 'a reaction shows its own group');
+  assert.ok(['0', '5', '21', '32', '38', '67'].indexOf(ctop()) >= 0, 'a reaction shows its own group');
   cv.set({ expression: 'tired', cue: null });
   cv.express('tired', 0, null);
   assert.ok(['14', '16', '17', '18', '27'].indexOf(ctop()) >= 0, 'no cue: the whole tired group');
   cv.destroy();
+  // the affinity tier: the faces follow it, a change of tier picks again, an everyday scene shows over it
+  const bv = AVc.create(host, { kind: 'human', gender: 'female', look: 'pastel', expression: 'smile', bond: 'fond', still: true, rand });
+  const btop = () => { const c = bv.el.querySelectorAll('svg.cell'); return c[c.length - 1].dataset.i; };
+  assert.ok(['63', '61'].indexOf(btop()) >= 0, 'fond: a tender smile');
+  bv.set({ bond: 'cool' });
+  assert.strictEqual(btop(), '52', 'cool: the polite smile');
+  bv.express('smile', 2600, 'walk');
+  assert.strictEqual(btop(), 's1', 'a walk in the rain: the scene');
+  bv.destroy();
 }
 
 // --- the dash panel's companion: nothing in it may widen the panel (a horizontal scroll bar in the dash menu) --------

@@ -251,13 +251,27 @@
         'dizzy (spiral eyes, flustered)', 'cheering (fist)', 'sipping a drink',
         'asleep (pillow, bubble)', 'eating (spoon)', 'blank stare', 'brushing teeth (wink)', 'bubble tea', 'listening to music (headphones)',
         'studying (glasses, pencil)', 'looking at a phone', 'working out (headband)', 'warm drink (mug)', 'blowing her nose (a cold)',
-        'hugging a pillow (smile)'],
-      show: { neutral: 'stand', smile: ['stand', 4, 28], gentle: [4, 'stand', 39], joy: [0, 5, 21, 32, 38], excited: [6, 5, 26, 19, 38],
-        wink: [15, 0, 26, 31], smug: [15, 36, 31], surprise: [1, 7, 37], horrified: [7, 1, 22, 29], shy: [8, 25, 23, 32],
+        'hugging a pillow (smile)',
+        'polite smile (headphones)', 'flustered (finger to cheek, sweat)', 'wary (sweat, headphones)', 'worried (small frown)',
+        'waving (open smile)', 'smile (eyes shut)', 'pout (puffed cheeks)', 'happy (fists at chest)',
+        'overjoyed (fists, teary blush)', 'blushing (hands on cheeks)', 'moved to tears (hand on chest)', 'tender smile',
+        'nervous grin (gritted teeth, blush)', 'content smile', 'wink (tongue out)', 'relaxed smile (eyes shut)'],
+      show: { neutral: 'stand', smile: ['stand', 4, 28, 65], gentle: [4, 'stand', 39, 65, 67], joy: [0, 5, 21, 32, 38, 67], excited: [6, 5, 26, 19, 38],
+        wink: [15, 0, 26, 31, 66], smug: [15, 36, 31, 66], surprise: [1, 7, 37], horrified: [7, 1, 22, 29, 64], shy: [8, 25, 23, 32, 64],
         serious: [2, 10], confused: [13, 20, 24, 35, 37, 42], tired: [14, 16, 17, 18, 27, 50], sad: [12, 34, 30], crying: [12],
         pout: [3, 9, 18], angry: [11], irritated: [10, 3, 33, 35], frustrated: [10, 9, 33] },
       cues: { night: [16, 17], idle: [18], sleep: [40, 16], wake: [51, 43], groggy: [17], eat: [41, 21, 44], full: [44, 49, 39],
-        read: [46], doodle: [46], music: [45], daydream: [42], exercise: [48], game: [47], window: [49] },
+        read: [46], doodle: [46], music: [45], daydream: [42, 's4'], exercise: [48], game: [47], window: [49],
+        stretch: [65], tidy: [67], stumble: [64], outing: ['s0'], walk: ['s1'], shopping: ['s2'], selfie: ['s3'] },
+      scene: [250, 464],
+      scenes: ['hurrying out (phone, backpack)', 'walking in the rain (umbrella)', 'back from shopping (bags)', 'taking a selfie (V, wink)',
+        'resting on a bench (a drink)'],
+      bond: { // the affection sheet (52-63), by the companion's affinity (BONDS): cool and fond show only these
+        cool: { neutral: [52], smile: [52], gentle: [52], surprise: [53], shy: [53], confused: [53, 54], serious: [54], irritated: [54],
+          sad: [55], pout: [55] },
+        fond: { neutral: ['stand', 63], smile: [63, 61], gentle: [63], joy: [60, 63], excited: [60], shy: [61], crying: [62] } },
+      bondAdd: { // … warm (the usual, from the start) adds these to the groups
+        warm: { smile: [57, 59], gentle: [57], joy: [56, 57], excited: [56, 59], pout: [58] } },
       spots: {
         bust: [
           { r: 'cheek', e: [62, 108, 8, 7] }, { r: 'cheek', e: [117, 108, 8, 7] },
@@ -286,6 +300,38 @@
           { r: 'torso', box: [112, 195, 215, 300] },
           { r: 'hair', e: [150, 100, 110, 100] },
         ],
+        scenes: [ // one list per scene (s0…), in the scene's own pixels (its frame: scene)
+          [ // s0 hurrying out
+            { r: 'cheek', e: [152, 112, 7, 5] }, { r: 'cheek', e: [182, 110, 6, 5] },
+            { r: 'face', e: [166, 102, 24, 27] }, { r: 'head', e: [150, 55, 38, 12] },
+            { r: 'shoulder', box: [180, 120, 250, 235] }, { r: 'shoulder', box: [25, 115, 75, 235] }, // the hand with the phone, the backpack side
+            { r: 'torso', box: [70, 125, 185, 300] }, { r: 'hair', e: [155, 92, 55, 52] },
+          ],
+          [ // s1 walking in the rain
+            { r: 'cheek', e: [117, 128, 7, 5] }, { r: 'cheek', e: [146, 128, 7, 5] },
+            { r: 'face', e: [131, 118, 24, 27] }, { r: 'head', e: [130, 82, 36, 12] },
+            { r: 'shoulder', box: [60, 155, 95, 270] }, { r: 'shoulder', box: [175, 150, 225, 315] }, // the hand on the umbrella, the bag
+            { r: 'torso', box: [95, 150, 180, 320] }, { r: 'hair', e: [130, 115, 48, 46] },
+          ],
+          [ // s2 back from shopping
+            { r: 'cheek', e: [100, 128, 7, 5] }, { r: 'cheek', e: [130, 128, 7, 5] },
+            { r: 'face', e: [115, 117, 24, 27] }, { r: 'head', e: [114, 78, 36, 12] },
+            { r: 'shoulder', box: [10, 175, 80, 355] }, { r: 'shoulder', box: [150, 160, 235, 340] }, // the arms and the bags
+            { r: 'torso', box: [80, 150, 150, 330] }, { r: 'hair', e: [114, 112, 48, 46] },
+          ],
+          [ // s3 taking a selfie
+            { r: 'cheek', e: [125, 115, 7, 5] }, { r: 'cheek', e: [155, 113, 7, 5] },
+            { r: 'face', e: [140, 104, 24, 27] }, { r: 'head', e: [140, 64, 36, 12] },
+            { r: 'shoulder', box: [25, 70, 105, 205] }, { r: 'shoulder', box: [175, 120, 230, 215] }, // the phone, the V
+            { r: 'torso', box: [80, 135, 200, 320] }, { r: 'hair', e: [140, 100, 48, 46] },
+          ],
+          [ // s4 resting on a bench
+            { r: 'cheek', e: [116, 160, 7, 5] }, { r: 'cheek', e: [144, 158, 7, 5] },
+            { r: 'face', e: [130, 148, 24, 26] }, { r: 'head', e: [127, 110, 36, 12] },
+            { r: 'shoulder', box: [150, 185, 205, 300] }, // the arm
+            { r: 'torso', box: [70, 185, 175, 320] }, { r: 'hair', e: [127, 145, 48, 46] },
+          ],
+        ],
       } },
   };
   /** the moments a cue names, and the expression each belongs to: night (a tired face late at night), idle (a tired
@@ -297,27 +343,39 @@
    *  by their ids (read, doodle, music, daydream, exercise, game, window; the others show the expression's group).
    *  Their drawings need not be in any group: some are only for that moment (a spoon, a phone, a toothbrush). */
   const CUES = { night: 'tired', idle: 'tired', sleep: '*', wake: '*', groggy: '*', eat: '*', full: '*',
-    read: '*', doodle: '*', music: '*', daydream: '*', exercise: '*', game: '*', window: '*' };
+    read: '*', doodle: '*', music: '*', daydream: '*', exercise: '*', game: '*', window: '*',
+    stretch: '*', tidy: '*', stumble: '*', outing: '*', walk: '*', shopping: '*', selfie: '*' };
+  /** the companion's affinity as the drawings see it (shared/odcs.js bondTier): cool (below EMOTE_COOL), warm (the
+   *  usual, where it starts), fond (EMOTE_FOND and above). A look's bond[tier][ex] is the group the expression shows at
+   *  that tier (in place of its usual one), bondAdd[tier][ex] drawings added to the usual group; a cue comes first. */
+  const BONDS = ['cool', 'warm', 'fond'];
+  /** a full-body scene (the everyday moments: s0, s1…), drawn from <look>-scenes.webp */
+  const sceneOf = d => { const m = /^s(\d+)$/.exec(String(d)); return m ? Number(m[1]) : -1; };
   /** the drawings of a look of this gender, or null for the classic look */
   const lookArt = (gender, look) => LOOKS[(gender === 'male' ? 'male' : 'female') + ' ' + look] || null;
   /** the drawings an expression may show (its group, its own first): cells of the classic sheet (0-15), or for the other
    *  looks 'stand' and busts (0…), or ['sd'] in small places. cue: a moment (CUES) the look keeps drawings for: only
-   *  those, when ex is the cue's expression */
-  function drawingsOf(gender, look, ex, sd, cue) {
+   *  those, when ex is the cue's expression. bond: the affinity tier (BONDS: cool | warm | fond), whose drawings take the
+   *  place of the group (bond) or join it (bondAdd) */
+  function drawingsOf(gender, look, ex, sd, cue, bond) {
     const L = lookArt(gender, look);
     if (!L) return cellsOf(gender, ex);
     if (sd) return ['sd'];
     ex = OLD[ex] || ex;
     if (cue && (CUES[cue] === ex || CUES[cue] === '*') && L.cues && L.cues[cue]) return L.cues[cue].slice();
-    const v = L.show[ex];
-    return v == null ? ['stand'] : Array.isArray(v) ? v.slice() : [v];
+    const only = bond && L.bond && L.bond[bond] && L.bond[bond][ex];
+    if (only) return only.slice();
+    const v = L.show[ex], out = v == null ? ['stand'] : Array.isArray(v) ? v.slice() : [v];
+    const add = bond && L.bondAdd && L.bondAdd[bond] && L.bondAdd[bond][ex];
+    if (add) for (const d of add) if (out.indexOf(d) < 0) out.push(d);
+    return out;
   }
   /** the drawing shown when no choice is made: the expression's own (the first of its group) */
   const drawingOf = (gender, look, ex, sd) => drawingsOf(gender, look, ex, sd)[0];
   /** one drawing of the expression's group at random (rand() in [0, 1), Math.random by default); when the group has
    *  more than one, never prev (the drawing on screen), so the same reaction looks different the next time */
-  function pickDrawing(gender, look, ex, sd, prev, rand, cue) {
-    const all = drawingsOf(gender, look, ex, sd, cue);
+  function pickDrawing(gender, look, ex, sd, prev, rand, cue, bond) {
+    const all = drawingsOf(gender, look, ex, sd, cue, bond);
     const pool = all.length > 1 && prev != null ? all.filter(d => String(d) !== String(prev)) : all;
     if (pool.length === 1) return pool[0];
     const r = Number((typeof rand === 'function' ? rand : Math.random)());
@@ -332,6 +390,11 @@
       const w = r2(H * L.stand[0] / L.stand[1]);
       return `<svg class="cell" data-i="stand" x="${r2((VIEW - w) / 2)}" y="0" width="${w}" height="${H}" viewBox="0 0 ${L.stand[0]} ${L.stand[1]}">${img(src + '-stand', 0, 0, L.stand[0], L.stand[1])}</svg>`;
     }
+    const n = sceneOf(i);
+    if (n >= 0 && L.scene) { // a full-body scene: like the full body, at the portrait's whole height
+      const [sw, sh] = L.scene, w = r2(H * sw / sh);
+      return `<svg class="cell" data-i="s${n}" x="${r2((VIEW - w) / 2)}" y="0" width="${w}" height="${H}" viewBox="0 ${n * sh} ${sw} ${sh}">${img(src + '-scenes', 0, 0, sw, sh * L.scenes.length)}</svg>`;
+    }
     const [w, h] = L.bust;
     return `<svg class="cell" data-i="${i}" x="0" y="0" width="${VIEW}" height="${H}" viewBox="0 ${i * h} ${w} ${h}">${img(src + '-faces', 0, 0, w, h * L.busts.length)}</svg>`;
   }
@@ -342,7 +405,11 @@
    *  own pixels (sd: 'face' frames its head). drawing: one of the expression's group to show (default: its own). */
   function portraitSVG(gender, ex, sd, look, drawing) {
     const g = gender === 'male' ? 'male' : 'female', L = lookArt(g, look), group = drawingsOf(g, look, ex, sd);
-    const i = drawing != null && group.some(d => String(d) === String(drawing)) ? group.find(d => String(d) === String(drawing)) : group[0];
+    // the drawing asked for: one of the group, or (for the drawn looks, not in small places) any drawing of the look, as a
+    // cue or the affinity may pick one from outside the usual group
+    const own = L && !sd ? (drawing === 'stand' ? 'stand' : sceneOf(drawing) >= 0 ? (L.scenes && sceneOf(drawing) < L.scenes.length ? 's' + sceneOf(drawing) : null)
+      : /^\d+$/.test(String(drawing)) && Number(drawing) < L.busts.length ? Number(drawing) : null) : null;
+    const i = drawing != null && group.some(d => String(d) === String(drawing)) ? group.find(d => String(d) === String(drawing)) : own != null ? own : group[0];
     if (!L) return `<svg xmlns="${NS}" viewBox="0 0 ${VIEW} ${viewH(ART[g])}" class="odcs-av human art ${sd ? 'sd' : 'portrait'}"><g class="rb">` +
       `<g class="pf">${cellSVG(g, i)}</g></g></svg>`;
     const vb = sd === 'face' ? L.sdFace.join(' ') : sd ? `0 0 ${L.sd[0]} ${L.sd[1]}` : `0 0 ${VIEW} ${lookH(L)}`;
@@ -375,15 +442,15 @@
    *  mascot's drawn face); only the mascot blinks now and then */
   function create(el, opts) {
     const u = 'od' + (++uidN) + 'x';
-    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', cue: null, sd: false, still: false, rand: null }, opts || {});
+    const o = Object.assign({ kind: 'mascot', gender: 'female', look: 'classic', expression: 'smile', cue: null, bond: null, sd: false, still: false, rand: null }, opts || {});
     let base = o.expression, shown = base, cue = o.cue, tmr = null, raf = 0, blinkAt = 0, key = '';
     let pick = null, pickKey = '', pickAt = ''; // the drawing chosen for what is shown, and for which expression / look
     /** choose the drawing of the expression shown: again when asked (fresh), or when the expression or the look changed */
     function choose(fresh) {
       if (o.kind !== 'human') { pick = null; pickKey = pickAt = ''; return; }
-      const g = o.gender === 'male' ? 'male' : 'female', at = JSON.stringify([g, o.look, o.sd || false]), k = at + '|' + shown + '|' + (cue || '');
+      const g = o.gender === 'male' ? 'male' : 'female', at = JSON.stringify([g, o.look, o.sd || false]), k = at + '|' + shown + '|' + (cue || '') + '|' + (o.bond || '');
       if (!fresh && k === pickKey) return;
-      pick = pickDrawing(g, o.look, shown, o.sd, at === pickAt ? pick : null, o.rand, cue);
+      pick = pickDrawing(g, o.look, shown, o.sd, at === pickAt ? pick : null, o.rand, cue, o.bond);
       pickKey = k; pickAt = at;
     }
     const wrap = document.createElement('div'); wrap.className = 'odcs-av-wrap';
@@ -436,7 +503,7 @@
       destroy() { cancelAnimationFrame(raf); clearTimeout(tmr); document.removeEventListener('visibilitychange', onVis); wrap.remove(); },
     };
   }
-  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, cellFor, ART, LOOKS, CUES, MASCOT, FADE_MS, IMG_V };
+  root.SBOdcsAvatar = { create, humanSVG, sdSVG, portraitSVG, mascotSVG, faceOf, drawingOf, drawingsOf, pickDrawing, lookArt, cellFor, ART, LOOKS, CUES, BONDS, MASCOT, FADE_MS, IMG_V };
 
   /* ---------------- the touch spots (건드리기): where on the drawing a press lands ----------------
    * Shapes are tried in order and the first that holds the point wins. A shape is any of: e [cx, cy, rx, ry] (an
@@ -488,6 +555,10 @@
       let list = L.spots.bust;
       if (d === 'sd') list = L.spots.sd; // the SD drawing's viewBox is its own pixels
       else if (d === 'stand') { const H = lookH(L), k = H / L.stand[1]; x = (x - (VIEW - L.stand[0] * k) / 2) / k; y /= k; list = L.spots.stand; }
+      else if (sceneOf(d) >= 0) { // a full-body scene: framed like the full body, its own spots
+        if (!L.scene || !L.spots.scenes || !L.spots.scenes[sceneOf(d)]) return null;
+        const H = lookH(L), k = H / L.scene[1]; x = (x - (VIEW - L.scene[0] * k) / 2) / k; y /= k; list = L.spots.scenes[sceneOf(d)];
+      }
       else { const k = VIEW / L.bust[0]; x /= k; y /= k; }
       for (const sp of list) if (holds(sp, x, y)) return sp.r;
       return null;
