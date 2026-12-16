@@ -610,12 +610,18 @@
    *   f    the factor, 0-1 (1: full effect; a new companion starts at 1)
    *   at   when the current recovery step started (ms; 0 while f is 1)
    * Every interaction the user makes (interact: an emote, a touch, a message, a call, a meal, an everyday activity,
-   * putting to sleep, waking up) is weighed by f as it stands, then halves it: apply multiplies every level change of
-   * that interaction (mood, status and emotion, on both sides, after the companion's temper) by f, so the first one
-   * counts in full, the next half, then a quarter… Intimacy and affinity are not weighed (their growth rules stay). A
-   * call moves no level but still halves f. What the user does not do is not an interaction and neither uses nor halves
-   * f: the day's first visit, the companion's reach-out, its face after an LLM reply, waking up on its own, a new
-   * avatar, clearing the chat, decay and the debug panel's hand-set values.
+   * putting to sleep, waking up) is weighed by f as it stands, then changes it by chance (명세 개편 2026-12-16: 60% 감소,
+   * 20% 회복, 20% 감소와 회복이 함께 순차적으로; 감소는 반감, 회복은 0.35-0.35*(현재 값)):
+   *   drop     chance 0.6 (FREQ_ODDS.drop)     f halves
+   *   regain   chance 0.2 (FREQ_ODDS.regain)   f gains 0.35 - 0.35 × f (FREQ_REGAIN)
+   *   both     the other 0.2                   f halves, then gains 0.35 - 0.35 × (the halved f)
+   * one random number u (0-1) picks, from its own source so the other dice of an interaction stay as they were
+   * (freqRnd: emoteAct's and message's last argument, o.freqRnd for the others; Math.random when left out): u < 0.6 drop,
+   * u < 0.8 regain, else both (freqRoll). apply multiplies every level change of that interaction (mood, status and
+   * emotion, on both sides, after the companion's temper) by the weight. Intimacy and affinity are not weighed (their
+   * growth rules stay). A call moves no level but still changes f. What the user does not do is not an interaction and
+   * neither uses nor changes f: the day's first visit, the companion's reach-out, its face after an LLM reply, waking up
+   * on its own, a new avatar, clearing the chat, decay and the debug panel's hand-set values.
    * Time brings f back, one step every settings.freq.every minutes (FREQ_DEFAULT 20, FREQ_MIN-FREQ_MAX), counted from
    * the first halving (the clock runs on through later interactions; it does not start over at each one):
    *   f < 0.5    f goes back to 0.75                                   (FREQ_LOW, FREQ_RESET)
@@ -624,6 +630,9 @@
    * time since at is read when the state is next read or changed (decay). */
   const FREQ_DEFAULT = Object.freeze({ every: 20 });
   const FREQ_MIN = 1, FREQ_MAX = 1440, FREQ_LOW = 0.5, FREQ_RESET = 0.75, FREQ_GAIN = 0.75;
+  /** an interaction's chances (the rest is both) and how much its regain brings */
+  const FREQ_ODDS = Object.freeze({ drop: 0.6, regain: 0.2 }), FREQ_REGAIN = 0.35;
+  const FREQ_ROLLS = ['drop', 'regain', 'both'];
   const freqRound = v => Math.round(v * 1e4) / 1e4;
   const blankFreq = () => ({ f: 1, at: 0 });
   /** the frequency settings read from storage: { every } minutes (never fails) */
@@ -634,8 +643,9 @@
   /** the factor read from storage (never fails: anything wrong is full, 1) */
   function cleanFreq(x) {
     const o = isObj(x) ? x : {}, f = Number(o.f), at = Number(o.at);
-    if (o.f == null || !Number.isFinite(f) || f < 0 || f >= 1) return blankFreq();
-    return { f: freqRound(f), at: Number.isFinite(at) && at > 0 ? at : 0 };
+    const roll = FREQ_ROLLS.indexOf(o.roll) >= 0 ? { roll: o.roll } : {};
+    if (o.f == null || !Number.isFinite(f) || f < 0 || f >= 1) return Object.assign(blankFreq(), roll);
+    return Object.assign({ f: freqRound(f), at: Number.isFinite(at) && at > 0 ? at : 0 }, roll);
   }
   /** one recovery step */
   const freqStep = f => (f < FREQ_LOW ? FREQ_RESET : Math.min(1, freqRound(f + FREQ_GAIN - FREQ_GAIN * f)));
@@ -650,18 +660,31 @@
     if (!(q.f < 1)) { q.f = 1; q.at = 0; }
     return doc;
   }
-  /** an interaction at t: the weight it carries (f now, after the steps due), and f is halved */
-  function interact(doc, t) {
+  /** which change a random number u (0-1) picks: drop | regain | both */
+  const freqRoll = u => (u < FREQ_ODDS.drop ? 'drop' : u < FREQ_ODDS.drop + FREQ_ODDS.regain ? 'regain' : 'both');
+  /** f after an interaction's change (roll: drop | regain | both) */
+  function freqChange(f, roll) {
+    if (roll !== 'regain') f = freqRound(f / 2);
+    if (roll !== 'drop') f = Math.min(1, freqRound(f + FREQ_REGAIN - FREQ_REGAIN * f));
+    return f;
+  }
+  /** an interaction at t: the weight it carries (f now, after the steps due); then f changes by chance (rnd: the
+   *  random number source, Math.random when left out). The recovery clock starts when f first falls below 1 and stops
+   *  when it is back at 1. -> the weight; the roll is kept in freq.roll for the debug panel (not saved) */
+  function interact(doc, t, rnd) {
     freqRecover(doc, t);
-    const q = freqOf(doc), w = q.f;
+    const q = freqOf(doc), w = q.f, roll = freqRoll(rndOf(rnd));
     if (!q.at) q.at = t;
-    q.f = freqRound(q.f / 2);
+    q.f = freqChange(q.f, roll);
+    if (!(q.f < 1)) { q.f = 1; q.at = 0; }
+    q.roll = roll;
     return w;
   }
   /** the frequency part of the debug view: the factor, the settings, when the next step comes and what it brings */
   function freqView(doc, t) {
     const q = freqOf(doc), every = cleanSettings(doc.companion.settings).freq.every, full = !(q.f < 1);
-    return { f: full ? 1 : q.f, next: full ? null : q.at + every * MINUTE, left: full ? null : Math.max(0, q.at + every * MINUTE - t),
+    return { f: full ? 1 : q.f, roll: q.roll || null, odds: { drop: FREQ_ODDS.drop, regain: FREQ_ODDS.regain, both: freqRound(1 - FREQ_ODDS.drop - FREQ_ODDS.regain) }, regain: FREQ_REGAIN,
+      next: full ? null : q.at + every * MINUTE, left: full ? null : Math.max(0, q.at + every * MINUTE - t),
       after: full ? 1 : freqStep(q.f), settings: { every }, defaults: FREQ_DEFAULT, limits: { min: FREQ_MIN, max: FREQ_MAX, low: FREQ_LOW, reset: FREQ_RESET, gain: FREQ_GAIN } };
   }
   /** the rates in force: { <DECAY_KEYS> } */
@@ -808,20 +831,20 @@
   }
   /** the user's emote: the moods move (EMOTES); a humanoid companion answers with its own emote (emoteReply), the
    *  mascot with the emote's face. -> { expr, reply } (reply: null for the mascot) */
-  function emoteAct(doc, id, rnd) {
+  function emoteAct(doc, id, rnd, freqRnd) {
     const e = EMOTES[id];
     if (!e) throw fail('unknown emote: ' + id);
     const t = Date.now();
     decay(doc, t);
     awake(doc);
     noteUser(doc, t, rnd);
-    apply(doc, { user: e.user, companion: e.companion, aff: e.aff, int: e.int }, 'emote', id, interact(doc, t));
+    apply(doc, { user: e.user, companion: e.companion, aff: e.aff, int: e.int }, 'emote', id, interact(doc, t, freqRnd));
     const reply = doc.companion.avatar.kind === 'human' ? emoteReply(doc, id, rnd) : null;
     if (reply) { const l = doc.companion.log[doc.companion.log.length - 1]; l.d = `${id} -> ${reply.emote} (${reply.expr})`; }
     doc.companion.expression = reply ? reply.expr : e.expr;
     return { expr: doc.companion.expression, reply };
   }
-  const emote = (doc, id, rnd) => emoteAct(doc, id, rnd).expr;
+  const emote = (doc, id, rnd, freqRnd) => emoteAct(doc, id, rnd, freqRnd).expr;
   /* ---------------- touch (건드리기) ----------------
    * A press on the avatar touches the spot under it (odcs/web/avatar.js regionAt finds it); the panel's button touches
    * the avatar's plain spot (TOUCH_DEFAULT). How a touch lands depends on the spot and on how close (intimacy) and how
@@ -924,7 +947,7 @@
     const e = R[how] || TOUCH_ANY[how];
     const d = { companion: sum(e.c, TOUCH_HOW_LEVELS[how]), int: e.int || 0 };
     if (e.aff != null) d.aff = e.aff; if (e.caff != null) { d.caff = e.caff; d.uaff = 0; }
-    apply(doc, d, 'touch', region + ' ' + how, interact(doc, t));
+    apply(doc, d, 'touch', region + ' ' + how, interact(doc, t, o.freqRnd));
     const expr = c.expression = touchFace(e.face);
     let talk = false;
     if (o.llm && e.talk > 0 && mk.pokeStreak < 3 && st.intimacy >= TOUCH_TALK.intimacy && t - (mk.touchTalkAt || 0) >= TOUCH_TALK.cooldown
@@ -937,7 +960,7 @@
   const touchEvent = (r, t) => ({ sender: 'event', t, ev: 'touch', region: r.region, how: r.how, text: '' });
   /** the user sent a message (intimacy grows with talking: up to 30 messages a day count; talking also wakes the
    *  companion up a little, eases its hunger and warms it) */
-  function message(doc, t) {
+  function message(doc, t, freqRnd) {
     t = t || Date.now();
     decay(doc, t);
     awake(doc);
@@ -945,7 +968,7 @@
     if (mk.msgDay !== dayOf(t)) { mk.msgDay = dayOf(t); mk.msgCount = 0; }
     mk.msgCount++;
     noteUser(doc, t);
-    apply(doc, mk.msgCount <= 30 ? { companion: { hope: 2, consciousness: 2, hunger: -4, friendliness: 1, empathy: 1 }, user: { friendliness: 1 }, int: 2 } : { companion: {} }, null, null, interact(doc, t));
+    apply(doc, mk.msgCount <= 30 ? { companion: { hope: 2, consciousness: 2, hunger: -4, friendliness: 1, empathy: 1 }, user: { friendliness: 1 }, int: 2 } : { companion: {} }, null, null, interact(doc, t, freqRnd));
     return doc;
   }
   /** the companion replied with this expression (EXPR_MOOD: its face's small mark on the levels) */
@@ -1181,7 +1204,7 @@
     decay(doc, t);
     awake(doc);
     const c = doc.companion, max = cleanSettings(c.settings).sleep.max * MINUTE, st = c.state.companion;
-    interact(doc, t); // putting to sleep is an interaction: it halves the factor (the doze itself is not weighed)
+    interact(doc, t, o.freqRnd); // putting to sleep is an interaction: it changes the factor (the doze itself is not weighed)
     const early = rndOf(o.rnd) < SLEEP_EARLY;
     const wakeAt = Math.round(t + (early ? max * (SLEEP_EARLY_FROM + (1 - SLEEP_EARLY_FROM) * rndOf(o.rnd)) : max));
     noteUser(doc, t, o.rnd);
@@ -1216,7 +1239,7 @@
     decay(doc, t); // it may have woken on its own already
     if (!asleep(doc)) { const e = new Error('the companion is awake'); e.code = 'conflict'; throw e; }
     noteUser(doc, t, o.rnd);
-    return wakeUp(doc, t, 'user', interact(doc, t));
+    return wakeUp(doc, t, 'user', interact(doc, t, o.freqRnd));
   }
   /** 식사하기: a meal together (o: { t, rnd }) -> { kind: 'eat', full: { companion, user }, expr, icon } */
   function eat(doc, o) {
@@ -1227,7 +1250,7 @@
     const c = doc.companion, st = c.state, full = { companion: st.companion.status.hunger < EAT_FULL, user: st.user.status.hunger < EAT_FULL };
     noteUser(doc, t, o.rnd);
     apply(doc, { companion: full.companion ? EAT_FULL_LEVELS : EAT.companion, user: full.user ? EAT_FULL_LEVELS : EAT.user, int: EAT.int, aff: EAT.aff }, 'eat',
-      full.companion ? 'full' : 'meal', interact(doc, t));
+      full.companion ? 'full' : 'meal', interact(doc, t, o.freqRnd));
     c.marks.ateAt = t;
     c.expression = full.companion ? 'smile' : 'joy';
     return { kind: 'eat', full, expr: c.expression, icon: LIFE_ICON.eat };
@@ -1258,7 +1281,7 @@
     awake(doc);
     const c = doc.companion, act = o.act || dailyPick(dailyWeights(doc), rndOf(o.rnd)), a = DAILY[act];
     noteUser(doc, t, o.rnd);
-    apply(doc, { companion: a.c, int: 1 }, 'daily', act, interact(doc, t));
+    apply(doc, { companion: a.c, int: 1 }, 'daily', act, interact(doc, t, o.freqRnd));
     lifeOf(doc).act = act; c.marks.actAt = t;
     let expr = a.expr, over = null;
     for (const x of EMOTE_OVER) if (x[1](c.state.companion)) { if (x[3].indexOf(a.emote) >= 0) { over = x[0]; expr = x[2]; } break; }
@@ -1274,7 +1297,7 @@
     awake(doc);
     const c = doc.companion;
     noteUser(doc, t, o.rnd);
-    interact(doc, t); // a call moves no level, but it is an interaction: it halves the factor
+    interact(doc, t, o.freqRnd); // a call moves no level, but it is an interaction: it changes the factor
     const reply = emoteReply(doc, '', o.rnd), talk = !!o.llm;
     logAt(doc, t, 'call', `${reply.state} -> ${reply.emote} (${reply.expr})${talk ? ', talk' : ''}`);
     c.expression = reply.expr;
@@ -1641,7 +1664,7 @@
     PERSONALITY, TRAITS, TRAIT_REST, TRAIT_REST_MAX, REST_LO, REST_HI, V1_MOOD_SCALE, sum, IDENTITY_MAX, TAG_MAX, TAGS_MAX, CUSTOM_MAX,
     DECAY_DEFAULT, DECAY_MAX, DECAY_UNIT, DECAY_KEYS, DECAY_RATE_OF, cleanSettings, checkSettings, decayRates, halfLife, bondRest,
     GROWTH_DEFAULT, GROWTH_KEYS, GROWTH_MILESTONES, GROWTH_RATES, GROWTH_RATE_MAX, cleanGrowth, checkGrowth, growthOf, intimacyStage, growIntimacy, affinityRate,
-    FREQ_DEFAULT, FREQ_MIN, FREQ_MAX, FREQ_LOW, FREQ_RESET, FREQ_GAIN, blankFreq, cleanFreq, cleanFreqSettings, freqStep, freqRecover, interact, freqView,
+    FREQ_DEFAULT, FREQ_MIN, FREQ_MAX, FREQ_LOW, FREQ_RESET, FREQ_GAIN, blankFreq, cleanFreq, cleanFreqSettings, freqStep, freqRecover, interact, freqView, FREQ_ODDS, FREQ_REGAIN, FREQ_ROLLS, freqRoll, freqChange,
     TEMPER_PRESETS, TEMPER_PRESET_IDS, TEMPER_SENS_MAX, TEMPER_TEND_MAX, presetTemper, cleanTemper, checkTemper, temperPreset, temperOf, temperDelta,
     DEBUG_MARKS, debugView, debugSet, touchHow,
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,

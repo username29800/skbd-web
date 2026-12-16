@@ -417,6 +417,15 @@ function freqs() {
   { const old = O.blank(); delete old.companion.freq; delete old.companion.settings.freq; const n = O.normalize(old);
     assert.deepStrictEqual([n.companion.freq, n.companion.settings.freq], [{ f: 1, at: 0 }, { every: 20 }], 'saved before: full, 20 min'); }
   assert.deepStrictEqual([O.cleanFreq({ f: 2 }), O.cleanFreq({ f: -1 }), O.cleanFreq({ f: 'x' }), O.cleanFreq({ f: 0.25, at: t0 })], [{ f: 1, at: 0 }, { f: 1, at: 0 }, { f: 1, at: 0 }, { f: 0.25, at: t0 }]);
+  // an interaction's change by chance: 60% drop (halve), 20% regain (+ 0.35 - 0.35 x f), 20% both (halve, then regain)
+  assert.deepStrictEqual([0, 0.3, 0.5999, 0.6, 0.7999, 0.8, 0.9999].map(O.freqRoll), ['drop', 'drop', 'drop', 'regain', 'regain', 'both', 'both']);
+  assert.deepStrictEqual([O.freqChange(1, 'drop'), O.freqChange(0.5, 'regain'), O.freqChange(1, 'regain'), O.freqChange(0.5, 'both'), O.freqChange(1, 'both')],
+    [0.5, 0.675, 1, 0.5125, 0.675], 'halve; 0.5 + 0.35 - 0.175; full stays; 0.25 then + 0.35 - 0.0875; 0.5 then regain');
+  { // over many interactions the three come about 60 / 20 / 20
+    const n = { drop: 0, regain: 0, both: 0 }; let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 20000; i++) { const x = O.blank(); O.interact(x, 1000, rnd); n[x.companion.freq.roll]++; }
+    assert.ok(Math.abs(n.drop / 20000 - 0.6) < 0.02 && Math.abs(n.regain / 20000 - 0.2) < 0.02 && Math.abs(n.both / 20000 - 0.2) < 0.02, JSON.stringify(n)); }
   // the recovery step: below 0.5 back to 0.75; from 0.5 up, + 0.75 - 0.75 x f
   assert.deepStrictEqual([O.freqStep(0.25), O.freqStep(0.4999), O.freqStep(0.5), O.freqStep(0.75), O.freqStep(0.875)], [0.75, 0.75, 0.875, 0.9375, 0.9688]);
   // apply: the weight multiplies every level change on both sides (after the temper), never intimacy or affinity
@@ -425,30 +434,39 @@ function freqs() {
     O.apply(d, { companion: { happy: 10 }, user: { happy: 8 }, int: 4 }, null, null, 0.5);
     assert.deepStrictEqual([st.companion.mood.happy - h, st.user.mood.happy - u], [11, 4], '(10x2+2) x 0.5, 8 x 0.5');
     assert.ok(st.companion.intimacy > i, 'intimacy grows as before'); }
-  // emotes in a row: full, then half, then a quarter
+  // emotes in a row that all drop: full, then half, then a quarter
   const d = O.blank(), st = d.companion.state.companion, real = Date.now;
   let now = t0; Date.now = () => now;
   try {
     d.companion.marks.lastDecay = t0;
     d.companion.settings.decay = Object.assign({}, O.DECAY_DEFAULT, { mood: 0, userMood: 0, status: 0, userStatus: 0, emotion: 0, userEmotion: 0 });
     const hope = () => st.mood.hope, steps = [];
-    for (let n = 0; n < 3; n++) { const a = hope(); O.emote(d, 'love'); steps.push(Math.round((hope() - a) * 10) / 10); now += 1000; }
+    const drop = () => 0, regain = () => 0.7, both = () => 0.9;
+    for (let n = 0; n < 3; n++) { const a = hope(); O.emote(d, 'love', null, drop); steps.push(Math.round((hope() - a) * 10) / 10); now += 1000; }
     const full = steps[0];
     assert.ok(full > 0, 'love raises hope');
     assert.deepStrictEqual(steps, [full, Math.round(full / 2 * 10) / 10, Math.round(full / 4 * 10) / 10], 'each emote counts half the one before');
-    assert.deepStrictEqual(d.companion.freq, { f: 0.125, at: t0 }, 'the factor halves each time; its clock runs from the first');
+    assert.deepStrictEqual(d.companion.freq, { f: 0.125, at: t0, roll: 'drop' }, 'the factor halves each time; its clock runs from the first');
     // time: one step every 20 minutes from the first halving (0.125 < 0.5 -> 0.75), then + 0.75 - 0.75 x f
     now = t0 + 19 * M; O.decay(d, now); assert.strictEqual(d.companion.freq.f, 0.125, 'not yet');
-    now = t0 + 20 * M; O.decay(d, now); assert.deepStrictEqual(d.companion.freq, { f: 0.75, at: t0 + 20 * M });
+    now = t0 + 20 * M; O.decay(d, now); assert.deepStrictEqual([d.companion.freq.f, d.companion.freq.at], [0.75, t0 + 20 * M]);
     now = t0 + 40 * M; O.decay(d, now); assert.strictEqual(d.companion.freq.f, 0.9375);
-    now = t0 + 5 * 60 * M; O.decay(d, now); assert.deepStrictEqual(d.companion.freq, { f: 1, at: 0 }, 'back in full: the clock stops');
+    now = t0 + 5 * 60 * M; O.decay(d, now); assert.deepStrictEqual([d.companion.freq.f, d.companion.freq.at], [1, 0], 'back in full: the clock stops');
     // the clock does not start over at each interaction
-    now = t0 + 6 * 60 * M; O.touch(d, null, { t: now }); assert.deepStrictEqual(d.companion.freq, { f: 0.5, at: now });
-    now += 15 * M; O.message(d, now); assert.deepStrictEqual(d.companion.freq, { f: 0.25, at: now - 15 * M }, 'a message halves it too');
+    now = t0 + 6 * 60 * M; O.touch(d, null, { t: now, freqRnd: drop }); assert.deepStrictEqual(d.companion.freq, { f: 0.5, at: now, roll: 'drop' });
+    now += 15 * M; O.message(d, now, drop); assert.deepStrictEqual(d.companion.freq, { f: 0.25, at: now - 15 * M, roll: 'drop' }, 'a message halves it too');
     now += 5 * M; O.decay(d, now); assert.strictEqual(d.companion.freq.f, 0.75, '20 minutes after the touch');
-    // every kind of interaction halves it; a call too, though it moves no level
-    for (const [kind, fn] of [['call', () => O.call(d, { t: now })], ['eat', () => O.eat(d, { t: now })], ['daily', () => O.daily(d, { t: now, act: 'read' })],
-      ['sleep', () => O.sleep(d, { t: now, rnd: () => 0.9 })], ['wake', () => O.wake(d, { t: now + M })]]) {
+    // the weight is f as it stands; the roll then changes f: regain, both
+    { const x = O.blank(), xs = x.companion.state.companion; x.companion.marks.lastDecay = now;
+      x.companion.settings.decay = d.companion.settings.decay;
+      const hp = (r) => { const a = xs.mood.hope; O.emote(x, 'love', null, r); return Math.round((xs.mood.hope - a) * 100) / 100; };
+      const full = hp(regain); assert.deepStrictEqual([x.companion.freq.f, x.companion.freq.at, x.companion.freq.roll], [1, 0, 'regain'], 'a regain at 1: still full, no clock');
+      assert.strictEqual(hp(drop), full, 'f was 1'); assert.strictEqual(x.companion.freq.f, 0.5);
+      assert.strictEqual(hp(both), Math.round(full / 2 * 100) / 100, 'weighed 0.5'); assert.deepStrictEqual([x.companion.freq.f, x.companion.freq.roll], [0.5125, 'both']);
+      hp(regain); assert.strictEqual(x.companion.freq.f, 0.6831, '0.5125 + 0.35 - 0.35 x 0.5125 = 0.683125, kept to 0.0001'); }
+    // every kind of interaction changes it; a call too, though it moves no level
+    for (const [kind, fn] of [['call', () => O.call(d, { t: now, freqRnd: drop })], ['eat', () => O.eat(d, { t: now, freqRnd: drop })], ['daily', () => O.daily(d, { t: now, act: 'read', freqRnd: drop })],
+      ['sleep', () => O.sleep(d, { t: now, rnd: () => 0.9, freqRnd: drop })], ['wake', () => O.wake(d, { t: now + M, freqRnd: drop })]]) {
       O.debugSet(d, { freq: 1 }, now); fn(); assert.strictEqual(d.companion.freq.f, 0.5, kind);
     }
     // a meal at a weight of 0.5 moves happy half as much
@@ -468,6 +486,7 @@ function freqs() {
     assert.deepStrictEqual(O.debugSet(x, { freq: 0.3 }, t), ['freq 0.3']);
     const v = O.debugView(x, t + 5 * M).freq;
     assert.deepStrictEqual([v.f, v.next, v.left, v.after, v.settings.every, v.limits.min, v.limits.max], [0.3, t + 20 * M, 15 * M, 0.75, 20, 1, 1440]);
+    assert.deepStrictEqual([v.odds, v.regain, v.roll], [{ drop: 0.6, regain: 0.2, both: 0.2 }, 0.35, null]);
     O.debugSet(x, { settings: { freq: { every: 30 } } }, t);
     assert.strictEqual(O.debugView(x, t).freq.next, t + 30 * M, 'the new step time');
     O.debugSet(x, { advance: 1 }, t); assert.strictEqual(x.companion.freq.f, 0.9375, 'an hour: two 30-minute steps');
