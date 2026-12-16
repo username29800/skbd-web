@@ -292,6 +292,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
 - **default segment**: 캔버스 크기의 기본 세그먼트입니다. 아무것도 선택하지 않으면 이것이 선택된 것처럼 동작해, 새 획은 그 안으로 모이고 지우개는 그 안만 지웁니다. 글자·그래프·첨부는 따로 남아 지우개에 지워지지 않습니다.
 - 새 획은 커밋할 때 한꺼번에 기본 세그먼트에 합쳐집니다("N waiting to merge at commit").
+- 세그먼트를 선택한 채 그은 새 획은 선택에 자동으로 더해지고(select add), 커밋할 때 처음 선택한 세그먼트에 합쳐집니다.
 
 | 항목 | 하는 일 |
 |---|---|
@@ -1532,6 +1533,113 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 });
 
 </script>
+<script>/* ../shared/premerge.js */
+/*
+ * sboard pre-merge buffers — the pad's record of new segments that wait to be merged at commit.
+ *
+ *   buffer = { <target>: [segmentId, ...], ... }
+ *
+ *   target "default"  the pre-merge-default buffer: ink made while nothing is selected. The default segment is selected
+ *                     automatically; it may not exist yet (the commit creates it before the merge).
+ *   any other target  ink made while a segment is selected: the new segment is select-added (it joins the selection)
+ *                     and waits here to be merged into the selection's first segment, the target.
+ *
+ * At commit every buffer goes into its target as ONE MRG per target (a target that is itself waiting in another
+ * buffer is merged first, so nothing is left behind), and the buffers are emptied. An operation on a target merges
+ * its buffer first, so it acts on everything the target shows — unless the operation names one of the waiting
+ * segments itself (the user is working on them directly: merge, remove, capture, z-order of the selection, ...).
+ * Pure data helpers (no DOM): used by client/app.js and the tests.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.SBPreMerge = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const DEFAULT = 'default';
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+  /** A buffer from storage: the older stash kept the pre-merge-default buffer alone, as an array. */
+  function normalize(raw) {
+    const out = Object.create(null);
+    if (Array.isArray(raw)) { if (raw.length) out[DEFAULT] = raw.filter(x => typeof x === 'string'); return out; }
+    if (raw && typeof raw === 'object') {
+      for (const k of Object.keys(raw)) {
+        const ids = Array.isArray(raw[k]) ? raw[k].filter(x => typeof x === 'string') : [];
+        if (ids.length) out[k] = ids;
+      }
+    }
+    return out;
+  }
+
+  /** Records a new segment as waiting to be merged into target. */
+  function add(buf, target, id) {
+    if (!own(buf, target)) buf[target] = [];
+    if (buf[target].indexOf(id) < 0) buf[target].push(id);
+    return buf;
+  }
+
+  /**
+   * The buffer as it applies to a state: segments that still exist, each once, never a target of itself or the default
+   * segment; targets that still exist (the default segment may not exist yet). An undo, a clear or a replay may have
+   * removed some; the stored buffer is left as it is, so a redo brings them back.
+   */
+  function live(buf, st) {
+    const out = Object.create(null), seen = new Set();
+    for (const t of Object.keys(buf || {})) {
+      if (t !== DEFAULT && !st.segs[t]) continue;
+      const ids = (buf[t] || []).filter(id => id !== t && id !== DEFAULT && st.segs[id] && !seen.has(id) && seen.add(id));
+      if (ids.length) out[t] = ids;
+    }
+    return out;
+  }
+
+  /** Everything waiting to merge into target, transitively (a waiting segment may have its own buffer). */
+  function closure(lv, target) {
+    const out = [], seen = new Set([target]);
+    const walk = t => { for (const id of lv[t] || []) if (!seen.has(id)) { seen.add(id); out.push(id); walk(id); } };
+    walk(target);
+    return out;
+  }
+
+  /**
+   * The merges for the given targets (all buffers when targets is omitted), as [target, ids] in the order to apply:
+   * a waiting segment's own buffer goes before the merge that consumes it.
+   */
+  function plan(lv, targets) {
+    const order = [], done = new Set();
+    const visit = t => {
+      if (done.has(t) || !lv[t]) return;
+      done.add(t);
+      for (const id of lv[t]) visit(id);
+      order.push([t, lv[t].slice()]);
+    };
+    for (const t of targets || Object.keys(lv)) visit(t);
+    return order;
+  }
+
+  const names = (e, id) => e.seg === id || e.params.some(p => p === id);
+  /**
+   * Targets whose buffer has to be merged before these entries apply: the entries name the target, and none of them
+   * names a segment still waiting for it.
+   */
+  function touched(lv, entries) {
+    return Object.keys(lv).filter(t => entries.some(e => names(e, t)) &&
+      !closure(lv, t).some(id => entries.some(e => names(e, id))));
+  }
+
+  /** Drops the merged targets from the stored buffer. */
+  function drop(buf, merged) {
+    for (const [t] of merged) delete buf[t];
+    return buf;
+  }
+
+  function count(lv) { let n = 0; for (const t of Object.keys(lv)) n += lv[t].length; return n; }
+
+  return { DEFAULT, normalize, add, live, closure, plan, touched, drop, count };
+});
+
+</script>
 <script>/* ../shared/ui.js */
 /*
  * sboard browser-side helpers shared by the input pad and the display (output end):
@@ -2769,7 +2877,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 /* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
 (function () {
   'use strict';
-  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
+  const core = self.SBCore, PM = self.SBPreMerge, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
@@ -2848,7 +2956,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
     instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
-    preMerge: [], // pre-merge-default buffer: ids of segments made into the default segment, merged into it at commit
+    preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -2972,18 +3080,19 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   /**
    * Validate + append entries to the local timeline (the input-side temp buffer).
-   * An operation on the default segment itself (move, resize, duplicate, z-order, detach, ...) first merges the
-   * pre-merge-default buffer into it, so it acts on everything the default segment shows. opts.keepPre: the caller
-   * deals with the buffer (erasing, the commit-time merge, replays).
+   * An operation on a segment that has new segments waiting in a pre-merge buffer (the default segment, or a selected
+   * segment that ink was select-added to) first merges that buffer into it, so it acts on everything the segment
+   * shows; not when the operation names one of the waiting segments itself. opts.keepPre: the caller deals with the
+   * buffers (erasing, the commit-time merge, replays).
    */
   function applyLocal(entries, quiet, opts) {
     if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
     const m = S.model;
-    let flushed = false;
-    if (!(opts && opts.keepPre) && S.preMerge.length && entries.some(touchesDefault) && m.current().segs[DEFAULT_SEG]) {
-      const live = preMergeLive();
-      if (live.length) { entries = [core.makeEntry(DEFAULT_SEG, 'MRG', live)].concat(entries); flushed = true; }
+    let flushed = null;
+    if (!(opts && opts.keepPre)) {
+      const st = m.current(), lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
+      if (ts.length) { flushed = PM.plan(lv, ts); entries = flushed.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)).concat(entries); }
     }
     try {
       core.validateEntries(m.current(), entries, {
@@ -2993,7 +3102,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (m.cursor < m.length) localTruncate(m.cursor);
     for (const e of entries) m.append(e, true);
     m.cursor = m.length;
-    if (flushed) S.preMerge = [];
+    if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
   }
@@ -3007,7 +3116,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   async function commit(quiet) {
     if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
-    await flushPreMerge(); // the pre-merge-default buffer goes into the default segment now, as one MRG
+    await flushPreMerge(); // the pre-merge buffers go into their segments now, one MRG per segment
     const m = S.model;
     const lines = [];
     for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
@@ -3131,21 +3240,21 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const m = S.model; if (!m || S.instGone) return;
     const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
     if (!lines.length) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: preMergeLive() })) toast(_t('temp buffer too large for local storage'));
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: pmLive() })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
     const st = lsGet(STASH_KEY);
     if (!st || st.canvasId !== S.canvasId) return;
     if (st.version === S.model.version && st.keep === S.syncedLen) {
       if (applyLocal(st.lines.map(core.parseEntry), true, { keepPre: true })) toast(_t('restored {0} uncommitted change(s)', st.lines.length));
-      S.preMerge = st.preMerge || []; S.preMerge = preMergeLive();
+      S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
       lsSet(STASH_KEY, null);
       return;
     }
     // the canvas moved on since (e.g. a commit was refused, then the page closed): replay the work on the latest state
     let kept = 0;
     for (const l of st.lines) if (applyLocal([core.parseEntry(l)], true, { keepPre: true })) kept++;
-    S.preMerge = st.preMerge || []; S.preMerge = preMergeLive();
+    S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
     lsSet(STASH_KEY, null); if (hasPending()) stash();
     if (st.lines.length) toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', kept, st.lines.length, S.model.version));
   }
@@ -3165,38 +3274,40 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     return [await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
   }
   /**
-   * Where new ink goes: the selected segment (NEW + MRG), the default segment, or nowhere (a free segment).
-   * Default segment (nothing selected): the new segment's id goes into the pre-merge-default buffer (S.preMerge) and
-   * it stays a segment of its own until the commit, which merges the whole buffer into the default segment with ONE
-   * MRG (the default segment itself is created then if needed) and empties the buffer. So a commit carries one merge
-   * instead of one per stroke, and the output end renders one merge instead of a chain of canvas-sized ones.
+   * Where new ink goes: the selected segment, the default segment, or nowhere (a free segment). In both first cases the
+   * new segment is NOT merged at once: it stays a segment of its own, its id goes into a pre-merge buffer
+   * (S.preMerge, shared/premerge.js), and the commit merges each buffer into its segment with ONE MRG and empties it.
+   *   Nothing selected: the default segment is selected automatically; the pre-merge-default buffer (the default
+   *     segment itself is created at commit if needed).
+   *   Something selected: the new segment is select-added (it joins the selection, the first selected segment stays
+   *     the target) and waits in the target's buffer.
+   * So a commit carries one merge per segment instead of one per stroke, and the output end renders one merge instead
+   * of a chain of them.
    */
   function inkInto() {
     if (cfg.inkTarget !== 'auto') return { id: null };
     const sel = explicitSel();
-    if (sel.length) return { id: sel[0] };
-    if (autoDefault()) return { id: DEFAULT_SEG, defer: true };
+    if (sel.length) return { id: sel[0], selAdd: true };
+    if (autoDefault()) return { id: DEFAULT_SEG };
     return { id: null };
   }
-  /** Adds a new segment's entries to the timeline: merged into its target now, or (default segment) kept in the buffer. */
+  /** Adds a new segment's entries to the timeline and (with a target) records it in the target's pre-merge buffer. */
   function inkPlace(es, nid, into) {
-    if (into.defer) { if (applyLocal(es)) S.preMerge.push(nid); return; }
-    if (into.id) es.push(core.makeEntry(into.id, 'MRG', [nid]));
-    applyLocal(es);
+    if (!applyLocal(es) || !into.id) return;
+    PM.add(S.preMerge, into.id, nid);
+    if (into.selAdd && S.sel.indexOf(nid) < 0) S.sel.push(nid); // select add
   }
-  const touchesDefault = e => e.seg === DEFAULT_SEG || e.params.some(p => p === DEFAULT_SEG);
-  /** the buffer's segments that still exist (an undo, a clear or a replay may have removed some) */
-  function preMergeLive() {
-    if (!S.model) return [];
-    const st = S.model.current(), seen = new Set();
-    return S.preMerge.filter(id => id !== DEFAULT_SEG && st.segs[id] && !seen.has(id) && seen.add(id));
-  }
-  /** the commit-time merge: (create the default segment and) MRG default <buffer>, then the buffer is emptied */
+  /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
+  function pmLive() { return S.model ? PM.live(S.preMerge, S.model.current()) : Object.create(null); }
+  /** the pre-merge-default buffer's live segments */
+  function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
+  /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
   async function flushPreMerge() {
-    const live = preMergeLive();
-    if (!live.length) { S.preMerge = []; return; }
-    const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', live)]);
-    if (applyLocal(es, true, { keepPre: true })) S.preMerge = [];
+    const steps = PM.plan(pmLive());
+    if (!steps.length) { S.preMerge = Object.create(null); return; }
+    const es = (steps.some(([t]) => t === DEFAULT_SEG) ? await defaultEntries() : [])
+      .concat(steps.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)));
+    if (applyLocal(es, true, { keepPre: true })) S.preMerge = Object.create(null);
   }
   const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
   /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
@@ -3260,11 +3371,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   async function inkErase(polys, rOut, rIn) {
     const bb = bboxOf(polys, rOut); if (!bb) return;
-    const st = curState(), p = primary(), pend = preMergeLive();
+    const st = curState(), p = primary(), lv = pmLive();
+    const pend = PM.closure(lv, p || (autoDefault() ? DEFAULT_SEG : ''));
     let targets = p ? [p] : core.segmentsIntersecting(st, bb);
-    if (p === DEFAULT_SEG || (!p && autoDefault() && pend.length)) {
-      // the default segment includes the ink still waiting in the pre-merge-default buffer (before the first commit
-      // there is no default segment yet: then only that ink is erased, as the default segment alone would be)
+    if (pend.length) {
+      // a segment includes the ink still waiting in its pre-merge buffer (before the first commit there is no default
+      // segment yet: then only that ink is erased, as the default segment alone would be)
       const hit = new Set(core.segmentsIntersecting(st, bb));
       targets = (p ? [p] : []).concat(pend.filter(id => hit.has(id)));
     }
@@ -3758,7 +3870,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     };
   };
   const segMenu = () => ({
-    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')), layout: 'square', items: [
+    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
       it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
@@ -3779,21 +3891,23 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /* ---------------- segment dynamics ----------------
    * Default segment: a blank, canvas-sized segment with the fixed id "default". While dynamics and the default segment
    * are on and nothing is selected, it counts as the selection: ink and text go into it — through the pre-merge-default
-   * buffer, merged at commit (see inkInto) — the eraser erases it (and the buffered ink), and segment tools act on it. Extended operations: capture (core op CAP) and extract.
+   * buffer, merged at commit (see inkInto; with a segment selected, new ink is select-added and merged into it at commit) — the eraser erases it (and the buffered ink), and segment tools act on it. Extended operations: capture (core op CAP) and extract.
    */
   async function clearDefault() {
-    const pend = preMergeLive(); // ink still waiting to merge belongs to the default segment: cleared too
+    const pend = PM.closure(pmLive(), DEFAULT_SEG); // ink still waiting to merge belongs to the default segment: cleared too
     const es = pend.map(id => core.makeEntry(id, 'DEL', []));
     if (curState().segs[DEFAULT_SEG]) es.push(core.makeEntry(DEFAULT_SEG, 'DEL', []));
     es.push(await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height)));
-    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = []; toast(_t('default segment cleared ({0}×{1})', S.model.width, S.model.height)); }
+    if (applyLocal(es, false, { keepPre: true })) { delete S.preMerge[DEFAULT_SEG]; S.preMerge = pmLive(); toast(_t('default segment cleared ({0}×{1})', S.model.width, S.model.height)); }
   }
   async function mergeIntoDefault(small) {
     const st = curState(), n = cfg.smallSeg;
-    const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || Math.max(st.segs[id].w, st.segs[id].h) <= n));
+    // small: ink waiting to merge into a selected segment belongs to that segment, so it stays out
+    const lv = pmLive(), waiting = new Set(Object.keys(lv).filter(t => t !== DEFAULT_SEG).flatMap(t => PM.closure(lv, t)));
+    const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || (Math.max(st.segs[id].w, st.segs[id].h) <= n && !waiting.has(id))));
     if (!ids.length) return toast(small ? _t('no segment of {0}px or less', n) : _t('no other segment to merge'));
     const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', ids)]);
-    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = preMergeLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(_t('merged {0} segment(s) into the default segment', ids.length)); }
+    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = pmLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(_t('merged {0} segment(s) into the default segment', ids.length)); }
   }
   /** Capture: the first selected segment is the region, the other selected segments give the content. */
   function captureSelected() {

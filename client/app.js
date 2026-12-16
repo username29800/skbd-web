@@ -1,7 +1,7 @@
 /* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
 (function () {
   'use strict';
-  const core = self.SBCore, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
+  const core = self.SBCore, PM = self.SBPreMerge, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
@@ -80,7 +80,7 @@
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
     instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
-    preMerge: [], // pre-merge-default buffer: ids of segments made into the default segment, merged into it at commit
+    preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -204,18 +204,19 @@
   }
   /**
    * Validate + append entries to the local timeline (the input-side temp buffer).
-   * An operation on the default segment itself (move, resize, duplicate, z-order, detach, ...) first merges the
-   * pre-merge-default buffer into it, so it acts on everything the default segment shows. opts.keepPre: the caller
-   * deals with the buffer (erasing, the commit-time merge, replays).
+   * An operation on a segment that has new segments waiting in a pre-merge buffer (the default segment, or a selected
+   * segment that ink was select-added to) first merges that buffer into it, so it acts on everything the segment
+   * shows; not when the operation names one of the waiting segments itself. opts.keepPre: the caller deals with the
+   * buffers (erasing, the commit-time merge, replays).
    */
   function applyLocal(entries, quiet, opts) {
     if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
     const m = S.model;
-    let flushed = false;
-    if (!(opts && opts.keepPre) && S.preMerge.length && entries.some(touchesDefault) && m.current().segs[DEFAULT_SEG]) {
-      const live = preMergeLive();
-      if (live.length) { entries = [core.makeEntry(DEFAULT_SEG, 'MRG', live)].concat(entries); flushed = true; }
+    let flushed = null;
+    if (!(opts && opts.keepPre)) {
+      const st = m.current(), lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
+      if (ts.length) { flushed = PM.plan(lv, ts); entries = flushed.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)).concat(entries); }
     }
     try {
       core.validateEntries(m.current(), entries, {
@@ -225,7 +226,7 @@
     if (m.cursor < m.length) localTruncate(m.cursor);
     for (const e of entries) m.append(e, true);
     m.cursor = m.length;
-    if (flushed) S.preMerge = [];
+    if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
   }
@@ -239,7 +240,7 @@
   async function commit(quiet) {
     if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
-    await flushPreMerge(); // the pre-merge-default buffer goes into the default segment now, as one MRG
+    await flushPreMerge(); // the pre-merge buffers go into their segments now, one MRG per segment
     const m = S.model;
     const lines = [];
     for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
@@ -363,21 +364,21 @@
     const m = S.model; if (!m || S.instGone) return;
     const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
     if (!lines.length) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: preMergeLive() })) toast(_t('temp buffer too large for local storage'));
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: pmLive() })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
     const st = lsGet(STASH_KEY);
     if (!st || st.canvasId !== S.canvasId) return;
     if (st.version === S.model.version && st.keep === S.syncedLen) {
       if (applyLocal(st.lines.map(core.parseEntry), true, { keepPre: true })) toast(_t('restored {0} uncommitted change(s)', st.lines.length));
-      S.preMerge = st.preMerge || []; S.preMerge = preMergeLive();
+      S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
       lsSet(STASH_KEY, null);
       return;
     }
     // the canvas moved on since (e.g. a commit was refused, then the page closed): replay the work on the latest state
     let kept = 0;
     for (const l of st.lines) if (applyLocal([core.parseEntry(l)], true, { keepPre: true })) kept++;
-    S.preMerge = st.preMerge || []; S.preMerge = preMergeLive();
+    S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
     lsSet(STASH_KEY, null); if (hasPending()) stash();
     if (st.lines.length) toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', kept, st.lines.length, S.model.version));
   }
@@ -397,38 +398,40 @@
     return [await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
   }
   /**
-   * Where new ink goes: the selected segment (NEW + MRG), the default segment, or nowhere (a free segment).
-   * Default segment (nothing selected): the new segment's id goes into the pre-merge-default buffer (S.preMerge) and
-   * it stays a segment of its own until the commit, which merges the whole buffer into the default segment with ONE
-   * MRG (the default segment itself is created then if needed) and empties the buffer. So a commit carries one merge
-   * instead of one per stroke, and the output end renders one merge instead of a chain of canvas-sized ones.
+   * Where new ink goes: the selected segment, the default segment, or nowhere (a free segment). In both first cases the
+   * new segment is NOT merged at once: it stays a segment of its own, its id goes into a pre-merge buffer
+   * (S.preMerge, shared/premerge.js), and the commit merges each buffer into its segment with ONE MRG and empties it.
+   *   Nothing selected: the default segment is selected automatically; the pre-merge-default buffer (the default
+   *     segment itself is created at commit if needed).
+   *   Something selected: the new segment is select-added (it joins the selection, the first selected segment stays
+   *     the target) and waits in the target's buffer.
+   * So a commit carries one merge per segment instead of one per stroke, and the output end renders one merge instead
+   * of a chain of them.
    */
   function inkInto() {
     if (cfg.inkTarget !== 'auto') return { id: null };
     const sel = explicitSel();
-    if (sel.length) return { id: sel[0] };
-    if (autoDefault()) return { id: DEFAULT_SEG, defer: true };
+    if (sel.length) return { id: sel[0], selAdd: true };
+    if (autoDefault()) return { id: DEFAULT_SEG };
     return { id: null };
   }
-  /** Adds a new segment's entries to the timeline: merged into its target now, or (default segment) kept in the buffer. */
+  /** Adds a new segment's entries to the timeline and (with a target) records it in the target's pre-merge buffer. */
   function inkPlace(es, nid, into) {
-    if (into.defer) { if (applyLocal(es)) S.preMerge.push(nid); return; }
-    if (into.id) es.push(core.makeEntry(into.id, 'MRG', [nid]));
-    applyLocal(es);
+    if (!applyLocal(es) || !into.id) return;
+    PM.add(S.preMerge, into.id, nid);
+    if (into.selAdd && S.sel.indexOf(nid) < 0) S.sel.push(nid); // select add
   }
-  const touchesDefault = e => e.seg === DEFAULT_SEG || e.params.some(p => p === DEFAULT_SEG);
-  /** the buffer's segments that still exist (an undo, a clear or a replay may have removed some) */
-  function preMergeLive() {
-    if (!S.model) return [];
-    const st = S.model.current(), seen = new Set();
-    return S.preMerge.filter(id => id !== DEFAULT_SEG && st.segs[id] && !seen.has(id) && seen.add(id));
-  }
-  /** the commit-time merge: (create the default segment and) MRG default <buffer>, then the buffer is emptied */
+  /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
+  function pmLive() { return S.model ? PM.live(S.preMerge, S.model.current()) : Object.create(null); }
+  /** the pre-merge-default buffer's live segments */
+  function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
+  /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
   async function flushPreMerge() {
-    const live = preMergeLive();
-    if (!live.length) { S.preMerge = []; return; }
-    const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', live)]);
-    if (applyLocal(es, true, { keepPre: true })) S.preMerge = [];
+    const steps = PM.plan(pmLive());
+    if (!steps.length) { S.preMerge = Object.create(null); return; }
+    const es = (steps.some(([t]) => t === DEFAULT_SEG) ? await defaultEntries() : [])
+      .concat(steps.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)));
+    if (applyLocal(es, true, { keepPre: true })) S.preMerge = Object.create(null);
   }
   const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
   /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
@@ -492,11 +495,12 @@
   }
   async function inkErase(polys, rOut, rIn) {
     const bb = bboxOf(polys, rOut); if (!bb) return;
-    const st = curState(), p = primary(), pend = preMergeLive();
+    const st = curState(), p = primary(), lv = pmLive();
+    const pend = PM.closure(lv, p || (autoDefault() ? DEFAULT_SEG : ''));
     let targets = p ? [p] : core.segmentsIntersecting(st, bb);
-    if (p === DEFAULT_SEG || (!p && autoDefault() && pend.length)) {
-      // the default segment includes the ink still waiting in the pre-merge-default buffer (before the first commit
-      // there is no default segment yet: then only that ink is erased, as the default segment alone would be)
+    if (pend.length) {
+      // a segment includes the ink still waiting in its pre-merge buffer (before the first commit there is no default
+      // segment yet: then only that ink is erased, as the default segment alone would be)
       const hit = new Set(core.segmentsIntersecting(st, bb));
       targets = (p ? [p] : []).concat(pend.filter(id => hit.has(id)));
     }
@@ -990,7 +994,7 @@
     };
   };
   const segMenu = () => ({
-    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')), layout: 'square', items: [
+    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
       it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
@@ -1011,21 +1015,23 @@
   /* ---------------- segment dynamics ----------------
    * Default segment: a blank, canvas-sized segment with the fixed id "default". While dynamics and the default segment
    * are on and nothing is selected, it counts as the selection: ink and text go into it — through the pre-merge-default
-   * buffer, merged at commit (see inkInto) — the eraser erases it (and the buffered ink), and segment tools act on it. Extended operations: capture (core op CAP) and extract.
+   * buffer, merged at commit (see inkInto; with a segment selected, new ink is select-added and merged into it at commit) — the eraser erases it (and the buffered ink), and segment tools act on it. Extended operations: capture (core op CAP) and extract.
    */
   async function clearDefault() {
-    const pend = preMergeLive(); // ink still waiting to merge belongs to the default segment: cleared too
+    const pend = PM.closure(pmLive(), DEFAULT_SEG); // ink still waiting to merge belongs to the default segment: cleared too
     const es = pend.map(id => core.makeEntry(id, 'DEL', []));
     if (curState().segs[DEFAULT_SEG]) es.push(core.makeEntry(DEFAULT_SEG, 'DEL', []));
     es.push(await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height)));
-    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = []; toast(_t('default segment cleared ({0}×{1})', S.model.width, S.model.height)); }
+    if (applyLocal(es, false, { keepPre: true })) { delete S.preMerge[DEFAULT_SEG]; S.preMerge = pmLive(); toast(_t('default segment cleared ({0}×{1})', S.model.width, S.model.height)); }
   }
   async function mergeIntoDefault(small) {
     const st = curState(), n = cfg.smallSeg;
-    const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || Math.max(st.segs[id].w, st.segs[id].h) <= n));
+    // small: ink waiting to merge into a selected segment belongs to that segment, so it stays out
+    const lv = pmLive(), waiting = new Set(Object.keys(lv).filter(t => t !== DEFAULT_SEG).flatMap(t => PM.closure(lv, t)));
+    const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || (Math.max(st.segs[id].w, st.segs[id].h) <= n && !waiting.has(id))));
     if (!ids.length) return toast(small ? _t('no segment of {0}px or less', n) : _t('no other segment to merge'));
     const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', ids)]);
-    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = preMergeLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(_t('merged {0} segment(s) into the default segment', ids.length)); }
+    if (applyLocal(es, false, { keepPre: true })) { S.preMerge = pmLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(_t('merged {0} segment(s) into the default segment', ids.length)); }
   }
   /** Capture: the first selected segment is the region, the other selected segments give the content. */
   function captureSelected() {
