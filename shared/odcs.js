@@ -705,6 +705,10 @@
     sad: { fond: ['crying', 'sad'], cool: ['serious', 'thinking'] },
   };
   const EMOTE_FOND = 900, EMOTE_COOL = 400;
+  /** the affinity tiers the avatar's drawings follow (odcs/web/avatar.js bond / bondAdd): cool below EMOTE_COOL, fond
+   *  from EMOTE_FOND, warm between (where the companion starts) */
+  const BONDS = ['cool', 'warm', 'fond'];
+  const bondTier = affinity => (affinity >= EMOTE_FOND ? 'fond' : affinity < EMOTE_COOL ? 'cool' : 'warm');
   /** 말 걸기 (a call, shared below): the answer to an empty emote, an emote with nothing in it. The companion shows how
    *  it is: its face and an emote by its state, like a row of EMOTE_REPLY; a cool companion (affinity < 400) keeps its
    *  distance (EMOTE_CALL_AFF). A flustered or drowsy companion's face changes as for any light answer, by the emote
@@ -1036,25 +1040,33 @@
     exercise: { icon: '🤸', c: { condition: 10, consciousness: 12, tension: 4, hunger: 16 }, expr: 'excited', emote: 'good' },
     window: { icon: '🪟', c: { calm: 6, hope: 6, empathy: 4 }, expr: 'gentle', emote: 'smile' },
     game: { icon: '🎮', c: { happy: 6, tension: 8, hope: 6, consciousness: 6 }, expr: 'excited', emote: 'laugh' },
+    outing: { icon: '🎒', c: { hope: 6, tension: 6, consciousness: 10, condition: 4, hunger: 8 }, expr: 'excited', emote: 'good' },
+    walk: { icon: '☂️', c: { calm: 8, tension: -6, condition: 4, empathy: 4 }, expr: 'gentle', emote: 'smile' },
+    shopping: { icon: '🛍️', c: { responsibility: 6, happy: 6, condition: -4, hunger: 6 }, expr: 'joy', emote: 'good' },
+    selfie: { icon: '🤳', c: { self: 6, esteem: 6, happy: 6, embarrassment: 4 }, expr: 'wink', emote: 'laugh' },
     stumble: { icon: '💫', c: { esteem: -6, tension: 6, embarrassment: 18 }, expr: 'shy', emote: 'surprised' },
   });
   const DAILY_IDS = Object.keys(DAILY);
   /** what the LLM is told the companion did (in English, like the rest of the prompt) */
   const DAILY_NOTES = Object.freeze({
     stretch: 'stretched', read: 'read a book', music: 'listened to music', tidy: 'tidied up', daydream: 'daydreamed for a while',
-    doodle: 'doodled', exercise: 'did some light exercise', window: 'looked out of the window', game: 'played a game', stumble: 'tripped over something',
+    doodle: 'doodled', exercise: 'did some light exercise', window: 'looked out of the window', game: 'played a game',
+    outing: 'hurried out with a backpack, checking a phone', walk: 'went for a walk in the rain with an umbrella',
+    shopping: 'went grocery shopping and came back with full bags', selfie: 'took a selfie', stumble: 'tripped over something',
   });
   /** the activities' base weights and what the state and the personality do to them (multiplied) */
-  const DAILY_WEIGHT = Object.freeze({ stretch: 1, read: 1, music: 1, tidy: 1, daydream: 1, doodle: 1, exercise: 1, window: 1, game: 1, stumble: 0.5 });
+  const DAILY_WEIGHT = Object.freeze({ stretch: 1, read: 1, music: 1, tidy: 1, daydream: 1, doodle: 1, exercise: 1, window: 1, game: 1,
+    outing: 1, walk: 1, shopping: 1, selfie: 1, stumble: 0.5 });
   const DAILY_STATE = [
-    [st => st.status.consciousness <= 70, { stretch: 2, daydream: 2, exercise: 0.5, game: 0.5 }], // drowsy
-    [st => st.status.condition <= 60, { exercise: 0.25, tidy: 0.5, daydream: 1.5, music: 1.5 }], // worn out
-    [st => st.status.hunger >= 160, { exercise: 0.5 }], // hungry
-    [st => st.mood.tension >= 110, { music: 2, window: 1.5 }], // restless
+    [st => st.status.consciousness <= 70, { stretch: 2, daydream: 2, exercise: 0.5, game: 0.5, outing: 0.5 }], // drowsy
+    [st => st.status.condition <= 60, { exercise: 0.25, tidy: 0.5, daydream: 1.5, music: 1.5, outing: 0.25, shopping: 0.5 }], // worn out
+    [st => st.status.hunger >= 160, { exercise: 0.5, shopping: 1.5 }], // hungry
+    [st => st.mood.tension >= 110, { music: 2, window: 1.5, walk: 1.5 }], // restless
   ];
   const DAILY_TRAIT = Object.freeze({
-    energetic: { exercise: 2, game: 1.5 }, curious: { read: 1.5, window: 1.5 }, thoughtful: { read: 2 }, laidback: { daydream: 2, exercise: 0.5 },
-    clumsy: { stumble: 3 }, playful: { game: 1.5, doodle: 1.5 }, calm: { window: 1.5, daydream: 1.5 }, polite: { tidy: 1.5 }, cheerful: { music: 1.5 },
+    energetic: { exercise: 2, game: 1.5, outing: 1.5 }, curious: { read: 1.5, window: 1.5, outing: 1.5 }, thoughtful: { read: 2 }, laidback: { daydream: 2, exercise: 0.5 },
+    clumsy: { stumble: 3 }, playful: { game: 1.5, doodle: 1.5, selfie: 1.5 }, calm: { window: 1.5, daydream: 1.5, walk: 1.5 }, polite: { tidy: 1.5 },
+    cheerful: { music: 1.5, selfie: 1.5 },
   });
   const blankLife = () => ({ sleep: null, act: '', woke: '' });
   /** the life part read from storage (never fails): a sleep with impossible times is dropped (awake) */
@@ -1548,7 +1560,7 @@
     blankPersona, cleanPersona, checkPersona, cleanIdentity, cleanTag, restOf, personaChanged, personaBlock,
     TOUCH, TOUCH_ANY, TOUCH_HOW_LEVELS, TOUCH_REGIONS, TOUCH_DEFAULT, TOUCH_HOWS, TOUCH_FACE, TOUCH_TALK, TOUCH_NOTES,
     exprOf, blank, normalize, decode, encode, isCompanionDoc, lookOf, lookText, cleanName, apply, decay, visit, emote, emoteAct, emoteReply, emoteState,
-    EMOTE_REPLY, EMOTE_REPLY_AFF, EMOTE_STATES, EMOTE_OVER, emoteOver, EMOTE_FOND, EMOTE_COOL, touch, poke, touchEvent, message, REACH_DEFAULT, REACH_MIN, REACH_MAX, REACH_SLEEP, REACH_RUN, REACH_WHY, REACH_EMOTE, REACH_NOTES, REACH_LEVELS, cleanReach, reachDrive, reachWhy, reachTalkChance, reachMayTalk, reachDelay, reachNext, noteUser, reach, reachEvent, replied, avatarChanged, chatCleared,
+    EMOTE_REPLY, EMOTE_REPLY_AFF, EMOTE_STATES, EMOTE_OVER, emoteOver, EMOTE_FOND, EMOTE_COOL, BONDS, bondTier, touch, poke, touchEvent, message, REACH_DEFAULT, REACH_MIN, REACH_MAX, REACH_SLEEP, REACH_RUN, REACH_WHY, REACH_EMOTE, REACH_NOTES, REACH_LEVELS, cleanReach, reachDrive, reachWhy, reachTalkChance, reachMayTalk, reachDelay, reachNext, noteUser, reach, reachEvent, replied, avatarChanged, chatCleared,
     SLEEP_DEFAULT, SLEEP_MIN, SLEEP_MAX, SLEEP_DOZE, SLEEP_EARLY, SLEEP_EARLY_FROM, SLEEP_HOLD, SLEEP_CONDITION, SLEEP_ALERT, SLEEP_EMOTION_HALF, SLEEP_EMOTION_MAX,
     WAKE_HOW, WAKE_LEVELS, WAKE_FACE, EAT, EAT_FULL, EAT_FULL_LEVELS, LIFE_ICON, LIFE_KINDS, DAILY, DAILY_IDS, DAILY_NOTES, DAILY_WEIGHT, DAILY_TRAIT,
     blankLife, cleanLife, cleanSleep, asleep, isAsleep, awake, sleep, wakeUp, wake, eat, daily, call, callEvent, CALL_NOTE, EMOTE_CALL, EMOTE_CALL_AFF, dailyWeights, dailyPick, life, lifeRecent, lifeView,

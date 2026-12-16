@@ -77,7 +77,8 @@
 
   /** the everyday activities' names (shared/odcs.js DAILY) */
   const DAILY_NAMES = () => ({ stretch: _t('기지개 켜기'), read: _t('책 읽기'), music: _t('음악 듣기'), tidy: _t('정리 정돈'), daydream: _t('멍때리기'),
-    doodle: _t('낙서하기'), exercise: _t('가벼운 운동'), window: _t('창밖 구경'), game: _t('게임하기'), stumble: _t('발이 걸려 휘청') });
+    doodle: _t('낙서하기'), exercise: _t('가벼운 운동'), window: _t('창밖 구경'), game: _t('게임하기'),
+    outing: _t('바쁘게 외출'), walk: _t('빗속 산책'), shopping: _t('장보기'), selfie: _t('셀카 찍기'), stumble: _t('발이 걸려 휘청') });
   /** the daily-life buttons' names (shared/odcs.js LIFE_KINDS) */
   const LIFE_NAMES = () => ({ sleep: _t('재우기'), wake: _t('깨우기'), eat: _t('식사하기'), daily: _t('일상'), call: _t('말 걸기') });
   /** what the bubble says after a daily-life interaction (no LLM) */
@@ -258,8 +259,10 @@
   /** a live avatar for the companion (follows the store's state) */
   function avatarFor(el, S, sd) {
     const c = S.comp(), a = c.avatar, g = c.setup ? c.setup.gender : 'female';
-    return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false, still: document.body.classList.contains('mo-still') });
+    return AV.create(el, { kind: a.kind, gender: g, look: a.look, expression: c.expression || 'smile', cue: restCue(c), bond: bondOf(c), sd: sd || false, still: document.body.classList.contains('mo-still') });
   }
+  /** the companion's affinity tier (shared/odcs.js bondTier): the drawn looks show other drawings when it is cool or fond */
+  const bondOf = c => (c && c.state && c.state.companion ? O.bondTier(c.state.companion.affinity) : null);
   /** the moment of the face at rest: a tired face late at night (the day lines' clock) is a sleepy one */
   const restCue = c => (sleepOf(c) ? 'sleep' : c.expression === 'tired' && O.isLate(Date.now()) ? 'night' : null);
   /** the cue of a daily-life interaction's face (avatar.js CUES): asleep, waking up, a meal, an everyday activity (not
@@ -267,7 +270,7 @@
   const lifeCue = l => !l ? null : l.kind === 'sleep' ? 'sleep' : l.kind === 'wake' ? (l.how === 'user' ? 'groggy' : 'wake')
     : l.kind === 'eat' ? (l.full && l.full.companion ? 'full' : 'eat') : l.kind === 'daily' && !l.over ? l.act : null;
   /** sd: false (the full window), true (a small place: the SD drawing) or 'face' (the now panel's button: its head) */
-  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', cue: restCue(c), sd: sd || false }); };
+  const syncAvatar = (av, S, sd) => { const c = S.comp(); if (!c || !av) return; av.set({ kind: c.avatar.kind, gender: c.setup ? c.setup.gender : 'female', look: c.avatar.look, expression: c.expression || 'smile', cue: restCue(c), bond: bondOf(c), sd: sd || false }); };
   /** a long quiet spell: no press, key or wheel on the page for this long while it is shown -> the companion looks
    *  bored (the tired face, with the look's idle drawings); the next input brings back the state's face */
   const IDLE_MS = 10 * 60000;
