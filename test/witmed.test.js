@@ -318,6 +318,13 @@ test('active window: completion from the keyword history and the document', asyn
   m.key('Backspace', {}); eq([m.win.lines, m.win.c], [['alphabet'], 8], 'Backspace types the chosen one');
   eq(m.suggest(), null, 'the list goes once a word is typed');
   m.key('Enter', {}); eq(m.win.lines, ['alphabet', ''], 'Enter is a new line again');
+  // Shift+Enter: a new line past the list, chosen or not
+  m.type('alp'); assert.ok(m.suggest()); m.key('Enter', {}); eq(m.suggest().i, 0);
+  m.key('Enter', { shift: true }); eq(m.win.lines, ['alphabet', 'alp', ''], 'Shift+Enter: a new line, nothing typed');
+  m.key('Backspace', {}); eq(m.win.lines, ['alphabet', 'alp'], 'the chosen one is gone with it: Backspace deletes');
+  m.key('Enter', { shift: true }); m.type('.'); m.key('Enter', { shift: true });
+  eq([m.win.state, m.win.lines], ['standby', ['alphabet', 'alp']], 'with no list, Shift+Enter is Enter (the escape pattern too)');
+  m.key('e', {}); m.key('Enter', {});
   // a word typed in this session comes first
   m.type('alto zeta '); m.type('al');
   eq(m.suggest().items[0], 'alto', 'the history (latest first) before the document');
