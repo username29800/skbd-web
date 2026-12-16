@@ -18,7 +18,7 @@
  *                     f (chained search) hides the window until Esc or Shift+F, hjkl 0 - moving the cursor meanwhile
  *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
  *   top row while it is asked and gives it back afterwards.
- * The key button bar (top of the window; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
+ * The key button bar (top of the window, or bottom / right / left: the position buttons at its two ends step on; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
  * state: navigation w e r hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
  * the active window and a prompt the switch between key code mode (keys typed straight in) and text field mode (a text
  * field at the top: a touch keyboard types there as in any field; Enter puts the line in the window, or answers the
@@ -647,7 +647,11 @@
   /** which entry type a new entry of extension ext is (as the editor's "save as entry") */
   const typeForExt = ext => ext === 'md' || ext === 'markdown' ? 'markdown' : ['xml', 'html', 'htm', 'svg'].includes(ext) ? 'xml' : ['skbd', 'sbml'].includes(ext) ? 'data' : 'text';
 
-  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, DEFAULTS, TEXTUAL };
+  /** where the key button bar goes: the position buttons at its two ends step through this circular list */
+  const BAR_POS = ['top', 'bottom', 'right', 'left'];
+  const nextBarPos = pos => BAR_POS[(BAR_POS.indexOf(pos) + 1) % BAR_POS.length]; // an unknown position: top
+
+  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
 
   /* ================= the window (browser only) ================= */
   /** split highlighted html (flat spans of escaped text) into [{ cls, text }] */
@@ -682,7 +686,7 @@
     const { $, esc } = WM;
     if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; }
     const touchUI = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); // a touch screen: the bar and the text field first
-    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false, bar: touchUI, field: touchUI }, DEFAULTS, await W.load('witmed', {}));
+    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false, bar: touchUI, barPos: 'top', field: touchUI }, DEFAULTS, await W.load('witmed', {}));
     const savePrefs = () => W.save('witmed', prefs);
     // which entry: given, or picked (wspc-sliss first); none -> an empty scratch buffer
     let eid = opts.eid || null;
@@ -855,7 +859,7 @@
       html += `<div class="wm-caret${caret.block ? ' block' : ''}" style="left:calc(${caret.x} * var(--cw));top:calc(${caret.y} * var(--lh));${caret.block ? `width:calc(${caret.w} * var(--cw))` : ''}"></div>`;
       screen.innerHTML = html;
       if (fieldOn()) { ime.style.left = ''; ime.style.top = ''; }
-      else { ime.style.left = `calc(${caret.x} * var(--cw) + 2px)`; ime.style.top = `calc(${caret.y} * var(--lh) + var(--top, 0px) + 2px)`; }
+      else { ime.style.left = `calc(${caret.x} * var(--cw) + var(--left, 0px) + 2px)`; ime.style.top = `calc(${caret.y} * var(--lh) + var(--top, 0px) + 2px)`; }
       WM.setTitle(win, `⌨ witmed · ${name}${m.dirty() ? ' ●' : ''}`);
     }
     /* ---------- the key button bar (top), the flap menu (bottom), the text field mode ---------- */
@@ -867,13 +871,17 @@
       if (!standbyBar()) shift = false;
       model.noAc = !!prefs.field; // in text field mode the touch keyboard's own suggestions do the completing
       bar.hidden = !prefs.bar;
+      const pos = BAR_POS.includes(prefs.barPos) ? prefs.barPos : 'top', side = pos === 'left' || pos === 'right';
+      bar.dataset.pos = pos;
       if (prefs.bar) {
         barItems = model.barKeys(shift);
-        const lab = it => it.action === 'shift' ? 'Shift' : it.action === 'input' ? (prefs.field ? '✎ ' + _t('텍스트 필드 모드') : '⌨ ' + _t('키 코드 모드')) + ' ⇄' : it.label;
-        const sig = JSON.stringify(barItems.map(lab)) + shift + prefs.field;
+        const mode = prefs.field ? '✎' : '⌨'; // on a side bar the input mode switch shows its icon only (the name is its title)
+        const lab = it => it.action === 'shift' ? 'Shift' : it.action === 'input' ? (side ? mode : mode + ' ' + (prefs.field ? _t('텍스트 필드 모드') : _t('키 코드 모드'))) + ' ⇄' : it.label;
+        const sig = JSON.stringify(barItems.map(lab)) + shift + prefs.field + pos;
         if (sig !== barSig) {
           barSig = sig;
-          bar.innerHTML = barItems.map((it, i) => `<button type="button" class="wm-b${it.action ? ' wm-' + it.action : ''}${it.on ? ' on' : ''}" data-i="${i}"${it.action === 'input' ? ` title="${esc(_t('키 코드 모드: 키를 바로 받음 · 텍스트 필드 모드: 위의 텍스트 필드에 입력하고 Enter로 창에 넣음'))}"` : ''}>${esc(lab(it))}</button>`).join('');
+          const nx = nextBarPos(pos), posBtn = `<button type="button" class="wm-b wm-pos" data-a="pos" title="${esc(POS_TITLE[nx]())}">${POS_ICON[nx]}</button>`;
+          bar.innerHTML = posBtn + barItems.map((it, i) => `<button type="button" class="wm-b${it.action ? ' wm-' + it.action : ''}${it.on ? ' on' : ''}" data-i="${i}"${it.action === 'input' ? ` title="${esc((prefs.field ? _t('텍스트 필드 모드') : _t('키 코드 모드')) + ' — ' + _t('키 코드 모드: 키를 바로 받음 · 텍스트 필드 모드: 위의 텍스트 필드에 입력하고 Enter로 창에 넣음'))}"` : ''}>${esc(lab(it))}</button>`).join('') + posBtn;
         }
       }
       const fo = fieldOn();
@@ -887,11 +895,16 @@
         if (ime.value !== p.value) ime.value = p.value;
         if (document.activeElement === ime && (ime.selectionStart !== p.caret || ime.selectionEnd !== p.caret)) ime.setSelectionRange(p.caret, p.caret);
       }
-      box.style.setProperty('--top', ((prefs.bar ? bar.offsetHeight : 0) + (fo ? FIELD_H : 0)) + 'px');
-      box.style.setProperty('--bar-h', (prefs.bar ? bar.offsetHeight : 0) + 'px');
+      // the document screen and the text field keep clear of the bar, wherever it is
+      const bh = prefs.bar && !side ? bar.offsetHeight : 0, bw = prefs.bar && side ? bar.offsetWidth : 0;
+      const px = (k, v) => box.style.setProperty(k, v + 'px');
+      px('--top', (pos === 'top' ? bh : 0) + (fo ? FIELD_H : 0)); px('--ftop', pos === 'top' ? bh : 0);
+      px('--bot', pos === 'bottom' ? bh : 0); px('--left', pos === 'left' ? bw : 0); px('--right', pos === 'right' ? bw : 0);
       flap.querySelector('.wm-fi').textContent = prefs.bar ? '▤ ' + _t('버튼 바 접기') : '▤ ' + _t('버튼 바 펴기');
     }
     const FIELD_H = 34;
+    const POS_ICON = { top: '▲', bottom: '▼', right: '▶', left: '◀' };
+    const POS_TITLE = { top: () => _t('버튼 바를 위로'), bottom: () => _t('버튼 바를 아래로'), right: () => _t('버튼 바를 오른쪽으로'), left: () => _t('버튼 바를 왼쪽으로') };
     /** the text field's line into the window */
     function flushField() { if (model.prompt) return; const v = ime.value; if (!v) return; ime.value = ''; model.type(v); }
     /** a bar key that edits the window's line while it is in the field (⌫ ← → Ctrl+A Ctrl+E) -> whether it did */
@@ -910,7 +923,9 @@
       else if (touchUI) ime.blur();
     }
     bar.addEventListener('click', e => {
-      const b = e.target.closest('.wm-b'), it = b && barItems[+b.dataset.i]; if (!it) return;
+      const b = e.target.closest('.wm-b');
+      if (b && b.dataset.a === 'pos') { prefs.barPos = nextBarPos(prefs.barPos); savePrefs(); render(); return; } // top -> bottom -> right -> left -> top
+      const it = b && barItems[+b.dataset.i]; if (!it) return;
       if (it.action === 'shift') { shift = !shift; render(); return; }
       if (it.action === 'input') { flushField(); prefs.field = !prefs.field; savePrefs(); render(); focusFor(); return; }
       shift = false;

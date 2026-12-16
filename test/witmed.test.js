@@ -430,6 +430,13 @@ test('the key button bar: the keys of the state', async () => {
   m.key('e', {}); m.type(' fo'); assert.ok(m.suggest(), 'a suggestion'); m.noAc = true; eq(m.suggest(), null);
 });
 
+test('the key button bar: its position cycles top, bottom, right, left', () => {
+  const { BAR_POS, nextBarPos } = W.Witmed;
+  eq(BAR_POS, ['top', 'bottom', 'right', 'left']);
+  eq(['top', 'bottom', 'right', 'left'].map(nextBarPos), ['bottom', 'right', 'left', 'top'], 'the next in the circular list');
+  eq(nextBarPos(undefined), 'top', 'an unknown position: top');
+});
+
 test('wspc-web loads witmed: a launcher, open with, the page', () => {
   assert.strictEqual(typeof W.apps.witmed, 'function');
   const html = read('wspc/web/index.html');
