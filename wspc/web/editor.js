@@ -946,7 +946,7 @@
     return win;
   };
 
-  /* ---------- syntax rule files (built-in + the instance's own, JSON) ---------- */
+  /* ---------- syntax rule files (built-in + the instance's own, XML or JSON) ---------- */
   W.apps.syntax = async function (opts) {
     opts = opts || {};
     await ensureSyntax();
@@ -954,17 +954,18 @@
     const changed = () => { render(); if (opts.onChange) opts.onChange(); };
     function render() {
       win.body.innerHTML = `<div class="pad">
-        <p class="muted">${_t('규칙 파일은 JSON입니다')}: <code>name</code>, <code>extensions</code>, <code>rules</code>(${_t('token + 정규식 pattern')}), <code>multiline</code>(begin/end), <code>keywords</code>(${_t('token → 단어 목록')}), <code>ignoreCase</code>. ${_t('내장 규칙을 열어 보고 고쳐서 내 규칙으로 등록할 수 있습니다. 같은 이름의 내 규칙은 내장 규칙을 대신합니다.')}</p>
-        <table class="grid"><tr><th>${_t('name')}</th><th>${_t('extensions')}</th><th>${_t('source')}</th><th></th></tr>${W.Syntax.langs.map((l, i) => `<tr><td>${esc(l.name)}</td><td class="mono">${esc(l.exts.join(' '))}</td><td>${l.user ? _t('my rules') : _t('built-in')}</td><td><button class="btn" data-view="${i}">${_t('JSON 열기')}</button>${l.user ? ` <button class="btn" data-del="${i}">${_t('삭제')}</button>` : ''}</td></tr>`).join('')}</table>
-        <p><button class="btn" data-paste>+ ${_t('JSON 붙여넣기')}</button> <button class="btn" data-file>+ ${_t('파일에서')}…</button> <button class="btn" data-entry>+ ${_t('엔트리에서')}…</button> <button class="btn" data-cur>+ ${_t('지금 편집 중인 문서를 규칙으로')}</button></p>
+        <p class="muted">${_t('규칙 파일은 XML 또는 JSON입니다')}. XML: <code>&lt;syntax name extensions ignoreCase&gt;</code> ${_t('안에')} <code>&lt;rule token pattern/&gt;</code> <code>&lt;multiline token begin end/&gt;</code> <code>&lt;keywords token&gt;</code>. JSON: <code>name</code>, <code>extensions</code>, <code>rules</code>(${_t('token + 정규식 pattern')}), <code>multiline</code>(begin/end), <code>keywords</code>(${_t('token → 단어 목록')}), <code>ignoreCase</code>. ${_t('내장 규칙을 열어 보고 고쳐서 내 규칙으로 등록할 수 있습니다. 같은 이름의 내 규칙은 내장 규칙을 대신합니다.')}</p>
+        <table class="grid"><tr><th>${_t('name')}</th><th>${_t('extensions')}</th><th>${_t('source')}</th><th></th></tr>${W.Syntax.langs.map((l, i) => `<tr><td>${esc(l.name)}</td><td class="mono">${esc(l.exts.join(' '))}</td><td>${l.user ? _t('my rules') : _t('built-in')}</td><td><button class="btn" data-xml="${i}">${_t('XML 열기')}</button> <button class="btn" data-view="${i}">${_t('JSON 열기')}</button>${l.user ? ` <button class="btn" data-del="${i}">${_t('삭제')}</button>` : ''}</td></tr>`).join('')}</table>
+        <p><button class="btn" data-paste>+ ${_t('XML · JSON 붙여넣기')}</button> <button class="btn" data-file>+ ${_t('파일에서')}…</button> <button class="btn" data-entry>+ ${_t('엔트리에서')}…</button> <button class="btn" data-cur>+ ${_t('지금 편집 중인 문서를 규칙으로')}</button></p>
         <p class="muted">${_t('토큰: {0}', W.Syntax.TOKENS.join(', '))}</p></div>`;
     }
-    const addText = txt => { try { const spec = JSON.parse(txt); W.Syntax.add(spec); W.toast(_t('규칙 "{0}" 등록', spec.name)); changed(); } catch (e) { W.toast((_t('규칙 파일 오류') + ': ') + e.message, 6000); } };
+    const addText = txt => { try { const spec = W.Syntax.parseRuleFile(txt); W.Syntax.add(spec); W.toast(_t('규칙 "{0}" 등록', spec.name)); changed(); } catch (e) { W.toast((_t('규칙 파일 오류') + ': ') + e.message, 6000); } };
     win.body.onclick = async e => {
+      const x = e.target.closest('[data-xml]'); if (x) { const l = W.Syntax.langs[+x.dataset.xml]; return W.apps.editor({ text: W.Syntax.toXml(l.spec), ext: 'xml' }); }
       const v = e.target.closest('[data-view]'); if (v) { const l = W.Syntax.langs[+v.dataset.view]; return W.apps.editor({ text: JSON.stringify(l.spec, null, 2), ext: 'json' }); }
       const del = e.target.closest('[data-del]'); if (del) { const l = W.Syntax.langs[+del.dataset.del]; if (confirm(_t('내 규칙 "{0}"을(를) 지울까요?', l.name))) { W.Syntax.remove(l.name); changed(); } return; }
-      if (e.target.closest('[data-paste]')) { const r = await W.form(_t('규칙 파일 붙여넣기'), [{ name: 'json', label: 'JSON', type: 'textarea', rows: 12 }], _t('등록')); if (r && r.json) addText(r.json); return; }
-      if (e.target.closest('[data-file]')) { const inp = $('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.onchange = async () => addText(await inp.files[0].text()); inp.click(); return; }
+      if (e.target.closest('[data-paste]')) { const r = await W.form(_t('규칙 파일 붙여넣기'), [{ name: 'json', label: 'XML · JSON', type: 'textarea', rows: 12 }], _t('등록')); if (r && r.json) addText(r.json); return; }
+      if (e.target.closest('[data-file]')) { const inp = $('input'); inp.type = 'file'; inp.accept = '.xml,.json,application/json,application/xml,text/xml'; inp.onchange = async () => addText(await inp.files[0].text()); inp.click(); return; }
       if (e.target.closest('[data-entry]')) {
         const r = await W.form(_t('엔트리의 JSON을 규칙으로'), [{ name: 'eid', label: _t('엔트리'), type: 'select', options: W.listing.entries.filter(x => TEXTUAL.includes(x.type)).map(x => ({ value: x.id, label: `${folderPath(x.folder)}/${x.name}.${x.ext}` })) }], _t('등록'));
         if (r && r.eid) addText((await W.wsApi('GET', `/entries/${r.eid}`)).body); return;

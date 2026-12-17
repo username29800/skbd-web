@@ -1,33 +1,39 @@
 /* witmed — windowed-input text mode editor (a component of the sboard solution, part of wspc-web)
- * An upgraded line editor with a full text-mode interface (a grid of character cells, a status line), code highlighting
- * (wspc/web/syntax.js rule files) and colour themes (the sboard colour themes and the editor schemes). It opens the
- * text entries the wspc-web text editor opens (text, markdown, xml, data) and commits them through the wspc API.
+ * An upgraded line editor with a full text-mode interface (a grid of character cells, a status line), syntax highlighting
+ * (wspc/web/syntax.js: built-in rules, extended by rule files in XML or JSON) and colour themes. Files are the wspc-web
+ * text entries (text, markdown, xml, data), named by path ("/folder/name.ext"); saving a file commits its entry.
  *
  * Modal editing:
- *   navigation mode   hjkl / arrows, 0 (first character) and - (last character); w windowed mode, i input mode
- *                     (a window that takes text at once), x the current line cut into a window in standby (d then
- *                     deletes it), d delete mode, m duplicate mode; u undo, e line wrapping on / off (display only), r the last action
- *                     again a number of times (asked on the status line), t / T colour theme / dark-light, ? keys
- *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near),
+ *   navigation mode   hjkl / arrows, 0 (first character) and - (last character); w windowed mode, d delete mode,
+ *                     m duplicate mode; e line wrapping on / off (display only), r the last navigation again a number
+ *                     of times (asked on the status line), u undo, U redo (a diff stack without branches), O open a file
+ *                     (its path), N a new file (a scratch buffer), Q quit; t / T colour theme / dark-light, ? keys
+ *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near), active at once,
  *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
  *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby;
- *                     completion from the keyword history buffer (words typed in this session + the document's words):
- *                     none chosen at first, Tab the previous suggestion, Enter the next, Backspace types the chosen one
- *                     (before Tab / Enter chose one, Backspace deletes as usual); Shift+Enter a new line past it; Esc hides the list
- *     standby         one-stroke keys i a f r b d s l p e c D S (below); arrows, 0 and - still move the document cursor;
- *                     f (chained search) hides the window until Esc or Shift+F, hjkl 0 - moving the cursor meanwhile
- *   delete mode       x or d marks / unmarks the current line, Enter deletes the marked lines (one undo step), Esc leaves
+ *                     completion from the keyword history buffer (words typed in this session + the words within 1 kB
+ *                     around the cursor; words are split at white space): none chosen at first, Tab the previous
+ *                     suggestion, Enter the next, Backspace types the chosen one (before Tab / Enter chose one, Backspace
+ *                     deletes as usual); Shift+Enter or Mod(Ctrl/Alt/Super)+Enter a new line past it; Esc hides the list
+ *     standby         one-stroke keys i a f r b d s l p e c D S O N Q (below); arrows, 0 and - still move the document cursor;
+ *                     f (chained search) moves the cursor to what it finds and hides the window until Esc or Shift+F
+ *                     (shown again at the cursor), hjkl 0 - moving the cursor meanwhile; it does not wrap around
+ *   delete mode       x or d marks / unmarks the current line, Enter deletes the marked lines (one undo step), q / Esc leaves
  *   duplicate mode    r cursor markers (any number), s / d the src / dst marker (one pair, at line starts: the range is
- *                     the lines from one to the other, each line's start a marker, placed again as the range changes); w a window whose i / a put its text at every marker and whose
- *                     r / b delete at every marker (nothing kept in the window; inside the range only, when there is
- *                     one); closing the window comes back here, q goes to navigation mode
- *   A prompt the window needs (K, a snippet name, the settings, the entry name, the commit message) takes the window's
- *   top row while it is asked and gives it back afterwards.
- * The key button bar (top of the window, or bottom / right / left: the position buttons at its two ends step on; scrolls, folded and unfolded from the flap menu at the bottom) shows the keys of the
- * state: navigation w e r d m hjkl0-, delete x d Enter q hjkl0-, duplicate r s d w q hjkl0-, standby i a f r b d s p e c and a one-shot Shift, the chained search f Shift+F hjkl0-,
- * the active window and a prompt the switch between key code mode (keys typed straight in) and text field mode (a text
- * field at the top: a touch keyboard types there as in any field; Enter puts the line in the window, or answers the
- * prompt), Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A and Ctrl+E.
+ *                     the lines from one to the other, each line's start a marker, placed again as the range changes);
+ *                     w a window (only with a marker) whose i / a put its text at every marker and whose r / b delete
+ *                     at every marker (nothing kept in the window; inside the range only, when there is one); the cursor
+ *                     only places markers; closing the window comes back here, q goes to navigation mode
+ *   A prompt the window needs (K, a snippet name, the settings, the file name, the path) takes the window's top row while
+ *   it is asked and gives it back afterwards; in navigation mode a prompt takes the status line.
+ * The key button bar, always shown (top of the window, or bottom / right / left; scrolls; at its two ends a page scroll
+ * button and a position button) shows the keys of the state: navigation w e r d m u U hjkl0-, delete x d q Enter hjkl0-,
+ * duplicate r s d w q hjkl0-, standby i a f r b d s p e c l q n o and a one-shot Shift, the chained search f Shift+F
+ * hjkl0-, the active window and a prompt the switch between key code mode (keys typed straight in) and text field mode
+ * (a text field at the top: a touch keyboard types there as in any field; Enter puts the line in the window, or answers
+ * the prompt), Tab, Enter, Mod+Enter, Backspace, Esc, the arrows, Ctrl+A and Ctrl+E.
+ * One cell's geometry comes from an invisible run of 320 characters on the screen, measured again when the window's size
+ * changes and at a render 400 ms after the last time.
  * The model (Model) is DOM-free and runs in node (test/witmed.test.js); W.apps.witmed draws it and talks to the server.
  */
 (function (root) {
@@ -79,10 +85,45 @@
     return { from: i, to: j };
   }
 
-  /* ---------- keyword completion: words are runs of letters, digits and _ (any script) ---------- */
-  const WORDS = /[\p{L}\p{N}_]+/gu;
-  const WORD_END = /[\p{L}\p{N}_]+$/u;
-  const AC_MAX = 8, HIST_MAX = 500;
+  /* ---------- keyword completion: words are split at white space (ASCII space, tab, line endings) ---------- */
+  const WORDS = /[^ \t\r\n]+/g;
+  const WORD_END = /[^ \t\r\n]+$/;
+  const AC_MAX = 8, HIST_MAX = 500, AC_BYTES = 1024, UNDO_MAX = 1000;
+  /** UTF-8 bytes of the UTF-16 unit at i (a surrogate pair: 2 + 2) */
+  const u8 = (s, i) => { const c = s.charCodeAt(i); return c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c <= 0xdfff ? 2 : 3; };
+  const isWs = ch => ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
+  /** the text within n bytes (UTF-8) before and after offset o, without a word cut at either edge */
+  function around(text, o, n) {
+    let a = o, b = o, k = 0;
+    while (a > 0 && k + u8(text, a - 1) <= n) { k += u8(text, a - 1); a--; }
+    k = 0;
+    while (b < text.length && k + u8(text, b) <= n) { k += u8(text, b); b++; }
+    if (a > 0 && !isWs(text[a - 1])) while (a < b && !isWs(text[a])) a++;
+    if (b < text.length && !isWs(text[b])) while (b > a && !isWs(text[b - 1])) b--;
+    return text.slice(a, b);
+  }
+  /** one diff of the undo stack: what changed between a and b as one span -> { o, del, ins } | null (no change) */
+  function textDiff(a, b) {
+    if (a === b) return null;
+    let p = 0; const n = Math.min(a.length, b.length);
+    while (p < n && a[p] === b[p]) p++;
+    let s = 0;
+    while (s < n - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    return { o: p, del: a.slice(p, a.length - s), ins: b.slice(p, b.length - s) };
+  }
+  /* ---------- workspace paths: "/" the root folder, "/a/b" a folder, "/a/b/name.ext" an entry ---------- */
+  const normPath = p => '/' + String(p == null ? '' : p).split('/').map(s => s.trim()).filter(Boolean).join('/');
+  /** a folder's path from the listing's folders ("/" for the root) */
+  function folderPathOf(folders, fid) {
+    const out = [];
+    for (let f = folders.find(x => x.id === fid), n = 0; f && f.id !== 'root' && n < 1000; f = f.parent ? folders.find(x => x.id === f.parent) : null, n++) out.unshift(f.name);
+    return '/' + out.join('/');
+  }
+  const entryPathOf = (folders, e) => normPath(folderPathOf(folders, e.folder) + '/' + e.name + (e.ext ? '.' + e.ext : ''));
+  /** the folder at path p -> { id, … } | null */
+  function folderByPath(folders, p) { p = normPath(p); return folders.find(f => folderPathOf(folders, f.id) === p) || (p === '/' ? { id: 'root' } : null); }
+  /** the entry at path p (of one of types, when given) -> entry | null */
+  function entryByPath(listing, p, types) { p = normPath(p); return listing.entries.find(e => (!types || types.includes(e.type)) && entryPathOf(listing.folders, e) === p) || null; }
   /** the session's keyword history (words typed into a window), shared by the witmed windows of the page; latest last */
   const HISTORY = [];
   /** the words of text, most frequent first (ties: first seen first), each at least two characters */
@@ -103,36 +144,63 @@
   class Model {
     /** o: { name, ext, eid, host, view: { rows, cols, gutter }, settings: { w, h, esc } }
      *  host (all optional, may return promises): snippets() -> [{ name, text, store }], saveSnippet(name, text),
-     *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text) -> { name, ext, eid } | null,
-     *  saveSettings(settings), saveWrap(on), theme(), dark(), help(); wrap: lines wrapped on the screen; history: the keyword history array (default: the page's) */
+     *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text, folderPath) -> { name, ext, eid } | null,
+     *  folders() -> [folder path], here() -> the open file's folder path, paths() -> [file path], open(path) -> { text, name, ext, eid } | null,
+     *  reset() (a new scratch buffer), quit(), asked() (a prompt is up: draw it), saveSettings(settings), saveWrap(on), theme(), dark(), help();
+     *  wrap: lines wrapped on the screen; history: the keyword history array (default: the page's) */
     constructor(text, o) {
+      o = o || {};
+      this.host = o.host || {};
+      this.view = Object.assign({ rows: 24, cols: 80, gutter: 0 }, o.view);
+      this.settings = Object.assign({}, DEFAULTS, o.settings);
+      this.history = o.history || HISTORY; this.wrap = !!o.wrap; this.noAc = false; this.rev = 0;
+      this.load(text, o);
+    }
+    /** a file's text (o: { name, ext, eid }) in place of what was there: the cursor at the start, navigation mode, no undo */
+    load(text, o) {
       o = o || {};
       this.lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
       this.base = this.getText();
       this.name = o.name || ''; this.ext = o.ext || 'txt'; this.eid = o.eid || null;
-      this.host = o.host || {};
-      this.view = Object.assign({ rows: 24, cols: 80, gutter: 0 }, o.view);
-      this.settings = Object.assign({}, DEFAULTS, o.settings);
       this.cur = { l: 0, c: 0 }; this.wantX = null;
       this.top = 0; this.left = 0;
       this.mode = 'nav'; this.win = null; this.prompt = null; this.menu = null; this.mark = null; this.chain = null;
-      this.msg = ''; this.undoStack = []; this.rev = 0;
-      this.history = o.history || HISTORY; this.ac = null; this.acOff = false; this.docW = null; this.docWRev = -1;
-      this.wrap = !!o.wrap; this.last = null; this.quiet = false; this.noAc = false;
+      this.msg = ''; this.undoStack = []; this.redoStack = []; this.pending = null;
+      this.ac = null; this.acOff = false; this.docW = null; this.docWKey = null;
+      this.last = null;
       this.del = null; // delete mode: the marked lines (a Set of line numbers)
       this.dup = null; // duplicate mode: { marks: [{ l, c }] cursor markers, src, dst: line numbers | null }
+      this.changed();
     }
     /* ---------- text ---------- */
     getText() { return this.lines.join('\n'); }
     dirty() { return this.getText() !== this.base; }
     setText(t) { this.lines = String(t).split('\n'); this.clampCur(); this.changed(); }
-    changed() { this.rev++; }
+    changed() { this.rev++; this.sealUndo(); }
     off(l, c) { let o = 0; for (let i = 0; i < l; i++) o += this.lines[i].length + 1; return o + c; }
     pos(o) { let l = 0; while (l < this.lines.length - 1 && o > this.lines[l].length) { o -= this.lines[l].length + 1; l++; } return { l, c: clamp(o, 0, this.lines[l].length) }; }
     offset() { return this.off(this.cur.l, this.cur.c); }
     clampCur() { this.cur.l = clamp(this.cur.l, 0, this.lines.length - 1); this.cur.c = clamp(this.cur.c, 0, this.lines[this.cur.l].length); }
-    pushUndo() { if (this.quiet) return; this.undoStack.push({ text: this.getText(), l: this.cur.l, c: this.cur.c }); if (this.undoStack.length > 200) this.undoStack.shift(); }
-    undo() { const s = this.undoStack.pop(); if (!s) { this.msg = _t('되돌릴 것이 없습니다'); return; } this.lines = s.text.split('\n'); this.cur = { l: s.l, c: s.c }; this.clampCur(); this.changed(); }
+    /* undo / redo: a diff stack without branches. pushUndo notes the text before an edit; the edit's changed() turns it
+       into one diff { o, del, ins, c0, c1 } (the cursor before / after). A new edit clears the redo side. */
+    pushUndo() { if (!this.pending) this.pending = { text: this.getText(), l: this.cur.l, c: this.cur.c }; }
+    sealUndo() {
+      const p = this.pending; if (!p) return;
+      this.pending = null;
+      const d = textDiff(p.text, this.getText()); if (!d) return;
+      d.c0 = { l: p.l, c: p.c }; d.c1 = { l: this.cur.l, c: this.cur.c };
+      this.undoStack.push(d); if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    /** a diff applied forward (redo) or backward (undo) */
+    applyDiff(d, back) {
+      const t = this.getText(), cut = back ? d.ins : d.del, put = back ? d.del : d.ins;
+      this.lines = (t.slice(0, d.o) + put + t.slice(d.o + cut.length)).split('\n');
+      this.cur = Object.assign({}, back ? d.c0 : d.c1); this.clampCur(); this.wantX = null;
+      this.rev++;
+    }
+    undo() { this.sealUndo(); const d = this.undoStack.pop(); if (!d) { this.msg = _t('되돌릴 것이 없습니다'); return; } this.applyDiff(d, true); this.redoStack.push(d); }
+    redo() { this.sealUndo(); const d = this.redoStack.pop(); if (!d) { this.msg = _t('다시 할 것이 없습니다'); return; } this.applyDiff(d, false); this.undoStack.push(d); }
     /* ---------- the screen: document rows above one status row; the gutter (line numbers) on the left ---------- */
     docRows() { return Math.max(1, this.view.rows - 1); }
     textCols() { return Math.max(1, this.view.cols - this.view.gutter); }
@@ -224,7 +292,7 @@
     /** open a window at the cursor in state 'active' or 'standby', holding text */
     openWindow(state, text) {
       const p = this.cursorScreen();
-      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null, takes: [] }; // takes: what r / b / x cut, for the repeat
+      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null };
       if (text != null) this.setWinText(text);
       this.mode = 'window'; this.mark = null; this.chain = null; this.win.hidden = false;
       this.shape();
@@ -254,7 +322,12 @@
     noteWords(text) { for (const m of String(text).matchAll(WORDS)) this.noteWord(m[0]); }
     /** the word that ends at the window cursor ('' when the cursor is not right after a word) */
     acPrefix() { const w = this.win, m = WORD_END.exec(w.lines[w.r].slice(0, w.c)); return m ? m[0] : ''; }
-    docWords() { if (this.docWRev !== this.rev || !this.docW) { this.docW = wordList(this.getText()); this.docWRev = this.rev; } return this.docW; }
+    /** the document's words within 1 kB (UTF-8) before and after the document cursor */
+    docWords() {
+      const o = this.offset(), key = this.rev + ':' + o;
+      if (this.docWKey !== key || !this.docW) { this.docW = wordList(around(this.getText(), o, AC_BYTES)); this.docWKey = key; }
+      return this.docW;
+    }
     /** the suggestion list for the active window -> { prefix, items, i (-1: none chosen) } | null; kept while the cursor stays */
     suggest() {
       const w = this.win;
@@ -271,27 +344,27 @@
       this.acOff = true; // until the text changes again
     }
     /** a word finished by what was just typed goes into the history */
-    noteTyped() { const w = this.win, s = w.lines[w.r].slice(0, w.c); if (WORD_END.test(s)) return; const m = /([\p{L}\p{N}_]+)[^\p{L}\p{N}_]*$/u.exec(s); if (m) this.noteWord(m[1]); }
+    noteTyped() { const w = this.win, s = w.lines[w.r].slice(0, w.c); if (WORD_END.test(s)) return; const m = /([^ \t\r\n]+)[ \t\r\n]*$/.exec(s); if (m) this.noteWord(m[1]); }
     /* ---------- the key button bar ---------- */
     /**
      * The buttons for the state -> [{ key, label, mods? } | { action: 'shift' | 'input', on }]. shift: the bar's one-shot Shift is
-     * on (standby: the capitals). The active window and a prompt share the editing keys; the snippet menu (not in the
-     * spec's list) gets what it needs to finish: ↑ ↓ Enter x Esc.
+     * on (standby: the capitals, e.g. Shift+D, Shift+S, Shift+Q / N / O). The active window and a prompt share the editing
+     * keys (Mod+Enter: Ctrl); the snippet menu (not in the spec's list) gets what it needs to finish: ↑ ↓ Enter x Esc.
      */
     barKeys(shift) {
       const K = k => ({ key: k, label: k }), S = (key, label) => ({ key, label });
       const moves = ['h', 'j', 'k', 'l', '0', '-'].map(K);
-      const edit = [{ action: 'input' }, S('Tab', 'Tab'), S('Enter', '⏎'), { key: 'Enter', label: 'Shift+⏎', mods: { shift: true } }, S('Backspace', '⌫'), S('Escape', 'Esc'),
+      const edit = [{ action: 'input' }, S('Tab', 'Tab'), S('Enter', '⏎'), { key: 'Enter', label: 'Mod+⏎', mods: { ctrl: true } }, S('Backspace', '⌫'), S('Escape', 'Esc'),
         S('ArrowLeft', '←'), S('ArrowUp', '↑'), S('ArrowDown', '↓'), S('ArrowRight', '→'), { key: 'a', label: 'Ctrl+A', mods: { ctrl: true } }, { key: 'e', label: 'Ctrl+E', mods: { ctrl: true } }];
       if (this.prompt) return edit;
       if (this.menu) return [S('k', '↑'), S('j', '↓'), S('Enter', '⏎'), K('x'), S('Escape', 'Esc')];
-      if (this.mode === 'nav') return ['w', 'e', 'r', 'd', 'm'].map(K).concat(moves);
-      if (this.mode === 'del') return [K('x'), K('d'), S('Enter', '⏎'), K('q')].concat(moves); // q (leave without deleting): added at the user's request
+      if (this.mode === 'nav') return ['w', 'e', 'r', 'd', 'm', 'u'].map(K).concat([S('U', 'Shift+U')], moves);
+      if (this.mode === 'del') return [K('x'), K('d'), K('q'), S('Enter', '⏎')].concat(moves);
       if (this.mode === 'dup') return ['r', 's', 'd', 'w', 'q'].map(K).concat(moves);
       const w = this.win;
       if (w.state === 'active') return edit;
       if (w.hidden) return [K('f'), S('F', 'Shift+F')].concat(moves);
-      return ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c'].map(k => K(shift ? k.toUpperCase() : k)).concat([{ action: 'shift', on: !!shift }]);
+      return ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c', 'l', 'q', 'n', 'o'].map(k => K(shift ? k.toUpperCase() : k)).concat([{ action: 'shift', on: !!shift }]);
     }
     /* ---------- the prompt on the window's top row ---------- */
     /** ask for a line of text -> Promise<string | null> (null: Esc). opts.complete: candidates for Tab */
@@ -300,10 +373,12 @@
       return new Promise(resolve => {
         const v = value == null ? '' : String(value);
         this.prompt = { label, value: v, caret: v.length, complete: (opts && opts.complete) || null, tab: null, resolve: x => { this.prompt = null; resolve(x); } };
+        if (this.host.asked) this.host.asked(); // a prompt asked after an await (a second question, a list from the host) is drawn at once
       });
     }
     promptKey(k, m) {
       const p = this.prompt;
+      if (k === 'Enter') { p.resolve(p.value); return true; } // Mod+Enter too
       if (m.ctrl && !m.alt && /^[ae]$/i.test(k)) { p.caret = k.toLowerCase() === 'a' ? 0 : p.value.length; return true; } // Ctrl+A / Ctrl+E: start / end
       if (m.ctrl || m.alt) return false; // paste and the browser's own keys
       if (k !== 'Tab') p.tab = null;
@@ -365,16 +440,18 @@
     navKey(k, m) {
       this.mark = null;
       if (m.ctrl || m.alt) return false;
-      if (this.moveKey(k, true)) { this.last = { kind: 'move', k }; return true; }
+      if (this.moveKey(k, true)) { this.last = k; return true; } // the last navigation, for r
       switch (k) {
         case 'w': return this.startWindow();
-        case 'i': this.openWindow('active'); return true; // input mode
-        case 'x': this.takeLine(true); return true; // the current line cut into a window in standby
         case 'd': this.mode = 'del'; this.del = new Set(); return true; // delete mode
         case 'm': this.mode = 'dup'; this.dup = { marks: [], src: null, dst: null }; return true; // duplicate mode
-        case 'u': this.undo(); this.last = { kind: 'undo' }; return true;
+        case 'u': this.undo(); return true;
+        case 'U': this.redo(); return true;
         case 'e': this.toggleWrap(); return true;
         case 'r': return this.repeatAsk();
+        case 'O': return this.openAsk();
+        case 'N': return this.newAsk();
+        case 'Q': return this.quitAsk();
         case 't': if (this.host.theme) this.host.theme(); return true;
         case 'T': if (this.host.dark) this.host.dark(); return true;
         case '?': if (this.host.help) this.host.help(); return true;
@@ -423,9 +500,9 @@
       for (let l = a; l <= b; l++) out.push({ l, c: 0 });
       return out;
     }
-    /** where the window's edits go in duplicate mode: the cursor markers and the range's markers (none at all: the cursor) -> [offset], sorted */
+    /** where the window's edits go in duplicate mode: the cursor markers and the range's markers (the cursor itself is not one) -> [offset], sorted */
     dupTargets() {
-      const D = this.dup, all = D.marks.concat(this.rangeMarks()), ps = all.length ? all : [this.cur];
+      const D = this.dup, ps = D.marks.concat(this.rangeMarks());
       return [...new Set(ps.map(p => { const l = clamp(p.l, 0, this.lines.length - 1); return this.off(l, clamp(p.c, 0, this.lines[l].length)); }))].sort((a, b) => a - b);
     }
     /** the src-dst range as offsets [from, to) (to: the end of the later line, its line break out) | null when not both set */
@@ -492,47 +569,54 @@
       const vr = this.visualRows(), i = vr.findIndex((v, j) => v.l === l && (c < v.end || !vr[j + 1] || vr[j + 1].l !== l));
       return i < 0 ? null : { row: i, col: G + cells(s.slice(vr[i].start, c)) };
     }
-    /**
-     * r: the last action again, n times (n asked on the status line). Actions: a move (hjkl, arrows, 0, -, Home, End,
-     * PageUp/Down), u, the window's text put in (standby i / a: the same text again) and a cut through the window (what
-     * x / r / b took, then d: the same cuts at the cursor, and the empty line deleted as d did). One undo step for all.
-     */
+    /** r: the last navigation move (hjkl, arrows, 0, -, Home, End, PageUp/Down) again, n times (n asked on the status line) */
     async repeatAsk() {
-      const a = this.last;
-      if (!a) { this.msg = _t('반복할 동작이 없습니다'); return true; }
+      const k = this.last;
+      if (!k) { this.msg = _t('반복할 이동이 없습니다'); return true; }
       const v = await this.ask(_t('반복 횟수'), '1');
       if (v == null) return true;
       const n = parseInt(v, 10);
       if (!(n > 0)) { this.msg = _t('횟수는 1 이상의 정수입니다'); return true; }
-      this.repeat(a, Math.min(n, 10000));
+      for (let i = 0, N = Math.min(n, 10000); i < N; i++) this.moveKey(k, true);
       return true;
     }
-    repeat(a, n) {
-      if (a.kind === 'move') { for (let i = 0; i < n; i++) this.moveKey(a.k, true); return; }
-      if (a.kind === 'undo') { for (let i = 0; i < n && this.undoStack.length; i++) this.undo(); return; }
-      const before = this.getText();
-      this.pushUndo(); this.quiet = true;
-      try {
-        for (let i = 0; i < n; i++) {
-          if (a.kind === 'insert') this.putText(a.text, a.atEnd);
-          else { for (const t of a.takes) { if (t.line) this.cutLine(); else this.cutChars(t.k); } if (a.del) this.dropEmptyLine(); }
-        }
-      } finally { this.quiet = false; }
-      if (this.getText() === before) this.undoStack.pop();
-      this.changed();
-    }
-    /** w: the window opens at once, with its settings asked on its top row (Enter keeps them, Esc closes it) */
-    async startWindow() {
+    /** w: a window opens at the cursor, active at once (its size and escape pattern: the settings, c in standby changes them).
+     *  In duplicate mode only with a marker to apply it to. */
+    startWindow() {
+      if (this.dup && !this.dupTargets().length) { this.msg = _t('마커가 없어 창을 열 수 없습니다 (r 커서 마커 · s · d 범위)'); return true; }
       this.openWindow('active');
-      const v = await this.ask(_t('창 크기와 이스케이프 패턴 (가로x세로 패턴)'), fmtSettings(this.settings));
-      if (v == null) { this.closeWindow(); return true; }
-      const s = parseSettings(v, this.settings);
-      if (!s) { this.msg = _t('설정 형식: 40x8 .'); } else this.applySettings(s);
+      return true;
+    }
+    /* ---------- files: Shift+O open (a path), Shift+N a new scratch buffer, Shift+Q quit ---------- */
+    /** unsaved changes: ask before they go -> whether to go on */
+    async dropOk(q) { if (!this.dirty()) return true; const v = await this.ask(q, ''); return v != null && /^y/i.test(v.trim()); }
+    async openAsk() {
+      const list = this.host.paths ? (await this.host.paths()) || [] : [];
+      const v = await this.ask(_t('열 파일 경로 (Tab 완성)'), '', { complete: list });
+      if (v == null || !v.trim()) return true;
+      if (!await this.dropOk(_t('저장하지 않은 변경을 버릴까요? (y)'))) return true;
+      try {
+        const r = this.host.open ? await this.host.open(normPath(v)) : null;
+        if (!r) { this.msg = _t('파일이 없습니다: {0}', normPath(v)); return true; }
+        this.load(r.text, r); this.msg = _t('열었습니다: {0}', this.fullName());
+      } catch (e) { this.msg = e.message; }
+      return true;
+    }
+    async newAsk() {
+      if (!await this.dropOk(_t('저장하지 않은 변경을 버릴까요? (y)'))) return true;
+      if (this.host.reset) this.host.reset();
+      this.load('', {}); this.msg = _t('새 파일 (스크래치 버퍼)');
+      return true;
+    }
+    async quitAsk() {
+      if (!await this.dropOk(_t('저장하지 않은 변경이 있습니다. 종료할까요? (y)'))) return true;
+      this.closed = true; if (this.host.quit) this.host.quit();
       return true;
     }
     applySettings(s) { this.settings = s; if (this.host.saveSettings) this.host.saveSettings(s); if (this.win) { this.shape(); this.winScroll(); } }
     activeKey(k, m) {
       const w = this.win, line = () => w.lines[w.r];
+      if (k === 'Enter' && (m.ctrl || m.alt || m.meta)) { this.ac = null; return this.activeEnter(); } // Mod+Enter: a new line past the suggestions
       if (m.ctrl && !m.alt) { // Emacs / Bash-style movement
         const c = k.toLowerCase();
         if (c === 'p') { if (w.r > 0) { w.r--; w.c = Math.min(w.c, line().length); } return true; }
@@ -553,14 +637,7 @@
       }
       this.ac = null;
       switch (k) {
-        case 'Enter':
-          if (line() === w.esc) { // the escape pattern alone on its line: the line goes, the window goes to standby
-            w.lines.splice(w.r, 1); if (!w.lines.length) w.lines = [''];
-            w.r = Math.min(w.r, w.lines.length - 1); w.c = w.lines[w.r].length; w.state = 'standby';
-            this.noteWords(this.winText());
-            return true;
-          }
-          this.winNewline(); return true;
+        case 'Enter': return this.activeEnter();
         case 'Backspace':
           if (w.c > 0) { const a = prevIdx(line(), w.c); w.lines[w.r] = line().slice(0, a) + line().slice(w.c); w.c = a; }
           else if (w.r > 0) { const p = w.lines[w.r - 1]; w.lines.splice(w.r - 1, 2, p + line()); w.r--; w.c = p.length; }
@@ -581,13 +658,24 @@
       if (k.length === 1 || (k.length === 2 && /[\ud800-\udbff]/.test(k[0]))) { this.winInsert(k); this.noteTyped(); return true; }
       return false;
     }
+    /** Enter in the active window: the escape pattern alone on its line -> the line goes and the window goes to standby; else a new line */
+    activeEnter() {
+      const w = this.win;
+      if (w.lines[w.r] === w.esc) {
+        w.lines.splice(w.r, 1); if (!w.lines.length) w.lines = [''];
+        w.r = Math.min(w.r, w.lines.length - 1); w.c = w.lines[w.r].length; w.state = 'standby';
+        this.noteWords(this.winText());
+        return true;
+      }
+      this.winNewline(); return true;
+    }
     standbyKey(k, m) {
       if (k !== 'f') this.mark = null;
       if (m.ctrl || m.alt) return false;
       if (this.moveKey(k, !!this.win.hidden)) return true; // hidden: hjkl too
       if (this.win.hidden) { // the chained search hides the window: f goes on, Esc or Shift+F shows it again
         if (k === 'f') { this.findChain(); return true; }
-        if (k === 'Escape' || k === 'F') { this.win.hidden = false; this.chain = null; return true; }
+        if (k === 'Escape' || k === 'F') { const w = this.win; w.hidden = false; this.chain = null; w.anchor = this.cursorScreen(); this.shape(); return true; } // shown again at the cursor as it is now
         this.msg = _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기');
         return true;
       }
@@ -595,7 +683,7 @@
         case 'i': this.insertWindow(false); return true;
         case 'a': this.insertWindow(true); return true;
         case 'f': this.findChain(); return true;
-        case 'r': this.takeLine(false); return true;
+        case 'r': this.takeLine(); return true;
         case 'b': return this.takeChars();
         case 'd': this.discard(); return true;
         case 's': return this.saveSnippet();
@@ -605,7 +693,11 @@
         case 'c': return this.configure();
         case 'D': return this.snippetMenu();
         case 'S': return this.save();
-        case 'Escape': this.msg = _t('대기 상태: i a f r b d s l p e c · Shift+D Shift+S'); return true;
+        case 'O': return this.openAsk();
+        case 'N': return this.newAsk();
+        case 'Q': return this.quitAsk();
+        case 'q': case 'n': case 'o': this.msg = _t('Shift+Q 종료 · Shift+N 새 파일 · Shift+O 파일 열기 (버튼 바: Shift 다음 q · n · o)'); return true;
+        case 'Escape': this.msg = _t('대기 상태: i a f r b d s l p e c · Shift+D Shift+S Shift+O Shift+N Shift+Q'); return true;
       }
       return false;
     }
@@ -614,7 +706,6 @@
       const t = this.winText();
       if (this.dup) { this.dupInsert(t, atEnd); this.closeWindow(); return; } // duplicate mode: at every marker, back to it
       this.putText(t, atEnd);
-      this.last = { kind: 'insert', text: t, atEnd };
       this.closeWindow();
     }
     /** text at the cursor (atEnd: at the end of the line); the cursor after it */
@@ -625,13 +716,11 @@
       this.lines = (text.slice(0, o) + t + text.slice(o)).split('\n');
       this.cur = this.pos(o + t.length); this.changed();
     }
-    /** r (and delete mode): the current line into the window (a line of its own after what it holds); an empty line stays */
-    takeLine(open) {
-      if (this.dup && !open) { this.dupCut(null); return; } // duplicate mode: the lines' characters (in the range) go, the window keeps nothing
+    /** r: the current line added after the window's text (a line of its own); an empty line stays in its place */
+    takeLine() {
+      if (this.dup) { this.dupCut(null); return; } // duplicate mode: the lines' characters (in the range) go, the window keeps nothing
       const line = this.cutLine();
-      if (open) this.openWindow('standby', line);
-      else if (this.winEmpty()) this.setWinText(line); else this.setWinText(this.winText() + '\n' + line);
-      this.win.takes.push({ line: true });
+      if (this.winEmpty()) this.setWinText(line); else this.setWinText(this.winText() + '\n' + line);
     }
     /** the current line emptied -> what it held */
     cutLine() { const l = this.cur.l, line = this.lines[l]; this.pushUndo(); this.lines[l] = ''; this.cur.c = 0; this.changed(); return line; }
@@ -661,14 +750,11 @@
       const part = this.cutChars(K);
       if (!part) { this.msg = _t('커서 뒤에 글자가 없습니다'); return true; }
       this.setWinText(this.winText() + part);
-      this.win.takes.push({ k: K });
       return true;
     }
     /** d: the window and what it holds go; on an empty line the line itself goes too */
     discard() {
-      if (this.dup) { this.closeWindow(); return; } // duplicate mode: the window goes, nothing else
-      const takes = this.win.takes, del = this.dropEmptyLine();
-      if (takes.length || del) this.last = { kind: 'cut', takes: takes.slice(), del };
+      if (!this.dup) this.dropEmptyLine(); // duplicate mode: the window goes, nothing else
       this.closeWindow();
     }
     /**
@@ -745,25 +831,26 @@
     /* ---------- saving ---------- */
     fullName() { return this.name ? `${this.name}.${this.ext}` : ''; }
     /**
-     * S: the entry name (no path) is asked, filled in with the opened entry's. The same name commits (with a message);
-     * another name saves a new entry, its place chosen through wspc-sliss (host.saveAs).
+     * S: the file name (no path) is asked, filled in with the opened file's. The same name saves the file (a commit of
+     * the wspc entry); another name asks for the path (a folder, no name; Tab completes) and saves a new file there.
      */
     async save() {
-      const v = await this.ask(_t('엔트리 이름'), this.fullName());
+      const v = await this.ask(_t('파일 이름'), this.fullName());
       if (v == null) return true;
       const nm = v.trim(); if (!nm) return true;
       const text = this.getText();
       if (this.eid && (nm === this.fullName() || nm === this.name)) {
         if (text === this.base) { this.msg = _t('바뀐 내용이 없습니다'); return true; }
-        const msg = await this.ask(_t('커밋 메시지'), '');
-        if (msg == null) return true;
-        try { const r = await this.host.commit(text, msg); this.base = text; this.msg = _t('committed version {0}', r && r.version != null ? r.version : '?'); }
-        catch (e) { this.msg = (_t('커밋 실패') + ': ') + e.message; }
+        try { const r = await this.host.commit(text, 'witmed: ' + this.fullName()); this.base = text; this.msg = _t('저장했습니다: {0} (version {1})', this.fullName(), r && r.version != null ? r.version : '?'); }
+        catch (e) { this.msg = (_t('저장 실패') + ': ') + e.message; }
         return true;
       }
       const dot = nm.lastIndexOf('.'), name = dot > 0 ? nm.slice(0, dot) : nm, ext = dot > 0 ? nm.slice(dot + 1).toLowerCase() : this.ext;
+      const dirs = this.host.folders ? (await this.host.folders()) || [] : [];
+      const dir = await this.ask(_t('저장할 경로 (Tab 완성)'), this.host.here ? this.host.here() : '/', { complete: dirs });
+      if (dir == null) return true;
       try {
-        const r = this.host.saveAs ? await this.host.saveAs(name, ext, text) : null;
+        const r = this.host.saveAs ? await this.host.saveAs(name, ext, text, normPath(dir)) : null;
         if (!r) return true;
         this.name = r.name; this.ext = r.ext; this.eid = r.eid; this.base = text;
         this.msg = _t('저장했습니다: {0}', this.fullName());
@@ -779,7 +866,7 @@
   const BAR_POS = ['top', 'bottom', 'right', 'left'];
   const nextBarPos = pos => BAR_POS[(BAR_POS.indexOf(pos) + 1) % BAR_POS.length]; // an unknown position: top
 
-  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
+  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
 
   /* ================= the window (browser only) ================= */
   /** split highlighted html (flat spans of escaped text) into [{ cls, text }] */
@@ -814,7 +901,7 @@
     const { $, esc } = WM;
     if (W.Syntax.ws !== W.ws) { await W.Syntax.load(); W.Syntax.ws = W.ws; }
     const touchUI = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); // a touch screen: the bar and the text field first
-    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false, bar: touchUI, barPos: 'top', field: touchUI }, DEFAULTS, await W.load('witmed', {}));
+    const prefs = Object.assign({ theme: 'sb:sboard', dark: true, wrap: false, barPos: 'top', field: touchUI }, DEFAULTS, await W.load('witmed', {}));
     const savePrefs = () => W.save('witmed', prefs);
     // which entry: given, or picked (wspc-sliss first); none -> an empty scratch buffer
     let eid = opts.eid || null;
@@ -830,12 +917,13 @@
 
     const win = WM.open({ title: 'witmed', icon: '⌨', width: 900, height: 560 });
     const box = $('div', 'witmed mono'), screen = $('div', 'wm-screen'), ime = $('textarea', 'wm-ime');
-    const bar = $('div', 'wm-bar'), flap = $('div', 'wm-flap');
+    const bar = $('div', 'wm-bar'), barHead = $('div', 'wm-end'), barKeysEl = $('div', 'wm-keys'), barTail = $('div', 'wm-end');
     ime.spellcheck = false; ime.setAttribute('autocapitalize', 'off'); ime.setAttribute('aria-label', 'witmed'); ime.rows = 1;
     bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', _t('키바인딩'));
-    flap.innerHTML = `<div class="wm-flap-m" hidden><button type="button" class="wm-fi" data-a="bar"></button></div><button type="button" class="wm-flap-h" title="${esc(_t('메뉴'))}">⋯</button>`;
-    box.append(bar, screen, ime, flap); win.body.append(box);
+    bar.append(barHead, barKeysEl, barTail);
+    box.append(bar, screen, ime); win.body.append(box);
     box.tabIndex = -1;
+    let quitting = false; // Shift+Q has asked about unsaved changes already
 
     let lang = W.Syntax.forExt(meta ? meta.ext : 'txt');
     const host = {
@@ -851,19 +939,29 @@
         const d = await W.wsApi('GET', `/entries/${meta.id}`); meta = d.meta; base = { body: d.body, stamp: d.meta.stamp, version: d.version };
         return r;
       },
-      async saveAs(name, ext, text) {
-        const here = meta ? meta.folder : (W.listing.folders.find(f => f.inScope !== false) || { id: 'root' }).id;
-        const v = W.sliss && W.sliss.on()
-          ? await W.sliss.explorer({ host: win, mode: 'save', title: _t('witmed: 저장할 곳'), folder: here, name, ext })
-          : await W.form(_t('witmed: 저장할 곳'), [{ name: 'name', label: _t('새 이름'), value: name }, { name: 'ext', label: _t('확장자'), value: ext }, { name: 'folder', label: _t('폴더'), type: 'folder', value: here }], _t('저장'));
-        if (!v) return null;
-        const nm = String(v.name || name).trim() || name, ex = String(v.ext || ext || 'txt').toLowerCase().replace(/^\./, '');
-        const m = await W.wsApi('POST', '/entries', { folder: v.folder, type: typeForExt(ex), name: nm, ext: ex, body: text });
+      /** a new file named name.ext in the folder at path dir */
+      async saveAs(name, ext, text, dir) {
+        const f = folderByPath(W.listing.folders, dir);
+        if (!f) throw new Error(_t('폴더가 없습니다: {0}', dir));
+        const ex = String(ext || 'txt').toLowerCase().replace(/^\./, '');
+        const m = await W.wsApi('POST', '/entries', { folder: f.id, type: typeForExt(ex), name, ext: ex, body: text });
         await W.refresh();
         const d = await W.wsApi('GET', `/entries/${m.id}`); meta = d.meta; base = { body: d.body, stamp: d.meta.stamp, version: d.version };
         lang = W.Syntax.forExt(meta.ext); hl = null;
         return { name: meta.name, ext: meta.ext, eid: meta.id };
       },
+      folders: () => W.listing.folders.filter(f => f.inScope !== false).map(f => folderPathOf(W.listing.folders, f.id)),
+      here: () => folderPathOf(W.listing.folders, meta ? meta.folder : 'root'),
+      paths: () => W.listing.entries.filter(e => TEXTUAL.includes(e.type)).map(e => entryPathOf(W.listing.folders, e)),
+      async open(p) {
+        const e = entryByPath(W.listing, p, TEXTUAL); if (!e) return null;
+        const r = await W.wsApi('GET', `/entries/${e.id}`); meta = r.meta; base = { body: r.body, stamp: r.meta.stamp, version: r.version };
+        lang = W.Syntax.forExt(meta.ext); hl = null;
+        return { text: r.body, name: meta.name, ext: meta.ext, eid: meta.id };
+      },
+      reset() { meta = null; base = { body: '', stamp: 0, version: 0 }; lang = W.Syntax.forExt('txt'); hl = null; },
+      quit() { quitting = true; WM.close(win); },
+      asked() { if (box.isConnected) { render(); focusFor(true); } },
       saveSettings(s) { Object.assign(prefs, s); savePrefs(); },
       saveWrap(on) { prefs.wrap = on; savePrefs(); },
       theme: () => themeMenu(),
@@ -963,9 +1061,9 @@
       const name = m.fullName() || _t('새 문서');
       const left = ` ${modeName} │ ${name}${m.dirty() ? ' ●' : ''} │ ${_t('Ln {0}, Col {1}', m.cur.l + 1, m.cur.c + 1)} │ ${lang ? lang.name : _t('plain text')} │ ${W.Syntax.themeLabel(prefs.theme)}${m.wrap ? ' │ ↩ ' + _t('줄 바꿈') : ''}${tally} `;
       const acl = m.suggest();
-      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Shift+Enter 줄바꿈 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · i 입력 · d 삭제 모드 · m 복제 모드 · x 줄 잘라내기 · u 되돌리기 · e 줄 바꿈 · r 반복 · t 테마 · ? 도움말')
+      const hint = m.msg || (acl ? _t('자동완성: Tab 이전 · Enter 다음 · Backspace 입력 · Shift/Mod+Enter 줄바꿈 · Esc 닫기') : m.mode === 'nav' ? _t('hjkl 0 - 이동 · w 창 · d 삭제 모드 · m 복제 모드 · u 되돌리기 · Shift+U 다시 하기 · e 줄 바꿈 · r 이동 반복 · Shift+O 열기 · Shift+N 새 파일 · Shift+Q 종료 · ? 도움말')
         : m.mode === 'del' ? _t('삭제 모드: x · d 줄 표시 · Enter 표시한 줄 삭제 · hjkl 0 - 이동 · Esc 취소')
-        : m.mode === 'dup' ? _t('복제 모드: r 커서 마커 · s src · d dst · w 창 (모든 마커에 적용) · q 탐색 모드 · hjkl 0 - 이동') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장'));
+        : m.mode === 'dup' ? _t('복제 모드: r 커서 마커 · s src · d dst · w 창 (모든 마커에 적용) · q 탐색 모드 · hjkl 0 - 이동') : m.win.state === 'active' ? _t('Ctrl+p/n/f/b/a/e 이동 · 빈 줄에 {0} + Enter = 대기', m.win.esc) : m.win.hidden ? _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기') : _t('i a f r b d s l p e c · Shift+D 스니펫 · Shift+S 저장 · Shift+O 열기 · Shift+N 새 파일 · Shift+Q 종료'));
       const navAsk = m.prompt && !m.win ? ' ' + m.prompt.label + ': ' : null; // a prompt in navigation mode (r: the count) takes the status line
       html += navAsk != null ? `<div class="wm-row wm-status wm-nprompt">${esc(navAsk)}${cellHtml([{ cls: '', text: m.prompt.value }], 0, Math.max(1, C - cells(navAsk)), null)}</div>`
         : `<div class="wm-row wm-status"><span class="wm-mode wm-${m.mode === 'window' ? m.win.state : m.mode}">${esc(left)}</span><span class="wm-msg">${esc(' ' + hint)}</span></div>`;
@@ -1017,7 +1115,7 @@
       else { ime.style.left = `calc(${caret.x} * var(--cw) + var(--left, 0px) + 2px)`; ime.style.top = `calc(${caret.y} * var(--lh) + var(--top, 0px) + 2px)`; }
       WM.setTitle(win, `⌨ witmed · ${name}${m.dirty() ? ' ●' : ''}`);
     }
-    /* ---------- the key button bar (top), the flap menu (bottom), the text field mode ---------- */
+    /* ---------- the key button bar (always shown; top, bottom, right or left), the text field mode ---------- */
     let shift = false, barItems = [], barSig = '', fieldTarget = null;
     /** the active window or a prompt takes text from the text field at the top (text field mode) */
     const fieldOn = () => !!prefs.field && !model.menu && (!!model.prompt || (!!model.win && model.win.state === 'active'));
@@ -1025,10 +1123,9 @@
     function layout() {
       if (!standbyBar()) shift = false;
       model.noAc = !!prefs.field; // in text field mode the touch keyboard's own suggestions do the completing
-      bar.hidden = !prefs.bar;
       const pos = BAR_POS.includes(prefs.barPos) ? prefs.barPos : 'top', side = pos === 'left' || pos === 'right';
       bar.dataset.pos = pos;
-      if (prefs.bar) {
+      {
         barItems = model.barKeys(shift);
         const mode = prefs.field ? '✎' : '⌨'; // on a side bar the input mode switch shows its icon only (the name is its title)
         const lab = it => it.action === 'shift' ? 'Shift' : it.action === 'input' ? (side ? mode : mode + ' ' + (prefs.field ? _t('텍스트 필드 모드') : _t('키 코드 모드'))) + ' ⇄' : it.label;
@@ -1036,7 +1133,9 @@
         if (sig !== barSig) {
           barSig = sig;
           const nx = nextBarPos(pos), posBtn = `<button type="button" class="wm-b wm-pos" data-a="pos" title="${esc(POS_TITLE[nx]())}">${POS_ICON[nx]}</button>`;
-          bar.innerHTML = posBtn + barItems.map((it, i) => `<button type="button" class="wm-b${it.action ? ' wm-' + it.action : ''}${it.on ? ' on' : ''}" data-i="${i}"${it.action === 'input' ? ` title="${esc((prefs.field ? _t('텍스트 필드 모드') : _t('키 코드 모드')) + ' — ' + _t('키 코드 모드: 키를 바로 받음 · 텍스트 필드 모드: 위의 텍스트 필드에 입력하고 Enter로 창에 넣음'))}"` : ''}>${esc(lab(it))}</button>`).join('') + posBtn;
+          const pg = d => `<button type="button" class="wm-b wm-pg" data-a="pg" data-d="${d}" title="${esc(d < 0 ? _t('버튼 바 앞 페이지') : _t('버튼 바 다음 페이지'))}">${side ? (d < 0 ? '⇞' : '⇟') : (d < 0 ? '«' : '»')}</button>`;
+          barHead.innerHTML = posBtn + pg(-1); barTail.innerHTML = pg(1) + posBtn; // both ends: page scroll and position
+          barKeysEl.innerHTML = barItems.map((it, i) => `<button type="button" class="wm-b${it.action ? ' wm-' + it.action : ''}${it.on ? ' on' : ''}" data-i="${i}"${it.action === 'input' ? ` title="${esc((prefs.field ? _t('텍스트 필드 모드') : _t('키 코드 모드')) + ' — ' + _t('키 코드 모드: 키를 바로 받음 · 텍스트 필드 모드: 위의 텍스트 필드에 입력하고 Enter로 창에 넣음'))}"` : ''}>${esc(lab(it))}</button>`).join('');
         }
       }
       const fo = fieldOn();
@@ -1051,11 +1150,10 @@
         if (document.activeElement === ime && (ime.selectionStart !== p.caret || ime.selectionEnd !== p.caret)) ime.setSelectionRange(p.caret, p.caret);
       }
       // the document screen and the text field keep clear of the bar, wherever it is
-      const bh = prefs.bar && !side ? bar.offsetHeight : 0, bw = prefs.bar && side ? bar.offsetWidth : 0;
+      const bh = !side ? bar.offsetHeight : 0, bw = side ? bar.offsetWidth : 0;
       const px = (k, v) => box.style.setProperty(k, v + 'px');
       px('--top', (pos === 'top' ? bh : 0) + (fo ? FIELD_H : 0)); px('--ftop', pos === 'top' ? bh : 0);
       px('--bot', pos === 'bottom' ? bh : 0); px('--left', pos === 'left' ? bw : 0); px('--right', pos === 'right' ? bw : 0);
-      flap.querySelector('.wm-fi').textContent = prefs.bar ? '▤ ' + _t('버튼 바 접기') : '▤ ' + _t('버튼 바 펴기');
     }
     const FIELD_H = 34;
     const POS_ICON = { top: '▲', bottom: '▼', right: '▶', left: '◀' };
@@ -1080,6 +1178,10 @@
     bar.addEventListener('click', e => {
       const b = e.target.closest('.wm-b');
       if (b && b.dataset.a === 'pos') { prefs.barPos = nextBarPos(prefs.barPos); savePrefs(); render(); return; } // top -> bottom -> right -> left -> top
+      if (b && b.dataset.a === 'pg') { // a page of the keys back or on
+        const d = +b.dataset.d, side = bar.dataset.pos === 'left' || bar.dataset.pos === 'right', page = Math.max(40, (side ? barKeysEl.clientHeight : barKeysEl.clientWidth) - 40);
+        barKeysEl.scrollBy(side ? { top: d * page, behavior: 'smooth' } : { left: d * page, behavior: 'smooth' }); return;
+      }
       const it = b && barItems[+b.dataset.i]; if (!it) return;
       if (it.action === 'shift') { shift = !shift; render(); return; }
       if (it.action === 'input') { flushField(); prefs.field = !prefs.field; savePrefs(); render(); focusFor(); return; }
@@ -1092,33 +1194,30 @@
       const r = model.key(it.key, it.mods || {}), pending = r && typeof r.then === 'function';
       run(r); focusFor(pending); // in the tap: a touch keyboard opens only for a focus given there
     });
-    flap.addEventListener('click', e => {
-      const m = flap.querySelector('.wm-flap-m');
-      if (e.target.closest('.wm-flap-h')) { m.hidden = !m.hidden; return; }
-      if (e.target.closest('[data-a="bar"]')) { prefs.bar = !prefs.bar; savePrefs(); m.hidden = true; barSig = ''; render(); }
-    });
     function help() {
       const h = WM.open({ title: _t('witmed 키'), icon: '?', width: 620, height: 560 });
       h.body.innerHTML = `<div class="pad"><table class="grid">${[
         [_t('탐색 모드'), 'h j k l · ← ↓ ↑ → · 0 · -', _t('왼쪽, 아래, 위, 오른쪽, 첫 글자, 끝 글자')],
-        ['', 'w', _t('창 모드: 커서 자리에 창을 열고 맨 윗줄에서 크기와 이스케이프 패턴을 받음 (Enter = 그대로)')],
-        ['', 'i', _t('입력 모드: 지금 설정으로 창을 열어 바로 입력')], ['', 'x', _t('줄 잘라내기: 현재 줄을 창으로 옮긴 대기 상태 (d = 줄 삭제, i = 되돌려 넣기)')],
-        ['', 'd', _t('삭제 모드: x 또는 d로 지울 줄을 표시하고 Enter로 한꺼번에 삭제 (Esc 취소, hjkl 0 - 이동)')],
+        ['', 'w', _t('창 모드: 커서 자리에 창을 열고 바로 입력 (크기와 이스케이프 패턴은 대기 상태의 c)')],
+        ['', 'd', _t('삭제 모드: x 또는 d로 지울 줄을 표시하고 Enter로 한꺼번에 삭제 (q · Esc 취소, hjkl 0 - 이동)')],
         ['', 'm', _t('복제 모드: 여러 곳을 한 번에 편집')],
         ['', 'e', _t('줄 바꿈 켜고 끄기 (화면에서만)')],
-        ['', 'r', _t('방금 한 동작을 반복 (상태 줄에서 횟수를 물음): 이동, 되돌리기, 창 내용 넣기 (i · a), 창으로 지우기 (x · r · b 후 d)')],
-        ['', 'u · t · Shift+T · ?', _t('되돌리기 · 색 테마 · 다크/라이트 · 이 도움말')],
+        ['', 'r', _t('마지막 이동을 반복 (상태 줄에서 횟수를 물음)')],
+        ['', 'u · Shift+U', _t('되돌리기 · 다시 하기 (분기 없는 diff 스택)')],
+        ['', 'Shift+O · Shift+N · Shift+Q', _t('파일 열기 (경로, Tab 완성) · 새 파일 (스크래치 버퍼) · 에디터 종료')],
+        ['', 't · Shift+T · ?', _t('색 테마 · 다크/라이트 · 이 도움말')],
         [_t('복제 모드'), 'r', _t('커서 자리에 커서 마커 놓기 / 걷기 (여러 개)')],
         ['', 's · d', _t('src 마커 · dst 마커 (한 쌍, 줄 맨 앞): src 줄부터 dst 줄까지가 범위이고, 범위 안 모든 줄의 맨 앞에 마커가 놓임 (범위를 바꾸면 다시 놓임)')],
-        ['', 'w', _t('창 모드: 창의 i · a는 모든 마커에 넣고, r · b는 모든 마커에서 지움 (창에 담지 않고, 범위가 있으면 범위 안의 글자만)')],
+        ['', 'w', _t('창 모드 (마커가 있을 때만): 창의 i · a는 모든 마커에 넣고, r · b는 모든 마커에서 지움 (창에 담지 않고, 범위가 있으면 범위 안의 글자만)')],
         ['', 'q', _t('탐색 모드로 (창을 닫아도 복제 모드는 남음)')],
         [_t('창 · 입력'), 'Ctrl+p n f b a e', _t('이전 행, 다음 행, 다음 열, 이전 열, 줄 처음, 줄 끝 (방향키도 됨)')],
         ['', _t('빈 줄에 이스케이프 패턴 + Enter'), _t('그 줄을 지우고 대기 상태로')],
-        ['', 'Tab · Enter · Backspace · Shift+Enter · Esc', _t('자동완성 (이 세션에서 입력한 단어 + 문서의 단어): 이전 항목 · 다음 항목 · 고른 항목 입력 · 자동완성을 무시하고 줄바꿈 · 목록 닫기')],
-        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f · Esc · Shift+F', _t('키워드 연쇄 검색 (창을 숨김, 그동안 hjkl 0 - 이동) · 창 다시 보기')],
-        ['', 'r · b', _t('현재 줄을 창으로 (빈 줄이 남음) · 커서 뒤 K글자를 창으로')], ['', 'd', _t('창 버리기 (빈 줄에서는 그 줄도 삭제) 후 탐색 모드로')],
+        ['', 'Tab · Enter · Backspace · Shift/Mod+Enter · Esc', _t('자동완성 (이 세션에서 입력한 단어 + 커서 앞뒤 1kB의 단어, 단어는 공백으로 나눔): 이전 항목 · 다음 항목 · 고른 항목 입력 · 자동완성을 무시하고 줄바꿈 · 목록 닫기')],
+        [_t('창 · 대기'), 'i · a', _t('창 내용을 커서 자리에 / 줄 끝에 넣고 탐색 모드로')], ['', 'f · Esc · Shift+F', _t('키워드 연쇄 검색 (창을 숨기고 커서를 찾은 단어로, 그동안 hjkl 0 - 이동, 끝에서 처음으로 돌아가지 않음) · 지금 커서 자리에 창 다시 보기')],
+        ['', 'r · b', _t('현재 줄을 창 내용 뒤로 (빈 줄이 남음) · 커서 뒤 K글자를 창 내용 뒤로')], ['', 'd', _t('창 버리기 (빈 줄에서는 그 줄도 삭제) 후 탐색 모드로')],
         ['', 's · l · p', _t('스니펫으로 저장 · 스니펫으로 대체 · 스니펫 덧붙이기')], ['', 'e · c', _t('다시 입력 상태로 · 창 크기와 이스케이프 패턴 재설정')],
-        ['', 'Shift+D · Shift+S', _t('스니펫 메뉴 (보기, 지우기) · 저장 (같은 이름이면 커밋, 다른 이름이면 새 엔트리)')],
+        ['', 'Shift+D · Shift+S', _t('스니펫 메뉴 (보기, 지우기) · 저장 (같은 이름이면 그 파일에, 다른 이름이면 경로를 물어 새 파일로)')],
+        ['', 'Shift+O · Shift+N · Shift+Q', _t('파일 열기 · 새 파일 · 에디터 종료 (버튼 바: Shift 다음 o · n · q)')],
         ['', '← → ↑ ↓ · 0 · -', _t('대기 상태에서도 문서 커서 이동')],
       ].map(([a, b, c]) => `<tr><td>${esc(a)}</td><td class="mono">${esc(b)}</td><td>${esc(c)}</td></tr>`).join('')}</table></div>`;
     }
@@ -1185,7 +1284,7 @@
       run(r);
     });
     box.addEventListener('mousedown', e => {
-      if (e.target.closest('.wm-bar, .wm-flap')) { e.preventDefault(); return; } // buttons keep the keyboard where it is
+      if (e.target.closest('.wm-bar')) { e.preventDefault(); return; } // buttons keep the keyboard where it is
       if (e.target === ime && fieldOn()) return; // the text field places its own caret
       e.preventDefault(); if (!touchUI || model.wantsText()) ime.focus({ preventScroll: true });
       if (model.prompt || model.menu || (model.win && model.win.state === 'active')) return;
@@ -1197,7 +1296,7 @@
       render();
     });
     if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { remeasure = true; if (box.isConnected) render(); }); ro.observe(box); } // a new window size: the cell measured again
-    win.onClose = () => { if (model.dirty() && !confirm(_t('witmed: 저장하지 않은 변경이 있습니다. 닫을까요?'))) return false; };
+    win.onClose = () => { if (!quitting && model.dirty() && !confirm(_t('witmed: 저장하지 않은 변경이 있습니다. 닫을까요?'))) return false; };
     render();
     if (!touchUI) setTimeout(() => ime.focus({ preventScroll: true }), 0); // on a touch screen the keyboard waits for a tap
     win.witmed = model;

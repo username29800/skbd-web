@@ -1,4 +1,4 @@
-/* wspc-web editor: syntax highlighting from JSON rule files, the built-in rule files, and colour themes.
+/* wspc-web editor: syntax highlighting from rule files (JSON, or XML: see fromXml), the built-in rule files, and colour themes.
  *
  * Rule file (JSON):
  * {
@@ -46,12 +46,23 @@
       rules: [{ token: 'comment', pattern: '#.*$' }, { token: 'meta', pattern: '@[\\w.]+' }, DQ, SQ, NUM, { token: 'function', pattern: '[A-Za-z_]\\w*(?=\\s*\\()' }],
       keywords: { keyword: ['def', 'class', 'return', 'if', 'elif', 'else', 'for', 'while', 'in', 'not', 'and', 'or', 'is', 'import', 'from', 'as', 'with', 'try', 'except', 'finally', 'raise', 'lambda', 'yield', 'pass', 'break', 'continue', 'global', 'nonlocal', 'async', 'await', 'del', 'assert'],
         constant: ['True', 'False', 'None', 'self'], builtin: ['print', 'len', 'range', 'str', 'int', 'float', 'list', 'dict', 'set', 'tuple', 'open', 'enumerate', 'zip', 'map', 'filter', 'sorted', 'sum', 'min', 'max', 'isinstance'] } },
-    { name: 'C family', extensions: ['c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'java', 'go', 'rs', 'kt', 'swift'],
+    { name: 'C family', extensions: ['c', 'h', 'cpp', 'hpp', 'cc', 'cxx', 'hh', 'cs', 'm', 'mm', 'java', 'go', 'rs', 'kt', 'kts', 'swift'], // C, C++, C#, Obj-C, Java, Kotlin, Go, Rust
       multiline: [{ token: 'comment', begin: '/\\*', end: '\\*/' }],
-      rules: [{ token: 'comment', pattern: '//.*$' }, { token: 'meta', pattern: '^\\s*#\\s*\\w+.*$' }, DQ, { token: 'string', pattern: "'(?:[^'\\\\]|\\\\.)'" }, NUM, { token: 'function', pattern: '[A-Za-z_]\\w*(?=\\s*\\()' }],
+      rules: [{ token: 'comment', pattern: '//.*$' }, { token: 'meta', pattern: '^\\s*#\\s*\\w+.*$' }, { token: 'meta', pattern: '@[A-Za-z_]\\w*' }, DQ, { token: 'string', pattern: "'(?:[^'\\\\]|\\\\.)'" }, NUM, { token: 'function', pattern: '[A-Za-z_]\\w*(?=\\s*\\()' }],
       keywords: { keyword: ['if', 'else', 'for', 'while', 'do', 'switch', 'case', 'break', 'continue', 'return', 'goto', 'struct', 'union', 'enum', 'typedef', 'class', 'public', 'private', 'protected', 'static', 'const', 'new', 'delete', 'namespace', 'using', 'template', 'virtual', 'override', 'import', 'package', 'func', 'fn', 'let', 'mut', 'impl', 'trait', 'pub', 'use', 'mod', 'match', 'var', 'val', 'interface', 'extends', 'implements', 'throws', 'try', 'catch', 'finally', 'throw', 'defer', 'go', 'chan', 'select'],
         type: ['int', 'long', 'short', 'char', 'float', 'double', 'void', 'bool', 'boolean', 'byte', 'unsigned', 'signed', 'auto', 'string', 'String', 'size_t', 'u8', 'u16', 'u32', 'u64', 'i32', 'i64', 'f32', 'f64', 'usize', 'Self'],
         constant: ['true', 'false', 'null', 'nullptr', 'NULL', 'nil', 'this', 'self', 'None', 'Some'] } },
+    { name: 'Zig', extensions: ['zig', 'zon'],
+      rules: [{ token: 'comment', pattern: '//.*$' }, { token: 'string', pattern: '\\\\\\\\.*$' }, DQ, { token: 'string', pattern: "'(?:[^'\\\\]|\\\\.)*'" }, { token: 'builtin', pattern: '@[A-Za-z_]\\w*' }, NUM, { token: 'function', pattern: '[A-Za-z_]\\w*(?=\\s*\\()' }],
+      keywords: { keyword: ['fn', 'pub', 'const', 'var', 'if', 'else', 'while', 'for', 'switch', 'return', 'try', 'catch', 'defer', 'errdefer', 'comptime', 'struct', 'enum', 'union', 'error', 'orelse', 'unreachable', 'break', 'continue', 'test', 'inline', 'export', 'extern', 'packed', 'opaque', 'usingnamespace', 'async', 'await', 'suspend', 'resume', 'and', 'or', 'threadlocal', 'noreturn'],
+        type: ['u8', 'u16', 'u32', 'u64', 'u128', 'usize', 'i8', 'i16', 'i32', 'i64', 'i128', 'isize', 'f16', 'f32', 'f64', 'f128', 'bool', 'void', 'type', 'anytype', 'anyerror', 'comptime_int', 'comptime_float'],
+        constant: ['true', 'false', 'null', 'undefined'] } },
+    { name: 'Perl', extensions: ['pl', 'pm', 't'],
+      multiline: [{ token: 'comment', begin: '^=[A-Za-z]', end: '^=cut\\b.*$' }],
+      rules: [{ token: 'comment', pattern: '#.*$' }, DQ, SQ, { token: 'variable', pattern: '[$@%][\\w:]+|\\$[^\\w\\s]' }, NUM, { token: 'operator', pattern: '=~|!~|=>|->|&&|\\|\\||[=!<>]=?' }],
+      keywords: { keyword: ['my', 'our', 'local', 'sub', 'if', 'elsif', 'else', 'unless', 'while', 'until', 'for', 'foreach', 'do', 'last', 'next', 'redo', 'return', 'use', 'package', 'require', 'no', 'and', 'or', 'not', 'eq', 'ne', 'lt', 'gt', 'le', 'ge', 'cmp', 'qw', 'BEGIN', 'END'],
+        builtin: ['print', 'printf', 'say', 'open', 'close', 'push', 'pop', 'shift', 'unshift', 'split', 'join', 'keys', 'values', 'each', 'defined', 'ref', 'scalar', 'die', 'warn', 'chomp', 'sprintf', 'length', 'substr', 'exists', 'delete', 'map', 'grep', 'sort', 'reverse', 'bless'],
+        constant: ['undef', '__FILE__', '__LINE__', '__PACKAGE__'] } },
     { name: 'Shell', extensions: ['sh', 'bash', 'zsh', 'ps1'],
       rules: [{ token: 'comment', pattern: '#.*$' }, DQ, SQ, { token: 'variable', pattern: '\\$\\{[^}]*\\}|\\$[\\w@#?*!-]+' }, NUM, { token: 'operator', pattern: '\\|\\||&&|[|;&<>]' }],
       keywords: { keyword: ['if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'do', 'done', 'case', 'esac', 'in', 'function', 'return', 'export', 'local', 'readonly', 'set', 'unset'], builtin: ['echo', 'cd', 'ls', 'cat', 'grep', 'sed', 'awk', 'npm', 'node', 'git', 'mkdir', 'rm', 'cp', 'mv'] } },
@@ -79,6 +90,79 @@
       keywords: kw, words: [...kw.keys()],
     };
   }
+  /* ---------------- rule files in XML ----------------
+   * <syntax name="Zig" extensions="zig zon" ignoreCase="false">
+   *   <multiline token="comment" begin="/\*" end="\*\/"/>
+   *   <rule token="comment" pattern="//.*$"/>            (or the pattern as the element's text: <rule token="string"><![CDATA["[^"]*"]]></rule>)
+   *   <rule token="number" pattern="\d+" flags="i"/>
+   *   <keywords token="keyword">fn pub const var</keywords>  (white space between the words)
+   * </syntax>
+   * A tiny reader (no DTDs, namespaces ignored) so the rule files work in node as in the browser. */
+  const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+  const unent = s => s.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e] != null ? ENT[e] : m);
+  /** XML text -> the root element { name, attrs, kids: [element], text } (throws a readable error) */
+  function parseXml(src) {
+    src = String(src); let i = 0;
+    const fail = msg => { const line = src.slice(0, i).split('\n').length; throw new Error(`XML line ${line}: ${msg}`); };
+    const skipMisc = () => { for (;;) { const m = /^\s*(?:<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)?/.exec(src.slice(i)); if (!m[0]) return; i += m[0].length; } };
+    function element() {
+      const m = /^<([A-Za-z_][\w:.-]*)/.exec(src.slice(i)); if (!m) fail('an element was expected');
+      i += m[0].length;
+      const el = { name: m[1].replace(/^.*:/, ''), attrs: {}, kids: [], text: '' };
+      for (;;) {
+        const a = /^\s+([A-Za-z_][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)')/.exec(src.slice(i));
+        if (a) { el.attrs[a[1].replace(/^.*:/, '')] = unent(a[3] != null ? a[3] : a[4]); i += a[0].length; continue; }
+        const e = /^\s*(\/?)>/.exec(src.slice(i)); if (!e) fail(`<${el.name}>: an attribute or the end of the tag was expected`);
+        i += e[0].length;
+        if (e[1]) return el;
+        break;
+      }
+      for (;;) {
+        if (i >= src.length) fail(`<${el.name}> is not closed`);
+        if (src.startsWith('<![CDATA[', i)) { const j = src.indexOf(']]>', i); if (j < 0) fail('CDATA is not closed'); el.text += src.slice(i + 9, j); i = j + 3; continue; }
+        if (src.startsWith('<!--', i)) { const j = src.indexOf('-->', i); if (j < 0) fail('a comment is not closed'); i = j + 3; continue; }
+        if (src.startsWith('</', i)) {
+          const c = /^<\/([A-Za-z_][\w:.-]*)\s*>/.exec(src.slice(i)); if (!c || c[1].replace(/^.*:/, '') !== el.name) fail(`</${el.name}> was expected`);
+          i += c[0].length; return el;
+        }
+        if (src[i] === '<') { el.kids.push(element()); continue; }
+        const j = src.indexOf('<', i); el.text += unent(src.slice(i, j < 0 ? src.length : j)); i = j < 0 ? src.length : j;
+      }
+    }
+    skipMisc(); const root = element(); skipMisc();
+    if (i < src.length) fail('text after the root element');
+    return root;
+  }
+  const words = s => String(s || '').split(/[\s,]+/).filter(Boolean);
+  const truthy = v => /^(true|1|yes)$/i.test(String(v || ''));
+  /** an XML rule file -> the rule file object compile() takes */
+  function fromXml(src) {
+    const r = parseXml(src);
+    if (r.name !== 'syntax') throw new Error('the root element of an XML rule file is <syntax>');
+    const spec = { name: r.attrs.name || '', extensions: words(r.attrs.extensions), ignoreCase: truthy(r.attrs.ignoreCase), multiline: [], rules: [], keywords: {} };
+    for (const k of r.kids) {
+      const pat = k.attrs.pattern != null ? k.attrs.pattern : k.text.trim();
+      if (k.name === 'rule') spec.rules.push(Object.assign({ token: k.attrs.token, pattern: pat }, k.attrs.flags ? { flags: k.attrs.flags } : {}));
+      else if (k.name === 'multiline') spec.multiline.push({ token: k.attrs.token, begin: k.attrs.begin, end: k.attrs.end });
+      else if (k.name === 'keywords') spec.keywords[k.attrs.token] = (spec.keywords[k.attrs.token] || []).concat(words(k.attrs.words != null ? k.attrs.words : k.text));
+      else if (k.name === 'extension') spec.extensions.push(k.attrs.name || k.text.trim());
+      else throw new Error(`<${k.name}>: a rule file has <rule>, <multiline>, <keywords> and <extension>`);
+    }
+    return spec;
+  }
+  /** a rule file object -> its XML */
+  function toXml(spec) {
+    const q = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const out = [`<syntax name="${q(spec.name)}" extensions="${q((spec.extensions || []).join(' '))}"${spec.ignoreCase ? ' ignoreCase="true"' : ''}>`];
+    for (const m of spec.multiline || []) out.push(`  <multiline token="${q(m.token)}" begin="${q(m.begin)}" end="${q(m.end)}"/>`);
+    for (const r of spec.rules || []) out.push(`  <rule token="${q(r.token)}" pattern="${q(r.pattern)}"${r.flags ? ` flags="${q(r.flags)}"` : ''}/>`);
+    for (const t of Object.keys(spec.keywords || {})) out.push(`  <keywords token="${q(t)}">${q(spec.keywords[t].join(' '))}</keywords>`);
+    out.push('</syntax>');
+    return out.join('\n') + '\n';
+  }
+  /** a rule file as text: XML (it starts with "<") or JSON -> the rule file object */
+  const parseRuleFile = txt => /^\s*</.test(txt) ? fromXml(txt) : JSON.parse(txt);
+
   /** one line -> { html, state } ; state = index of the open multiline span (or null) carried to the next line */
   function highlight(lang, text, state) {
     if (!lang) return { html: esc(text), state: null };
@@ -215,7 +299,7 @@
 
   /* ---------------- languages: built-in + the instance's own rule files ---------------- */
   const Syntax = {
-    TOKENS, THEMES, BUILTIN, compile, highlight, themeVars, scheme, themeLabel, sboardKey, SB_PREFIX,
+    TOKENS, THEMES, BUILTIN, compile, highlight, parseXml, fromXml, toXml, parseRuleFile, themeVars, scheme, themeLabel, sboardKey, SB_PREFIX,
     langs: [], user: [],
     async load() {
       this.user = (await W.load('syntax', [])) || [];

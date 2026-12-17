@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const W = { apps: {} };
 vm.runInNewContext(read('wspc/web/witmed.js'), Object.assign({ window: { WSPC: W } }, I18NENV.ctx()));
-const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions } = W.Witmed;
+const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath } = W.Witmed;
 const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
 
 let n = 0;
@@ -27,7 +27,10 @@ function mk(text, more) {
     saveSnippet: async (name, t) => { log.push(['snippet', name, t]); snips.push({ name, text: t, store: 'root' }); },
     deleteSnippet: async s => { log.push(['delete', s.name]); snips.splice(snips.findIndex(x => x.name === s.name), 1); },
     commit: async (t, msg) => { log.push(['commit', t, msg]); return { version: 2 }; },
-    saveAs: async (name, ext, t) => { log.push(['saveAs', name, ext, t]); return { name, ext, eid: 'e2' }; },
+    saveAs: async (name, ext, t, dir) => { log.push(['saveAs', name, ext, t, dir]); return { name, ext, eid: 'e2' }; },
+    folders: () => ['/', '/docs', '/docs/old'], here: () => '/docs', paths: () => ['/docs/a.md', '/b.txt'],
+    open: async p => { log.push(['open', p]); return p === '/b.txt' ? { text: 'bee', name: 'b', ext: 'txt', eid: 'e3' } : null; },
+    reset: () => log.push(['reset']), quit: () => log.push(['quit']),
     saveSettings: s => log.push(['settings', fmtSettings(s)]),
   };
   const m = new Model(text, Object.assign({ name: 'note', ext: 'md', eid: 'e1', host, history: [], view: { rows: 20, cols: 60, gutter: 4 } }, more));
@@ -42,9 +45,9 @@ async function answer(m, k, value, mods) {
   m.key(value == null ? 'Escape' : 'Enter', {});
   await p;
 }
-/** w with the settings kept, the text typed and the escape pattern: a window in standby */
+/** w (a window, active at once), the text typed and the escape pattern: a window in standby */
 async function windowWith(m, text) {
-  await answer(m, 'w', fmtSettings(m.settings));
+  m.key('w', {}); assert.ok(m.win && m.win.state === 'active' && !m.prompt, 'w: a window ready for input');
   m.type(text + '\n' + m.settings.esc); m.key('Enter', {});
   assert.strictEqual(m.win.state, 'standby');
 }
@@ -99,27 +102,25 @@ test('window placement: top-left at the cursor, another corner near the edges', 
   eq(m.win.pos, { top: 14, left: 40, corner: 'br' }, 'and the right edge: the bottom-right corner (scrolled: cursor cell 51)');
 });
 
-test('w: the window asks for its size and escape pattern on its top row', async () => {
+test('w: a window at the cursor, active at once; c sets its size and escape pattern', async () => {
   const { m, log } = mk('abc');
-  const p = m.key('w', {});
-  assert.strictEqual(m.mode, 'window'); assert.ok(m.win, 'the window is there while it asks');
-  assert.strictEqual(m.prompt.value, '40x8 .', 'filled in with the current settings');
+  m.key('w', {});
+  eq([m.mode, m.win.state, m.prompt, m.win.w, m.win.h, m.win.esc], ['window', 'active', null, 40, 8, '.'], 'no settings asked: the current ones');
   assert.ok(m.wantsText());
+  m.type('x\n.'); m.key('Enter', {});
+  const p = m.key('c', {});
+  assert.strictEqual(m.prompt.value, '40x8 .', 'c: filled in with the current settings');
   m.key('Backspace', {}); m.type(';;'); m.key('Home', {}); m.key('Delete', {}); m.key('Delete', {}); m.type('12');
   assert.strictEqual(m.prompt.value, '12x8 ;;');
   m.key('Enter', {}); await p;
-  assert.strictEqual(m.prompt, null, 'the prompt goes away');
-  eq([m.win.w, m.win.h, m.win.esc, m.win.state], [12, 8, ';;', 'active']);
+  eq([m.prompt, m.win.w, m.win.h, m.win.esc, m.win.state], [null, 12, 8, ';;', 'standby']);
   eq(log, [['settings', '12x8 ;;']], 'the settings are kept for the next window');
-  // Esc while it asks: no window
-  const { m: m2 } = mk('abc');
-  const p2 = m2.key('w', {}); m2.key('Escape', {}); await p2;
-  eq([m2.mode, m2.win], ['nav', null]);
+  m.key('d', {}); m.key('w', {}); eq([m.win.w, m.win.esc], [12, ';;'], 'the next window has them');
 });
 
 test('active window: free input, Ctrl+p/n/f/b/a/e, the escape pattern', async () => {
-  const { m } = mk('doc');
-  await answer(m, 'w', '20x4 .');
+  const { m } = mk('doc', { settings: { w: 20, h: 4, esc: '.' } });
+  m.key('w', {});
   m.type('first'); m.key('Enter', {}); m.type('second line');
   eq(m.win.lines, ['first', 'second line']);
   m.key('p', { ctrl: true }); eq([m.win.r, m.win.c], [0, 5], 'Ctrl+p: previous row');
@@ -141,8 +142,8 @@ test('active window: free input, Ctrl+p/n/f/b/a/e, the escape pattern', async ()
   assert.strictEqual(m.type('x'), false);
   assert.strictEqual(m.getText(), 'doc', 'the document is untouched so far');
   // a multi-character escape pattern
-  const { m: m2 } = mk('');
-  await answer(m2, 'w', '20x4 :wq');
+  const { m: m2 } = mk('', { settings: { w: 20, h: 4, esc: ':wq' } });
+  m2.key('w', {});
   m2.type('x\n:wq'); m2.key('Enter', {});
   eq([m2.win.state, m2.win.lines], ['standby', ['x']]);
 });
@@ -187,7 +188,12 @@ test('standby f: chained keyword search', async () => {
   m.key('j', {}); eq(m.cur.l, 1, 'j: down'); m.key('k', {}); eq(m.cur.l, 0, 'k: up');
   m.key('-', {}); eq(m.cur.c, 11, '-: last character'); m.key('0', {}); eq(m.cur.c, 0, '0: first character');
   assert.ok(m.win.hidden && !m.prompt, 'still hidden, no prompt');
-  m.key('Escape', {}); m.key('j', {}); eq(m.cur.l, 0, 'shown again: j is not a move');
+  m.key('l', {}); m.key('l', {}); m.key('j', {});
+  m.key('Escape', {}); m.key('j', {}); eq(m.cur.l, 1, 'shown again: j is not a move');
+  eq(m.win.anchor, m.cursorScreen(), 'shown again at the cursor as it is now');
+  // the end of the text: no wrapping round to the start
+  const { m: e } = mk('x y x'); e.cur = { l: 0, c: 1 }; await windowWith(e, 'x');
+  e.key('f', {}); eq(e.mark.from, 4); e.key('f', {}); eq(e.mark.from, 4, 'the last one stays shown'); assert.ok(e.msg);
   // another key breaks the chain: the search starts from the cursor again
   const { m: m2 } = mk('a b a c a b');
   await windowWith(m2, 'a b');
@@ -220,18 +226,52 @@ test('standby r, b and d: moving text into the window and deleting', async () =>
   eq([m2.lines, m2.mode], [['keep', 'me'], 'nav']);
 });
 
-test('delete mode (x) and input mode (i) from navigation', async () => {
-  const { m } = mk('a\nb\nc');
-  m.key('j', {}); m.key('x', {});
-  eq([m.mode, m.win.state, m.win.lines, m.lines], ['window', 'standby', ['b'], ['a', '', 'c']]);
-  m.key('d', {});
-  eq([m.lines, m.mode], [['a', 'c'], 'nav'], 'x then d deletes the line');
-  m.key('x', {}); eq(m.lines, ['a', '']); m.key('i', {});
-  assert.strictEqual(m.getText(), 'a\nc', 'x then i puts the line back');
-  m.key('i', {});
-  eq([m.mode, m.win.state, m.prompt], ['window', 'active', null], 'i: a window ready for input, no settings asked');
-  m.type('new'); m.type('\n.'); m.key('Enter', {}); m.key('i', {});
-  assert.strictEqual(m.getText(), 'a\ncnew');
+test('u and Shift+U: undo and redo on a diff stack without branches', async () => {
+  eq(textDiff('hello world', 'hello brave world'), { o: 6, del: '', ins: 'brave ' });
+  eq(textDiff('abc', 'abc'), null);
+  eq(textDiff('aXb', 'ab'), { o: 1, del: 'X', ins: '' });
+  const { m } = mk('one\ntwo');
+  await windowWith(m, 'A'); m.key('i', {});
+  m.key('j', {}); m.key('0', {}); await windowWith(m, 'B'); m.key('i', {});
+  eq(m.lines, ['Aone', 'Btwo']);
+  assert.ok(m.undoStack.every(d => typeof d.o === 'number' && typeof d.ins === 'string' && !('text' in d)), 'diffs, not copies of the text');
+  m.key('u', {}); eq([m.lines, m.cur], [['Aone', 'two'], { l: 1, c: 0 }], 'u: the last edit back, the cursor where it was');
+  m.key('u', {}); eq(m.lines, ['one', 'two']);
+  m.key('u', {}); assert.ok(m.msg, 'nothing more to undo');
+  m.key('U', {}); eq([m.lines, m.cur], [['Aone', 'two'], { l: 0, c: 1 }], 'Shift+U: redo, the cursor after the edit');
+  m.key('U', {}); eq(m.lines, ['Aone', 'Btwo']);
+  m.key('U', {}); assert.ok(m.msg, 'nothing more to redo');
+  m.key('u', {}); m.key('u', {});
+  m.cur = { l: 1, c: 0 }; await windowWith(m, 'C'); m.key('i', {});
+  eq(m.lines, ['one', 'Ctwo']);
+  m.key('U', {}); eq(m.lines, ['one', 'Ctwo'], 'a new edit drops the redo side: no branches');
+  m.key('u', {}); eq(m.lines, ['one', 'two']);
+  // delete mode and a duplicate mode edit: one step each
+  m.key('d', {}); m.key('x', {}); m.key('Enter', {}); eq(m.lines, ['one']); m.key('u', {}); eq(m.lines, ['one', 'two']);
+});
+
+test('Shift+O opens a file by its path, Shift+N a scratch buffer, Shift+Q quits', async () => {
+  eq([normPath('docs//a.md'), normPath(' / '), normPath('/a/b/')], ['/docs/a.md', '/', '/a/b']);
+  const folders = [{ id: 'root', name: 'ws' }, { id: 'f1', name: 'docs', parent: 'root' }, { id: 'f2', name: 'old', parent: 'f1' }];
+  eq(folders.map(f => folderPathOf(folders, f.id)), ['/', '/docs', '/docs/old']);
+  eq(folderByPath(folders, 'docs/old').id, 'f2'); eq(folderByPath(folders, '/nope'), null); eq(folderByPath([], '/').id, 'root');
+  const listing = { folders, entries: [{ id: 'e1', name: 'a', ext: 'md', type: 'markdown', folder: 'f1' }, { id: 'e9', name: 'pic', ext: 'png', type: 'image', folder: 'root' }] };
+  eq(entryPathOf(folders, listing.entries[0]), '/docs/a.md');
+  eq(entryByPath(listing, 'docs/a.md').id, 'e1'); eq(entryByPath(listing, '/pic.png', ['text', 'markdown']), null, 'only the types asked for');
+  const { m, log } = mk('mine');
+  const ask = async (k, answers) => { const p = m.key(k, {}); for (const a of answers) { await new Promise(r => setTimeout(r, 0)); assert.ok(m.prompt, k + ' asks'); m.prompt.value = ''; m.prompt.caret = 0; m.type(a); m.key('Enter', {}); } await p; };
+  { const p = m.key('O', {}); await new Promise(r => setTimeout(r, 0)); assert.ok(m.prompt && !m.win, 'asked on the status line');
+    m.type('/b'); m.key('Tab', {}); assert.strictEqual(m.prompt.value, '/b.txt', 'Tab completes the path'); m.key('Enter', {}); await p; }
+  eq([m.getText(), m.name, m.ext, m.eid, m.dirty(), log.pop()], ['bee', 'b', 'txt', 'e3', false, ['open', '/b.txt']], 'the file is open');
+  await ask('O', ['/nope.txt']); assert.ok(/nope/.test(m.msg), 'no such file: a message'); eq(m.getText(), 'bee');
+  m.key('j', {}); await windowWith(m, 'z'); m.key('a', {}); assert.ok(m.dirty());
+  await ask('O', ['/b.txt', 'n']); eq(m.getText(), 'beez', 'unsaved changes: asked, kept on no');
+  await ask('N', ['y']); eq([m.getText(), m.name, m.eid, m.dirty(), m.undoStack.length, log.pop()], ['', '', null, false, 0, ['reset']], 'Shift+N: a new scratch buffer');
+  await ask('Q', []); eq([m.closed, log.pop()], [true, ['quit']], 'Shift+Q: no changes, no question');
+  // in standby too (the bar's Shift then q / n / o)
+  const { m: s, log: sl } = mk('t');
+  await windowWith(s, 'w'); s.key('q', {}); assert.ok(/Shift\+Q/.test(s.msg), 'q alone: a hint');
+  const p = s.key('Q', {}); await p; eq(sl.pop(), ['quit']);
 });
 
 test('snippets: s saves, l replaces, p adds, Shift+D looks and deletes', async () => {
@@ -277,35 +317,42 @@ test('standby e and c: input again, new settings', async () => {
   await answer(m, 'c', null); eq(m.win.w, 16);
 });
 
-test('Shift+S: the same name commits, another name saves through the host (wspc-sliss)', async () => {
+test('Shift+S: the same name saves the file, another name asks for the path of a new file', async () => {
   const { m, log } = mk('v1');
   await windowWith(m, '');
-  await answer(m, 'S', 'note.md'); assert.ok(/바뀐/.test(m.msg), 'nothing to commit');
+  await answer(m, 'S', 'note.md'); assert.ok(/바뀐/.test(m.msg), 'nothing to save');
   m.key('r', {}); // the line into the window: the document changed
   const p = m.key('S', {});
-  assert.strictEqual(m.prompt.value, 'note.md', 'filled in with the opened entry');
-  m.key('Enter', {});
-  await new Promise(r => setTimeout(r, 0));
-  assert.ok(m.prompt, 'a commit message is asked');
-  m.type('emptied'); m.key('Enter', {}); await p;
-  eq(log.pop(), ['commit', '', 'emptied']);
-  assert.ok(!m.dirty(), 'committed: clean');
+  assert.strictEqual(m.prompt.value, 'note.md', 'filled in with the opened file');
+  m.key('Enter', {}); await p;
+  eq(log.pop(), ['commit', '', 'witmed: note.md'], 'saved at once, no message asked');
+  assert.ok(!m.dirty(), 'saved: clean');
   m.key('i', {}); // the line back in
   await windowWith(m, '');
-  await answer(m, 'S', 'other.txt');
-  eq(log.pop(), ['saveAs', 'other', 'txt', 'v1']);
-  eq([m.name, m.ext, m.eid, m.dirty()], ['other', 'txt', 'e2', false], 'now bound to the new entry');
-  await answer(m, 'S', 'plain'); eq(log.pop(), ['saveAs', 'plain', 'txt', 'v1'], 'no extension: the current one');
+  const q = m.key('S', {}); m.prompt.value = 'other.txt'; m.key('Enter', {});
+  await new Promise(r => setTimeout(r, 0));
+  assert.strictEqual(m.prompt.value, '/docs', 'the path asked, filled in with the file\'s folder');
+  m.prompt.value = '/docs/o'; m.prompt.caret = 7; m.key('Tab', {}); assert.strictEqual(m.prompt.value, '/docs/old', 'Tab completes folders');
+  m.key('Enter', {}); await q;
+  eq(log.pop(), ['saveAs', 'other', 'txt', 'v1', '/docs/old']);
+  eq([m.name, m.ext, m.eid, m.dirty()], ['other', 'txt', 'e2', false], 'now bound to the new file');
+  { const r = m.key('S', {}); m.prompt.value = 'plain'; m.key('Enter', {}); await new Promise(x => setTimeout(x, 0)); m.key('Enter', {}); await r; }
+  eq(log.pop(), ['saveAs', 'plain', 'txt', 'v1', '/docs'], 'no extension: the current one');
   // a scratch buffer has no name to fill in
   const { m: s } = mk('t', { name: '', eid: null, ext: 'txt' });
-  s.key('x', {}); const q = s.key('S', {}); assert.strictEqual(s.prompt.value, ''); s.key('Escape', {}); await q;
+  s.key('w', {}); s.type('.'); s.key('Enter', {}); const r = s.key('S', {}); assert.strictEqual(s.prompt.value, ''); s.key('Escape', {}); await r;
 });
 
 test('active window: completion from the keyword history and the document', async () => {
   eq(wordList('a bb cc bb 한글 한글 x_1'), ['bb', '한글', 'cc', 'x_1'], 'words: most frequent first, one-letter words left out');
+  eq(wordList('f(x), f(x),\tg.h\nf(x),'), ['f(x),', 'g.h'], 'words are split at white space only');
+  eq(around('aa bb cc dd', 5, 3), ' bb cc', '3 bytes each way, the words cut at the edges left out');
+  eq(around('가나 다', 3, 3), ' 다', 'bytes in UTF-8: a Hangul syllable is 3');
+  const far = 'farword ' + 'x '.repeat(600) + '\nnear', fm = mk(far).m; fm.cur = { l: 1, c: 0 }; fm.key('w', {}); fm.type('fa');
+  eq(fm.suggest(), null, 'a word over 1 kB away from the cursor is not suggested'); fm.type('\nne'); eq(fm.suggest().items, ['near'], 'a near one is');
   eq(suggestions('b', ['bar', 'baz'], ['bb', 'bar', 'cc']), ['baz', 'bar', 'bb'], 'history latest first, then the document');
   const { m } = mk('alpha beta alphabet\nalpine');
-  m.key('i', {});
+  m.key('w', {});
   m.type('al');
   let ac = m.suggest();
   eq([ac.prefix, ac.items, ac.i], ['al', ['alpha', 'alphabet', 'alpine'], -1], 'document words; none chosen at first');
@@ -322,6 +369,9 @@ test('active window: completion from the keyword history and the document', asyn
   m.type('alp'); assert.ok(m.suggest()); m.key('Enter', {}); eq(m.suggest().i, 0);
   m.key('Enter', { shift: true }); eq(m.win.lines, ['alphabet', 'alp', ''], 'Shift+Enter: a new line, nothing typed');
   m.key('Backspace', {}); eq(m.win.lines, ['alphabet', 'alp'], 'the chosen one is gone with it: Backspace deletes');
+  m.key('Enter', { shift: true }); m.type('alp'); m.key('Enter', {}); m.key('Enter', { ctrl: true }); eq(m.win.lines, ['alphabet', 'alp', 'alp', ''], 'Mod+Enter (Ctrl) too');
+  m.key('Backspace', {}); m.key('Enter', {}); m.key('Enter', { alt: true }); eq(m.win.lines.length, 4, 'and Alt');
+  m.key('Backspace', {}); m.key('Backspace', {}); m.key('Backspace', {}); m.key('Backspace', {}); m.key('Backspace', {}); eq(m.win.lines, ['alphabet', 'alp']);
   m.key('Enter', { shift: true }); m.type('.'); m.key('Enter', { shift: true });
   eq([m.win.state, m.win.lines], ['standby', ['alphabet', 'alp']], 'with no list, Shift+Enter is Enter (the escape pattern too)');
   m.key('e', {}); m.key('Enter', {});
@@ -337,7 +387,7 @@ test('active window: completion from the keyword history and the document', asyn
   m.key('Enter', {}); m.type('.'); m.key('Enter', {});
   assert.strictEqual(m.win.state, 'standby');
   // Tab with no list is two spaces
-  const { m: m2 } = mk(''); m2.key('i', {}); m2.key('Tab', {}); eq(m2.win.lines, ['  ']);
+  const { m: m2 } = mk(''); m2.key('w', {}); m2.key('Tab', {}); eq(m2.win.lines, ['  ']);
 });
 
 test('navigation e: line wrapping on the screen only', () => {
@@ -364,51 +414,40 @@ test('navigation e: line wrapping on the screen only', () => {
   m.key('e', {}); eq([m.wrap, m.visualRows().length], [false, 5], 'e again: off');
 });
 
-test('navigation r: the last action again, the count asked on the status line', async () => {
+test('navigation r: the last navigation move again, the count asked on the status line', async () => {
   const { m } = mk('abcdefgh\n1\n2\n3\n4\n5\n6');
   const rep = async (n) => { const p = m.key('r', {}); assert.ok(m.prompt && !m.win, 'asked without a window'); m.prompt.value = ''; m.prompt.caret = 0; m.type(String(n)); m.key('Enter', {}); await p; };
   { const p = m.key('r', {}); await p; assert.ok(/반복|repeat/i.test(m.msg) && !m.prompt, 'nothing yet: a message'); }
   m.key('l', {}); await rep(3); eq(m.cur, { l: 0, c: 4 }, 'a move: 3 more');
   m.key('j', {}); await rep(2); eq(m.cur.l, 3, 'j: 2 more lines');
-  // the window's text put in
-  m.cur = { l: 0, c: 0 };
-  await windowWith(m, 'ab'); m.key('i', {}); eq(m.lines[0], 'ababcdefgh');
-  await rep(2); eq(m.lines[0], 'ababababcdefgh', 'i: the same text twice more, after the cursor');
-  m.key('u', {}); eq(m.lines[0], 'ababcdefgh', 'one undo step for the whole repeat');
-  // a cut through the window: x then d deletes the line; r deletes more lines
-  m.cur = { l: 1, c: 0 };
-  m.key('x', {}); m.key('d', {}); eq(m.lines, ['ababcdefgh', '2', '3', '4', '5', '6']);
-  await rep(2); eq(m.lines, ['ababcdefgh', '4', '5', '6'], 'x d again: two more lines');
-  // b (K characters) then d
-  m.cur = { l: 0, c: 0 };
-  await windowWith(m, ''); await answer(m, 'b', '2'); m.key('d', {}); eq(m.lines[0], 'abcdefgh');
-  await rep(3); eq(m.lines[0], 'gh', 'b 2 then d: 2 characters, 3 times');
+  // an edit in between is not a navigation: r still repeats the move
+  await windowWith(m, 'x'); m.key('i', {}); m.key('u', {});
+  await rep(2); eq(m.cur.l, 5, 'the last move (j), not the edit or the undo');
+  eq(m.getText(), 'abcdefgh\n1\n2\n3\n4\n5\n6', 'nothing edited');
   // a bad count, and Esc
   { const p = m.key('r', {}); m.prompt.value = 'x'; m.key('Enter', {}); await p; assert.ok(/1/.test(m.msg)); }
-  { const p = m.key('r', {}); m.key('Escape', {}); await p; eq(m.lines[0], 'gh', 'Esc: nothing'); }
-  // u repeated
-  m.key('u', {}); eq(m.lines[0], 'abcdefgh', 'u: the whole repeat back');
-  await rep(1); eq(m.lines[0], 'ababcdefgh', 'u again through r: the cut before it back');
+  { const p = m.key('r', {}); m.key('Escape', {}); await p; eq(m.cur.l, 5, 'Esc: nothing'); }
 });
 
 test('the key button bar: the keys of the state', async () => {
   const { m } = mk('foo bar\nfoo bar');
   const keys = sh => m.barKeys(sh).map(x => x.key || x.action + (x.on ? '+' : ''));
-  eq(keys(), ['w', 'e', 'r', 'd', 'm', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r d m and hjkl0-');
-  m.key('i', {});
+  eq(keys(), ['w', 'e', 'r', 'd', 'm', 'u', 'U', 'h', 'j', 'k', 'l', '0', '-'], 'navigation: w e r d m u Shift+U and hjkl0-');
+  eq(m.barKeys().find(x => x.key === 'U').label, 'Shift+U');
+  m.key('w', {});
   const EDIT = ['input', 'Tab', 'Enter', 'Enter', 'Backspace', 'Escape', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight', 'a', 'e'];
-  eq(keys(), EDIT, 'the active window: the input mode switch, Tab, Enter, Shift+Enter, Backspace, Esc, the arrows, Ctrl+A, Ctrl+E');
+  eq(keys(), EDIT, 'the active window: the input mode switch, Tab, Enter, Mod+Enter, Backspace, Esc, the arrows, Ctrl+A, Ctrl+E');
   eq(m.barKeys().slice(1).map(x => [x.label, x.mods ? Object.keys(x.mods)[0] : '']),
-    [['Tab', ''], ['⏎', ''], ['Shift+⏎', 'shift'], ['⌫', ''], ['Esc', ''], ['←', ''], ['↑', ''], ['↓', ''], ['→', ''], ['Ctrl+A', 'ctrl'], ['Ctrl+E', 'ctrl']]);
+    [['Tab', ''], ['⏎', ''], ['Mod+⏎', 'ctrl'], ['⌫', ''], ['Esc', ''], ['←', ''], ['↑', ''], ['↓', ''], ['→', ''], ['Ctrl+A', 'ctrl'], ['Ctrl+E', 'ctrl']]);
   const press = label => { const it = m.barKeys().find(x => x.label === label); return m.key(it.key, it.mods || {}); };
   m.type('ab'); press('Ctrl+A'); eq(m.win.c, 0, 'Ctrl+A: line start'); press('Ctrl+E'); eq(m.win.c, 2, 'Ctrl+E: line end');
   press('←'); eq(m.win.c, 1); press('→'); eq(m.win.c, 2); press('⌫'); eq(m.win.lines, ['a']); press('⌫');
   m.type('fo'); m.setText('foo bar\nfoo bar\nfoo'); // a suggestion for "fo": Enter chooses, Shift+Enter breaks the line
-  assert.ok(m.suggest()); press('Shift+⏎'); eq(m.win.lines, ['fo', ''], 'the bar\'s Shift+Enter: a new line');
+  assert.ok(m.suggest()); press('Mod+⏎'); eq(m.win.lines, ['fo', ''], 'the bar\'s Mod+Enter: a new line');
   m.win.lines = ['']; m.win.r = 0; m.win.c = 0;
   m.type('foo bar\n.'); m.key('Enter', {});
-  eq(keys(), ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c', 'shift'], 'standby');
-  eq(keys(true), ['I', 'A', 'F', 'R', 'B', 'D', 'S', 'P', 'E', 'C', 'shift+'], 'standby with the bar\'s Shift: the capitals (Shift+D, Shift+S)');
+  eq(keys(), ['i', 'a', 'f', 'r', 'b', 'd', 's', 'p', 'e', 'c', 'l', 'q', 'n', 'o', 'shift'], 'standby');
+  eq(keys(true), ['I', 'A', 'F', 'R', 'B', 'D', 'S', 'P', 'E', 'C', 'L', 'Q', 'N', 'O', 'shift+'], 'standby with the bar\'s Shift: the capitals (Shift+D, Shift+S, Shift+Q / N / O)');
   // the buttons are the keys: what they send does what the key does
   for (const k of m.barKeys(true).filter(x => x.key === 'D')) { await m.key(k.key, {}); }
   assert.ok(m.menu, 'Shift then d: the snippet menu');
@@ -441,7 +480,7 @@ test('delete mode: d enters, x / d mark lines, Enter deletes them (one undo), Es
   const { m } = mk('one\ntwo\nthree\nfour\nfive');
   m.key('d', {}); assert.strictEqual(m.mode, 'del');
   const keys = () => m.barKeys().map(x => x.key);
-  eq(keys(), ['x', 'd', 'Enter', 'q', 'h', 'j', 'k', 'l', '0', '-'], 'the bar: x d Enter q hjkl0-');
+  eq(keys(), ['x', 'd', 'q', 'Enter', 'h', 'j', 'k', 'l', '0', '-'], 'the bar: x d q Enter hjkl0-');
   m.key('x', {}); m.key('j', {}); m.key('j', {}); m.key('d', {}); m.key('j', {}); m.key('x', {}); m.key('x', {}); // lines 1 and 3 marked, 4 marked then unmarked
   eq([...m.del].sort(), [0, 2], 'x and d toggle the current line');
   eq(m.lines.length, 5, 'nothing deleted before Enter');
@@ -490,7 +529,7 @@ test('duplicate mode: markers, a src-dst pair, the window\'s edits at every mark
   m.key('u', {}); eq(m.lines, ['aXYha!', 'beta', 'gXYma!', 'delta'], 'each window edit is one undo step');
 });
 
-test('duplicate mode: the range clips b, markers follow edits above them, no marker = the cursor', async () => {
+test('duplicate mode: the range clips b, markers follow edits above them, no marker = no window', async () => {
   const { m } = mk('abcdef\nabcdef\nabcdef');
   m.key('m', {}); m.key('j', {}); m.key('s', {}); m.key('d', {}); // range: line 2 only
   m.key('k', {}); m.key('r', {}); m.key('j', {}); m.key('l', {}); m.key('l', {}); m.key('r', {}); // markers (0,0), (1,2)
@@ -500,7 +539,9 @@ test('duplicate mode: the range clips b, markers follow edits above them, no mar
   eq(m.lines, ['new', 'abcdef', 'new', 'f', 'abcdef']);
   eq([m.dup.src, m.dup.dst], [3, 3], 'src / dst follow the lines added above'); eq(m.dup.marks, [{ l: 1, c: 0 }, { l: 3, c: 0 }]);
   const o = mk('xy\nxy').m; o.key('m', {}); o.key('l', {});
-  await windowWith(o, '-'); o.key('i', {}); eq(o.lines, ['x-y', 'xy'], 'no marker placed: the cursor');
+  o.key('w', {}); eq([o.mode, o.win], ['dup', null], 'no marker: the window does not open'); assert.ok(o.msg);
+  o.key('s', {}); o.key('w', {}); eq([o.mode, o.win], ['dup', null], 'src alone is no range either');
+  o.key('d', {}); o.key('w', {}); assert.strictEqual(o.mode, 'window', 'a range: it opens');
 });
 
 test('duplicate mode: the range\'s markers at its line starts, placed again as the range changes', async () => {
@@ -531,7 +572,7 @@ test('wspc-web loads witmed: a launcher, open with, the page', () => {
   assert.ok(html.indexOf('/wspc/web/witmed.js') > html.indexOf('/wspc/web/syntax.js') && html.indexOf('/wspc/web/witmed.js') < html.indexOf('WSPC.boot()'));
   assert.ok(/launch\('⌨', _t\('witmed \(windowed text editor\)'\), 'witmed'/.test(read('wspc/web/app.js')));
   assert.ok(/text: \['witmed'\]/.test(read('wspc/web/explorer.js')) && read('wspc/web/explorer.js').includes("app === 'witmed'"));
-  assert.ok(read('wspc/web/wspc.css').includes('.witmed .wm-win') && read('wspc/web/wspc.css').includes('.witmed .wm-bar') && read('wspc/web/wspc.css').includes('.witmed .wm-flap'));
+  assert.ok(read('wspc/web/wspc.css').includes('.witmed .wm-win') && read('wspc/web/wspc.css').includes('.witmed .wm-bar') && read('wspc/web/wspc.css').includes('.witmed .wm-keys') && !read('wspc/web/wspc.css').includes('wm-flap'), 'the bar is always shown: no flap menu to fold it');
 });
 
 (async () => {
