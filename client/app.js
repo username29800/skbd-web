@@ -404,7 +404,7 @@
   }
   async function flipDisplay(extraUi) {
     // synced mode: the line reference points and segment geometry markers are shown as of the last flip
-    S.flipMarks = { canvasId: S.canvasId, sel: S.sel.slice(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
+    S.flipMarks = { canvasId: S.canvasId, sel: shownSel(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
     if (!isRoot) { toast(_t('flipped (this instance only — the display follows the root instance)')); return; }
     if (!S.online || S.canvasId === 'local') { toast(_t('flip needs the output server')); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
@@ -471,6 +471,8 @@
   }
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
   function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
+  /** the selection as drawn: auto select-added segments show their mark only with the select add tool chosen */
+  function shownSel() { return PM.shownSel(S.sel, pmLive(), S.tool === 'selectAdd'); }
   /** the pre-merge-default buffer's live segments */
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
@@ -1043,7 +1045,7 @@
     };
   };
   const segMenu = () => ({
-    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
+    title: _t('segment · {0}', shownSel().length ? shownSel().join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
       it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
@@ -1734,7 +1736,7 @@
    * always open, so mirroring it would cover the output screen). */
   function uiSnapshot() {
     return {
-      tool: S.tool, toolLabel: toolLabel(), sel: S.sel.slice(),
+      tool: S.tool, toolLabel: toolLabel(), sel: shownSel(),
       points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
       explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
       viewport: activeViewport(),

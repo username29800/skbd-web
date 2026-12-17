@@ -100,5 +100,17 @@
 
   function count(lv) { let n = 0; for (const t of Object.keys(lv)) n += lv[t].length; return n; }
 
-  return { DEFAULT, normalize, add, live, closure, plan, touched, drop, count };
+  /**
+   * The selection as it is drawn. A new segment select-added automatically (it waits in a buffer) stays selected and is
+   * merged at commit, but its selection mark is shown only while the select add tool is chosen explicitly (showAll).
+   * The first selected segment is always shown: it is the target, or the user picked it directly.
+   */
+  function shownSel(sel, lv, showAll) {
+    if (showAll) return sel.slice();
+    const waiting = new Set();
+    for (const t of Object.keys(lv || {})) for (const id of lv[t]) waiting.add(id);
+    return sel.filter((id, k) => k === 0 || !waiting.has(id));
+  }
+
+  return { DEFAULT, normalize, add, live, closure, plan, touched, drop, count, shownSel };
 });

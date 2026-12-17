@@ -292,7 +292,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
 - **default segment**: 캔버스 크기의 기본 세그먼트입니다. 아무것도 선택하지 않으면 이것이 선택된 것처럼 동작해, 새 획은 그 안으로 모이고 지우개는 그 안만 지웁니다. 글자·그래프·첨부는 따로 남아 지우개에 지워지지 않습니다.
 - 새 획은 커밋할 때 한꺼번에 기본 세그먼트에 합쳐집니다("N waiting to merge at commit").
-- 세그먼트를 선택한 채 그은 새 획은 선택에 자동으로 더해지고(select add), 커밋할 때 처음 선택한 세그먼트에 합쳐집니다.
+- 세그먼트를 선택한 채 그은 새 획은 선택에 자동으로 더해지고(select add), 커밋할 때 처음 선택한 세그먼트에 합쳐집니다. 그 선택 표시는 select add 도구를 골랐을 때만 보입니다.
 
 | 항목 | 하는 일 |
 |---|---|
@@ -1885,7 +1885,19 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
   function count(lv) { let n = 0; for (const t of Object.keys(lv)) n += lv[t].length; return n; }
 
-  return { DEFAULT, normalize, add, live, closure, plan, touched, drop, count };
+  /**
+   * The selection as it is drawn. A new segment select-added automatically (it waits in a buffer) stays selected and is
+   * merged at commit, but its selection mark is shown only while the select add tool is chosen explicitly (showAll).
+   * The first selected segment is always shown: it is the target, or the user picked it directly.
+   */
+  function shownSel(sel, lv, showAll) {
+    if (showAll) return sel.slice();
+    const waiting = new Set();
+    for (const t of Object.keys(lv || {})) for (const id of lv[t]) waiting.add(id);
+    return sel.filter((id, k) => k === 0 || !waiting.has(id));
+  }
+
+  return { DEFAULT, normalize, add, live, closure, plan, touched, drop, count, shownSel };
 });
 
 </script>
@@ -3529,7 +3541,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   async function flipDisplay(extraUi) {
     // synced mode: the line reference points and segment geometry markers are shown as of the last flip
-    S.flipMarks = { canvasId: S.canvasId, sel: S.sel.slice(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
+    S.flipMarks = { canvasId: S.canvasId, sel: shownSel(), points: JSON.parse(JSON.stringify(S.points)) }; schedule();
     if (!isRoot) { toast(_t('flipped (this instance only — the display follows the root instance)')); return; }
     if (!S.online || S.canvasId === 'local') { toast(_t('flip needs the output server')); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
@@ -3596,6 +3608,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
   function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
+  /** the selection as drawn: auto select-added segments show their mark only with the select add tool chosen */
+  function shownSel() { return PM.shownSel(S.sel, pmLive(), S.tool === 'selectAdd'); }
   /** the pre-merge-default buffer's live segments */
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
@@ -4168,7 +4182,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     };
   };
   const segMenu = () => ({
-    title: _t('segment · {0}', S.sel.length ? S.sel.join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
+    title: _t('segment · {0}', shownSel().length ? shownSel().join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
       it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
@@ -4859,7 +4873,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
    * always open, so mirroring it would cover the output screen). */
   function uiSnapshot() {
     return {
-      tool: S.tool, toolLabel: toolLabel(), sel: S.sel.slice(),
+      tool: S.tool, toolLabel: toolLabel(), sel: shownSel(),
       points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
       explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
       viewport: activeViewport(),

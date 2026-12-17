@@ -106,6 +106,18 @@ const dropped = PM.drop({ a: ['b'], b: ['c'], default: ['s1'] }, PM.plan(lv, ['a
 assert.deepStrictEqual({ ...dropped }, { default: ['s1'] }, 'merged buffers leave the store');
 ok('operations on a target merge its buffer first');
 
+// 5b. auto select-added segments are selected but drawn only with the select add tool chosen
+{
+  const lv = PM.live({ a: ['s1', 's2'] }, { segs: { a: {}, s1: {}, s2: {}, b: {} } });
+  const sel = ['a', 'b', 's1', 's2'];
+  assert.deepStrictEqual(PM.shownSel(sel, lv, false), ['a', 'b'], 'waiting segments are hidden');
+  assert.deepStrictEqual(PM.shownSel(sel, lv, true), sel, 'select add chosen: all shown');
+  assert.deepStrictEqual(PM.shownSel(['s1'], lv, false), ['s1'], 'picked directly (first): shown');
+  assert.deepStrictEqual(PM.shownSel(sel, {}, false), sel, 'nothing waiting: all shown');
+  assert.deepStrictEqual(sel, ['a', 'b', 's1', 's2'], 'the selection itself is unchanged');
+}
+ok('selection marks of auto select-added segments');
+
 // 6. the pad wiring: the module is bundled, selected ink is select-added, and the commit merges every buffer
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const src = read('client/index.src.html'), app = read('client/app.js');
@@ -116,6 +128,7 @@ assert.ok(/PM\.add\(S\.preMerge, into\.id, nid\)/.test(app) && /S\.sel\.push\(ni
 assert.ok(!/makeEntry\(into\.id, 'MRG'/.test(app), 'no MRG at drawing time');
 assert.ok(/await flushPreMerge\(\);/.test(app.slice(app.indexOf('async function commit('))), 'the commit merges the buffers');
 if (fs.existsSync(path.join(__dirname, '..', 'public', 'index.html'))) assert.ok(read('public/index.html').includes('/* ../shared/premerge.js */'), 'the built pad has the module (run npm run build)');
+assert.ok(/PM\.shownSel\(S\.sel, pmLive\(\), S\.tool === 'selectAdd'\)/.test(app) && /sel: shownSel\(\)/.test(app), 'the overlay draws the shown selection');
 ok('pad wiring');
 
 console.log(`premerge: ok (${n})`);
