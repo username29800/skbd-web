@@ -128,6 +128,8 @@ assert.ok(/PM\.add\(S\.preMerge, into\.id, nid\)/.test(app) && /S\.sel\.push\(ni
 assert.ok(!/makeEntry\(into\.id, 'MRG'/.test(app), 'no MRG at drawing time');
 assert.ok(/await flushPreMerge\(\);/.test(app.slice(app.indexOf('async function commit('))), 'the commit merges the buffers');
 if (fs.existsSync(path.join(__dirname, '..', 'public', 'index.html'))) assert.ok(read('public/index.html').includes('/* ../shared/premerge.js */'), 'the built pad has the module (run npm run build)');
+assert.ok(/for \(const id of ids\) if \(st\.segs\[id\]\) \{ PM\.add\(S\.preMerge, t, id\)/.test(app) && /S\.sel = sel; S\.selHidden = new Set\(sel\)/.test(app), 'a merge undone: its segments select-added into the target\'s buffer (auto-merge), marks hidden');
+assert.ok(/it\(\('∅\\n' \+ _t\('unselect'\)\), unselect\)/.test(app) && /S\.preMerge\[t\]\.filter\(id => !S\.selHidden\.has\(id\)\)/.test(app), 'unselect cancels the selection and that auto-merge');
 assert.ok(/PM\.shownSel\(S\.sel\.filter\(id => !S\.selHidden\.has\(id\)\), pmLive\(\), S\.tool === 'selectAdd'\)/.test(app) && /sel: shownSel\(\)/.test(app), 'the overlay draws the shown selection (a merge undone: selected, not shown)');
 ok('pad wiring');
 

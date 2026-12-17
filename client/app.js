@@ -239,7 +239,7 @@
     } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
     const rev = R.push(next, entries); // one revision (nothing changed: none)
     // a merge segments operation of the user's (not the pre-merge buffers' merges): its segments, for an undo to select
-    if (rev && !(opts && opts.auto)) { const mg = own.filter(e => e.op === 'MRG'); if (mg.length) rev.merged = [...new Set(mg.flatMap(e => [e.seg].concat(e.params)))]; }
+    if (rev && !(opts && opts.auto)) { const mg = own.filter(e => e.op === 'MRG'); if (mg.length) rev.merged = mg.map(e => [e.seg, e.params.slice()]); }
     if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
@@ -251,9 +251,18 @@
     // revision by revision through the current changes and the last commit (stRevCur, stRevPst)
     const r = R.undoStep();
     if (r) {
-      // a merge segments operation undone: the segments it merged are all selected, their selection marks not shown
-      // (unselect clears it)
-      if (r.merged) { const st = R.work, ids = r.merged.filter(id => st.segs[id]); S.sel = ids; S.selHidden = new Set(ids); }
+      // a merge segments operation undone: the segments it merged are all selected by select add — each target first,
+      // the others waiting in its pre-merge buffer (auto-merge targets, merged again at commit) — and their selection
+      // marks are not shown; unselect cancels both
+      if (r.merged) {
+        const st = R.work, sel = [];
+        for (const [t, ids] of r.merged) {
+          if (!st.segs[t]) continue;
+          if (sel.indexOf(t) < 0) sel.push(t);
+          for (const id of ids) if (st.segs[id]) { PM.add(S.preMerge, t, id); if (sel.indexOf(id) < 0) sel.push(id); }
+        }
+        S.sel = sel; S.selHidden = new Set(sel);
+      }
       pruneSel(); return toast(_t('undone · {0} more to undo', R.undoLeft));
     }
     // before them, a commit at a time: that commit's changes summed, as one step (a commit that changed nothing here is passed)
@@ -498,6 +507,11 @@
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
   function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
   /** the selection as drawn: auto select-added segments show their mark only with the select add tool chosen */
+  /** unselect: no selection; the segments a merge undo selected (hidden) leave their auto-merge buffers too */
+  function unselect() {
+    if (S.selHidden.size) for (const t of Object.keys(S.preMerge)) { S.preMerge[t] = S.preMerge[t].filter(id => !S.selHidden.has(id)); if (!S.preMerge[t].length) delete S.preMerge[t]; }
+    S.sel = []; S.selHidden.clear(); schedule();
+  }
   function shownSel() { return PM.shownSel(S.sel.filter(id => !S.selHidden.has(id)), pmLive(), S.tool === 'selectAdd'); }
   /** the pre-merge-default buffer's live segments */
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
@@ -1084,7 +1098,7 @@
     title: _t('segment · {0}', shownSel().length ? shownSel().join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
-      it(('∅\n' + _t('unselect')), () => { S.sel = []; S.selHidden.clear(); }),
+      it(('∅\n' + _t('unselect')), unselect),
       toolItem(('▭\n' + _t('create')), 'create'),
       it(('🗑\n' + _t('remove')), () => segOp('DEL')),
       toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
