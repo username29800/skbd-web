@@ -364,6 +364,40 @@
     const f = fitRect(availW, availH, w, h, pad);
     return { frame: f, view: { x: f.x - x * f.s, y: f.y - y * f.s, w: size.w * f.s, h: size.h * f.s, s: f.s }, vp: { x, y, w, h } };
   }
+  /* ---------------- auto viewport ----------------
+     Dynamic presets for the viewport: every length is a power-of-two fraction (1/K) of the canvas or of the viewport, so
+     a viewport is made, moved and resized with a few taps. The anchor (top / bottom + left / right) is the corner a new
+     viewport sits in on the canvas, and the corner of the viewport that stays put while it is resized. */
+  const AUTO_VP = Object.freeze({ SCALES: Object.freeze([1, 2, 4, 8, 16, 32, 64]), OVERLAPS: Object.freeze([2, 4, 8]),
+    ANCHORS: Object.freeze(['top-left', 'top-right', 'bottom-left', 'bottom-right']) });
+  const vpSide = a => ({ right: /right$/.test(a || ''), bottom: /^bottom/.test(a || '') });
+  /** a viewport { x, y, w, h } in whole canvas px, at least 1 px, inside the canvas */
+  function vpFit(v, size) {
+    const w = Math.max(1, Math.min(size.w, Math.round(v.w))), h = Math.max(1, Math.min(size.h, Math.round(v.h)));
+    return { x: Math.max(0, Math.min(Math.round(v.x), size.w - w)), y: Math.max(0, Math.min(Math.round(v.y), size.h - h)), w, h };
+  }
+  /** create: 1/kx of the canvas width by 1/ky of its height, in the anchor's corner of the canvas */
+  function vpCreate(size, kx, ky, anchor) {
+    const a = vpSide(anchor), w = Math.max(1, Math.round(size.w / kx)), h = Math.max(1, Math.round(size.h / ky));
+    return vpFit({ x: a.right ? size.w - w : 0, y: a.bottom ? size.h - h : 0, w, h }, size);
+  }
+  /** a new size for a viewport, its anchor corner kept where it is */
+  function vpResizeTo(v, w, h, anchor, size) {
+    const a = vpSide(anchor), cx = a.right ? v.x + v.w : v.x, cy = a.bottom ? v.y + v.h : v.y;
+    w = Math.max(1, Math.min(size.w, Math.round(w))); h = Math.max(1, Math.min(size.h, Math.round(h)));
+    return vpFit({ x: a.right ? cx - w : cx, y: a.bottom ? cy - h : cy, w, h }, size);
+  }
+  /** resize: 1/kx × 1/ky of the canvas size */
+  const vpResize = (v, size, kx, ky, anchor) => vpResizeTo(v, size.w / kx, size.h / ky, anchor, size);
+  /** modify geometry: 1/kx × 1/ky of the viewport's own size */
+  const vpScale = (v, size, kx, ky, anchor) => vpResizeTo(v, v.w / kx, v.h / ky, anchor, size);
+  /** scroll one step left, right, up or down: the new area overlaps the previous one by 1/k of its length (it stops at
+   *  the canvas edge) */
+  function vpScroll(v, size, dir, k) {
+    const f = 1 - 1 / k, dx = dir === 'left' ? -v.w * f : dir === 'right' ? v.w * f : 0, dy = dir === 'up' ? -v.h * f : dir === 'down' ? v.h * f : 0;
+    return vpFit({ x: v.x + dx, y: v.y + dy, w: v.w, h: v.h }, size);
+  }
+
   /** Clip the context to a frame (call ctx.restore() when done). */
   function clipTo(ctx, r) { ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip(); }
 
@@ -581,6 +615,7 @@
   }
 
   root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
+    AUTO_VP, vpFit, vpCreate, vpResize, vpScale, vpScroll,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
     THEMES, HOST_THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
     palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };

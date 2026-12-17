@@ -182,7 +182,7 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 | 항목 | 동작 |
 |---|---|
 | new canvas ▸ / delete ▸ | 캔버스 생성(크기 편집기: W/H 숫자 입력 또는 −/+ 버튼, 증감 단위 10·50·100·500, 프리셋) / 삭제(확인 후, 되돌릴 수 없음) |
-| resize canvas ▸ | 같은 크기 편집기로 현재 캔버스 크기 변경. 히스토리에 `tmp+NEW:0,0,1,1,…` → `tmp+CSZ:w,h` → `tmp+DEL` 세 줄로 기록되어 다른 편집처럼 커밋 전까지 대기하고, 실행 취소·탐색기 미리보기·압축·마이그레이션을 그대로 따릅니다. 세그먼트 좌표는 그대로라 줄여서 가려진 잉크는 다시 키우면 돌아옵니다. 같은 기록을 서버에서 바로 커밋하는 `POST /api/canvases/<id>/resize`도 있습니다 |
+| resize canvas ▸ | 같은 크기 편집기로 현재 캔버스 크기 변경(위쪽 제한 없음, 가로·세로 `MIN_CANVAS` 64px 이상). 히스토리에 `tmp+NEW:0,0,1,1,…` → `tmp+CSZ:w,h` → `tmp+DEL` 세 줄로 기록되어 다른 편집처럼 커밋 전까지 대기하고, 실행 취소·탐색기 미리보기·압축·마이그레이션을 그대로 따릅니다. 세그먼트 좌표는 그대로라 줄여서 가려진 잉크는 다시 키우면 돌아옵니다. 같은 기록을 서버에서 바로 커밋하는 `POST /api/canvases/<id>/resize`도 있습니다 |
 | continue on a new canvas (snapshot) | 현재 상태를 압축 스냅샷으로 새 캔버스(`<id>~n`)에 이어서 작업 |
 | canvas → snippet | 모든 세그먼트를 z-순서대로 임시 합성(히스토리에는 기록 안 함)하고 잉크 영역(캔버스 안)으로 잘라 스니펫으로 저장 |
 
@@ -266,6 +266,26 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 
 - 뷰포트가 켜져 있으면 펜 입력 좌표도 뷰포트 기준으로 매핑되어 확대된 상태로 그릴 수 있습니다 (local-cached/dedicated에서는 입력 영역이 뷰포트로 좁혀지는 효과).
 - 커밋·플립 때 함께 보내는 UI 상태에 뷰포트가 들어가므로, 출력단 디스플레이도 같은 영역을 확대해 보여 줍니다.
+
+#### auto viewport (자동 뷰포트, 메뉴 패널 → viewport → ⚡ auto viewport)
+
+사용자 명세(원문 그대로):
+```
+  - auto viewport (자동 뷰포트)
+    - viewport 기능을 빠르게 호출하고 입력 조건을 쉽게 수정하기 위한 동적 프리셋 기능.
+    - 1/2의 거듭제곱(2의 음의 거듭제곱)을 단위로 하는 스케일을 모든 하위 기능이 공통적으로 사용함.
+    - 다음과 같은 기능 제공
+      - create viewport (on configured anchor point: top/bottom + left/right) + set viewport scale (for each of horizontal and vertical length; 1/K of the current canvas size: K = 1, 2, 4, 8, 16, 32, 64)
+      - scroll viewport (in horizontal/vertical direction, overlap with the previous viewport area, by 1/K: K = 2, 4, 8)
+      - resize viewport (set viewport scale from canvas size, both horizontally and vertically, by: <same as scales supported by: create viewport>)
+      - modify viewport geometry (set viewport scale from current viewport size, both horizontally and vertically, by: <same as scales supported by: create viewport>)
+      - set anchor point (to: top/bottom + left/right)
+```
+- 구현: 계산은 `shared/ui.js`(`AUTO_VP` = 배율 `SCALES` 1·2·4·8·16·32·64, 겹침 `OVERLAPS` 2·4·8, `ANCHORS`; `vpCreate`, `vpResize`, `vpScale`, `vpScroll`, `vpFit`), 메뉴는 `client/app.js`의 `autoViewportMenu`. 설정은 `cfg.autoVp = {kx, ky, k, anchor}`(기본 1/2 × 1/2, 겹침 1/4, 왼쪽 위)로 기억됨.
+- 동적 프리셋: `W 1/K`·`H 1/K`·`overlap 1/K` 칸은 누를 때마다 다음 값으로 돌고, 동작 칸(create, resize, modify, scroll)은 그 값을 바로 씀. 메뉴 제목에 지금 기준점과 배율이 보임.
+- create: 캔버스 크기의 1/kx × 1/ky, 캔버스의 기준점 모서리에 배치. resize: 캔버스 크기의 1/kx × 1/ky. modify geometry: 지금 뷰포트 크기의 1/kx × 1/ky. 둘 다 뷰포트의 기준점 모서리(예: 오른쪽 아래면 x+w, y+h)를 그대로 둠.
+- scroll: 새 영역이 이전 영역과 그 길이의 1/k만큼 겹치게(이동량 = 길이 × (1 − 1/k)) 가로·세로로 옮김. 캔버스 밖으로 나가지 않으며, 이미 가장자리면 알림만 띄움.
+- 모든 결과는 정수 px, 1px 이상, 캔버스 안(`vpFit`). 테스트: `test/autovp.test.js`.
 
 ### 입력단 모드
 

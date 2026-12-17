@@ -40,6 +40,7 @@
     dynamics: true, defaultSeg: true, smallSeg: 64, // segment dynamics: on; default segment auto-selected; "small" = longest side <= smallSeg px
     shape: { kind: 'circle', angle: 60, unit: 'deg' }, // shape tool: current shape; angle (and its unit) for the angle tool
     theme: 'sboard', themeMode: 'dark', // colour theme (shared/ui.js THEMES) and its mode: dark | light | system (follows the OS)
+    autoVp: { kx: 2, ky: 2, k: 4, anchor: 'top-left' }, // auto viewport: 1/kx × 1/ky, scroll overlap 1/k, anchor corner
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -755,8 +756,8 @@
       needServer();
       const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`;
       const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${base}/export?format=${fmt}`)
-        : fmt === 'png' ? await fetchFile(`${base}/render.png?max=${core.LIMITS.MAX_DIM}`)
-          : await encodeImage(await canvasFromImage(await fetchFile(`${base}/render.png?max=${core.LIMITS.MAX_DIM}`)), fmt);
+        : fmt === 'png' ? await fetchFile(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}`)
+          : await encodeImage(await canvasFromImage(await fetchFile(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}`)), fmt);
       saveFile(`${id}.${fileExt(fmt)}`, blob); toast(_t('exported {0}.{1}{2}', id, fileExt(fmt), pendingNote()));
     });
   }
@@ -1140,7 +1141,7 @@
           title: _t('small segment: longest side up to'), layout: 'square', items: [it('◀', back)].concat([8, 16, 32, 64, 96, 128, 192, 256, 512].map(v => it(_t('{0}px', v), () => { cfg.smallSeg = v; saveCfg(); back(); }, { active: cfg.smallSeg === v })),
             [it(('✎\n' + _t('other') + '…'), () => openKeyboard(_t('small segment size (px)'), String(cfg.smallSeg), v => {
               const n = Math.round(Number(v));
-              if (!(n >= 1 && n <= core.LIMITS.MAX_DIM)) return toast(_t('enter 1–{0}', core.LIMITS.MAX_DIM));
+              if (!(n >= 1)) return toast(_t('enter a whole number'));
               cfg.smallSeg = n; saveCfg(); back();
             }))]),
         }))),
@@ -1254,9 +1255,10 @@
   const SIZE_STEPS = [10, 50, 100, 500];
   function sizeEditor(o) {
     const ed = { w: o.w, h: o.h, step: 100 };
-    const MIN = o.min || core.LIMITS.MIN_CANVAS, MAX = { w: o.maxW || core.LIMITS.MAX_DIM, h: o.maxH || core.LIMITS.MAX_DIM };
+    const MIN = o.min || core.LIMITS.MIN_CANVAS, MAX = { w: o.maxW || 1e7, h: o.maxH || 1e7 }; // canvases have no upper limit
     const clamp = (key, v) => Math.max(MIN, Math.min(MAX[key], Math.round(v)));
-    const typeIn = (key, label) => () => openKeyboard(`${label} (${MIN}-${MAX[key]})`, String(ed[key]), v => {
+    const range = key => MAX[key] >= 1e7 ? `≥ ${MIN}` : `${MIN}-${MAX[key]}`;
+    const typeIn = (key, label) => () => openKeyboard(`${label} (${range(key)})`, String(ed[key]), v => {
       const n = parseInt(v, 10);
       if (!isFinite(n)) return toast(_t('enter a whole number'));
       if (n < MIN || n > MAX[key]) toast(_t('{0} clamped to {1}-{2}', label, MIN, MAX[key]));
@@ -1341,7 +1343,46 @@
         it(_t('disable viewport  (back to the whole canvas)'), () => { S.viewport = null; S.vpPick = null; S.menu.length = 0; toast(_t('viewport off')); }),
       ] : [
         it((_t('enable viewport') + ' ▸'), () => openMenu(sizeOf(Math.round(sz.w / 2), Math.round(sz.h / 2), ('⌖\n' + _t('place')), (w, h) => pickViewport(w, h)))),
-      ]),
+      ]).concat([it(('⚡  ' + _t('auto viewport') + ' ▸'), () => openMenu(autoViewportMenu))]),
+    };
+  };
+  /*
+   * Auto viewport: dynamic presets for the viewport (shared/ui.js AUTO_VP). The W and H tiles cycle through the scales
+   * 1/1 … 1/64 and the overlap tile through 1/2, 1/4, 1/8; the action tiles use them as they stand, so the next viewport
+   * is a tap away and its conditions are changed in place. The settings are kept (cfg.autoVp).
+   */
+  const anchorLabel = a => _t(UI.AUTO_VP.ANCHORS.indexOf(a) >= 0 ? a : 'top-left');
+  function autoVpCfg() {
+    const A = UI.AUTO_VP, c = Object.assign({}, DEFAULT_CFG.autoVp, cfg.autoVp || {});
+    if (A.SCALES.indexOf(c.kx) < 0) c.kx = 2; if (A.SCALES.indexOf(c.ky) < 0) c.ky = 2;
+    if (A.OVERLAPS.indexOf(c.k) < 0) c.k = 4; if (A.ANCHORS.indexOf(c.anchor) < 0) c.anchor = 'top-left';
+    return (cfg.autoVp = c);
+  }
+  function setAutoVp(v, prev) {
+    if (prev && v.x === prev.x && v.y === prev.y && v.w === prev.w && v.h === prev.h) return toast(_t('viewport is already at the canvas edge'));
+    S.viewport = v; S.vpPick = null; schedule();
+    toast(_t('viewport {0}×{1} at {2},{3}', v.w, v.h, v.x, v.y));
+  }
+  const autoViewportMenu = () => {
+    const c = autoVpCfg(), A = UI.AUTO_VP, v = S.viewport, sz = wsize(), frac = `1/${c.kx} × 1/${c.ky}`;
+    const cycle = (list, key) => () => { c[key] = list[(list.indexOf(c[key]) + 1) % list.length]; saveCfg(); };
+    const scroll = (arrow, dir) => it(`${arrow}\n${_t('scroll')}`, () => setAutoVp(UI.vpScroll(v, sz, dir, c.k), v));
+    return {
+      title: `${_t('auto viewport')}  ·  ${anchorLabel(c.anchor)}  ·  ${frac}`, layout: 'square', items: [
+        it('◀', back),
+        it(`W\n1/${c.kx}`, cycle(A.SCALES, 'kx')), it(`H\n1/${c.ky}`, cycle(A.SCALES, 'ky')),
+        it(`⌖\n${_t('anchor')}\n${anchorLabel(c.anchor)}`, () => openMenu(() => ({
+          title: _t('set anchor point'), layout: 'square', items: [it('◀', back)].concat(A.ANCHORS.map(a =>
+            it(`${{ 'top-left': '◤', 'top-right': '◥', 'bottom-left': '◣', 'bottom-right': '◢' }[a]}\n${_t(a)}`, () => { c.anchor = a; saveCfg(); back(); }, { active: c.anchor === a }))),
+        }))),
+        it(`⛶\n${_t('create viewport')}\n${_t('{0} of canvas', frac)}`, () => setAutoVp(UI.vpCreate(sz, c.kx, c.ky, c.anchor))),
+      ].concat(v ? [
+        it(`⤡\n${_t('resize viewport')}\n${_t('{0} of canvas', frac)}`, () => setAutoVp(UI.vpResize(v, sz, c.kx, c.ky, c.anchor))),
+        it(`⤢\n${_t('modify viewport geometry')}\n${_t('{0} of viewport', frac)}`, () => setAutoVp(UI.vpScale(v, sz, c.kx, c.ky, c.anchor))),
+        it(`⇋\n${_t('overlap 1/{0}', c.k)}`, cycle(A.OVERLAPS, 'k')),
+        scroll('←', 'left'), scroll('→', 'right'), scroll('↑', 'up'), scroll('↓', 'down'),
+        it(`✕\n${_t('viewport off')}`, () => { S.viewport = null; S.vpPick = null; schedule(); toast(_t('viewport off')); }),
+      ] : []),
     };
   };
   const canvasMenu = () => ({

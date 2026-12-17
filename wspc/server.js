@@ -122,7 +122,7 @@ module.exports = function mountWspc(ctx) {
     return null;
   }
   function blankCanvasBody(id, w, h) {
-    const size = { w: Math.max(64, Math.min(8192, w | 0 || 1600)), h: Math.max(64, Math.min(8192, h | 0 || 1000)) };
+    const size = { w: Math.max(64, Math.min(1e7, w | 0 || 1600)), h: Math.max(64, Math.min(1e7, h | 0 || 1000)) }; // no upper limit beyond whole-number range
     return X.encode({ format: 'skbd', version: 1, kind: 'canvas', app: 'sboard', exportedAt: new Date().toISOString(),
       canvas: { id, width: size.w, height: size.h, compressCount: 0, version: 0, cursor: 0, base: { size, order: [], segs: {} }, backup: [], history: [] },
       sources: {} }, 'sbml');

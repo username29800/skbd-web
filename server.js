@@ -586,7 +586,7 @@ function createCanvas(id, width, height) {
   c.load(); canvases.set(id, c);
   return c;
 }
-function clampDim(v, d) { v = Math.round(+v || d); return Math.max(64, Math.min(core.LIMITS.MAX_DIM, v)); }
+function clampDim(v, d) { v = Math.round(+v || d); return Math.max(core.LIMITS.MIN_CANVAS, Math.min(1e7, v)); } // no upper limit beyond whole-number range
 function listCanvases() {
   const out = [];
   for (const name of fs.readdirSync(CANVAS_DIR)) {
@@ -715,7 +715,7 @@ function resizeEntries(w, h, tmpId) {
 }
 function resizeCanvas(c, body) {
   const dim = (v, name) => {
-    if (!Number.isInteger(v) || v < core.LIMITS.MIN_CANVAS || v > core.LIMITS.MAX_DIM) throw new SBError(`${name} must be an integer ${core.LIMITS.MIN_CANVAS}-${core.LIMITS.MAX_DIM}`);
+    if (!Number.isInteger(v) || v < core.LIMITS.MIN_CANVAS || v > 1e7) throw new SBError(`${name} must be an integer of at least ${core.LIMITS.MIN_CANVAS}`);
     return v;
   };
   const w = dim(body.width, 'width'), h = dim(body.height, 'height'), m = c.model;
@@ -1232,7 +1232,7 @@ route('GET', /^\/api\/canvases\/([^/]+)\/render\.png$/, (req, res, m) => {
   c.materializeState(state);
   const { w: cw, h: ch } = state.size;
   const ink = raster.composeState(core, state, cw, ch, sid => c.getRaster(sid), null);
-  const max = Math.max(64, Math.min(core.LIMITS.MAX_DIM, parseInt(q.get('max'), 10) || 1568));
+  const max = Math.max(64, Math.min(core.LIMITS.RENDER_MAX, parseInt(q.get('max'), 10) || 1568));
   const scale = Math.min(1, max / Math.max(cw, ch));
   const boxes = q.get('boxes') === '1' ? state.order.map((id, k) => Object.assign({ n: k + 1 }, state.segs[id])) : [];
   const img = raster.annotate(raster.scaleRaster(ink, scale), { scale, grid: Math.max(0, parseInt(q.get('grid'), 10) || 0), boxes });
@@ -1459,7 +1459,7 @@ function importCanvas(doc, a, wantId) {
   let model;
   try {
     model = new core.CanvasModel({ id: 'import', compressCount: d.compressCount | 0, limits: LIM, base, backup: d.backup, history: d.history, cursor: d.cursor });
-    const seen = new Set(), int = v => Number.isInteger(v) && Math.abs(v) <= 1e7, dim = v => Number.isInteger(v) && v >= 1 && v <= core.LIMITS.MAX_DIM;
+    const seen = new Set(), int = v => Number.isInteger(v) && Math.abs(v) <= 1e7, dim = v => Number.isInteger(v) && v >= 1 && v <= 1e7;
     for (const id of base.order) {
       const g = base.segs[id];
       if (seen.has(id) || !/^[A-Za-z0-9_-]{1,32}$/.test(id) || !g || !SRC_RE.test(g.src) || !int(g.x) || !int(g.y) || !dim(g.w) || !dim(g.h)) throw new SBError('bad base segment ' + id);

@@ -33,7 +33,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, MAX_DIM: 8192, MIN_CANVAS: 64 });
+  const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, RENDER_MAX: 8192, MIN_CANVAS: 64 });
+  // Canvas and segment sizes have no upper limit (only whole numbers within toInt's range); RENDER_MAX caps the longest
+  // side of a rendered image (render.png ?max=, exports), not the canvas.
   const STATUS = Object.freeze({
     NORMAL: 0,
     COMMITTED: 1, // temp buffer holds committed changes that were not flipped yet
@@ -146,7 +148,7 @@
   }
   function toDim(v, name) {
     const n = toInt(v, name);
-    if (n < 1 || n > LIMITS.MAX_DIM) throw new SBError(name + ' out of range: ' + v);
+    if (n < 1) throw new SBError(name + ' out of range: ' + v);
     return n;
   }
 
@@ -223,7 +225,6 @@
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const sid of parts) { const g = S.segs[sid]; x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); }
         const W = x1 - x0, H = y1 - y0;
-        if (W > LIMITS.MAX_DIM || H > LIMITS.MAX_DIM) throw new SBError('merged segment too large');
         const layers = parts.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - x0, dy: g.y - y0 }; });
         const r = { op: 'MRG', w: W, h: H, layers }, did = recipeId(r);
         ctx.recipes.set(did, r);

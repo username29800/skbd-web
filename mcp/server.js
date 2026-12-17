@@ -248,8 +248,8 @@ const TOOLS = [
     description: 'Create a new empty canvas. Coordinates on a canvas are pixels with the origin at the top-left.',
     inputSchema: obj({
       id: { type: 'string', description: 'Optional id (letters, digits, _ and -). Generated when omitted.' },
-      width: { type: 'integer', description: 'Width in px, 64-8192. Default 1600.' },
-      height: { type: 'integer', description: 'Height in px, 64-8192. Default 1000.' },
+      width: { type: 'integer', description: 'Width in px, at least 64 (no upper limit). Default 1600.' },
+      height: { type: 'integer', description: 'Height in px, at least 64 (no upper limit). Default 1000.' },
     }),
     async run(a) {
       const p = await http('POST', '/api/canvases', { id: a.id, width: a.width, height: a.height });
@@ -708,7 +708,7 @@ const TOOLS = [
           }
           case 'extract': {
             const x = int(a.x, 'x'), y = int(a.y, 'y'), w = int(a.w, 'w'), h = int(a.h, 'h');
-            if (w < 1 || h < 1 || w > core.LIMITS.MAX_DIM || h > core.LIMITS.MAX_DIM) throw new ToolError('w and h must be 1-' + core.LIMITS.MAX_DIM);
+            if (w < 1 || h < 1) throw new ToolError('w and h must be at least 1');
             const hit = id => { const g = st.segs[id]; return g.x < x + w && g.y < y + h && x < g.x + g.w && y < g.y + g.h; };
             const targets = (a.segments ? segs() : st.order).filter(hit);
             if (!targets.length) throw new ToolError('no segment in that area');
@@ -1873,7 +1873,7 @@ async function exportFile(a, file) {
     const cv = await resolveCanvas(a.canvas), base = `/api/canvases/${encodeURIComponent(cv.id)}`; label = `canvas ${cv.id}`;
     if (doc) bytes = await getBytes(`${base}/export?format=${fmt}`);
     else {
-      const png = await getBytes(`${base}/render.png?max=${core.LIMITS.MAX_DIM}&grid=0`);
+      const png = await getBytes(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}&grid=0`);
       bytes = fmt === 'png' ? png : pdfOf(decodePNG(png));
     }
   } else if (what === 'segment') {
