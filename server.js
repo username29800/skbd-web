@@ -453,10 +453,17 @@ class Canvas {
   }
   writeMeta() { writeAtomic(this.f('meta.json'), JSON.stringify(this.meta, null, 1)); }
 
-  /** Snapshot of the current state into the temp buffer. */
+  /**
+   * The current state, apart from the history, as snapshot metadata in the temp buffer (where committed changes are
+   * stored, temp.json): every segment's image (its source id), position (top-left) and size (state.segs, with the
+   * z-order and the canvas size), the operation performed last (last: the entry before the cursor, { op, seg, params,
+   * text } or null at the start) and the status code (status: 0 normal, 1 committed changes in the temp buffer,
+   * 10+n compaction step n done).
+   */
   saveTemp(status) {
-    const st = this.model.current();
-    this.setStatus(status, { version: this.model.version, cursor: this.model.cursor, state: st });
+    const m = this.model, st = m.current(), e = m.cursor > 0 ? m.entryAt(m.cursor - 1) : null;
+    const last = e ? { op: e.op, seg: e.seg, params: e.op === 'PAT' ? [] : e.params.slice(0, 4), text: core.describeEntry(e).slice(0, 300) } : null;
+    this.setStatus(status, { version: m.version, cursor: m.cursor, state: st, last });
   }
 
   hasSource(id) { return fs.existsSync(this.srcFile(id)); }
@@ -511,14 +518,14 @@ class Canvas {
     const m = this.model;
     if (t == null) t = m.length;
     if (m.compressCount >= LIM.MAX_COMPRESS) return this.migrate(t);
-    const plan = m.planCompaction(t);
+    const plan = m.planCompaction(t, this.meta.commits);
     this.materializeState(plan.base, m);
     const g = this.meta.gen, ng = g + 1, prevStatus = this.temp.status;
     writeAtomic(this.backupFile(ng), '');                       this.setStatus(STATUS.COMPACT + 1);
     writeAtomic(this.backupFile(ng), plan.backup.map(l => l + '\n').join('')); this.setStatus(STATUS.COMPACT + 2);
     writeAtomic(this.baseFile(ng), JSON.stringify(plan.base));  this.setStatus(STATUS.COMPACT + 3);
     writeAtomic(this.historyFile(ng), '');                      this.setStatus(STATUS.COMPACT + 4);
-    this.meta = Object.assign({}, this.meta, { gen: ng, compressCount: this.meta.compressCount + 1, cursor: plan.backup.length });
+    this.meta = Object.assign({}, this.meta, { gen: ng, compressCount: this.meta.compressCount + 1, cursor: plan.backup.length, commits: remapCommits(this.meta.commits, plan.baseT, t) });
     this.writeMeta();                                           this.setStatus(STATUS.COMPACT + 5);
     unlinkQuiet(this.backupFile(g)); unlinkQuiet(this.historyFile(g)); unlinkQuiet(this.baseFile(g));
     this.setStatus(STATUS.COMPACT + 6);
@@ -538,7 +545,7 @@ class Canvas {
    */
   migrate(t) {
     const m = this.model;
-    const plan = m.planCompaction(t == null ? m.length : t);
+    const plan = m.planCompaction(t == null ? m.length : t, this.meta.commits);
     this.materializeState(plan.base, m);
     const rootId = this.id.replace(/~\d+$/, '');
     let k = 1; while (fs.existsSync(path.join(CANVAS_DIR, `${rootId}~${k}`))) k++;
@@ -555,7 +562,7 @@ class Canvas {
     }
     writeAtomic(nc.historyFile(0), '');                            // 4. new history buffer
     nc.meta = { id: nc.id, width: this.meta.width, height: this.meta.height, gen: 0, compressCount: 0, // 5. count = 0
-      cursor: plan.backup.length, version: m.version, created: Date.now(), migratedFrom: this.id };
+      cursor: plan.backup.length, version: m.version, created: Date.now(), migratedFrom: this.id, commits: remapCommits(this.meta.commits, plan.baseT, t == null ? m.length : t) };
     nc.temp = { status: STATUS.NORMAL };
     nc.writeMeta();
     this.meta.migratedTo = nc.id; this.writeMeta();
@@ -580,12 +587,24 @@ function createCanvas(id, width, height) {
   writeAtomic(c.baseFile(0), JSON.stringify(core.emptyState()));
   writeAtomic(c.backupFile(0), '');
   writeAtomic(c.historyFile(0), '');
-  c.meta = { id, width: clampDim(width, 1600), height: clampDim(height, 1000), gen: 0, compressCount: 0, cursor: 0, version: 0, created: Date.now() };
+  c.meta = { id, width: clampDim(width, 1600), height: clampDim(height, 1000), gen: 0, compressCount: 0, cursor: 0, version: 0, created: Date.now(), commits: [] };
   writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
   c.writeMeta();
   c.load(); canvases.set(id, c);
   return c;
 }
+/**
+ * The commits of a canvas: meta.commits = [[from, to], ...], the timeline positions each commit's entries span, oldest
+ * first (null on a canvas from before they were recorded). The pad goes back by them, a commit at a time, once its own
+ * revisions are used up. After the timeline is cut to [lo, hi) and shifted down by lo (compaction, migration,
+ * truncation), a commit partly before lo starts at 0 and one partly past hi ends there.
+ */
+function remapCommits(list, lo, hi) {
+  if (!Array.isArray(list)) return null;
+  return list.filter(([f, t]) => t > lo && f < hi).map(([f, t]) => [Math.max(0, f - lo), Math.min(t, hi) - lo]);
+}
+/** how many commits the history commit buffer holds (the commits past the backup buffer) */
+const historyCommits = c => (c.meta.commits || []).filter(s => s[1] > c.model.backup.length).length;
 function clampDim(v, d) { v = Math.round(+v || d); return Math.max(core.LIMITS.MIN_CANVAS, Math.min(1e7, v)); } // no upper limit beyond whole-number range
 function listCanvases() {
   const out = [];
@@ -601,7 +620,7 @@ function listCanvases() {
 }
 function modelPayload(c) {
   return Object.assign(c.model.toJSON(), {
-    status: c.temp.status, migratedTo: c.meta.migratedTo || null, migratedFrom: c.meta.migratedFrom || null,
+    status: c.temp.status, migratedTo: c.meta.migratedTo || null, migratedFrom: c.meta.migratedFrom || null, commits: c.meta.commits || null,
     limits: LIM, autoFlip: settings.autoFlip, attachments: c.attachments(),
   });
 }
@@ -641,16 +660,22 @@ function applyCommit(c, body, keep, entries, pin) {
   const m = c.model;
 
   if (entries.length) {
+    // the commits so far (before they were recorded: one history entry each)
+    if (!Array.isArray(c.meta.commits)) c.meta.commits = Array.from({ length: m.length }, (_, i) => [i, i + 1]);
     if (keep < m.length) {
       if (keep < m.backup.length) { c = c.compact(keep); pin(c); } // rebase inside the backup buffer
-      else { m.truncate(keep); writeAtomic(c.historyFile(c.meta.gen), m.history.map(e => core.formatEntry(e) + '\n').join('')); }
+      else { m.truncate(keep); c.meta.commits = remapCommits(c.meta.commits, 0, keep); writeAtomic(c.historyFile(c.meta.gen), m.history.map(e => core.formatEntry(e) + '\n').join('')); }
     }
+    // the history commit buffer holds HIST_SIZE commits: when it is full, compact before this commit goes in (a commit
+    // is never split; its entries, however many, are one commit)
+    if (historyCommits(c) >= LIM.HIST_SIZE) { c = c.compact(); pin(c); } // may migrate to a new canvas
+    const from = c.model.length;
     c.model.cursor = c.model.length;
     for (const e of entries) {
-      if (c.model.history.length >= LIM.HIST_SIZE) { c = c.compact(); pin(c); } // may migrate to a new canvas
-      c.model.append(e);
+      c.model.append(e, true);
       fs.appendFileSync(c.historyFile(c.meta.gen), core.formatEntry(e) + '\n');
     }
+    c.meta.commits = (c.meta.commits || []).concat([[from, c.model.length]]);
   }
   const mm = c.model;
   const clientEnd = keep + entries.length;
@@ -1395,7 +1420,8 @@ function canvasDoc(c) {
   return Object.assign(docHead('canvas'), {
     canvas: { id: c.id, width: j.width, height: j.height, compressCount: j.compressCount, version: j.version, cursor: j.cursor,
       created: c.meta.created, migratedFrom: c.meta.migratedFrom || undefined,
-      base: { size: m.base.size, order: m.base.order.slice(), segs: m.base.segs }, backup: j.backup, history: j.history },
+      base: { size: m.base.size, order: m.base.order.slice(), segs: m.base.segs }, backup: j.backup, history: j.history,
+      commits: Array.isArray(c.meta.commits) ? c.meta.commits.map(s => s.join('-')).join(' ') : undefined }, // the history commit buffer's spans
     sources, attachments,
   });
 }
@@ -1455,7 +1481,15 @@ function importCanvas(doc, a, wantId) {
   const size = d.base.size || {};
   const width = clampDim(size.w || d.width, 1600), height = clampDim(size.h || d.height, 1000);
   const base = { segs: d.base.segs, order: d.base.order, size: { w: width, h: height } };
-  if (d.history.length > LIM.HIST_SIZE) throw new SBError('history longer than this server keeps');
+  // the history commit buffer's spans ("from-to from-to ..."); none: one history entry per commit
+  let commits = null;
+  if (d.commits != null && d.commits !== '') {
+    const tl = (d.backup || []).length + (d.history || []).length;
+    commits = (Array.isArray(d.commits) ? d.commits : String(d.commits).trim().split(/\s+/).map(s => s.split('-'))).map(s => s.map(Number));
+    let prev = 0;
+    for (const s of commits) { if (s.length !== 2 || !Number.isInteger(s[0]) || !Number.isInteger(s[1]) || s[0] < prev || s[1] <= s[0] || s[1] > tl) throw new SBError('bad commit spans'); prev = s[1]; }
+  }
+  if ((commits ? commits.filter(s => s[1] > (d.backup || []).length).length : (d.history || []).length) > LIM.HIST_SIZE) throw new SBError('history longer than this server keeps');
   let model;
   try {
     model = new core.CanvasModel({ id: 'import', compressCount: d.compressCount | 0, limits: LIM, base, backup: d.backup, history: d.history, cursor: d.cursor });
@@ -1482,7 +1516,7 @@ function importCanvas(doc, a, wantId) {
     writeAtomic(c.historyFile(0), model.history.map(e => core.formatEntry(e) + '\n').join(''));
     writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
     c.meta = { id: c.id, width, height, gen: 0, compressCount: model.compressCount, cursor: model.cursor, version: 0, created: Date.now(),
-      importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format } };
+      importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format }, commits };
     c.writeMeta();
     c.load();
     c.materializeState(c.model.current());

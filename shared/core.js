@@ -34,6 +34,8 @@
   'use strict';
 
   const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, RENDER_MAX: 8192, MIN_CANVAS: 64 });
+  // HIST_SIZE: how many commits the history commit buffer holds before a compaction (the history log's entries are not
+  // counted: a commit may be several); KEEP: how many commits a compaction keeps in the backup buffer.
   // Canvas and segment sizes have no upper limit (only whole numbers within toInt's range); RENDER_MAX caps the longest
   // side of a rendered image (render.png ?max=, exports), not the canvas.
   const STATUS = Object.freeze({
@@ -465,40 +467,106 @@
   }
 
   /**
-   * The pad's local revisions: a diff stack without branches over the canvas state (its snapshot metadata). Every local
-   * change is one revision { fwd, back, entries } (patches both ways; the history log entries that made it are kept
-   * beside it, for the revision count, the temp buffer and replaying the work onto a canvas that moved on). Undo
-   * applies back and moves the revision to the redo side; a new change empties the redo side. "since" lists every
-   * patch applied since the last commit, in order; a commit sums them, oldest first, into ONE patch (summed()).
+   * The pad's local revisions: a diff stack of two stacks under one index (Docs/SpecSummary.md, "diff stack").
+   *   stRevPst  the revisions the last commit was made of. Empty after a fetch from the server (the output end): the pad
+   *             has no revisions of a commit it did not make.
+   *   stRevCur  the revisions made since the last commit; those above the index are the redo side.
+   * A revision is { fwd, back, entries }: the state diff both ways, and the history log entries that made it, kept
+   * beside it for the revision count, the temp buffer and replaying the work onto a canvas that moved on.
+   * The unified index (index) counts the revisions applied, stRevPst first: undo applies back and moves it down, redo
+   * applies fwd and moves it up, a new change cuts off everything above it (no branches). So the work goes back
+   * revision by revision (each change) through the current changes and the one commit before them, and no further.
+   * Before that it goes back by commit (each commit's changes summed): undoCommit() puts one commit, as one revision
+   * { fwd, back, entries: [], commit: [from, to] }, under the stacks (stCommit, oldest first; the index covers it too,
+   * so it can be redone) and undoes it. bottom is the timeline position of the state at index 0 (where the next
+   * commit back starts), basePos that of the committed state.
+   * since is the path from the committed state to the working state: the revisions on the way, an undone one as its
+   * inverse, a step right after its own reverse cancelling out. A commit sums it, oldest first, into ONE patch
+   * (summed()); once committed, that path is the new stRevPst, and stRevCur and stCommit start empty.
    */
+  const invRev = r => r.inv || (r.inv = { fwd: r.back, back: r.fwd, entries: [], inv: r, commit: r.commit });
+  /** the timeline position one commit before pos: the start of the commit that ends at or spans pos. commits: the
+   *  server's [[from, to], ...] (null for a timeline from before commits were recorded: one history entry at a time).
+   *  -> position, or null at the start of the timeline */
+  function commitBefore(commits, pos) {
+    if (!(pos > 0)) return null;
+    if (!Array.isArray(commits)) return pos - 1;
+    for (let k = commits.length - 1; k >= 0; k--) { const c = commits[k]; if (c[0] < pos && pos <= c[1]) return c[0]; }
+    let below = 0; for (const c of commits) if (c[1] < pos && c[1] > below) below = c[1]; // between commits: the last one's end
+    return below;
+  }
   class Revisions {
-    constructor(state, max) { this.max = max || 1000; this.reset(state); }
-    /** the committed state is new (loaded, fetched): no revisions */
-    reset(state) { this.base = cloneState(state); this.work = cloneState(state); this.undo = []; this.redo = []; this.since = []; this.mark = 0; }
+    constructor(state, max, pos) { this.max = max || 1000; this.reset(state, pos); }
+    /** the committed state is new and not this pad's commit (loaded, fetched; at timeline position pos): no revisions */
+    reset(state, pos) {
+      this.base = cloneState(state); this.work = cloneState(state); this.stCommit = []; this.stRevPst = []; this.stRevCur = [];
+      this.index = 0; this.since = []; this.cut = false; this.basePos = this.bottom = pos == null ? null : pos;
+    }
+    /** how many revisions the stacks hold */
+    get length() { return this.stCommit.length + this.stRevPst.length + this.stRevCur.length; }
+    /** the revision at a unified index (0: the oldest; stCommit, then stRevPst, then stRevCur) */
+    at(i) {
+      const c = this.stCommit.length, p = c + this.stRevPst.length;
+      return i < c ? this.stCommit[i] : i < p ? this.stRevPst[i - c] : this.stRevCur[i - p];
+    }
+    /** the unified index of the committed state (the top of stRevPst), or null once a change cut it off */
+    get mark() { return this.cut ? null : this.stCommit.length + this.stRevPst.length; }
+    walk(step) { const last = this.since[this.since.length - 1]; if (last && last.inv === step) this.since.pop(); else this.since.push(step); }
     /** a new local state (made by entries): one revision -> it, or null when nothing changed */
     push(next, entries) {
       const fwd = stateDiff(this.work, next); if (!fwd) return null;
-      const rev = { fwd, back: stateDiff(next, this.work), entries: entries || [] };
-      if (this.mark != null && this.undo.length < this.mark) this.mark = null; // the committed point is cut off (no branches)
-      this.undo.push(rev); this.redo = []; this.since.push(fwd); this.work = cloneState(next);
-      if (this.undo.length > this.max) { this.undo.shift(); if (this.mark != null) this.mark = this.mark > 0 ? this.mark - 1 : null; }
+      const rev = { fwd, back: stateDiff(next, this.work), entries: entries || [] }, c = this.stCommit.length, p = c + this.stRevPst.length;
+      if (this.index < p) { // below the committed state: it is cut off
+        if (this.index < c) { this.stCommit.length = this.index; this.stRevPst = []; } else this.stRevPst.length = this.index - c;
+        this.stRevCur = []; this.cut = true;
+      } else this.stRevCur.length = this.index - p; // the redo side goes
+      this.stRevCur.push(rev); this.index++; this.walk(rev); this.work = cloneState(next);
+      while (this.length > this.max) { // the oldest go first
+        if (this.stCommit.length) this.bottom = this.stCommit.shift().commit[1];
+        else if (this.stRevPst.length) { this.stRevPst.shift(); this.bottom = null; }
+        else { this.stRevCur.shift(); this.cut = true; this.bottom = null; }
+        this.index--;
+      }
       return rev;
     }
-    canUndo() { return this.undo.length > 0; }
-    canRedo() { return this.redo.length > 0; }
-    undoStep() { const r = this.undo.pop(); if (!r) return null; applyPatch(this.work, r.back); this.redo.push(r); this.since.push(r.back); return r; }
-    redoStep() { const r = this.redo.pop(); if (!r) return null; applyPatch(this.work, r.fwd); this.undo.push(r); this.since.push(r.fwd); return r; }
+    canUndo() { return this.index > 0; }
+    canRedo() { return this.index < this.length; }
+    /** revisions left to undo / redo */
+    get undoLeft() { return this.index; }
+    get redoLeft() { return this.length - this.index; }
+    /** every revision is undone: further back only by commit (undoCommit) */
+    commitOnly() { return this.index === 0; }
+    undoStep() { if (!this.canUndo()) return null; const r = this.at(--this.index); applyPatch(this.work, r.back); this.walk(invRev(r)); return r; }
+    redoStep() { if (!this.canRedo()) return null; const r = this.at(this.index++); applyPatch(this.work, r.fwd); this.walk(r); return r; }
+    /**
+     * Back one commit, at index 0: state is the timeline's state at position to (the bottom) minus the commit [from, to],
+     * i.e. the state at from. Its changes summed are one revision under the stacks, undone at once -> it, or null.
+     */
+    undoCommit(from, to, state) {
+      if (this.index !== 0 || this.bottom == null || to !== this.bottom) return null;
+      const fwd = stateDiff(state, this.work), back = stateDiff(this.work, state);
+      this.bottom = from;
+      if (!fwd) return { fwd: null, back: null, entries: [], commit: [from, to] }; // a commit that changed nothing here
+      const r = { fwd, back, entries: [], commit: [from, to] };
+      this.stCommit.unshift(r); this.index = 1;
+      return this.undoStep();
+    }
     pending() { return this.since.length > 0; }
-    /** the patches since the last commit added up in the order they were applied, oldest first -> one patch | null */
-    summed() { const S = cloneState(this.base); for (const p of this.since) applyPatch(S, p); return stateDiff(this.base, S); }
-    /** the work is committed: it is the new base (the revisions stay, so a committed change can still be undone) */
-    committed() { this.base = cloneState(this.work); this.since = []; this.mark = this.undo.length; }
+    /** the path since the last commit added up, oldest first -> one patch | null */
+    summed() { const S = cloneState(this.base); for (const r of this.since) applyPatch(S, r.fwd); return stateDiff(this.base, S); }
+    /** the work is committed (now at timeline position pos, the commit made from position from): it is the new base,
+     *  the path to it the new stRevPst (the commit's revisions), stRevCur and stCommit empty */
+    committed(pos, from) {
+      this.base = cloneState(this.work); this.stRevPst = this.since; this.stRevCur = []; this.stCommit = [];
+      this.index = this.stRevPst.length; this.since = []; this.cut = false;
+      this.basePos = pos == null ? null : pos; this.bottom = from == null ? null : from;
+    }
     /** the revisions made since the last commit, oldest first, when the work is still ahead of it -> [rev] | null */
-    chain() { return this.mark != null && this.undo.length >= this.mark ? this.undo.slice(this.mark) : null; }
-    /** drop the uncommitted work: back to the committed state */
+    chain() { const m = this.mark; return m != null && this.index >= m ? this.stRevCur.slice(0, this.index - m) : null; }
+    /** drop the uncommitted work: back to the committed state (the last commit's revisions stay, unless cut off) */
     discard() {
-      if (this.chain()) { this.undo.length = this.mark; this.redo = []; this.since = []; this.work = cloneState(this.base); }
-      else this.reset(this.base);
+      if (this.cut) { this.stCommit = []; this.stRevPst = []; this.cut = false; this.bottom = this.basePos; }
+      this.stRevCur = []; this.index = this.stCommit.length + this.stRevPst.length; this.since = []; this.work = cloneState(this.base);
     }
   }
 
@@ -638,10 +706,19 @@
       this.history.push(e); this._rev++;
       return e;
     }
-    /** What the base/backup would be after compacting the timeline truncated at t. */
-    planCompaction(t) {
+    /**
+     * What the base/backup would be after compacting the timeline truncated at t. commits: the history commit buffer's
+     * spans [[from, to], ...]: the backup keeps the last KEEP whole commits (and anything after the last one's end);
+     * without them (a timeline from before commits were recorded), the last KEEP entries.
+     */
+    planCompaction(t, commits) {
       t = t == null ? this.length : t;
-      const keep = Math.min(this.limits.KEEP, t), baseT = t - keep;
+      let baseT = t - Math.min(this.limits.KEEP, t);
+      if (Array.isArray(commits)) {
+        const kept = commits.filter(c => c[1] <= t).slice(-this.limits.KEEP);
+        const lastEnd = commits.reduce((e, c) => c[1] <= t ? Math.max(e, c[1]) : e, 0);
+        baseT = kept.length ? Math.max(0, Math.min(kept[0][0], t)) : Math.min(t, lastEnd);
+      }
       const base = this.stateAt(baseT);
       const backup = [];
       for (let j = baseT; j < t; j++) backup.push(formatEntry(this.entryAt(j)));
@@ -676,6 +753,6 @@
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
     CanvasModel, randomId,
-    recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions,
+    recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions, commitBefore,
   };
 });

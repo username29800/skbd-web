@@ -81,27 +81,75 @@ const ok = msg => { n++; console.log('ok ' + msg); };
   ok('derived rasters: recipes checked against their ids, rasters inline then stored');
 }
 
-/* ---------- the diff stack without branches ---------- */
+/* ---------- the diff stack: stRevPst + stRevCur under one index ---------- */
 {
   const s0 = core.emptyState(64, 64), at = (st, id, x) => { const t = core.cloneState(st); t.segs[id] = { src: 'n000000000000000' + (x % 10), x, y: 0, w: 1, h: 1 }; if (t.order.indexOf(id) < 0) t.order.push(id); return t; };
   const R = new core.Revisions(s0);
   const s1 = at(s0, 'a', 1), s2 = at(s1, 'b', 2), s3 = at(s2, 'a', 3);
+  // fetched (a new Revisions): no revisions of the last commit, the current changes only
   R.push(s1, ['e1']); R.push(s2, ['e2']); R.push(s3, ['e3']);
   assert.strictEqual(R.push(core.cloneState(s3)), null, 'no change: no revision');
+  eq([R.stRevPst.length, R.stRevCur.length, R.index], [0, 3, 3], 'fetched: stRevPst empty, the changes in stRevCur');
   eq(R.work, s3); eq(R.summed(), core.stateDiff(s0, s3), 'the sum of the diffs since the commit');
   R.undoStep(); eq(R.work, s2, 'undo'); R.undoStep(); eq(R.work, s1); R.redoStep(); eq(R.work, s2, 'redo');
   eq(R.summed(), core.stateDiff(s0, s2), 'summed oldest first, undo and redo included');
+  eq(R.since.length, 2, 'an undo followed by its redo cancels out on the path');
   eq(R.chain().map(r => r.entries[0]), ['e1', 'e2'], 'the revisions ahead of the commit');
+  R.undoStep(); R.undoStep(); assert.ok(!R.undoStep() && R.commitOnly(), 'before the current changes of a fetched canvas: by commit only');
+  eq(R.work, s0);
+  R.redoStep(); R.redoStep();
+  // a commit: its revisions become stRevPst, stRevCur starts empty
   R.committed(); assert.ok(!R.pending() && R.summed() === null, 'committed: nothing pending');
-  R.undoStep(); eq(R.work, s1, 'a committed revision can still be undone'); eq(R.summed(), core.stateDiff(s2, s1), 'and that is the next change to send');
+  eq([R.stRevPst.map(r => r.entries[0]), R.stRevCur.length, R.index, R.mark], [['e1', 'e2'], 0, 2, 2], 'stRevPst = the commit\'s revisions');
+  R.undoStep(); eq(R.work, s1, 'a revision of the last commit can still be undone'); eq(R.summed(), core.stateDiff(s2, s1), 'and that is the next change to send');
   assert.strictEqual(R.chain(), null, 'behind the commit: no chain');
-  const s4 = at(s1, 'c', 4); R.push(s4, ['e4']);
+  R.redoStep(); eq([R.work, R.pending()], [s2, false], 'redone back to the commit: nothing pending');
+  // consecutive commits: revision by revision only through the current changes and the one commit before them
+  R.push(s3, ['e3']); R.committed();
+  eq([R.stRevPst.map(r => r.entries[0]), R.index], [['e3'], 1], 'the older commit\'s revisions are gone');
+  const s4 = at(s3, 'c', 4); R.push(s4, ['e4']);
+  eq([R.index, R.length], [2, 2], 'one index over both stacks');
+  R.undoStep(); R.undoStep(); eq(R.work, s2, 'back through stRevCur, then stRevPst'); assert.ok(!R.undoStep(), 'and no further');
+  eq(R.summed(), core.stateDiff(s3, s2));
+  // a change inside the last commit cuts it off (no branches)
+  const s5 = at(s2, 'd', 5); R.push(s5, ['e5']);
   assert.ok(!R.canRedo(), 'a new change empties the redo side (no branches)');
   assert.strictEqual(R.mark, null, 'the committed point is cut off');
-  eq(R.summed(), core.stateDiff(s2, s4));
-  R.discard(); eq([R.work, R.pending()], [s2, false], 'discard: back to the committed state');
-  const R2 = new core.Revisions(s0); R2.push(s1); R2.committed(); R2.push(s2); R2.discard(); eq([R2.work, R2.undo.length], [s1, 1], 'discard keeps the committed revisions');
-  ok('revisions: undo, redo, the sum since the commit, no branches');
+  eq(R.summed(), core.stateDiff(s3, s5));
+  R.discard(); eq([R.work, R.pending(), R.length], [s3, false, 0], 'discard: back to the committed state');
+  const R2 = new core.Revisions(s0); R2.push(s1); R2.committed(); R2.push(s2); R2.discard();
+  eq([R2.work, R2.stRevPst.length, R2.stRevCur.length, R2.index], [s1, 1, 0, 1], 'discard keeps the last commit\'s revisions');
+  R2.undoStep(); eq(R2.work, s0);
+  ok('revisions: stRevPst and stRevCur under one index, undo only through the current changes and the last commit');
+}
+
+/* ---------- before the stacks: a commit at a time ---------- */
+{
+  // commit spans from the server -> the position one commit back
+  const C = [[0, 1], [1, 4], [4, 5]];
+  eq([5, 4, 3, 1, 0].map(p => core.commitBefore(C, p)), [4, 1, 1, 0, null], 'the start of the commit that ends at or spans the position');
+  eq(core.commitBefore([[2, 4]], 6), 4, 'between commits: the last one\'s end'); eq(core.commitBefore([[2, 4]], 2), 0, 'before the first kept one: the start');
+  eq([core.commitBefore(null, 3), core.commitBefore(null, 0)], [2, null], 'no recorded commits: one history entry at a time');
+  // a fetched canvas at position 5: the current change, then by commit (each commit summed), and redo back up
+  const s0 = core.emptyState(64, 64), at = (st, id, x) => { const t = core.cloneState(st); t.segs[id] = { src: 'n000000000000000' + (x % 10), x, y: 0, w: 1, h: 1 }; if (t.order.indexOf(id) < 0) t.order.push(id); return t; };
+  const t1 = at(s0, 'a', 1), t4 = at(at(t1, 'b', 2), 'c', 3), t5 = at(t4, 'd', 4), timeline = { 0: s0, 1: t1, 4: t4, 5: t5 };
+  const R = new core.Revisions(t5, null, 5), w = at(t5, 'e', 5);
+  R.push(w, ['e1']);
+  R.undoStep(); eq(R.work, t5);
+  assert.ok(R.commitOnly() && !R.undoStep(), 'no revision of the fetched commit');
+  const back = () => { const f = core.commitBefore(C, R.bottom); return R.undoCommit(f, R.bottom, timeline[f]); };
+  assert.ok(back()); eq([R.work, R.bottom, R.index], [t4, 4, 0], 'one commit back: its changes summed, at once');
+  assert.ok(back()); eq([R.work, R.bottom], [t1, 1], 'the next commit: three history entries, one step');
+  eq(R.summed(), core.stateDiff(t5, t1), 'that is the next change to send');
+  R.redoStep(); eq(R.work, t4, 'a commit undone can be redone'); R.redoStep(); R.redoStep(); eq(R.work, w);
+  R.undoStep(); R.undoStep(); R.undoStep(); eq(R.work, t1);
+  R.push(at(t1, 'f', 6), ['e2']); assert.ok(!R.canRedo() && R.mark === null, 'a change below the commit cuts it off');
+  R.discard(); eq([R.work, R.bottom, R.length], [t5, 5, 0], 'discard: the committed state, the bottom with it');
+  // this pad's commit: bottom = the start of the commit just made; its revisions undo first, then earlier commits
+  const R2 = new core.Revisions(t4, null, 4); R2.push(t5, ['e3']); R2.committed(5, 4);
+  R2.undoStep(); eq([R2.work, R2.bottom], [t4, 4]);
+  const f = core.commitBefore(C, R2.bottom); R2.undoCommit(f, R2.bottom, timeline[f]); eq(R2.work, t1);
+  ok('undo before the stacks: a commit at a time (summed), from the server\'s commit spans');
 }
 
 /* ---------- the server: a PAT in parts is one commit ---------- */
@@ -139,6 +187,7 @@ async function server() {
     let r = await commitParts(0, 0, pt);
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
     eq([r.data.version, r.data.history.length, r.data.cursor], [1, 1, 1], 'one version, one history entry');
+    eq(r.data.commits, [[0, 1]], 'the commit\'s span is recorded');
     const stored = core.parseEntry(r.data.history[0]);
     assert.strictEqual(stored.op, 'PAT');
     const sp = core.decodePatch(stored.params[0]);
@@ -154,6 +203,7 @@ async function server() {
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
     st = new core.CanvasModel(r.data).current();
     eq([st.segs.s0.src, st.segs.s5.x, !!st.segs.s9, !!st.segs.s1, r.data.history.length], [did, 50, false, false, 2]);
+    eq(r.data.commits, [[0, 1], [1, 2]]);
     assert.strictEqual((await api('GET', `/api/canvases/p/src/${did}`)).status, 200, 'the server makes the derived raster from the recipe');
     assert.strictEqual((await api('GET', '/api/canvases/p/render.png')).status, 200);
     // after a restart the history replays: the recipe is known again
@@ -176,6 +226,22 @@ async function server() {
       r = await commitParts(3, 3, { set: {}, del: ['s5'] }, inst);
       assert.strictEqual(r.status, 403, 'a delete needs sys/segment');
       ok('server: PAT capabilities (move: sync/write; delete: sys/segment)');
+    }
+    {
+      // a commit of several history entries is one span; a commit from an earlier position cuts the later spans
+      const ln = core.formatEntry, cur = (await api('GET', '/api/canvases/p')).data, v = cur.version, n0 = cur.history.length;
+      eq(cur.commits, Array.from({ length: n0 }, (_, i) => [i, i + 1]), 'one span per commit');
+      let r3 = await api('POST', '/api/canvases/p/approval', { version: v });
+      r3 = await api('POST', '/api/canvases/p/commit', { version: v, keep: n0, approval: r3.data.approval, entries: [ln(core.makeEntry('s6', 'POS', [70, 0])), ln(core.makeEntry('s7', 'POS', [80, 0]))] });
+      assert.strictEqual(r3.status, 200, JSON.stringify(r3.data)); eq(r3.data.commits.slice(-1), [[n0, n0 + 2]], 'two entries, one commit');
+      r3 = await api('POST', '/api/canvases/p/approval', { version: v + 1 });
+      r3 = await api('POST', '/api/canvases/p/commit', { version: v + 1, keep: 1, approval: r3.data.approval, entries: [ln(core.makeEntry('s8', 'POS', [90, 0]))] });
+      assert.strictEqual(r3.status, 200, JSON.stringify(r3.data)); eq(r3.data.commits, [[0, 1], [1, 2]], 'from position 1: the later commits are cut');
+      // the temp buffer: the current state as snapshot metadata (segments' image, position, size), the last operation, the status
+      const temp = JSON.parse(fs.readFileSync(path.join(DATA, 'canvases', 'p', 'temp.json'), 'utf8'));
+      eq([temp.cursor, temp.last.op, temp.last.seg, temp.last.params], [2, 'POS', 's8', ['90', '0']], 'the last operation');
+      eq(Object.keys(temp.state.segs.s8).sort(), ['h', 'src', 'w', 'x', 'y']); assert.ok([0, 1].includes(temp.status), 'a status code');
+      ok('server: every commit\'s timeline span is recorded (commits), cut with the timeline');
     }
     ok('server: a PAT sent in parts of 24 is one commit; recipes and rasters land; bad ones refused');
   } finally { srv.kill(); fs.rmSync(DATA, { recursive: true, force: true }); }

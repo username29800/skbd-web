@@ -76,7 +76,8 @@
   const S = {
     model: null, canvasId: null, online: false, pendingBlobs: new Map(),
     revs: null, // local revisions (core.Revisions): the working state and a diff stack without branches over it; the model holds the committed timeline only
-    tool: 'draw', menu: [], rootScroll: 0, sel: [], points: { src: [], dst: [], cont: [], pick: [] },
+    tool: 'draw', menu: [], rootScroll: 0, sel: [], selHidden: new Set(), // selHidden: selected, mark not shown (a merge undone)
+    points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
@@ -135,11 +136,15 @@
 
   /* ---------------- model / sync ---------------- */
   /* Local revisions: the model is the server's committed timeline (base + backup + history + cursor); the pad's own
-     work is S.revs — its working state (S.revs.work) and a diff stack without branches: every local change is a
+     work is S.revs — its working state (S.revs.work) and a diff stack of two stacks under one index: stRevPst, the
+     revisions of the last commit (empty after a fetch), and stRevCur, the revisions since then. Every local change is a
      revision (the state diff both ways + the history log entries that made it, kept only to track and replay the
-     work). A commit sums the diffs since the last commit, oldest first, and sends them as ONE change (a PAT entry). */
+     work). Undo / redo go revision by revision through the current changes and the last commit only; before them undo
+     goes back a commit at a time (each commit's changes summed, from the server's timeline and its commit spans,
+     S.model.commits). A commit sums the path since the last commit, oldest first, and sends it as ONE change (a PAT
+     entry); its revisions become stRevPst. */
   const hasPending = () => !!(S.revs && S.revs.pending());
-  const pendingCount = () => { const R = S.revs; if (!R) return 0; const ch = R.chain(); return ch ? ch.length : R.since.length; };
+  const pendingCount = () => { const R = S.revs; if (!R || !R.pending()) return 0; const ch = R.chain(); return ch ? ch.length : R.since.length; };
   /** the canvas size of the working state */
   const wsize = () => S.revs ? S.revs.work.size : S.model.size;
   /** keepRevs: the payload is this pad's own commit — the working state is committed, the revisions stay (undoable) */
@@ -149,7 +154,9 @@
     S.model = new core.CanvasModel(p);
     S.model.allSources();
     if (old && old.recipes) for (const [k, v] of old.recipes) if (!S.model.recipes.has(k)) S.model.recipes.set(k, v); // ids are recipe hashes: local work's derived rasters stay known
-    if (keepRevs && S.revs) S.revs.committed(); else S.revs = new core.Revisions(S.model.current());
+    S.model.commits = Array.isArray(p.commits) ? p.commits : null; // [[from, to], ...] the commits' timeline spans (undo by commit)
+    if (keepRevs && S.revs) S.revs.committed(S.model.cursor, core.commitBefore(S.model.commits, S.model.cursor));
+    else S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
     S.canvasId = p.id; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
@@ -159,7 +166,7 @@
   }
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
-    S.revs = new core.Revisions(S.model.current());
+    S.revs = new core.Revisions(S.model.current(), null, 0);
     S.canvasId = 'local'; newCache('local'); S.attachments = {};
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
@@ -219,7 +226,7 @@
   function applyLocal(entries, quiet, opts) {
     if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
-    const m = S.model, R = S.revs;
+    const m = S.model, R = S.revs, own = entries; // own: the caller's entries (the pre-merge flushes go before them)
     let flushed = null, next;
     if (!(opts && opts.keepPre)) {
       const st = R.work, lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
@@ -230,7 +237,9 @@
         recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
       });
     } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
-    R.push(next, entries); // one revision (nothing changed: none)
+    const rev = R.push(next, entries); // one revision (nothing changed: none)
+    // a merge segments operation of the user's (not the pre-merge buffers' merges): its segments, for an undo to select
+    if (rev && !(opts && opts.auto)) { const mg = own.filter(e => e.op === 'MRG'); if (mg.length) rev.merged = [...new Set(mg.flatMap(e => [e.seg].concat(e.params)))]; }
     if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
@@ -238,13 +247,29 @@
   /** Local revisions -> undo / redo (the working state moves; nothing is sent until COMMIT). */
   function undoLocal() {
     if (S.explorer) return toast(_t('history explorer is read-only'));
-    if (!S.revs.undoStep()) return toast(_t('nothing to undo'));
-    pruneSel(); toast(_t('undone · {0} more to undo', S.revs.undo.length));
+    const R = S.revs, m = S.model;
+    // revision by revision through the current changes and the last commit (stRevCur, stRevPst)
+    const r = R.undoStep();
+    if (r) {
+      // a merge segments operation undone: the segments it merged are all selected, their selection marks not shown
+      // (unselect clears it)
+      if (r.merged) { const st = R.work, ids = r.merged.filter(id => st.segs[id]); S.sel = ids; S.selHidden = new Set(ids); }
+      pruneSel(); return toast(_t('undone · {0} more to undo', R.undoLeft));
+    }
+    // before them, a commit at a time: that commit's changes summed, as one step (a commit that changed nothing here is passed)
+    for (;;) {
+      if (R.bottom == null) return toast(_t('no more revisions to undo'));
+      const from = core.commitBefore(m.commits, R.bottom);
+      if (from == null) return toast(_t('nothing to undo'));
+      const step = R.undoCommit(from, R.bottom, m.stateAt(from));
+      if (!step) return toast(_t('nothing to undo'));
+      if (step.fwd) { pruneSel(); schedule(); return toast(_t('undone one commit · history {0}/{1}', from, m.length)); }
+    }
   }
   function redoLocal() {
     if (S.explorer) return toast(_t('history explorer is read-only'));
     if (!S.revs.redoStep()) return toast(_t('nothing to redo'));
-    pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redo.length));
+    pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redoLeft));
   }
   /** a whole state as one revision (the history explorer's "set here") */
   function setWork(state) { const r = S.revs.push(core.cloneState(state), []); pruneSel(); schedule(); return !!r; }
@@ -473,7 +498,7 @@
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
   function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
   /** the selection as drawn: auto select-added segments show their mark only with the select add tool chosen */
-  function shownSel() { return PM.shownSel(S.sel, pmLive(), S.tool === 'selectAdd'); }
+  function shownSel() { return PM.shownSel(S.sel.filter(id => !S.selHidden.has(id)), pmLive(), S.tool === 'selectAdd'); }
   /** the pre-merge-default buffer's live segments */
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
@@ -482,7 +507,7 @@
     if (!steps.length) { S.preMerge = Object.create(null); return; }
     const es = (steps.some(([t]) => t === DEFAULT_SEG) ? await defaultEntries() : [])
       .concat(steps.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)));
-    if (applyLocal(es, true, { keepPre: true })) S.preMerge = Object.create(null);
+    if (applyLocal(es, true, { keepPre: true, auto: true })) S.preMerge = Object.create(null);
   }
   const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
   /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
@@ -625,10 +650,10 @@
         enqueue(() => inkAdd(polys, cfg.lineR, 0, cfg.color));
         break;
       }
-      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; break; }
+      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; S.selHidden.clear(); break; }
       case 'selectAdd': {
         const id = hitSegment(st, x, y); if (!id) break;
-        const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); break;
+        const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); S.selHidden.delete(id); break;
       }
       case 'create': case 'graph': case 'extract': {
         S.points.pick.push(P);
@@ -877,18 +902,28 @@
       S.explorer = { cursor: S.model.cursor, orig: S.model.cursor };
     });
   }
+  /** the history commit buffer: the timeline positions between commits (the explorer's stops), oldest first; a timeline
+   *  from before commits were recorded stops at every history entry */
+  function commitStops(m, also) {
+    const n = m.length, set = new Set([0, n].concat(also == null ? [] : [also]));
+    if (Array.isArray(m.commits)) for (const c of m.commits) { if (c[0] <= n) set.add(c[0]); if (c[1] <= n) set.add(c[1]); }
+    else for (let t = 1; t < n; t++) set.add(t);
+    return [...set].sort((x, y) => x - y);
+  }
   function explorerMenu() {
-    const E = S.explorer, m = S.model, n = m.length;
-    const e = E.cursor > 0 ? m.entryAt(E.cursor - 1) : null;
-    const go = c => () => { E.cursor = Math.max(0, Math.min(n, c)); pruneSel(); };
-    const label = e ? `${core.formatEntry(e).split(' = ')[0]}  ${core.describeEntry(e)}` : _t('base snapshot');
+    const E = S.explorer, m = S.model, n = m.length, stops = commitStops(m, E.orig), k = stops.indexOf(E.cursor);
+    // the commit that ends here: its history entries (one change summed per pad commit)
+    const from = k > 0 ? stops[k - 1] : 0, es = []; for (let t = from; t < E.cursor; t++) es.push(m.entryAt(t));
+    const go = i => () => { E.cursor = stops[Math.max(0, Math.min(stops.length - 1, i))]; pruneSel(); };
+    const label = !es.length ? _t('base snapshot') : es.length === 1 ? `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}`
+      : `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}  ${_t('+ {0} more', es.length - 1)}`;
     return {
-      title: _t('history explorer · {0} / {1}', E.cursor, n), layout: 'wide', items: [
-        { label: label + (E.cursor < m.backup.length ? ('  ' + _t('[backup]')) : ''), info: true },
-        { label: ('◀  ' + _t('undo (previous)')), fn: go(E.cursor - 1) },
-        { label: ('▶  ' + _t('redo (next)')), fn: go(E.cursor + 1) },
+      title: _t('history explorer · {0} / {1}', k, stops.length - 1), layout: 'wide', items: [
+        { label: label + (E.cursor <= m.backup.length && E.cursor > 0 ? ('  ' + _t('[backup]')) : ''), info: true },
+        { label: ('◀  ' + _t('undo (previous)')), fn: go(k - 1) },
+        { label: ('▶  ' + _t('redo (next)')), fn: go(k + 1) },
         { label: ('⏮  ' + _t('oldest')), fn: go(0) },
-        { label: ('⏭  ' + _t('latest')), fn: go(n) },
+        { label: ('⏭  ' + _t('latest')), fn: go(stops.length - 1) },
         { label: ('✔  ' + _t('set here')), fn: () => { const c = E.cursor; S.explorer = null; setWork(m.stateAt(c)); if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(_t('cursor set to {0}', c)); } }, // that state, as one new revision
         { label: ('✕  ' + _t('leave unchanged')), fn: () => { S.explorer = null; pruneSel(); } },
       ],
@@ -1049,7 +1084,7 @@
     title: _t('segment · {0}', shownSel().length ? shownSel().join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
-      it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
+      it(('∅\n' + _t('unselect')), () => { S.sel = []; S.selHidden.clear(); }),
       toolItem(('▭\n' + _t('create')), 'create'),
       it(('🗑\n' + _t('remove')), () => segOp('DEL')),
       toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
@@ -1909,7 +1944,7 @@
       _t('tool: {0}', escapeHtml(toolLabel(true))) + ' · ' + _t('mode: {0}', cfg.mode),
     ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
     const pend = pendingCount(), R = S.revs;
-    revEl.innerHTML = `<b>rev ${R.undo.length}/${R.undo.length + R.redo.length}</b> · v${m.version} · c${m.compressCount}<br>` +
+    revEl.innerHTML = `<b>rev ${R.index}/${R.length}</b> · v${m.version} · c${m.compressCount}<br>` +
       (S.behind ? `<span class="pend">${S.behind.migratedTo ? _t('server has moved to {0} — FLIP to fetch', escapeHtml(S.behind.migratedTo)) : _t('server has v{0} — FLIP to fetch', S.behind.version != null ? S.behind.version : '?')}</span>` : pend ? `<span class="pend">${pend === 1 ? _t('{0} uncommitted change', pend) : _t('{0} uncommitted changes', pend)}</span>` : _t('no uncommitted changes'));
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;

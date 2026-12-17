@@ -91,8 +91,8 @@ async function main() {
       assert.strictEqual(res.status, 200, JSON.stringify(res.data)); v = res.data.version; return res.data;
     };
     await commit([L('a', 'NEW', [0, 0, 10, 10, 'b64:' + b64(red)]), L('b', 'NEW', [5, 5, 10, 10, 'b64:' + b64(blue)]), L('a', 'MRG', ['b'])]);
-    // enough entries to compact: the base snapshot then holds the merged (derived) source with no recipe left
-    for (let k = 0; k < 4; k++) await commit([L('a', 'POS', [k, k]), L('a', 'POS', [k + 1, k])]);
+    // enough commits to compact (HIST_SIZE=8 commits): the base snapshot then holds the merged (derived) source with no recipe left
+    for (let k = 0; k < 8; k++) await commit([L('a', 'POS', [k, k]), L('a', 'POS', [k + 1, k])]);
     let p = (await api('GET', '/api/canvases/ex')).data;
     assert.ok(p.compressCount >= 1, 'compacted');
     assert.ok(Object.values(p.base.segs).some(g => g.src[0] === 'd'), 'base holds a derived source');
@@ -128,7 +128,7 @@ async function main() {
       const id = r.data.id;
       assert.strictEqual(id, fmt === 'skbd' ? 'ex_2' : 'ex_3', 'a free id next to the original');
       const q = (await api('GET', `/api/canvases/${id}`)).data;
-      assert.deepStrictEqual([q.history, q.backup, q.cursor, q.compressCount, q.width, q.height], [p.history, p.backup, p.cursor, p.compressCount, p.width, p.height]);
+      assert.deepStrictEqual([q.history, q.backup, q.cursor, q.compressCount, q.width, q.height, q.commits], [p.history, p.backup, p.cursor, p.compressCount, p.width, p.height, p.commits]);
       assert.deepStrictEqual(q.base, p.base);
       assert.deepStrictEqual(await render(id), want, fmt + ': same picture');
       assert.deepStrictEqual((await api('GET', `/api/canvases/${id}/attachments/${att}`)).data, fakePng());

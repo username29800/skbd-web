@@ -190,7 +190,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 | **clear** | 커밋 안 한 변경과 찍어 둔 점을 버림 | 캔버스 전체 지우기 (히스토리로 되돌릴 수 있음) |
 | **FLIP** | 출력 화면을 마지막 커밋 상태로 갱신 | 커밋하고 세션 종료 |
 
-- 가운데 글자는 리비전(`rev 되돌릴 수 있는 수/전체 · v버전 · c압축 횟수`)과 커밋 안 한 변경 수입니다.
+- 가운데 글자는 리비전(`rev 지금 위치/전체 · v버전 · c압축 횟수`)과 커밋 안 한 변경 수입니다.
 - **commit**이 강조되어 있으면 보낼 것이 있다는 뜻입니다. 그사이 다른 사람이 커밋했다면 커밋이 거부되고 FLIP이 강조되며 "server has vN — FLIP to fetch"가 보입니다. FLIP으로 받아온 뒤 다시 commit하세요. 내 작업은 패드에 남아 있습니다.
 - **FLIP**은 커밋된 내용과 찍어 둔 점·선택 표시를 출력 화면에 올립니다. 메뉴와 키보드는 나가지 않습니다. 인스턴스 패드에서는 내 패드 안에서만 동작하고, 출력 화면은 진행자가 넘깁니다.
 - 커밋 전에 브라우저를 닫아도 작업은 그 기기에 임시 저장되어 다음에 복구됩니다. 다른 기기에는 커밋해야 보입니다.
@@ -308,13 +308,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
 - 메뉴 → ↶ undo / ↷ redo, 또는 키보드 `Ctrl+Z` / `Ctrl+Shift+Z`(`Ctrl+Y`). 획 하나, 세그먼트 작업 하나가 한 단계입니다.
 - 되돌린 뒤 새로 쓰면 다시 하기 기록은 사라집니다.
-- 커밋한 변경도 되돌릴 수 있습니다. 되돌린 것은 다음 commit 때 서버에 보내집니다.
+- 한 단계씩 되돌릴 수 있는 범위는 지금 변경과 바로 전 커밋 하나입니다. 그보다 앞으로는 커밋 하나씩(합친 변경을 한 번에) 되돌립니다. 서버에서 받아온 직후에는 지금 변경까지만 한 단계씩 됩니다.
+- 합치기(merge)를 되돌리면 합쳐졌던 세그먼트가 모두 선택됩니다. 선택 표시는 보이지 않고, segment → unselect로 풀 수 있습니다.
+- 되돌린 것은 다음 commit 때 서버에 보내집니다.
 - commit은 마지막 커밋 이후의 변경을 모두 더해 **한 번의 변경**으로 보냅니다(서버 기록에는 한 줄).
 
 ## history — 히스토리 탐색기
 
 1. 메뉴 → ⟲ history. 커밋 안 한 변경이 있으면 먼저 커밋됩니다.
-2. `◀ undo` / `▶ redo`로 한 단계씩, `⏮ oldest` / `⏭ latest`로 처음과 끝으로 갑니다. 맨 위 줄에 그 단계가 무엇이었는지 나옵니다.
+2. `◀ undo` / `▶ redo`로 커밋 하나씩, `⏮ oldest` / `⏭ latest`로 처음과 끝으로 갑니다. 맨 위 줄에 그 커밋이 무엇이었는지 나옵니다.
 3. `✔ set here`를 누르면 캔버스가 그 시점으로 돌아가고 서버에도 반영됩니다. `✕ leave unchanged`는 아무것도 바꾸지 않고 나옵니다.
 
 - 탐색 중 FLIP을 누르면 그 시점의 미리보기가 출력 화면에 나갑니다.
@@ -879,6 +881,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "overlap 1/{0}": ["겹침 1/{0}", "重なり 1/{0}", "solape 1/{0}", "chevauchement 1/{0}", "Überlappung 1/{0}", "sobreposição 1/{0}"],
     "scroll": ["스크롤", "スクロール", "desplazar", "défiler", "scrollen", "rolar"],
     "viewport is already at the canvas edge": ["뷰포트가 이미 캔버스 가장자리에 있습니다", "ビューポートはすでにキャンバスの端にあります", "la vista ya está en el borde del lienzo", "la fenêtre est déjà au bord du canevas", "der Ausschnitt ist schon am Leinwandrand", "a área já está na borda da tela"],
+    "no more revisions to undo": ["더 되돌릴 리비전이 없습니다", "これ以上戻せるリビジョンはありません", "no hay más revisiones que deshacer", "plus de révision à annuler", "keine Revision mehr rückgängig zu machen", "não há mais revisões para desfazer"],
+    "undone one commit · history {0}/{1}": ["커밋 하나를 되돌림 · 기록 {0}/{1}", "コミットをひとつ取り消しました · 履歴 {0}/{1}", "se deshizo un commit · historial {0}/{1}", "un commit annulé · historique {0}/{1}", "einen Commit rückgängig gemacht · Verlauf {0}/{1}", "um commit desfeito · histórico {0}/{1}"],
+    "+ {0} more": ["+ {0}개 더", "+ ほか {0} 件", "+ {0} más", "+ {0} de plus", "+ {0} weitere", "+ mais {0}"],
     "viewport off": ["뷰포트 끔", "ビューポート オフ", "vista desactivada", "fenêtre d'affichage désactivée", "Ausschnitt aus", "área desligada"],
     "enable viewport": ["뷰포트 켜기", "ビューポートを有効化", "activar vista", "activer la fenêtre d'affichage", "Ausschnitt an", "ativar área"],
     "place": ["놓기", "配置", "colocar", "placer", "platzieren", "posicionar"],
@@ -1160,6 +1165,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   'use strict';
 
   const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, RENDER_MAX: 8192, MIN_CANVAS: 64 });
+  // HIST_SIZE: how many commits the history commit buffer holds before a compaction (the history log's entries are not
+  // counted: a commit may be several); KEEP: how many commits a compaction keeps in the backup buffer.
   // Canvas and segment sizes have no upper limit (only whole numbers within toInt's range); RENDER_MAX caps the longest
   // side of a rendered image (render.png ?max=, exports), not the canvas.
   const STATUS = Object.freeze({
@@ -1591,40 +1598,106 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
 
   /**
-   * The pad's local revisions: a diff stack without branches over the canvas state (its snapshot metadata). Every local
-   * change is one revision { fwd, back, entries } (patches both ways; the history log entries that made it are kept
-   * beside it, for the revision count, the temp buffer and replaying the work onto a canvas that moved on). Undo
-   * applies back and moves the revision to the redo side; a new change empties the redo side. "since" lists every
-   * patch applied since the last commit, in order; a commit sums them, oldest first, into ONE patch (summed()).
+   * The pad's local revisions: a diff stack of two stacks under one index (Docs/SpecSummary.md, "diff stack").
+   *   stRevPst  the revisions the last commit was made of. Empty after a fetch from the server (the output end): the pad
+   *             has no revisions of a commit it did not make.
+   *   stRevCur  the revisions made since the last commit; those above the index are the redo side.
+   * A revision is { fwd, back, entries }: the state diff both ways, and the history log entries that made it, kept
+   * beside it for the revision count, the temp buffer and replaying the work onto a canvas that moved on.
+   * The unified index (index) counts the revisions applied, stRevPst first: undo applies back and moves it down, redo
+   * applies fwd and moves it up, a new change cuts off everything above it (no branches). So the work goes back
+   * revision by revision (each change) through the current changes and the one commit before them, and no further.
+   * Before that it goes back by commit (each commit's changes summed): undoCommit() puts one commit, as one revision
+   * { fwd, back, entries: [], commit: [from, to] }, under the stacks (stCommit, oldest first; the index covers it too,
+   * so it can be redone) and undoes it. bottom is the timeline position of the state at index 0 (where the next
+   * commit back starts), basePos that of the committed state.
+   * since is the path from the committed state to the working state: the revisions on the way, an undone one as its
+   * inverse, a step right after its own reverse cancelling out. A commit sums it, oldest first, into ONE patch
+   * (summed()); once committed, that path is the new stRevPst, and stRevCur and stCommit start empty.
    */
+  const invRev = r => r.inv || (r.inv = { fwd: r.back, back: r.fwd, entries: [], inv: r, commit: r.commit });
+  /** the timeline position one commit before pos: the start of the commit that ends at or spans pos. commits: the
+   *  server's [[from, to], ...] (null for a timeline from before commits were recorded: one history entry at a time).
+   *  -> position, or null at the start of the timeline */
+  function commitBefore(commits, pos) {
+    if (!(pos > 0)) return null;
+    if (!Array.isArray(commits)) return pos - 1;
+    for (let k = commits.length - 1; k >= 0; k--) { const c = commits[k]; if (c[0] < pos && pos <= c[1]) return c[0]; }
+    let below = 0; for (const c of commits) if (c[1] < pos && c[1] > below) below = c[1]; // between commits: the last one's end
+    return below;
+  }
   class Revisions {
-    constructor(state, max) { this.max = max || 1000; this.reset(state); }
-    /** the committed state is new (loaded, fetched): no revisions */
-    reset(state) { this.base = cloneState(state); this.work = cloneState(state); this.undo = []; this.redo = []; this.since = []; this.mark = 0; }
+    constructor(state, max, pos) { this.max = max || 1000; this.reset(state, pos); }
+    /** the committed state is new and not this pad's commit (loaded, fetched; at timeline position pos): no revisions */
+    reset(state, pos) {
+      this.base = cloneState(state); this.work = cloneState(state); this.stCommit = []; this.stRevPst = []; this.stRevCur = [];
+      this.index = 0; this.since = []; this.cut = false; this.basePos = this.bottom = pos == null ? null : pos;
+    }
+    /** how many revisions the stacks hold */
+    get length() { return this.stCommit.length + this.stRevPst.length + this.stRevCur.length; }
+    /** the revision at a unified index (0: the oldest; stCommit, then stRevPst, then stRevCur) */
+    at(i) {
+      const c = this.stCommit.length, p = c + this.stRevPst.length;
+      return i < c ? this.stCommit[i] : i < p ? this.stRevPst[i - c] : this.stRevCur[i - p];
+    }
+    /** the unified index of the committed state (the top of stRevPst), or null once a change cut it off */
+    get mark() { return this.cut ? null : this.stCommit.length + this.stRevPst.length; }
+    walk(step) { const last = this.since[this.since.length - 1]; if (last && last.inv === step) this.since.pop(); else this.since.push(step); }
     /** a new local state (made by entries): one revision -> it, or null when nothing changed */
     push(next, entries) {
       const fwd = stateDiff(this.work, next); if (!fwd) return null;
-      const rev = { fwd, back: stateDiff(next, this.work), entries: entries || [] };
-      if (this.mark != null && this.undo.length < this.mark) this.mark = null; // the committed point is cut off (no branches)
-      this.undo.push(rev); this.redo = []; this.since.push(fwd); this.work = cloneState(next);
-      if (this.undo.length > this.max) { this.undo.shift(); if (this.mark != null) this.mark = this.mark > 0 ? this.mark - 1 : null; }
+      const rev = { fwd, back: stateDiff(next, this.work), entries: entries || [] }, c = this.stCommit.length, p = c + this.stRevPst.length;
+      if (this.index < p) { // below the committed state: it is cut off
+        if (this.index < c) { this.stCommit.length = this.index; this.stRevPst = []; } else this.stRevPst.length = this.index - c;
+        this.stRevCur = []; this.cut = true;
+      } else this.stRevCur.length = this.index - p; // the redo side goes
+      this.stRevCur.push(rev); this.index++; this.walk(rev); this.work = cloneState(next);
+      while (this.length > this.max) { // the oldest go first
+        if (this.stCommit.length) this.bottom = this.stCommit.shift().commit[1];
+        else if (this.stRevPst.length) { this.stRevPst.shift(); this.bottom = null; }
+        else { this.stRevCur.shift(); this.cut = true; this.bottom = null; }
+        this.index--;
+      }
       return rev;
     }
-    canUndo() { return this.undo.length > 0; }
-    canRedo() { return this.redo.length > 0; }
-    undoStep() { const r = this.undo.pop(); if (!r) return null; applyPatch(this.work, r.back); this.redo.push(r); this.since.push(r.back); return r; }
-    redoStep() { const r = this.redo.pop(); if (!r) return null; applyPatch(this.work, r.fwd); this.undo.push(r); this.since.push(r.fwd); return r; }
+    canUndo() { return this.index > 0; }
+    canRedo() { return this.index < this.length; }
+    /** revisions left to undo / redo */
+    get undoLeft() { return this.index; }
+    get redoLeft() { return this.length - this.index; }
+    /** every revision is undone: further back only by commit (undoCommit) */
+    commitOnly() { return this.index === 0; }
+    undoStep() { if (!this.canUndo()) return null; const r = this.at(--this.index); applyPatch(this.work, r.back); this.walk(invRev(r)); return r; }
+    redoStep() { if (!this.canRedo()) return null; const r = this.at(this.index++); applyPatch(this.work, r.fwd); this.walk(r); return r; }
+    /**
+     * Back one commit, at index 0: state is the timeline's state at position to (the bottom) minus the commit [from, to],
+     * i.e. the state at from. Its changes summed are one revision under the stacks, undone at once -> it, or null.
+     */
+    undoCommit(from, to, state) {
+      if (this.index !== 0 || this.bottom == null || to !== this.bottom) return null;
+      const fwd = stateDiff(state, this.work), back = stateDiff(this.work, state);
+      this.bottom = from;
+      if (!fwd) return { fwd: null, back: null, entries: [], commit: [from, to] }; // a commit that changed nothing here
+      const r = { fwd, back, entries: [], commit: [from, to] };
+      this.stCommit.unshift(r); this.index = 1;
+      return this.undoStep();
+    }
     pending() { return this.since.length > 0; }
-    /** the patches since the last commit added up in the order they were applied, oldest first -> one patch | null */
-    summed() { const S = cloneState(this.base); for (const p of this.since) applyPatch(S, p); return stateDiff(this.base, S); }
-    /** the work is committed: it is the new base (the revisions stay, so a committed change can still be undone) */
-    committed() { this.base = cloneState(this.work); this.since = []; this.mark = this.undo.length; }
+    /** the path since the last commit added up, oldest first -> one patch | null */
+    summed() { const S = cloneState(this.base); for (const r of this.since) applyPatch(S, r.fwd); return stateDiff(this.base, S); }
+    /** the work is committed (now at timeline position pos, the commit made from position from): it is the new base,
+     *  the path to it the new stRevPst (the commit's revisions), stRevCur and stCommit empty */
+    committed(pos, from) {
+      this.base = cloneState(this.work); this.stRevPst = this.since; this.stRevCur = []; this.stCommit = [];
+      this.index = this.stRevPst.length; this.since = []; this.cut = false;
+      this.basePos = pos == null ? null : pos; this.bottom = from == null ? null : from;
+    }
     /** the revisions made since the last commit, oldest first, when the work is still ahead of it -> [rev] | null */
-    chain() { return this.mark != null && this.undo.length >= this.mark ? this.undo.slice(this.mark) : null; }
-    /** drop the uncommitted work: back to the committed state */
+    chain() { const m = this.mark; return m != null && this.index >= m ? this.stRevCur.slice(0, this.index - m) : null; }
+    /** drop the uncommitted work: back to the committed state (the last commit's revisions stay, unless cut off) */
     discard() {
-      if (this.chain()) { this.undo.length = this.mark; this.redo = []; this.since = []; this.work = cloneState(this.base); }
-      else this.reset(this.base);
+      if (this.cut) { this.stCommit = []; this.stRevPst = []; this.cut = false; this.bottom = this.basePos; }
+      this.stRevCur = []; this.index = this.stCommit.length + this.stRevPst.length; this.since = []; this.work = cloneState(this.base);
     }
   }
 
@@ -1764,10 +1837,19 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       this.history.push(e); this._rev++;
       return e;
     }
-    /** What the base/backup would be after compacting the timeline truncated at t. */
-    planCompaction(t) {
+    /**
+     * What the base/backup would be after compacting the timeline truncated at t. commits: the history commit buffer's
+     * spans [[from, to], ...]: the backup keeps the last KEEP whole commits (and anything after the last one's end);
+     * without them (a timeline from before commits were recorded), the last KEEP entries.
+     */
+    planCompaction(t, commits) {
       t = t == null ? this.length : t;
-      const keep = Math.min(this.limits.KEEP, t), baseT = t - keep;
+      let baseT = t - Math.min(this.limits.KEEP, t);
+      if (Array.isArray(commits)) {
+        const kept = commits.filter(c => c[1] <= t).slice(-this.limits.KEEP);
+        const lastEnd = commits.reduce((e, c) => c[1] <= t ? Math.max(e, c[1]) : e, 0);
+        baseT = kept.length ? Math.max(0, Math.min(kept[0][0], t)) : Math.min(t, lastEnd);
+      }
       const base = this.stateAt(baseT);
       const backup = [];
       for (let j = baseT; j < t; j++) backup.push(formatEntry(this.entryAt(j)));
@@ -1802,7 +1884,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
     CanvasModel, randomId,
-    recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions,
+    recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions, commitBefore,
   };
 });
 
@@ -2649,7 +2731,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
  *   .sbml  XML   <sbml format="sbml" version="1" kind=".." app="sboard" exportedAt=".."> ... </sbml>
  *
  *   kind 'canvas'   canvas: { id, width, height, compressCount, version, cursor, created, migratedFrom,
- *                             base: { size: {w,h}, order: [id..], segs: { id: {src,x,y,w,h} } }, backup: [lines], history: [lines] }
+ *                             base: { size: {w,h}, order: [id..], segs: { id: {src,x,y,w,h} } }, backup: [lines], history: [lines],
+ *                             commits: "from-to from-to ..." (the history commit buffer's spans; absent: one entry each) }
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
  *                                                                    when no history entry can recompute them)
  *                   attachments: { sourceId: { name, mime, size, data: base64 } }
@@ -3273,7 +3356,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const S = {
     model: null, canvasId: null, online: false, pendingBlobs: new Map(),
     revs: null, // local revisions (core.Revisions): the working state and a diff stack without branches over it; the model holds the committed timeline only
-    tool: 'draw', menu: [], rootScroll: 0, sel: [], points: { src: [], dst: [], cont: [], pick: [] },
+    tool: 'draw', menu: [], rootScroll: 0, sel: [], selHidden: new Set(), // selHidden: selected, mark not shown (a merge undone)
+    points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
     calc: { expr: '', result: '', angle: 'rad', fx: 'sin(x)', xr: [-10, 10], yr: null, integ: false, ab: [0, 3] },
@@ -3332,11 +3416,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
   /* ---------------- model / sync ---------------- */
   /* Local revisions: the model is the server's committed timeline (base + backup + history + cursor); the pad's own
-     work is S.revs — its working state (S.revs.work) and a diff stack without branches: every local change is a
+     work is S.revs — its working state (S.revs.work) and a diff stack of two stacks under one index: stRevPst, the
+     revisions of the last commit (empty after a fetch), and stRevCur, the revisions since then. Every local change is a
      revision (the state diff both ways + the history log entries that made it, kept only to track and replay the
-     work). A commit sums the diffs since the last commit, oldest first, and sends them as ONE change (a PAT entry). */
+     work). Undo / redo go revision by revision through the current changes and the last commit only; before them undo
+     goes back a commit at a time (each commit's changes summed, from the server's timeline and its commit spans,
+     S.model.commits). A commit sums the path since the last commit, oldest first, and sends it as ONE change (a PAT
+     entry); its revisions become stRevPst. */
   const hasPending = () => !!(S.revs && S.revs.pending());
-  const pendingCount = () => { const R = S.revs; if (!R) return 0; const ch = R.chain(); return ch ? ch.length : R.since.length; };
+  const pendingCount = () => { const R = S.revs; if (!R || !R.pending()) return 0; const ch = R.chain(); return ch ? ch.length : R.since.length; };
   /** the canvas size of the working state */
   const wsize = () => S.revs ? S.revs.work.size : S.model.size;
   /** keepRevs: the payload is this pad's own commit — the working state is committed, the revisions stay (undoable) */
@@ -3346,7 +3434,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     S.model = new core.CanvasModel(p);
     S.model.allSources();
     if (old && old.recipes) for (const [k, v] of old.recipes) if (!S.model.recipes.has(k)) S.model.recipes.set(k, v); // ids are recipe hashes: local work's derived rasters stay known
-    if (keepRevs && S.revs) S.revs.committed(); else S.revs = new core.Revisions(S.model.current());
+    S.model.commits = Array.isArray(p.commits) ? p.commits : null; // [[from, to], ...] the commits' timeline spans (undo by commit)
+    if (keepRevs && S.revs) S.revs.committed(S.model.cursor, core.commitBefore(S.model.commits, S.model.cursor));
+    else S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
     S.canvasId = p.id; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
@@ -3356,7 +3446,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
-    S.revs = new core.Revisions(S.model.current());
+    S.revs = new core.Revisions(S.model.current(), null, 0);
     S.canvasId = 'local'; newCache('local'); S.attachments = {};
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
@@ -3416,7 +3506,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function applyLocal(entries, quiet, opts) {
     if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
-    const m = S.model, R = S.revs;
+    const m = S.model, R = S.revs, own = entries; // own: the caller's entries (the pre-merge flushes go before them)
     let flushed = null, next;
     if (!(opts && opts.keepPre)) {
       const st = R.work, lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
@@ -3427,7 +3517,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
       });
     } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
-    R.push(next, entries); // one revision (nothing changed: none)
+    const rev = R.push(next, entries); // one revision (nothing changed: none)
+    // a merge segments operation of the user's (not the pre-merge buffers' merges): its segments, for an undo to select
+    if (rev && !(opts && opts.auto)) { const mg = own.filter(e => e.op === 'MRG'); if (mg.length) rev.merged = [...new Set(mg.flatMap(e => [e.seg].concat(e.params)))]; }
     if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
@@ -3435,13 +3527,29 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /** Local revisions -> undo / redo (the working state moves; nothing is sent until COMMIT). */
   function undoLocal() {
     if (S.explorer) return toast(_t('history explorer is read-only'));
-    if (!S.revs.undoStep()) return toast(_t('nothing to undo'));
-    pruneSel(); toast(_t('undone · {0} more to undo', S.revs.undo.length));
+    const R = S.revs, m = S.model;
+    // revision by revision through the current changes and the last commit (stRevCur, stRevPst)
+    const r = R.undoStep();
+    if (r) {
+      // a merge segments operation undone: the segments it merged are all selected, their selection marks not shown
+      // (unselect clears it)
+      if (r.merged) { const st = R.work, ids = r.merged.filter(id => st.segs[id]); S.sel = ids; S.selHidden = new Set(ids); }
+      pruneSel(); return toast(_t('undone · {0} more to undo', R.undoLeft));
+    }
+    // before them, a commit at a time: that commit's changes summed, as one step (a commit that changed nothing here is passed)
+    for (;;) {
+      if (R.bottom == null) return toast(_t('no more revisions to undo'));
+      const from = core.commitBefore(m.commits, R.bottom);
+      if (from == null) return toast(_t('nothing to undo'));
+      const step = R.undoCommit(from, R.bottom, m.stateAt(from));
+      if (!step) return toast(_t('nothing to undo'));
+      if (step.fwd) { pruneSel(); schedule(); return toast(_t('undone one commit · history {0}/{1}', from, m.length)); }
+    }
   }
   function redoLocal() {
     if (S.explorer) return toast(_t('history explorer is read-only'));
     if (!S.revs.redoStep()) return toast(_t('nothing to redo'));
-    pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redo.length));
+    pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redoLeft));
   }
   /** a whole state as one revision (the history explorer's "set here") */
   function setWork(state) { const r = S.revs.push(core.cloneState(state), []); pruneSel(); schedule(); return !!r; }
@@ -3670,7 +3778,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
   function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
   /** the selection as drawn: auto select-added segments show their mark only with the select add tool chosen */
-  function shownSel() { return PM.shownSel(S.sel, pmLive(), S.tool === 'selectAdd'); }
+  function shownSel() { return PM.shownSel(S.sel.filter(id => !S.selHidden.has(id)), pmLive(), S.tool === 'selectAdd'); }
   /** the pre-merge-default buffer's live segments */
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
@@ -3679,7 +3787,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (!steps.length) { S.preMerge = Object.create(null); return; }
     const es = (steps.some(([t]) => t === DEFAULT_SEG) ? await defaultEntries() : [])
       .concat(steps.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)));
-    if (applyLocal(es, true, { keepPre: true })) S.preMerge = Object.create(null);
+    if (applyLocal(es, true, { keepPre: true, auto: true })) S.preMerge = Object.create(null);
   }
   const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
   /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
@@ -3822,10 +3930,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         enqueue(() => inkAdd(polys, cfg.lineR, 0, cfg.color));
         break;
       }
-      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; break; }
+      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; S.selHidden.clear(); break; }
       case 'selectAdd': {
         const id = hitSegment(st, x, y); if (!id) break;
-        const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); break;
+        const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); S.selHidden.delete(id); break;
       }
       case 'create': case 'graph': case 'extract': {
         S.points.pick.push(P);
@@ -4074,18 +4182,28 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       S.explorer = { cursor: S.model.cursor, orig: S.model.cursor };
     });
   }
+  /** the history commit buffer: the timeline positions between commits (the explorer's stops), oldest first; a timeline
+   *  from before commits were recorded stops at every history entry */
+  function commitStops(m, also) {
+    const n = m.length, set = new Set([0, n].concat(also == null ? [] : [also]));
+    if (Array.isArray(m.commits)) for (const c of m.commits) { if (c[0] <= n) set.add(c[0]); if (c[1] <= n) set.add(c[1]); }
+    else for (let t = 1; t < n; t++) set.add(t);
+    return [...set].sort((x, y) => x - y);
+  }
   function explorerMenu() {
-    const E = S.explorer, m = S.model, n = m.length;
-    const e = E.cursor > 0 ? m.entryAt(E.cursor - 1) : null;
-    const go = c => () => { E.cursor = Math.max(0, Math.min(n, c)); pruneSel(); };
-    const label = e ? `${core.formatEntry(e).split(' = ')[0]}  ${core.describeEntry(e)}` : _t('base snapshot');
+    const E = S.explorer, m = S.model, n = m.length, stops = commitStops(m, E.orig), k = stops.indexOf(E.cursor);
+    // the commit that ends here: its history entries (one change summed per pad commit)
+    const from = k > 0 ? stops[k - 1] : 0, es = []; for (let t = from; t < E.cursor; t++) es.push(m.entryAt(t));
+    const go = i => () => { E.cursor = stops[Math.max(0, Math.min(stops.length - 1, i))]; pruneSel(); };
+    const label = !es.length ? _t('base snapshot') : es.length === 1 ? `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}`
+      : `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}  ${_t('+ {0} more', es.length - 1)}`;
     return {
-      title: _t('history explorer · {0} / {1}', E.cursor, n), layout: 'wide', items: [
-        { label: label + (E.cursor < m.backup.length ? ('  ' + _t('[backup]')) : ''), info: true },
-        { label: ('◀  ' + _t('undo (previous)')), fn: go(E.cursor - 1) },
-        { label: ('▶  ' + _t('redo (next)')), fn: go(E.cursor + 1) },
+      title: _t('history explorer · {0} / {1}', k, stops.length - 1), layout: 'wide', items: [
+        { label: label + (E.cursor <= m.backup.length && E.cursor > 0 ? ('  ' + _t('[backup]')) : ''), info: true },
+        { label: ('◀  ' + _t('undo (previous)')), fn: go(k - 1) },
+        { label: ('▶  ' + _t('redo (next)')), fn: go(k + 1) },
         { label: ('⏮  ' + _t('oldest')), fn: go(0) },
-        { label: ('⏭  ' + _t('latest')), fn: go(n) },
+        { label: ('⏭  ' + _t('latest')), fn: go(stops.length - 1) },
         { label: ('✔  ' + _t('set here')), fn: () => { const c = E.cursor; S.explorer = null; setWork(m.stateAt(c)); if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(_t('cursor set to {0}', c)); } }, // that state, as one new revision
         { label: ('✕  ' + _t('leave unchanged')), fn: () => { S.explorer = null; pruneSel(); } },
       ],
@@ -4246,7 +4364,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     title: _t('segment · {0}', shownSel().length ? shownSel().join(', ') : _t('none selected')) + (PM.count(pmLive()) ? (' · ' + _t('{0} waiting to merge at commit', PM.count(pmLive()))) : ''), layout: 'square', items: [
       it('◀', back),
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
-      it(('∅\n' + _t('unselect')), () => { S.sel = []; }),
+      it(('∅\n' + _t('unselect')), () => { S.sel = []; S.selHidden.clear(); }),
       toolItem(('▭\n' + _t('create')), 'create'),
       it(('🗑\n' + _t('remove')), () => segOp('DEL')),
       toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
@@ -5106,7 +5224,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       _t('tool: {0}', escapeHtml(toolLabel(true))) + ' · ' + _t('mode: {0}', cfg.mode),
     ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
     const pend = pendingCount(), R = S.revs;
-    revEl.innerHTML = `<b>rev ${R.undo.length}/${R.undo.length + R.redo.length}</b> · v${m.version} · c${m.compressCount}<br>` +
+    revEl.innerHTML = `<b>rev ${R.index}/${R.length}</b> · v${m.version} · c${m.compressCount}<br>` +
       (S.behind ? `<span class="pend">${S.behind.migratedTo ? _t('server has moved to {0} — FLIP to fetch', escapeHtml(S.behind.migratedTo)) : _t('server has v{0} — FLIP to fetch', S.behind.version != null ? S.behind.version : '?')}</span>` : pend ? `<span class="pend">${pend === 1 ? _t('{0} uncommitted change', pend) : _t('{0} uncommitted changes', pend)}</span>` : _t('no uncommitted changes'));
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;

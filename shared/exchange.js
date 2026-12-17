@@ -7,7 +7,8 @@
  *   .sbml  XML   <sbml format="sbml" version="1" kind=".." app="sboard" exportedAt=".."> ... </sbml>
  *
  *   kind 'canvas'   canvas: { id, width, height, compressCount, version, cursor, created, migratedFrom,
- *                             base: { size: {w,h}, order: [id..], segs: { id: {src,x,y,w,h} } }, backup: [lines], history: [lines] }
+ *                             base: { size: {w,h}, order: [id..], segs: { id: {src,x,y,w,h} } }, backup: [lines], history: [lines],
+ *                             commits: "from-to from-to ..." (the history commit buffer's spans; absent: one entry each) }
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
  *                                                                    when no history entry can recompute them)
  *                   attachments: { sourceId: { name, mime, size, data: base64 } }

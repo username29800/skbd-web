@@ -128,7 +128,7 @@ assert.ok(/PM\.add\(S\.preMerge, into\.id, nid\)/.test(app) && /S\.sel\.push\(ni
 assert.ok(!/makeEntry\(into\.id, 'MRG'/.test(app), 'no MRG at drawing time');
 assert.ok(/await flushPreMerge\(\);/.test(app.slice(app.indexOf('async function commit('))), 'the commit merges the buffers');
 if (fs.existsSync(path.join(__dirname, '..', 'public', 'index.html'))) assert.ok(read('public/index.html').includes('/* ../shared/premerge.js */'), 'the built pad has the module (run npm run build)');
-assert.ok(/PM\.shownSel\(S\.sel, pmLive\(\), S\.tool === 'selectAdd'\)/.test(app) && /sel: shownSel\(\)/.test(app), 'the overlay draws the shown selection');
+assert.ok(/PM\.shownSel\(S\.sel\.filter\(id => !S\.selHidden\.has\(id\)\), pmLive\(\), S\.tool === 'selectAdd'\)/.test(app) && /sel: shownSel\(\)/.test(app), 'the overlay draws the shown selection (a merge undone: selected, not shown)');
 ok('pad wiring');
 
 console.log(`premerge: ok (${n})`);
