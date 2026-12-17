@@ -47,6 +47,27 @@
   #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 86%; padding: 6px 12px; border-radius: 8px;
     background: var(--toast); color: var(--fg); font-size: 13px; pointer-events: none; border-left: 3px solid var(--point, var(--warn)); }
   #toast:empty { display: none; }
+  /* quiver: the last function used, a long button at the top of the canvas; the fold buttons at its ends open the last six */
+  #quiver { position: absolute; z-index: 2; left: 50%; top: 10px; transform: translateX(-50%); width: min(520px, calc(100% - 24px));
+    display: grid; grid-template-columns: 38px 1fr 38px; gap: 0; border-radius: 12px; background: var(--panel); border: 1px solid var(--btn-line);
+    box-shadow: 0 6px 18px var(--shadow); }
+  #quiver[hidden] { display: none; }
+  #quiver button { height: 36px; border: 0; background: none; color: var(--fg); font: 600 13px system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+  #quiver .qx { color: var(--mute); font-size: 15px; transition: transform .15s; }
+  #quiver .qx:hover, #quiver.open .qx { color: var(--fg); }
+  #quiver.open .qx { transform: rotate(180deg); }
+  #q-main { min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line) !important;
+    border-right: 1px solid var(--line) !important; }
+  #q-main:hover { background: var(--btn); }
+  #q-main.on { color: var(--point, var(--warn)); }
+  #qdrop { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; border-top: 1px solid var(--line);
+    max-height: min(32vh, 148px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  #qdrop[hidden] { display: none; }
+  #qdrop .qt { height: 62px !important; padding: 4px 6px; border-radius: 10px; background: var(--btn); border: 1px solid var(--btn-line);
+    font-size: 13px; line-height: 1.25; overflow: hidden; touch-action: pan-y; }
+  #qdrop .qt small { display: block; font-weight: 500; font-size: 10.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #qdrop .qt.on { background: var(--on); border-color: var(--on-line); }
+  #quiver:not([hidden]) ~ #toast { top: 56px; }
   #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
     font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
   #b-drawer:hover { color: var(--fg); }
@@ -147,6 +168,7 @@
 <main id="stage">
   <div id="padwrap">
     <canvas id="pad"></canvas>
+    <div id="quiver" hidden><button class="qx" id="q-l" title="recent functions" data-i18n-title="recent functions" aria-expanded="false">▾</button><button id="q-main" title="run the last function again" data-i18n-title="run the last function again"></button><button class="qx" id="q-r" title="recent functions" data-i18n-title="recent functions" aria-expanded="false">▾</button><div id="qdrop" hidden></div></div>
     <div id="toast"></div>
     <div id="drawer">
       <button id="b-commit" class="round"><span data-i18n="commit">commit</span><small data-i18n="send">send</small></button>

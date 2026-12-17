@@ -3,6 +3,8 @@
 (function (I18N) {
   if (!I18N) return;
   I18N.add({ name: 'i18n-pad', src: 'en', cols: ['ko', 'ja', 'es', 'fr', 'de', 'pt'] }, {
+    "recent functions": ["최근 기능", "最近の機能", "funciones recientes", "fonctions récentes", "zuletzt genutzte Funktionen", "funções recentes"],
+    "run the last function again": ["마지막 기능 다시 실행", "最後の機能をもう一度実行", "volver a ejecutar la última función", "relancer la dernière fonction", "letzte Funktion erneut ausführen", "executar a última função de novo"],
     "new preset": ["새 프리셋", "新しいプリセット", "nuevo ajuste", "nouveau préréglage", "neue Vorlage", "nova predefinição"],
     "HTTP {0}": ["HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}"],
     "this instance lacks sync/read": ["이 인스턴스에 sync/read 권한이 없습니다", "このインスタンスには sync/read 権限がありません", "esta instancia no tiene sync/read", "cette instance n'a pas sync/read", "dieser Instanz fehlt sync/read", "esta instância não tem sync/read"],
