@@ -15,6 +15,10 @@
  *                                                    mask has ink (alpha x mask alpha), as a new segment on the mask's
  *                                                    box, on top; mask and sources stay unchanged
  *   ORD  seg = target             top | bottom | below,<other>   z-order move (content and position unchanged)
+ *   PAT  seg = "patch" (a label)  <patch>             a canvas state diff (see "state diffs" below): segments set /
+ *                                                    deleted, z-order, canvas size, the recipes of the derived rasters it
+ *                                                    uses and (wire only) its new rasters. The pad commits its local
+ *                                                    revisions as ONE PAT: the diffs since the last commit, summed.
  *
  * Raster blob: [u32le width][u32le height][zlib-deflate(RGBA bytes)]
  *
@@ -37,7 +41,7 @@
   });
   const COMPACT_STEPS = ['-', 'backup-created', 'recent-history-saved', 'base-snapshot-saved',
     'history-created', 'reference-moved', 'old-buffers-deleted'];
-  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ', 'CAP', 'ORD'];
+  const OPS = ['NEW', 'DEL', 'RSZ', 'POS', 'DUP', 'MRG', 'SUB', 'CSZ', 'CAP', 'ORD', 'PAT'];
 
   class SBError extends Error {
     constructor(msg, code) { super(msg); this.code = code || 'invalid'; }
@@ -105,6 +109,7 @@
       case 'SUB': return `subtract ${p.join('+')} from ${e.seg}`;
       case 'CAP': return `capture ${p.slice(1).join('+')} inside ${p[0]} -> ${e.seg}`;
       case 'ORD': return p[0] === 'below' ? `put ${e.seg} below ${p[1]}` : `put ${e.seg} on ${p[0]}`;
+      case 'PAT': { try { return describePatch(decodePatch(p[0])); } catch (x) { return 'patch (unreadable)'; } }
     }
     return e.op;
   }
@@ -186,8 +191,8 @@
         const g = need(id); if (p.length !== 2) throw new SBError('RSZ needs w,h');
         const w = toDim(p[0], 'w'), h = toDim(p[1], 'h');
         if (w === g.w && h === g.h) break;
-        const did = 'd' + hashStr(`RSZ|${g.src}|${g.w}x${g.h}|${w}x${h}`);
-        ctx.recipes.set(did, { op: 'RSZ', src: g.src, w, h });
+        const r = { op: 'RSZ', src: g.src, fw: g.w, fh: g.h, w, h }, did = recipeId(r);
+        ctx.recipes.set(did, r);
         g.src = did; g.w = w; g.h = h;
         break;
       }
@@ -220,8 +225,8 @@
         const W = x1 - x0, H = y1 - y0;
         if (W > LIMITS.MAX_DIM || H > LIMITS.MAX_DIM) throw new SBError('merged segment too large');
         const layers = parts.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - x0, dy: g.y - y0 }; });
-        const did = 'd' + hashStr('MRG|' + W + 'x' + H + '|' + layers.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
-        ctx.recipes.set(did, { op: 'MRG', w: W, h: H, layers });
+        const r = { op: 'MRG', w: W, h: H, layers }, did = recipeId(r);
+        ctx.recipes.set(did, r);
         t.src = did; t.x = x0; t.y = y0; t.w = W; t.h = H;
         drop(os);
         break;
@@ -229,8 +234,8 @@
       case 'SUB': {
         const t = need(id), os = others();
         const cutters = os.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - t.x, dy: g.y - t.y }; });
-        const did = 'd' + hashStr(`SUB|${t.src}|${t.w}x${t.h}|` + cutters.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
-        ctx.recipes.set(did, { op: 'SUB', src: t.src, w: t.w, h: t.h, cutters });
+        const r = { op: 'SUB', src: t.src, w: t.w, h: t.h, cutters }, did = recipeId(r);
+        ctx.recipes.set(did, r);
         t.src = did;
         drop(os);
         break;
@@ -243,8 +248,8 @@
         const m = S.segs[p[0]];
         const srcs = p.slice(1).sort((a, b) => S.order.indexOf(a) - S.order.indexOf(b));
         const layers = srcs.map(sid => { const g = S.segs[sid]; return { src: g.src, dx: g.x - m.x, dy: g.y - m.y }; });
-        const did = 'd' + hashStr(`CAP|${m.src}|${m.w}x${m.h}|` + layers.map(l => `${l.src}@${l.dx},${l.dy}`).join(';'));
-        ctx.recipes.set(did, { op: 'CAP', mask: m.src, w: m.w, h: m.h, layers });
+        const r = { op: 'CAP', mask: m.src, w: m.w, h: m.h, layers }, did = recipeId(r);
+        ctx.recipes.set(did, r);
         S.segs[id] = { src: did, x: m.x, y: m.y, w: m.w, h: m.h }; S.order.push(id);
         break;
       }
@@ -261,9 +266,239 @@
         } else throw new SBError('ORD needs top, bottom or below,<segment>');
         break;
       }
+      case 'PAT': {
+        if (p.length !== 1) throw new SBError('PAT needs one patch');
+        const pt = decodePatch(p[0]);
+        if (pt.part) throw new SBError('PAT part ' + (pt.part[0] + 1) + '/' + pt.part[1] + ' was not joined with the others');
+        patchSources(pt, ctx);
+        if (pt.blobs) { delete pt.blobs; p[0] = encodePatch(pt); } // the rasters are stored as sources; the entry keeps the rest
+        applyPatch(S, pt);
+        break;
+      }
       default: throw new SBError('unknown op ' + e.op);
     }
     return S;
+  }
+
+  /* ---------------- derived raster ids ----------------
+   * A derived source id is a hash of its recipe, so the client and the server name it alike and a recipe sent with a
+   * PAT can be checked against the id it claims. */
+  const SRC_ID = /^[nd][0-9a-f]{16}$/;
+  const lay = ls => ls.map(l => `${l.src}@${l.dx},${l.dy}`).join(';');
+  function recipeKey(r) {
+    switch (r && r.op) {
+      case 'RSZ': return `RSZ|${r.src}|${r.fw}x${r.fh}|${r.w}x${r.h}`;
+      case 'MRG': return `MRG|${r.w}x${r.h}|${lay(r.layers)}`;
+      case 'SUB': return `SUB|${r.src}|${r.w}x${r.h}|${lay(r.cutters)}`;
+      case 'CAP': return `CAP|${r.mask}|${r.w}x${r.h}|${lay(r.layers)}`;
+    }
+    throw new SBError('bad recipe');
+  }
+  const recipeId = r => 'd' + hashStr(recipeKey(r));
+  /** a recipe from a patch: its fields checked (ids, whole numbers, sizes) -> a clean copy */
+  function cleanRecipe(r) {
+    if (!r || typeof r !== 'object') throw new SBError('bad recipe');
+    const sid = v => { if (typeof v !== 'string' || !SRC_ID.test(v)) throw new SBError('bad source id in a recipe: ' + v); return v; };
+    const layers = ls => { if (!Array.isArray(ls) || !ls.length || ls.length > 4096) throw new SBError('bad recipe layers'); return ls.map(l => ({ src: sid(l && l.src), dx: toInt(l.dx, 'dx'), dy: toInt(l.dy, 'dy') })); };
+    const w = toDim(r.w, 'w'), h = toDim(r.h, 'h');
+    switch (r.op) {
+      case 'RSZ': return { op: 'RSZ', src: sid(r.src), fw: toDim(r.fw, 'fw'), fh: toDim(r.fh, 'fh'), w, h };
+      case 'MRG': return { op: 'MRG', w, h, layers: layers(r.layers) };
+      case 'SUB': return { op: 'SUB', src: sid(r.src), w, h, cutters: layers(r.cutters) };
+      case 'CAP': return { op: 'CAP', mask: sid(r.mask), w, h, layers: layers(r.layers) };
+    }
+    throw new SBError('bad recipe op ' + (r && r.op));
+  }
+
+  /* ---------------- state diffs (PAT) and the pad's revisions ----------------
+   * patch = { set: { id: {src,x,y,w,h} }, del: [id], order?: [id...] (the whole z-order, when it changed),
+   *           size?: {w,h}, recipes?: { derivedId: recipe }, blobs?: { sourceId: Uint8Array } (wire only),
+   *           part?: [k, n] (one of n parts of one patch, up to PATCH_PART items each) }
+   * Applying it: deleted segments go, set ones are created or replaced, then the order (a given order must name every
+   * segment; without one, new segments go on top in the order they are set), then the size. */
+  const PATCH_PART = 24;
+  function stateDiff(a, b) {
+    const set = {}, del = [];
+    for (const id in b.segs) {
+      const x = a.segs[id], y = b.segs[id];
+      if (!x || x.src !== y.src || x.x !== y.x || x.y !== y.y || x.w !== y.w || x.h !== y.h) set[id] = { src: y.src, x: y.x, y: y.y, w: y.w, h: y.h };
+    }
+    for (const id in a.segs) if (!b.segs[id]) del.push(id);
+    const out = { set, del };
+    if (a.order.join('\n') !== b.order.join('\n')) out.order = b.order.slice();
+    const za = a.size, zb = b.size;
+    if (zb && (!za || za.w !== zb.w || za.h !== zb.h)) out.size = { w: zb.w, h: zb.h };
+    return Object.keys(set).length || del.length || out.order || out.size ? out : null;
+  }
+  /** Applies a patch to a state (mutates it). loose: onto a state that moved on (a rebase): a missing segment to delete
+   *  is skipped and a given order keeps the segments it does not name, on top. */
+  function applyPatch(S, pt, loose) {
+    for (const id of pt.del || []) {
+      if (!S.segs[id]) { if (loose) continue; throw new SBError('segment not found: ' + id); }
+      delete S.segs[id];
+    }
+    const added = [];
+    for (const id in pt.set || {}) {
+      const g = pt.set[id];
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(id)) throw new SBError('bad segment id ' + id);
+      if (!S.segs[id]) added.push(id);
+      S.segs[id] = { src: g.src, x: toInt(g.x, 'x'), y: toInt(g.y, 'y'), w: toDim(g.w, 'w'), h: toDim(g.h, 'h') };
+    }
+    const gone = new Set(pt.del || []);
+    if (pt.order) {
+      const want = pt.order.filter(id => S.segs[id]);
+      if (!loose) {
+        const keys = Object.keys(S.segs);
+        if (want.length !== pt.order.length || new Set(want).size !== want.length || want.length !== keys.length) throw new SBError('PAT order must name every segment once');
+        S.order = want;
+      } else {
+        const named = new Set(want), rest = S.order.filter(id => !gone.has(id) && S.segs[id] && !named.has(id)).concat(added.filter(id => !named.has(id)));
+        S.order = Array.from(new Set(want)).concat(rest.filter((id, k) => rest.indexOf(id) === k));
+      }
+    } else S.order = S.order.filter(id => !gone.has(id) && S.segs[id]).concat(added.filter(id => S.order.indexOf(id) < 0));
+    if (pt.size) {
+      const w = toDim(pt.size.w, 'w'), h = toDim(pt.size.h, 'h');
+      if (w < LIMITS.MIN_CANVAS || h < LIMITS.MIN_CANVAS) throw new SBError(`canvas size must be at least ${LIMITS.MIN_CANVAS}`);
+      S.size = { w, h };
+    }
+    return S;
+  }
+  /** a patch's rasters and recipes registered (ctx.onBlob, ctx.recipes) and every source it uses checked when the
+   *  context can tell (ctx.hasSource): a set segment's source and a recipe's inputs must be known or come with it */
+  function patchSources(pt, ctx) {
+    const recipes = (ctx && ctx.recipes) || new Map(), dims = new Map();
+    for (const id in pt.blobs || {}) {
+      const bytes = pt.blobs[id];
+      if (sourceIdForBlob(bytes) !== id) throw new SBError('raster does not match its id ' + id);
+      dims.set(id, blobHeader(bytes));
+      if (ctx && ctx.onBlob) ctx.onBlob(id, bytes);
+    }
+    for (const id in pt.recipes || {}) {
+      const r = pt.recipes[id] = cleanRecipe(pt.recipes[id]);
+      if (recipeId(r) !== id) throw new SBError('recipe does not match its id ' + id);
+      recipes.set(id, r); dims.set(id, { w: r.w, h: r.h });
+    }
+    const known = id => dims.has(id) || recipes.has(id) || !ctx || !ctx.hasSource || ctx.hasSource(id);
+    for (const id in pt.recipes || {}) for (const i of recipeInputs(pt.recipes[id])) if (!known(i)) throw new SBError('unknown source ' + i, 'missing-source');
+    for (const sid in pt.set || {}) {
+      const g = pt.set[sid];
+      if (!g || typeof g.src !== 'string' || !SRC_ID.test(g.src)) throw new SBError('bad source for ' + sid);
+      if (!known(g.src)) throw new SBError('unknown source ' + g.src, 'missing-source');
+      const d = dims.get(g.src) || (recipes.get(g.src) && { w: recipes.get(g.src).w, h: recipes.get(g.src).h });
+      if (d && (d.w !== +g.w || d.h !== +g.h)) throw new SBError('raster size mismatch for ' + sid);
+    }
+  }
+  /** a patch as the PAT parameter: compact JSON, percent-encoded (no commas); blobs as base64 */
+  function encodePatch(pt) {
+    const j = {};
+    const s = pt.set || {}; if (Object.keys(s).length) { j.s = {}; for (const id in s) { const g = s[id]; j.s[id] = [g.src, g.x, g.y, g.w, g.h]; } }
+    if (pt.del && pt.del.length) j.d = pt.del;
+    if (pt.order) j.o = pt.order;
+    if (pt.size) j.z = [pt.size.w, pt.size.h];
+    if (pt.recipes && Object.keys(pt.recipes).length) j.r = pt.recipes;
+    if (pt.blobs && Object.keys(pt.blobs).length) { j.b = {}; for (const id in pt.blobs) j.b[id] = b64encode(pt.blobs[id]); }
+    if (pt.part) j.p = pt.part;
+    return encodeURIComponent(JSON.stringify(j));
+  }
+  function decodePatch(tok) {
+    let j;
+    try { j = JSON.parse(decodeURIComponent(tok)); } catch (e) { throw new SBError('bad PAT patch'); }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new SBError('bad PAT patch');
+    const pt = { set: {}, del: [] };
+    for (const id in j.s || {}) { const v = j.s[id]; if (!Array.isArray(v) || v.length !== 5) throw new SBError('bad PAT segment ' + id); pt.set[id] = { src: v[0], x: v[1], y: v[2], w: v[3], h: v[4] }; }
+    if (j.d) { if (!Array.isArray(j.d) || !j.d.every(x => typeof x === 'string')) throw new SBError('bad PAT del'); pt.del = j.d; }
+    if (j.o) { if (!Array.isArray(j.o) || !j.o.every(x => typeof x === 'string')) throw new SBError('bad PAT order'); pt.order = j.o; }
+    if (j.z) { if (!Array.isArray(j.z) || j.z.length !== 2) throw new SBError('bad PAT size'); pt.size = { w: j.z[0], h: j.z[1] }; }
+    if (j.r) pt.recipes = j.r;
+    if (j.b) { pt.blobs = {}; for (const id in j.b) pt.blobs[id] = b64decode(String(j.b[id])); }
+    if (j.p) { if (!Array.isArray(j.p) || !Number.isInteger(j.p[0]) || !Number.isInteger(j.p[1]) || j.p[0] < 0 || j.p[0] >= j.p[1]) throw new SBError('bad PAT part'); pt.part = j.p; }
+    return pt;
+  }
+  function describePatch(pt) {
+    const out = [], set = Object.keys(pt.set || {});
+    if (set.length) out.push('set ' + set.join('+'));
+    if (pt.del && pt.del.length) out.push('remove ' + pt.del.join('+'));
+    if (pt.order) out.push('order');
+    if (pt.size) out.push(`canvas size -> ${pt.size.w}x${pt.size.h}`);
+    return 'patch: ' + (out.join(', ') || 'nothing');
+  }
+  /** One patch -> its parts of up to n items (a segment set or deleted, a recipe, a raster, the order, the size: one item
+   *  each), every part marked [k, of]. One part needs no mark. */
+  function splitPatch(pt, n) {
+    n = n || PATCH_PART;
+    const items = [];
+    for (const id in pt.set || {}) items.push(q => { q.set[id] = pt.set[id]; });
+    for (const id of pt.del || []) items.push(q => { q.del.push(id); });
+    for (const id in pt.recipes || {}) items.push(q => { (q.recipes = q.recipes || {})[id] = pt.recipes[id]; });
+    for (const id in pt.blobs || {}) items.push(q => { (q.blobs = q.blobs || {})[id] = pt.blobs[id]; });
+    if (pt.order) items.push(q => { q.order = pt.order; });
+    if (pt.size) items.push(q => { q.size = pt.size; });
+    const parts = [];
+    for (let i = 0; i < Math.max(1, items.length); i += n) { const q = { set: {}, del: [] }; for (const f of items.slice(i, i + n)) f(q); parts.push(q); }
+    if (parts.length > 1) parts.forEach((q, k) => { q.part = [k, parts.length]; });
+    return parts;
+  }
+  /** Parts of one patch back together: consecutive PAT entries marked [0..n-1, n] become one PAT entry (the first one's
+   *  labels). Other entries pass through. An incomplete or interleaved run is refused. */
+  function joinPatches(entries) {
+    const out = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.op !== 'PAT') { out.push(e); continue; }
+      const pt = decodePatch(e.params[0]);
+      if (!pt.part) { out.push(e); continue; }
+      const n = pt.part[1], all = { set: {}, del: [] };
+      for (let k = 0; k < n; k++) {
+        const f = entries[i + k], q = f && f.op === 'PAT' ? decodePatch(f.params[0]) : null;
+        if (!q || !q.part || q.part[0] !== k || q.part[1] !== n) throw new SBError(`PAT parts: part ${k + 1} of ${n} is missing or out of order`);
+        Object.assign(all.set, q.set); all.del.push(...q.del);
+        if (q.recipes) all.recipes = Object.assign(all.recipes || {}, q.recipes);
+        if (q.blobs) all.blobs = Object.assign(all.blobs || {}, q.blobs);
+        if (q.order) all.order = q.order;
+        if (q.size) all.size = q.size;
+      }
+      out.push(Object.assign({}, e, { params: [encodePatch(all)] }));
+      i += n - 1;
+    }
+    return out;
+  }
+
+  /**
+   * The pad's local revisions: a diff stack without branches over the canvas state (its snapshot metadata). Every local
+   * change is one revision { fwd, back, entries } (patches both ways; the history log entries that made it are kept
+   * beside it, for the revision count, the temp buffer and replaying the work onto a canvas that moved on). Undo
+   * applies back and moves the revision to the redo side; a new change empties the redo side. "since" lists every
+   * patch applied since the last commit, in order; a commit sums them, oldest first, into ONE patch (summed()).
+   */
+  class Revisions {
+    constructor(state, max) { this.max = max || 1000; this.reset(state); }
+    /** the committed state is new (loaded, fetched): no revisions */
+    reset(state) { this.base = cloneState(state); this.work = cloneState(state); this.undo = []; this.redo = []; this.since = []; this.mark = 0; }
+    /** a new local state (made by entries): one revision -> it, or null when nothing changed */
+    push(next, entries) {
+      const fwd = stateDiff(this.work, next); if (!fwd) return null;
+      const rev = { fwd, back: stateDiff(next, this.work), entries: entries || [] };
+      if (this.mark != null && this.undo.length < this.mark) this.mark = null; // the committed point is cut off (no branches)
+      this.undo.push(rev); this.redo = []; this.since.push(fwd); this.work = cloneState(next);
+      if (this.undo.length > this.max) { this.undo.shift(); if (this.mark != null) this.mark = this.mark > 0 ? this.mark - 1 : null; }
+      return rev;
+    }
+    canUndo() { return this.undo.length > 0; }
+    canRedo() { return this.redo.length > 0; }
+    undoStep() { const r = this.undo.pop(); if (!r) return null; applyPatch(this.work, r.back); this.redo.push(r); this.since.push(r.back); return r; }
+    redoStep() { const r = this.redo.pop(); if (!r) return null; applyPatch(this.work, r.fwd); this.undo.push(r); this.since.push(r.fwd); return r; }
+    pending() { return this.since.length > 0; }
+    /** the patches since the last commit added up in the order they were applied, oldest first -> one patch | null */
+    summed() { const S = cloneState(this.base); for (const p of this.since) applyPatch(S, p); return stateDiff(this.base, S); }
+    /** the work is committed: it is the new base (the revisions stay, so a committed change can still be undone) */
+    committed() { this.base = cloneState(this.work); this.since = []; this.mark = this.undo.length; }
+    /** the revisions made since the last commit, oldest first, when the work is still ahead of it -> [rev] | null */
+    chain() { return this.mark != null && this.undo.length >= this.mark ? this.undo.slice(this.mark) : null; }
+    /** drop the uncommitted work: back to the committed state */
+    discard() {
+      if (this.chain()) { this.undo.length = this.mark; this.redo = []; this.since = []; this.work = cloneState(this.base); }
+      else this.reset(this.base);
+    }
   }
 
   /* ---------------- rasters (RGBA, straight alpha) ---------------- */
@@ -440,5 +675,6 @@
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
     CanvasModel, randomId,
+    recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions,
   };
 });

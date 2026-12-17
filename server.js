@@ -202,18 +202,29 @@ const SEG_OPS = new Set(['NEW', 'DUP', 'DEL', 'RSZ', 'MRG', 'SUB', 'CAP']);
  * Capabilities a commit needs: sync/write, plus the ones for every entry it applies or un-applies — new entries and
  * the existing ones the cursor move crosses (undoing a NEW deletes a segment, so it needs sys/segment as well).
  * A canvas resize (the temporary 1x1 segment: NEW + CSZ + DEL on one id) counts as sys/canvas only.
+ * A state diff (PAT): sys/canvas when it changes the canvas size, sys/segment when it creates or deletes a segment or
+ * changes one's raster or size (moving and z-order alone need neither, like POS and ORD).
  */
+function patchCaps(e, state, caps) {
+  const pt = core.decodePatch(e.params[0]);
+  if (pt.size) caps.add('sys/canvas');
+  const segs = state ? state.segs : {};
+  if (pt.del.length || Object.keys(pt.set).some(id => { const g = segs[id], n = pt.set[id]; return !g || g.src !== n.src || g.w !== +n.w || g.h !== +n.h; })) caps.add('sys/segment');
+}
 function commitCaps(m, body) {
   const lines = Array.isArray(body.entries) ? body.entries : [];
   const keep = lines.length ? body.keep : m.length;
-  const fresh = lines.map(core.parseEntry);
+  const fresh = core.joinPatches(lines.map(core.parseEntry));
   const after = Math.min(Number.isInteger(body.cursor) ? body.cursor : m.cursor, keep);
   const crossed = [];
   for (let t = Math.min(m.cursor, after); t < Math.max(m.cursor, after) && t < m.length; t++) crossed.push(m.entryAt(t));
   const caps = new Set(['sync/write']);
   for (const list of [fresh, crossed]) {
     const resizeSegs = new Set(list.filter(e => e.op === 'CSZ').map(e => e.seg));
+    let st = null; // the state a fresh PAT applies to (a crossed one counts in full)
     for (const e of list) {
+      if (e.op === 'PAT') { if (list === fresh && !st && Number.isInteger(keep) && keep >= 0 && keep <= m.length) st = m.stateAt(keep); patchCaps(e, list === fresh ? st : null, caps); if (st) core.applyEntry(st, core.parseEntry(core.formatEntry(e)), { recipes: new Map() }); continue; }
+      if (st) { try { core.applyEntry(st, e, { recipes: new Map() }); } catch (x) { st = null; } }
       if (e.op === 'CSZ') caps.add('sys/canvas');
       else if (SEG_OPS.has(e.op) && !resizeSegs.has(e.seg)) caps.add('sys/segment');
     }
@@ -611,7 +622,7 @@ function commit(c, body) {
   const lines = Array.isArray(body.entries) ? body.entries : [];
   const keep = lines.length ? body.keep : m.length;
   if (!Number.isInteger(keep) || keep < 0 || keep > m.length) throw new SBError('bad keep');
-  const entries = lines.map(core.parseEntry);
+  const entries = core.joinPatches(lines.map(core.parseEntry)); // the parts of a state diff (PAT) are one change again
 
   // dry run on the state the entries start from (also normalises inline rasters)
   const blobs = new Map();

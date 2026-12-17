@@ -73,7 +73,8 @@
 
   /* ---------------- state ---------------- */
   const S = {
-    model: null, canvasId: null, syncedLen: 0, syncedCursor: 0, online: false, pendingBlobs: new Map(),
+    model: null, canvasId: null, online: false, pendingBlobs: new Map(),
+    revs: null, // local revisions (core.Revisions): the working state and a diff stack without branches over it; the model holds the committed timeline only
     tool: 'draw', menu: [], rootScroll: 0, sel: [], points: { src: [], dst: [], cont: [], pick: [] },
     explorer: null, kb: null, stroke: null, trail: [], ended: false, rect: null, view: null,
     viewport: null, vpPick: null, // viewport { x, y, w, h } (canvas px); vpPick = { w, h, prev, tool } while placing its top-left
@@ -132,13 +133,23 @@
   function toast(t) { S.toast = t; S.toastAt = Date.now(); schedule(); }
 
   /* ---------------- model / sync ---------------- */
-  const hasPending = () => S.model && (S.model.length !== S.syncedLen || S.model.cursor !== S.syncedCursor);
-  const pendingCount = () => S.model ? S.model.length - S.syncedLen : 0;
-  function loadPayload(p) {
-    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; }
+  /* Local revisions: the model is the server's committed timeline (base + backup + history + cursor); the pad's own
+     work is S.revs — its working state (S.revs.work) and a diff stack without branches: every local change is a
+     revision (the state diff both ways + the history log entries that made it, kept only to track and replay the
+     work). A commit sums the diffs since the last commit, oldest first, and sends them as ONE change (a PAT entry). */
+  const hasPending = () => !!(S.revs && S.revs.pending());
+  const pendingCount = () => { const R = S.revs; if (!R) return 0; const ch = R.chain(); return ch ? ch.length : R.since.length; };
+  /** the canvas size of the working state */
+  const wsize = () => S.revs ? S.revs.work.size : S.model.size;
+  /** keepRevs: the payload is this pad's own commit — the working state is committed, the revisions stay (undoable) */
+  function loadPayload(p, keepRevs) {
+    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false; }
+    const old = S.model;
     S.model = new core.CanvasModel(p);
     S.model.allSources();
-    S.canvasId = p.id; S.syncedLen = S.model.length; S.syncedCursor = S.model.cursor; S.behind = null; // a payload is the latest
+    if (old && old.recipes) for (const [k, v] of old.recipes) if (!S.model.recipes.has(k)) S.model.recipes.set(k, v); // ids are recipe hashes: local work's derived rasters stay known
+    if (keepRevs && S.revs) S.revs.committed(); else S.revs = new core.Revisions(S.model.current());
+    S.canvasId = p.id; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
@@ -147,7 +158,8 @@
   }
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
-    S.canvasId = 'local'; S.syncedLen = 0; S.syncedCursor = 0; newCache('local'); S.attachments = {};
+    S.revs = new core.Revisions(S.model.current());
+    S.canvasId = 'local'; newCache('local'); S.attachments = {};
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -173,11 +185,11 @@
       let id = asked && live.find(c => c.id === asked) ? asked : live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
       if (CCWS && !id) throw new Error(_t('the sketchboard canvas is not on the server'));
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
-      // offline work: replay it onto the server canvas as pending changes (rasters inlined before the cache switches)
-      const localLines = [];
-      if (S.canvasId === 'local' && S.model) for (let t = 0; t < S.model.cursor; t++) localLines.push(wireLine(S.model.entryAt(t)));
+      // offline work: replay its revisions onto the server canvas as pending changes (rasters inlined before the cache switches)
+      const local = S.canvasId === 'local' && S.revs ? (S.revs.chain() || []).map(r => r.entries.map(wireLine)) : [];
       loadPayload(p);
-      if (localLines.length && !applyLocal(localLines.map(core.parseEntry), true, { keepPre: true })) toast(_t('offline changes could not be applied to {0}', p.id));
+      let lost = 0; for (const ls of local) if (ls.length && !applyLocal(ls.map(core.parseEntry), true, { keepPre: true })) lost++;
+      if (lost) toast(_t('offline changes could not be applied to {0}', p.id));
       restoreStash();
       toast(_t('connected · {0}', S.canvasId));
     } catch (e) {
@@ -196,14 +208,8 @@
     }
     return core.formatEntry(e);
   }
-  function localTruncate(t) {
-    const m = S.model;
-    if (t >= m.backup.length) m.truncate(t);
-    else { m.backup.length = t; m.history.length = 0; m.invalidateFrom(t); m.cursor = Math.min(m.cursor, t); }
-    S.syncedLen = Math.min(S.syncedLen, t);
-  }
   /**
-   * Validate + append entries to the local timeline (the input-side temp buffer).
+   * Validate entries on the working state and make them one local revision (the input-side temp buffer).
    * An operation on a segment that has new segments waiting in a pre-merge buffer (the default segment, or a selected
    * segment that ink was select-added to) first merges that buffer into it, so it acts on everything the segment
    * shows; not when the operation names one of the waiting segments itself. opts.keepPre: the caller deals with the
@@ -212,57 +218,85 @@
   function applyLocal(entries, quiet, opts) {
     if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
-    const m = S.model;
-    let flushed = null;
+    const m = S.model, R = S.revs;
+    let flushed = null, next;
     if (!(opts && opts.keepPre)) {
-      const st = m.current(), lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
+      const st = R.work, lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
       if (ts.length) { flushed = PM.plan(lv, ts); entries = flushed.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)).concat(entries); }
     }
     try {
-      core.validateEntries(m.current(), entries, {
+      next = core.validateEntries(R.work, entries, {
         recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
       });
     } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
-    if (m.cursor < m.length) localTruncate(m.cursor);
-    for (const e of entries) m.append(e, true);
-    m.cursor = m.length;
+    R.push(next, entries); // one revision (nothing changed: none)
     if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
   }
+  /** Local revisions -> undo / redo (the working state moves; nothing is sent until COMMIT). */
+  function undoLocal() {
+    if (S.explorer) return toast(_t('history explorer is read-only'));
+    if (!S.revs.undoStep()) return toast(_t('nothing to undo'));
+    pruneSel(); toast(_t('undone · {0} more to undo', S.revs.undo.length));
+  }
+  function redoLocal() {
+    if (S.explorer) return toast(_t('history explorer is read-only'));
+    if (!S.revs.redoStep()) return toast(_t('nothing to redo'));
+    pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redo.length));
+  }
+  /** a whole state as one revision (the history explorer's "set here") */
+  function setWork(state) { const r = S.revs.push(core.cloneState(state), []); pruneSel(); schedule(); return !!r; }
+  /**
+   * A patch for the wire: the recipes of the derived rasters it uses and the rasters the server does not have yet
+   * (this pad's new ones), followed back from its segments to what the committed state already uses.
+   */
+  function wirePatch(pt) {
+    const known = core.stateSources(S.revs.base), seen = new Set(), todo = Object.keys(pt.set).map(id => pt.set[id].src);
+    const recipes = {}, blobs = {};
+    while (todo.length) {
+      const id = todo.pop(); if (seen.has(id) || known.has(id)) continue; seen.add(id);
+      const r = id[0] === 'd' && S.model.recipes.get(id);
+      if (r) { recipes[id] = r; todo.push(...core.recipeInputs(r)); }
+      else if (S.pendingBlobs.has(id)) blobs[id] = S.pendingBlobs.get(id);
+    }
+    return Object.assign({}, pt, Object.keys(recipes).length ? { recipes } : {}, Object.keys(blobs).length ? { blobs } : {});
+  }
+  const patLine = q => core.formatEntry(core.makeEntry('patch', 'PAT', [core.encodePatch(q)]));
   /**
    * Every commit attempt:
-   *   1. verify with the server that this pad's canvas is the latest (GET .../head: same canvas, same version);
+   *   1. verify with the server that this pad's canvas is the latest (POST .../approval: an approval id when it is);
    *   2. if it is not, refuse the commit until the changes are fetched with FLIP (pending work stays on the pad);
-   *   3. if it is, send the new changes as history log entries (the server still refuses with 409 if someone
-   *      committed in between, which counts as step 2).
+   *   3. if it is, sum the local diffs since the last commit (oldest first) into one change, a PAT entry, and send it
+   *      with the approval id, split into parts of UI.COMMIT_BATCH (24) items in a wait - compress - send loop;
+   *   4-5 happen on the server (validSyncHead, the parts joined into one entry, the final apply after 2 s).
    */
   async function commit(quiet) {
     if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
     await flushPreMerge(); // the pre-merge buffers go into their segments now, one MRG per segment
-    const m = S.model;
-    const lines = [];
-    for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
-    if (!lines.length && m.cursor === S.syncedCursor) { if (!quiet) toast(_t('nothing to commit')); return true; }
+    const m = S.model, sum = S.revs.summed();
+    if (!sum) { if (S.revs.pending()) { S.revs.committed(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
+    const revCount = pendingCount();
+    const lines = core.splitPatch(wirePatch(sum), UI.COMMIT_BATCH).map(patLine);
     for (let attempt = 0; ; attempt++) {
       try {
         const approval = await requestApproval(); // 1
         if (!approval) { refuseBehind(); return false; } // 2
-        // 3: the entries go UI.COMMIT_BATCH (24) at a time — wait for the previous batch's answer, compress, send — and the
-        // last batch commits them all at once (4 happens on the server)
-        const B = UI.COMMIT_BATCH, url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = Math.max(0, Math.ceil(lines.length / B) - 1);
+        // 3: one part (UI.COMMIT_BATCH = 24 items of the summed diff) at a time — wait for the previous part's answer,
+        // compress, send — and the last part commits them all at once (4 happens on the server)
+        const url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = lines.length - 1;
         for (let k = 0; k < parts; k++) {
-          await api('POST', url + '/part', { approval, part: k, entries: lines.slice(k * B, (k + 1) * B) }, true);
-          if (lines.length > 4 * B) toast((_t('sending {0}/{1} changes', (k + 1) * B, lines.length) + '…'));
+          await api('POST', url + '/part', { approval, part: k, entries: [lines[k]] }, true);
+          if (parts > 3) toast((_t('sending {0}/{1} changes', k + 1, parts + 1) + '…'));
         }
         const p = await api('POST', url, {
-          version: m.version, keep: S.syncedLen, entries: lines.slice(parts * B), cursor: m.cursor, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
+          version: m.version, keep: m.cursor, entries: [lines[parts]], ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
           staged: parts,
         }, true);
         const moved = p.id !== S.canvasId;
-        loadPayload(p); lsSet(STASH_KEY, null);
-        toast(moved ? _t('max compaction reached → continued on {0}', p.id) : _t('committed {0} change(s) · v{1}', lines.length, p.version));
+        loadPayload(p, true); lsSet(STASH_KEY, null);
+        toast(moved ? _t('max compaction reached → continued on {0}', p.id) : _t('committed {0} change(s) · v{1}', revCount, p.version));
         return true;
       } catch (e) {
         // another pad's approval is current (validSyncHead): ours was used up; ask again a few times, then give up
@@ -313,16 +347,34 @@
     lsSet(STASH_KEY, null); if (hasPending()) stash(); // the temp buffer follows the new base
     toast(_t('fetched {0} v{1}{2}', S.canvasId, S.model.version, pend ? (' — ' + _t('{0} pending change(s) re-applied on top; commit to send them', pendingCount())) : ''));
   }
-  /** Replays local pending entries on top of the server's current model. */
+  /**
+   * The local work onto another committed state: the revisions since the last commit replayed one by one from their
+   * history log entries (so a merge into a segment merges into the server's version of it); a revision without entries,
+   * or work that went back past the last commit, goes on as its state diff applied loosely. -> how many were dropped
+   */
+  function replayWork(work) {
+    let dropped = 0;
+    for (const w of work) {
+      if (w.lines && w.lines.length) { if (!applyLocal(w.lines.map(l => typeof l === 'string' ? core.parseEntry(l) : core.parseEntry(core.formatEntry(l))), true, { keepPre: true })) dropped++; continue; }
+      try { if (w.patch) S.revs.push(core.applyPatch(core.cloneState(S.revs.work), w.patch, true), []); } catch (e) { dropped++; }
+    }
+    pruneSel(); schedule();
+    return dropped;
+  }
+  /** the work since the last commit, for replayWork: revisions (entries, or a diff), or the summed diff */
+  function pendingWork(wire) {
+    const R = S.revs, ch = R.chain();
+    if (ch) return ch.map(r => r.entries.length ? { lines: wire ? r.entries.map(wireLine) : r.entries } : { patch: wire ? wirePatch(r.fwd) : r.fwd });
+    const sum = R.summed();
+    return sum ? [{ patch: wire ? wirePatch(sum) : sum }] : [];
+  }
+  /** Replays local pending work on top of the server's current model. */
   async function rebasePending(payload) {
-    const m = S.model, pend = [];
-    for (let t = S.syncedLen; t < m.length; t++) pend.push(core.parseEntry(core.formatEntry(m.entryAt(t))));
-    const blobs = S.pendingBlobs;
+    const work = pendingWork(false), blobs = S.pendingBlobs;
     let p = payload || await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     loadPayload(p); S.pendingBlobs = blobs;
-    let dropped = 0;
-    for (const e of pend) if (!applyLocal([e], true, { keepPre: true })) dropped++;
+    const dropped = replayWork(work);
     if (dropped) toast(_t('{0} pending change(s) no longer apply and were dropped', dropped));
   }
   async function sync(manual) {
@@ -341,8 +393,8 @@
   /** synced mode: committed state (what the output end shows), cached per commit. */
   let committedMemo = null;
   function committedState() {
-    const t = Math.min(S.syncedCursor, S.syncedLen), key = `${S.canvasId}:${S.model.version}:${t}:${S.model.length}`;
-    if (!committedMemo || committedMemo.key !== key) committedMemo = { key, st: S.model.stateAt(t) };
+    const key = `${S.canvasId}:${S.model.version}:${S.model.cursor}:${S.model.length}`;
+    if (!committedMemo || committedMemo.key !== key) committedMemo = { key, st: S.model.current() };
     return committedMemo.st;
   }
   /** FLIP: when the pad is behind the server it fetches the changes (and flips nothing); otherwise it flips. */
@@ -360,31 +412,27 @@
     await api('POST', '/api/flip', body);
     toast(S.explorer ? _t('flipped preview {0}/{1}', S.explorer.cursor, S.model.length) : _t('flipped'));
   }
+  /** the temp buffer (local storage): the work since the last commit — its revisions' entries, or its diffs — with rasters inline */
   function stash() {
-    const m = S.model; if (!m || S.instGone) return;
-    const lines = []; for (let t = S.syncedLen; t < m.length; t++) lines.push(wireLine(m.entryAt(t)));
-    if (!lines.length) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, keep: S.syncedLen, lines, preMerge: pmLive() })) toast(_t('temp buffer too large for local storage'));
+    const m = S.model; if (!m || S.instGone || !hasPending()) return;
+    const work = pendingWork(true).map(w => w.patch ? { patch: core.encodePatch(w.patch) } : w);
+    if (!work.length) return;
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive() })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
     const st = lsGet(STASH_KEY);
-    if (!st || st.canvasId !== S.canvasId) return;
-    if (st.version === S.model.version && st.keep === S.syncedLen) {
-      if (applyLocal(st.lines.map(core.parseEntry), true, { keepPre: true })) toast(_t('restored {0} uncommitted change(s)', st.lines.length));
-      S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
-      lsSet(STASH_KEY, null);
-      return;
-    }
-    // the canvas moved on since (e.g. a commit was refused, then the page closed): replay the work on the latest state
-    let kept = 0;
-    for (const l of st.lines) if (applyLocal([core.parseEntry(l)], true, { keepPre: true })) kept++;
+    if (!st || st.canvasId !== S.canvasId || !Array.isArray(st.work)) return;
+    const work = st.work.map(w => w.patch ? { patch: core.decodePatch(w.patch) } : w);
+    for (const w of work) if (w.patch) core.patchSources(w.patch, { recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } });
+    const same = st.version === S.model.version && st.cursor === S.model.cursor, dropped = replayWork(work);
     S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
-    lsSet(STASH_KEY, null); if (hasPending()) stash();
-    if (st.lines.length) toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', kept, st.lines.length, S.model.version));
+    lsSet(STASH_KEY, null);
+    if (same) { if (!dropped) toast(_t('restored {0} uncommitted change(s)', work.length)); }
+    else { if (hasPending()) stash(); toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', work.length - dropped, work.length, S.model.version)); } // the canvas moved on since (e.g. a commit was refused, then the page closed)
   }
 
   /* ---------------- helpers ---------------- */
-  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : S.model.current();
+  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : S.revs.work;
   function pruneSel() { if (!S.model) return; const s = curState(); S.sel = S.sel.filter(id => s.segs[id]); }
   /* segment dynamics: with nothing selected, the default segment (a blank, canvas-sized segment) counts as selected */
   const DEFAULT_SEG = 'default';
@@ -395,7 +443,7 @@
   /** Entries that create the default segment when this canvas has none yet. */
   async function defaultEntries() {
     if (curState().segs[DEFAULT_SEG]) return [];
-    return [await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
+    return [await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(wsize().w, wsize().h))];
   }
   /**
    * Where new ink goes: the selected segment, the default segment, or nowhere (a free segment). In both first cases the
@@ -422,7 +470,7 @@
     if (into.selAdd && S.sel.indexOf(nid) < 0) S.sel.push(nid); // select add
   }
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
-  function pmLive() { return S.model ? PM.live(S.preMerge, S.model.current()) : Object.create(null); }
+  function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
   /** the pre-merge-default buffer's live segments */
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
@@ -460,7 +508,7 @@
   function bboxOf(polys, r) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const pl of polys) for (const p of pl) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
-    const W = S.model.width, H = S.model.height;
+    const W = wsize().w, H = wsize().h;
     x0 = Math.max(0, Math.floor(x0 - r - 2)); y0 = Math.max(0, Math.floor(y0 - r - 2));
     x1 = Math.min(W, Math.ceil(x1 + r + 2)); y1 = Math.min(H, Math.ceil(y1 + r + 2));
     if (x1 <= x0 || y1 <= y0) return null;
@@ -640,10 +688,9 @@
   }
   function clearInput() {
     S.points = { src: [], dst: [], cont: [], pick: [] }; S.stroke = null; S.trail = []; S.flipMarks = null;
-    if (pendingCount() || hasPending()) {
-      const m = S.model;
-      if (S.canvasId === 'local') { localTruncate(0); m.cursor = 0; }
-      else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); loadPayload(p); });
+    if (hasPending()) {
+      if (S.canvasId === 'local') { S.revs.discard(); pruneSel(); }
+      else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); if (p.version === S.model.version && p.id === S.canvasId) { S.revs.discard(); pruneSel(); } else loadPayload(p); });
       toast(_t('discarded uncommitted changes'));
     } else toast(_t('point buffers cleared'));
     lsSet(STASH_KEY, null);
@@ -760,7 +807,7 @@
     else {
       let bmp;
       try { bmp = await createImageBitmap(new Blob([bytes], { type: mime })); } catch (e) { throw new Error(_t('cannot read {0} as {1}', name, mime)); }
-      const sz = S.model.size, k = Math.min(1, sz.w * 0.6 / bmp.width, sz.h * 0.6 / bmp.height);
+      const sz = wsize(), k = Math.min(1, sz.w * 0.6 / bmp.width, sz.h * 0.6 / bmp.height);
       const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
       r = makeRaster({ x: 0, y: 0, w, h }, g => { g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); });
     }
@@ -839,7 +886,7 @@
         { label: ('▶  ' + _t('redo (next)')), fn: go(E.cursor + 1) },
         { label: ('⏮  ' + _t('oldest')), fn: go(0) },
         { label: ('⏭  ' + _t('latest')), fn: go(n) },
-        { label: ('✔  ' + _t('set here')), fn: () => { const c = E.cursor; S.explorer = null; m.cursor = c; if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(_t('cursor set to {0}', c)); } },
+        { label: ('✔  ' + _t('set here')), fn: () => { const c = E.cursor; S.explorer = null; setWork(m.stateAt(c)); if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(_t('cursor set to {0}', c)); } }, // that state, as one new revision
         { label: ('✕  ' + _t('leave unchanged')), fn: () => { S.explorer = null; pruneSel(); } },
       ],
     };
@@ -938,6 +985,8 @@
       it(('∑\n' + _t('calc')), () => openMenu(calcMenu)),
       it(('△\n' + _t('shape')), () => openMenu(shapeMenu), { active: S.tool === 'shape' }),
       it(('T\n' + _t('text')), () => setTool('text'), { active: S.tool === 'text' }),
+      it(('↶\n' + _t('undo')), undoLocal),
+      it(('↷\n' + _t('redo')), redoLocal),
       it(('⟲\n' + _t('history')), enterExplorer),
       it(('▤\n' + _t('canvas')), () => openMenu(canvasMenu)),
       it(('⛶\n' + _t('viewport')), () => openMenu(viewportMenu), { active: !!S.viewport }),
@@ -1021,8 +1070,8 @@
     const pend = PM.closure(pmLive(), DEFAULT_SEG); // ink still waiting to merge belongs to the default segment: cleared too
     const es = pend.map(id => core.makeEntry(id, 'DEL', []));
     if (curState().segs[DEFAULT_SEG]) es.push(core.makeEntry(DEFAULT_SEG, 'DEL', []));
-    es.push(await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height)));
-    if (applyLocal(es, false, { keepPre: true })) { delete S.preMerge[DEFAULT_SEG]; S.preMerge = pmLive(); toast(_t('default segment cleared ({0}×{1})', S.model.width, S.model.height)); }
+    es.push(await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(wsize().w, wsize().h)));
+    if (applyLocal(es, false, { keepPre: true })) { delete S.preMerge[DEFAULT_SEG]; S.preMerge = pmLive(); toast(_t('default segment cleared ({0}×{1})', wsize().w, wsize().h)); }
   }
   async function mergeIntoDefault(small) {
     const st = curState(), n = cfg.smallSeg;
@@ -1063,7 +1112,7 @@
     if (!d) return toast(_t('there is no default segment yet'));
     const nid = core.randomId('g');
     const es = [core.makeEntry(nid, 'DUP', [DEFAULT_SEG, d.x, d.y]), core.makeEntry(nid, 'ORD', ['below', DEFAULT_SEG]), core.makeEntry(DEFAULT_SEG, 'DEL', []),
-      await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(S.model.width, S.model.height))];
+      await newEntry(DEFAULT_SEG, 0, 0, core.blankRaster(wsize().w, wsize().h))];
     if (applyLocal(es)) { S.sel = [nid]; toast(_t('default segment detached as {0}; a new blank default segment is in use', nid)); }
   }
   /** Z-order of the selected segments (or the default segment when nothing is selected), keeping their relative order. */
@@ -1230,7 +1279,7 @@
    */
   async function resizeCanvas(w, h) {
     S.menu.length = 0;
-    if (w === S.model.width && h === S.model.height) return toast(_t('canvas is already {0}×{1}', w, h));
+    if (w === wsize().w && h === wsize().h) return toast(_t('canvas is already {0}×{1}', w, h));
     const tmp = core.randomId('z');
     const es = [await newEntry(tmp, 0, 0, core.blankRaster(1, 1)), core.makeEntry(tmp, 'CSZ', [w, h]), core.makeEntry(tmp, 'DEL', [])];
     if (applyLocal(es)) toast(_t('canvas resized to {0}×{1} (commit to send)', w, h));
@@ -1258,7 +1307,7 @@
   /** The viewport in effect now: none while a new top-left is being placed (the whole canvas is shown for pointing). */
   function activeViewport() { return S.vpPick ? null : S.viewport; }
   function clampViewport(v) {
-    const sz = S.model.size, w = Math.min(v.w, sz.w), h = Math.min(v.h, sz.h);
+    const sz = wsize(), w = Math.min(v.w, sz.w), h = Math.min(v.h, sz.h);
     return { x: Math.max(0, Math.min(Math.round(v.x), sz.w - w)), y: Math.max(0, Math.min(Math.round(v.y), sz.h - h)), w, h };
   }
   /** Start placing a w x h viewport: the viewport is suspended until the top-left marker is pointed at. */
@@ -1279,7 +1328,7 @@
     ctx.strokeRect(rect.x + v.x * rect.s, rect.y + v.y * rect.s, v.w * rect.s, v.h * rect.s); ctx.restore();
   }
   const viewportMenu = () => {
-    const v = S.viewport, sz = S.model.size;
+    const v = S.viewport, sz = wsize();
     const sizeOf = (w, h, apply, done) => sizeEditor({ title: _t('viewport size'), w, h, min: 16, maxW: sz.w, maxH: sz.h, apply, done });
     return {
       title: v ? _t('viewport  ·  {0}×{1} at {2},{3}', v.w, v.h, v.x, v.y) : _t('viewport  ·  off'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(v ? [
@@ -1315,10 +1364,10 @@
           loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast(_t('new canvas {0} ({1}×{2})', S.canvasId, w, h));
         }),
       }))),
-      it(_t('resize canvas ▸   ({0}×{1})', S.model.width, S.model.height), () => {
+      it(_t('resize canvas ▸   ({0}×{1})', wsize().w, wsize().h), () => {
         if (S.explorer) return toast(_t('history explorer is read-only'));
         openMenu(sizeEditor({
-          title: _t('resize canvas'), w: S.model.width, h: S.model.height, apply: ('✔\n' + _t('resize')),
+          title: _t('resize canvas'), w: wsize().w, h: wsize().h, apply: ('✔\n' + _t('resize')),
           done: (w, h) => enqueue(() => resizeCanvas(w, h)),
         }));
       }),
@@ -1709,7 +1758,7 @@
     if (!S.model) return;
     const st = curState();
     // the canvas size is part of the state: use the size of the state being shown (explorer / committed view included)
-    const size = view.ink === 'live' ? st.size : view.ink === 'committed' ? (S.explorer ? st : committedState()).size : S.model.size;
+    const size = view.ink === 'live' ? st.size : view.ink === 'committed' ? (S.explorer ? st : committedState()).size : wsize();
     // viewport: frame = visible box on screen (menus), rect = canvas-to-screen mapping (content, overlays, input)
     const vr = UI.viewRects(W, H, size, activeViewport(), 6 * dpr);
     const frame = S.rect = vr.frame, rect = S.view = vr.view;
@@ -1816,9 +1865,9 @@
       sess && !isRoot ? _t('role: {0}', escapeHtml(me.role ? me.role.preset || _t('custom') : _t('none'))) : '',
       _t('tool: {0}', escapeHtml(toolLabel(true))) + ' · ' + _t('mode: {0}', cfg.mode),
     ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
-    const pend = pendingCount(), moved = m.cursor !== S.syncedCursor;
-    revEl.innerHTML = `<b>rev ${m.cursor}/${m.length}</b> · v${m.version} · c${m.compressCount}<br>` +
-      (S.behind ? `<span class="pend">${S.behind.migratedTo ? _t('server has moved to {0} — FLIP to fetch', escapeHtml(S.behind.migratedTo)) : _t('server has v{0} — FLIP to fetch', S.behind.version != null ? S.behind.version : '?')}</span>` : pend || moved ? `<span class="pend">${pend === 1 ? _t('{0} uncommitted change', pend) : _t('{0} uncommitted changes', pend)}${moved && !pend ? ' (' + _t('cursor moved') + ')' : ''}</span>` : _t('no uncommitted changes'));
+    const pend = pendingCount(), R = S.revs;
+    revEl.innerHTML = `<b>rev ${R.undo.length}/${R.undo.length + R.redo.length}</b> · v${m.version} · c${m.compressCount}<br>` +
+      (S.behind ? `<span class="pend">${S.behind.migratedTo ? _t('server has moved to {0} — FLIP to fetch', escapeHtml(S.behind.migratedTo)) : _t('server has v{0} — FLIP to fetch', S.behind.version != null ? S.behind.version : '?')}</span>` : pend ? `<span class="pend">${pend === 1 ? _t('{0} uncommitted change', pend) : _t('{0} uncommitted changes', pend)}</span>` : _t('no uncommitted changes'));
     const t = Date.now() - S.toastAt < 4000 ? S.toast : '';
     if (toastEl.textContent !== t) toastEl.textContent = t;
     document.getElementById('b-commit').classList.toggle('hot', hasPending() && !S.behind);
@@ -1888,6 +1937,13 @@
   pad.addEventListener('pointerup', endStroke);
   pad.addEventListener('pointercancel', endStroke);
 
+  // Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z or Ctrl/⌘+Y redo (local revisions), not while typing
+  addEventListener('keydown', e => {
+    if (S.kb || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) undoLocal(); else if ((k === 'z' && e.shiftKey) || k === 'y') redoLocal(); else return;
+    e.preventDefault(); schedule();
+  });
   // physical keyboard while the text field is not focused (it normally is, see updateKbInput)
   addEventListener('keydown', e => {
     if (!S.kb || e.target === kbIn) return;
@@ -1990,7 +2046,7 @@
   }, 1000);
 
   // test hook
-  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
+  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
   applyModeLayout();
   localModel();
   enqueue(connect);
