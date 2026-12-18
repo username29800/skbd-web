@@ -12,7 +12,7 @@
  *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
  *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby;
  *                     completion from the keyword history buffer (words typed in this session + the words within 1 kB
- *                     around the cursor; words are split at white space): none chosen at first, Tab the previous
+ *                     around the cursor; a word is a run of word characters, see isWordAt): none chosen at first, Tab the previous
  *                     suggestion, Enter the next, Backspace types the chosen one (before Tab / Enter chose one, Backspace
  *                     deletes as usual); Shift+Enter or Mod(Ctrl/Alt/Super)+Enter a new line past it; Esc hides the list
  *     standby         one-stroke keys i a f r b d s l p e c D S O N Q (below); arrows, 0 and - still move the document cursor;
@@ -75,31 +75,48 @@
     return { top: clamp(top, 0, Math.max(0, rows - Ht)), left: clamp(left, 0, Math.max(0, cols - Wd)), corner: v + h };
   }
 
-  /** the whitespace-separated token after the one that holds position pos-1 (the next word) -> { from, to } | null */
+  /* ---------- words: a word is a run of the characters that make up words — letters of any script (ASCII A–Z a–z,
+     Hangul, kana, CJK, Cyrillic, …) with their combining marks, digits and _ ; everything else (spaces, punctuation,
+     symbols) splits them ---------- */
+  const WCH = '[\\p{L}\\p{M}\\p{N}_]';
+  const WORDS = new RegExp(WCH + '+', 'gu');
+  const WORD_END = new RegExp(WCH + '+$', 'u');
+  const WORD_ONE = new RegExp('^' + WCH + '$', 'u');
+  /** whether the UTF-16 unit at i belongs to a word character (the low half of a pair: its pair) */
+  function isWordAt(text, i) {
+    if (i < 0 || i >= text.length) return false;
+    let c = text.codePointAt(i);
+    if (c >= 0xdc00 && c <= 0xdfff && i > 0) c = text.codePointAt(i - 1);
+    return WORD_ONE.test(String.fromCodePoint(c));
+  }
+  /** the word after the one that holds position pos-1 (the next word) -> { from, to } | null */
   function nextToken(text, pos) {
     let i = pos;
-    while (i < text.length && !/\s/.test(text[i])) i++;
-    while (i < text.length && /\s/.test(text[i])) i++;
+    while (i < text.length && isWordAt(text, i)) i++;
+    while (i < text.length && !isWordAt(text, i)) i++;
     if (i >= text.length) return null;
-    let j = i; while (j < text.length && !/\s/.test(text[j])) j++;
+    let j = i; while (j < text.length && isWordAt(text, j)) j++;
     return { from: i, to: j };
   }
+  /** the first place at or after from where w stands as a whole word (not inside a longer one) -> index | -1 */
+  function findWord(text, w, from) {
+    for (let i = text.indexOf(w, from); i >= 0; i = text.indexOf(w, i + 1)) if (!isWordAt(text, i - 1) && !isWordAt(text, i + w.length)) return i;
+    return -1;
+  }
 
-  /* ---------- keyword completion: words are split at white space (ASCII space, tab, line endings) ---------- */
-  const WORDS = /[^ \t\r\n]+/g;
-  const WORD_END = /[^ \t\r\n]+$/;
+  /* ---------- keyword completion ---------- */
+  const WORDS_LAST = new RegExp('(' + WCH + '+)[^\\p{L}\\p{M}\\p{N}_]*$', 'u'); // the last word, and what was typed after it
   const AC_MAX = 8, HIST_MAX = 500, AC_BYTES = 1024, UNDO_MAX = 1000;
   /** UTF-8 bytes of the UTF-16 unit at i (a surrogate pair: 2 + 2) */
   const u8 = (s, i) => { const c = s.charCodeAt(i); return c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c <= 0xdfff ? 2 : 3; };
-  const isWs = ch => ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
   /** the text within n bytes (UTF-8) before and after offset o, without a word cut at either edge */
   function around(text, o, n) {
     let a = o, b = o, k = 0;
     while (a > 0 && k + u8(text, a - 1) <= n) { k += u8(text, a - 1); a--; }
     k = 0;
     while (b < text.length && k + u8(text, b) <= n) { k += u8(text, b); b++; }
-    if (a > 0 && !isWs(text[a - 1])) while (a < b && !isWs(text[a])) a++;
-    if (b < text.length && !isWs(text[b])) while (b > a && !isWs(text[b - 1])) b--;
+    if (a > 0 && isWordAt(text, a - 1)) while (a < b && isWordAt(text, a)) a++;
+    if (b < text.length && isWordAt(text, b)) while (b > a && isWordAt(text, b - 1)) b--;
     return text.slice(a, b);
   }
   /** one diff of the undo stack: what changed between a and b as one span -> { o, del, ins } | null (no change) */
@@ -344,7 +361,7 @@
       this.acOff = true; // until the text changes again
     }
     /** a word finished by what was just typed goes into the history */
-    noteTyped() { const w = this.win, s = w.lines[w.r].slice(0, w.c); if (WORD_END.test(s)) return; const m = /([^ \t\r\n]+)[ \t\r\n]*$/.exec(s); if (m) this.noteWord(m[1]); }
+    noteTyped() { const w = this.win, s = w.lines[w.r].slice(0, w.c); if (WORD_END.test(s)) return; const m = WORDS_LAST.exec(s); if (m) this.noteWord(m[1]); }
     /* ---------- the key button bar ---------- */
     /**
      * The buttons for the state -> [{ key, label, mods? } | { action: 'shift' | 'input', on }]. shift: the bar's one-shot Shift is
@@ -763,7 +780,7 @@
      */
     findChain() {
       this.win.hidden = true;
-      const words = this.winText().match(/\S+/g);
+      const words = this.winText().match(WORDS);
       if (!words) { this.msg = _t('창에 찾을 단어가 없습니다'); return; }
       const text = this.getText(), st = this.chain;
       let hit = null;
@@ -772,7 +789,7 @@
         if (st.k + 1 < words.length && nx && text.slice(nx.from, nx.to) === words[st.k + 1]) hit = { k: st.k + 1, from: nx.from, to: nx.to };
       }
       if (!hit) {
-        const i = text.indexOf(words[0], st ? st.to : this.offset());
+        const i = findWord(text, words[0], st ? st.to : this.offset());
         if (i >= 0) hit = { k: 0, from: i, to: i + words[0].length };
       }
       if (!hit) { this.msg = _t('"{0}"을(를) 더 찾지 못했습니다', words[0]); this.mark = st ? { from: st.from, to: st.to } : null; return; }
@@ -866,7 +883,7 @@
   const BAR_POS = ['top', 'bottom', 'right', 'left'];
   const nextBarPos = pos => BAR_POS[(BAR_POS.indexOf(pos) + 1) % BAR_POS.length]; // an unknown position: top
 
-  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
+  W.Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, findWord, isWordAt, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
 
   /* ================= the window (browser only) ================= */
   /** split highlighted html (flat spans of escaped text) into [{ cls, text }] */

@@ -58,6 +58,12 @@ test('cells, columns and tokens', () => {
   assert.strictEqual(indexAtCell('a한b', 2), 1, 'a cell inside a wide character -> before it');
   assert.strictEqual(indexAtCell('a한b', 3), 2);
   eq(nextToken('foo bar  baz', 1), { from: 4, to: 7 }, 'the word after the one holding pos-1');
+  eq(nextToken('foo.bar(baz)', 0), { from: 4, to: 7 }, 'punctuation splits words');
+  eq(nextToken('a, 한글!', 1), { from: 3, to: 5 });
+  assert.strictEqual(W.Witmed.findWord('concat cat, cat_x cat', 'cat', 0), 7, 'a whole word only (not inside concat or cat_x)');
+  assert.strictEqual(W.Witmed.findWord('concat cat, cat_x cat', 'cat', 8), 18);
+  assert.strictEqual(W.Witmed.findWord('catalog', 'cat', 0), -1);
+  assert.ok(W.Witmed.isWordAt('a𠀋', 2) && W.Witmed.isWordAt('a𠀋', 1) && !W.Witmed.isWordAt('a.', 1), 'both halves of an astral letter');
   assert.strictEqual(nextToken('foo', 3), null);
   eq(parseSettings('20x5 ;;'), { w: 20, h: 5, esc: ';;' });
   eq(parseSettings(' 30 × 6 ', { esc: ':q' }), { w: 30, h: 6, esc: ':q' }, 'the escape pattern is kept when left out');
@@ -345,7 +351,9 @@ test('Shift+S: the same name saves the file, another name asks for the path of a
 
 test('active window: completion from the keyword history and the document', async () => {
   eq(wordList('a bb cc bb 한글 한글 x_1'), ['bb', '한글', 'cc', 'x_1'], 'words: most frequent first, one-letter words left out');
-  eq(wordList('f(x), f(x),\tg.h\nf(x),'), ['f(x),', 'g.h'], 'words are split at white space only');
+  // a word is a run of word characters (letters of any script, digits, _): spaces, punctuation and symbols split them
+  eq(wordList('foo(bar), foo.bar;\tbaz-qux\nfoo 한글,한글 x_1+x_1'), ['foo', 'bar', '한글', 'x_1', 'baz', 'qux'], 'punctuation splits words');
+  eq(wordList('naïve café Ωmega данные 𠀋𠀋'), ['naïve', 'café', 'Ωmega', 'данные', '𠀋𠀋'], 'letters of every script (and astral ones) make words');
   eq(around('aa bb cc dd', 5, 3), ' bb cc', '3 bytes each way, the words cut at the edges left out');
   eq(around('가나 다', 3, 3), ' 다', 'bytes in UTF-8: a Hangul syllable is 3');
   const far = 'farword ' + 'x '.repeat(600) + '\nnear', fm = mk(far).m; fm.cur = { l: 1, c: 0 }; fm.key('w', {}); fm.type('fa');
