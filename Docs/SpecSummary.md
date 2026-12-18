@@ -1394,7 +1394,7 @@ sboard 솔루션(skbd-web, skbd-session, wspc-web, ccws-web, odcs-web)과 그 �
   - 모던: 모던 대시보드와 같은 뉴모피즘. 색은 sboard 색 테마(`SBUI.palette`, 사용자 지정 테마 포함)에서 가져옵니다.
   - 플랫: 플랫 대시보드의 밝은 흰 패널, 회색 테두리, 파란 강조색.
   - 화면에서 바꾼 테마와 다크 모드는 그 브라우저의 `localStorage` `sboard.gas2@<코드|root>`에 기억되고 인스턴스 기본값보다 우선합니다.
-- **소개 패널**: 명세의 소개 문구 그대로(오른쪽에서 열리는 패널, 좁은 화면에서는 아래에서 올라오는 시트). Esc나 바깥을 눌러 닫습니다. `/about` 링크가 있습니다.
+- **소개 패널**: 명세의 소개 내용(이름, 정의, 다섯 가지 환경)을 자연스러운 문장으로 다듬은 문구(오른쪽에서 열리는 패널, 좁은 화면에서는 아래에서 올라오는 시트). Esc나 바깥을 눌러 닫습니다. `/about` 링크가 있습니다.
 - **설정** (인스턴스별, `<data>/gas2/<코드|root>.json`, 인스턴스가 끝나면 삭제): `look` `modern`(기본) | `flat`, `mode` `system`(기본) | `light` | `dark`, `palette` sboard 색 테마 id(기본 `sboard`), `message` 인사말(최대 120자, 비우면 시간대별 인사), `tips` 한 줄 팁 보이기(기본 true).
   - `GET /gas2/api/settings`, `POST /gas2/api/settings` `{ look?, mode?, palette?, message?, tips? }`: 호출한 인스턴스(`X-SB-Instance`) 자신의 설정. 잘못된 값은 400.
   - wspc-web ⚙ 워크스페이스 설정의 "로그온 화면 (gas2-mdl)" 섹션에서 바꾸고 "로그온 화면 열기"로 미리 볼 수 있습니다.
