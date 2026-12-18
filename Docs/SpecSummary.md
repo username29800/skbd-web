@@ -912,15 +912,17 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 - **켜고 끄기·테마**: sliss launcher 앱(🧩, 런처 `sliss`)의 스위치. 인스턴스 데이터 `sliss` `{on, theme}`(워크스페이스마다; `W.useWorkspace` 뒤에 다시 읽음). 테마 `auto`(호스트의 `.dark` 또는 배경 밝기를 따라 light/dark), `light`, `dark`, `glass`. 통합이 먼저라 호스트의 시각 효과와 다를 수 있습니다.
 - **임베딩**: 각 컴포넌트는 호출한 앱의 창 본문 위에 잠시 겹쳐 나타납니다(`area`: `full` 전체, `bottom` 아래 58%, `right` 오른쪽, `center` 가운데 카드). 호스트는 `host`(창, 그 안의 요소, 이벤트)로 지정하거나, 지정하지 않으면 마지막으로 누르거나 입력한 창(그 창에서 연 메뉴·리본 메뉴 포함)입니다. 창 밖(대시보드 패널, 홈 화면)에서 불리면 작은 창 하나를 따로 엽니다. Esc·×로 닫고(취소), 호스트 창이 닫히면 함께 취소됩니다. `embed: 요소`는 겹치지 않고 그 요소 안에 그립니다(미리 보기 칸, 편집기 칸).
 - **universal input form** `W.sliss.form({host, title, fields, ok, width, area, process})` → 값 객체 | `null`. `W.form(title, fields, okLabel, width)`가 sliss가 켜져 있으면 이것을 부릅니다. 필드 형식: `text`·`textarea`·`number`·`password`·`color`·`select`(옵션은 배열 또는 함수)·`checks`·`note`, `file`(버튼·끌어 놓기·미리 보기; `multiple`, `read: 'text'|'b64'`, `import: true`면 `folder` 또는 `folderField`의 폴더에 올려 새 엔트리 id를 돌려줌), `entry`(universal subsession explorer로 고름; `multi`, `types`, `filter`), `folder`. `required`, 필드별 `process(value, values)`와 폼의 `process(values)`(오류를 던지면 폼에 표시하고 닫지 않음; 돌려준 값이 결과). 기본 구현 `W.formBasic`은 `entry`·`folder`를 목록 선택으로 보입니다.
-- 추가 명세(원문 그대로):
+- 추가 명세(원문 그대로; 첫 줄은 뒤에 "드롭다운 메뉴로 그룹화"로 고쳐짐 — 아래):
 ```
   - 호출 시 전달되는 설정값에 따라 리본 메뉴를 그룹화하거나 그룹 없이 개별로 표시할 수 있음.
   - universal subsession explorer: 워크스페이스 탐색기의 wspc-sliss 버전. 앱이 필요로 하는 기능만 활성화한 채로 호출할 수 있으며, 파일 열기 및 저장 시 경로 지정 작업에 사용됨. 항목 다중 선택, 열기, 앱으로 연결, 복사, 붙여넣기, 잘라내기, 즉시 포크(파생 엔트리의 이름과 형식을 입력받아 복사된 독립 엔트리 생성), 이동, 이름 바꾸기, 히스토리, 타임스탬프 새로 고침(mtime을 현재 시각으로), 다운로드, 새로 만들기, 삭제, 숨기기, 권한 설정 기능을 제공함. 폴더는 열어서 탐색할 수 있음. wspc-sliss가 활성화되어 있는 경우 wspc-web의 기본 탐색기로 사용되며, 워크스페이스 탐색기를 열면 대신 켜짐.
 ```
 - **universal subsession explorer** `W.sliss.explorer({host, area, embed, mode, multi, features, folder, types, filter, title, name, ext, formats, ribbon, window, onOpen, basicLink})`
+  - 고친 명세(원문 그대로): `- 호출 시 전달되는 설정값에 따라 리본 메뉴를 드롭다운 메뉴로 그룹화하거나 그룹 없이 개별로 표시할 수 있음.`
   - `ribbon`: 리본 메뉴(동작 단추 줄)의 표시 방식.
-    - `'grouped'`는 그룹마다 단추 묶음 아래에 그룹 이름을 둡니다. 그룹은 열기(open, openWith), 클립보드(copy, cut, paste), 정리(fork, move, rename, touch), 기록·내보내기(history, download), 만들기·지우기(new, delete, hide), 권한(perm)입니다. 켜진 동작이 없는 그룹은 빠집니다.
-    - `'flat'`은 그룹 없이 한 줄입니다.
+    - `'grouped'`는 그룹마다 `그룹 이름 ▾` 단추 하나를 둡니다. 누르면 그 그룹의 동작이 드롭다운 메뉴(`WM.menu`)로 단추 아래에 열립니다. 메뉴의 라벨은 열 때의 상태를 따릅니다(숨기기/보이기는 선택에 따라 바뀌고, 붙여넣기는 클립보드가 비면 "(비어 있음)"). 새로 만들기는 고르면 자기 메뉴를 다시 엽니다. 단추 툴팁에는 그룹의 동작이 나열됩니다. 그룹은 열기(open, openWith), 클립보드(copy, cut, paste), 정리(fork, move, rename, touch), 기록·내보내기(history, download), 만들기·지우기(new, delete, hide), 권한(perm)입니다. 켜진 동작이 없는 그룹은 빠집니다.
+    - `'flat'`은 그룹 없이 동작마다 단추 하나입니다.
+    - 드롭다운이나 오른쪽 클릭 메뉴가 열려 있을 때 Esc는 그 메뉴만 닫습니다. 메뉴가 없을 때 Esc를 누르면 컴포넌트를 닫습니다.
     - 주지 않으면 `browse`는 grouped, `open`·`save`·`folder`는 flat입니다. 배치는 `ribbonLayout(keys, style, mode)`가 정합니다.
   - `window: true`: 호스트 창에 겹치지 않고 자기 창으로 엽니다(900×560).
   - `onOpen(eid)`: 둘러보기에서 엔트리를 열 때 `W.openEntry` 대신 부릅니다(편집기 칸에 임베딩했을 때).

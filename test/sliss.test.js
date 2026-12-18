@@ -80,7 +80,8 @@ function unit() {
   const all = _.featureSet('browse');
   for (const x of ['multi', 'open', 'openWith', 'copy', 'paste', 'cut', 'fork', 'move', 'rename', 'history', 'touch', 'download', 'new', 'delete', 'hide', 'perm']) assert.ok(all.has(x), 'browse has ' + x);
 
-  // the ribbon menu: grouped or each action on its own, as the caller asks; browse groups by default, the pickers do not
+  // the ribbon menu: grouped into drop-down menus or each action on its own, as the caller asks; browse groups by
+  // default, the pickers do not
   const ids = r => r.map(g => [g.id, g.keys]);
   eq(ids(_.ribbonLayout(['paste', 'open', 'copy', 'perm', 'new'], 'grouped', 'open')),
     [['open', ['open']], ['clip', ['copy', 'paste']], ['make', ['new']], ['perm', ['perm']]], 'grouped: empty groups left out, FEATURES order');
@@ -146,6 +147,7 @@ function wiring() {
   // the footer's 📂 button when one folder is selected, → / Enter; ⬆, the path and ← / Backspace go back up
   const sl = read('wspc/web/sliss.js');
   assert.ok(/r\.kind === 'f' \? `<button type="button" class="sliss-enter"/.test(sl), 'folder rows: a › button that opens the folder');
+  assert.ok(/WM\.menu\(r\.left, r\.bottom \+ 2, g\.keys\.map\(k => \(\{ label: labelOf\(k\)/.test(sl) && /b\.classList\.add\('sliss-dd'\)/.test(sl), 'a grouped ribbon: one drop-down menu per group');
   assert.ok(/e\.target\.closest\('\.sliss-enter'\)\) \{ e\.stopPropagation\(\); return act\(tr\)/.test(sl), 'the › button opens');
   assert.ok(/lastTap\.k === k && t - lastTap\.t < 450\) return act\(tr\)/.test(sl), 'a second tap on the same row opens it');
   assert.ok(/const enter = selFolder \? btn\('📂 ' \+ _t\('폴더 열기'\), \(\) => go\(selFolder\)/.test(sl), 'the footer opens a selected folder');

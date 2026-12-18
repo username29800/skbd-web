@@ -24,7 +24,8 @@
   'use strict';
   const W = root.WSPC, { $, esc } = WM;
   const FEATURES = ['multi', 'open', 'openWith', 'copy', 'cut', 'paste', 'fork', 'move', 'rename', 'history', 'touch', 'download', 'new', 'delete', 'hide', 'perm', 'preview'];
-  /* the explorer's ribbon menu: its actions in groups (o.ribbon 'grouped'), or each on its own (o.ribbon 'flat') */
+  /* the explorer's ribbon menu: its actions grouped into drop-down menus (o.ribbon 'grouped'), or each on its own as a
+     button (o.ribbon 'flat') */
   const RIBBON_GROUPS = [
     ['open', '열기', ['open', 'openWith']],
     ['clip', '클립보드', ['copy', 'cut', 'paste']],
@@ -179,7 +180,12 @@
     ov.style.top = el.scrollTop + 'px'; ov.style.left = el.scrollLeft + 'px';
     const card = $('div', 'sliss-card'); ov.append(card);
     el.append(ov);
-    ov.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
+    ov.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); e.stopPropagation();
+      if (WM.menuEl) return WM.closeMenu(); // a drop-down or right-click menu is open: Esc closes it first
+      cancel();
+    });
     if (area === 'center') ov.addEventListener('pointerdown', e => { if (e.target === ov) cancel(); });
     var watch = setInterval(() => { if (!ov.isConnected) cancel(); }, 800); // the host window closed under it
     function release() {
@@ -517,14 +523,20 @@
         perm: ['🔐 ' + _t('권한 설정'), () => { const s = sel(); const u = s.length === 1 ? s[0] : { kind: 'f', id: st.folder }; W.permDialog(u.kind, u.id); }],
       };
       const openIt = id => (o.onOpen ? o.onOpen(id) : W.openEntry(id, {}));
-      // the ribbon menu: the actions the caller turned on, grouped or each on its own (o.ribbon)
+      // the ribbon menu: the actions the caller turned on, grouped into drop-down menus or each on its own (o.ribbon)
       const shown = FEATURES.filter(k => ACT[k] && feats.has(k) && (mode === 'browse' || ['new', 'rename', 'hide', 'delete', 'fork', 'copy', 'paste', 'perm', 'download', 'touch', 'move', 'history', 'cut', 'openWith'].includes(k)));
       const ribbon = ribbonLayout(shown, o.ribbon, mode);
+      const hideLabel = () => { const s = sel(); return s.length && s.every(x => isHidden(itemOf(x))) ? ('👁 ' + _t('보이기')) : ('🙈 ' + _t('숨기기')); };
+      const labelOf = k => k === 'hide' ? hideLabel() : k === 'new' ? ('＋ ' + _t('새로 만들기') + '…') : ACT[k][0];
       acts.classList.toggle('sliss-grouped', !!(ribbon[0] && ribbon[0].id));
       for (const g of ribbon) {
-        const into = g.id ? $('div', 'sliss-rg') : acts, row = g.id ? $('div', 'sliss-rg-btns') : acts;
-        for (const k of g.keys) { const b = btn(ACT[k][0], ACT[k][1], ACT[k][2]); b.dataset.act = k; row.append(b); }
-        if (g.id) { into.dataset.group = g.id; into.append(row, $('span', 'sliss-rg-label', esc(rgLabel(g.id)))); acts.append(into); }
+        if (!g.id) { for (const k of g.keys) { const b = btn(ACT[k][0], ACT[k][1], ACT[k][2]); b.dataset.act = k; acts.append(b); } continue; }
+        // a group: one button that drops its actions down (labels as they are now: hide / show follows the selection)
+        const b = btn(rgLabel(g.id) + ' ▾', () => {
+          const r = b.getBoundingClientRect(), at = { clientX: r.left, clientY: r.bottom - 8, currentTarget: b };
+          WM.menu(r.left, r.bottom + 2, g.keys.map(k => ({ label: labelOf(k) + (k === 'paste' && !(S.clip || W.exClip) ? '  (' + _t('비어 있음') + ')' : ''), fn: () => ACT[k][1](at) })), rgLabel(g.id));
+        }, g.keys.map(k => ACT[k][0]).join(' · '));
+        b.classList.add('sliss-dd'); b.dataset.group = g.id; acts.append(b);
       }
       if (!acts.children.length) acts.remove();
 
