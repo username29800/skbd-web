@@ -54,7 +54,7 @@ const OD = require('../shared/odcs.js');
 
 module.exports = function mountWspc(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
-    grantScope, revokeScope, isDirectParent, instances, DATA, ROOT, query, mayEnter, loginPage, instancePage, exchange: X, diff: D,
+    grantScope, revokeScope, isDirectParent, instances, DATA, ROOT, query, instancePage, exchange: X, diff: D,
     canvasStateDoc, padCopy, getCanvas, segmentDoc, APPROVAL_MS } = ctx;
 
   const WS_DIR = path.join(DATA, 'wspc');
@@ -1519,7 +1519,7 @@ module.exports = function mountWspc(ctx) {
   const WEB = path.join(ROOT, 'wspc', 'web');
   const page = (req, res, code) => {
     if (code && !instances[code]) return html(res, 404, instancePage(`instance ${code} does not exist or has ended.`));
-    if (!mayEnter(req, code)) return html(res, 401, loginPage(code));
+    if (!ctx.gate(req, res, code)) return; // gas2-mdl: the logon / start screen when it is due
     let body = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
     if (code) body = body.replace('href="/wspc/manifest.webmanifest"', `href="/${code}/wspc/manifest.webmanifest"`); // each instance is its own app
     send(res, 200, body, 'text/html; charset=utf-8');

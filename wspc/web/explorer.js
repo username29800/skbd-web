@@ -436,6 +436,7 @@ W.createEntry = async function (type, folder, opts) {
         pad.append($('p', 'muted', _t('지원 형식 파일이 최소 크기 이상이면 올릴 때 일반 엔트리와 cloudObj(내려받기 전용) 중에서 고르고, 최대 크기를 넘으면 sys/destructive 권한으로 일반 엔트리로만 올립니다. 지원되지 않는 형식은 크기와 관계없이(최대 크기까지) cloudObj가 됩니다. 모든 워크스페이스에 적용됩니다.')));
       }
       if (window.IIIX) pad.append(window.IIIX.settingsSection()); // IIIX on or off for this instance
+      pad.append(await greeterSection()); // gas2-mdl: this instance's logon / start screen
       pad.append($('h3', '', _t('desktop theme')));
       const sel = $('select'); for (const k of Object.keys(WM.THEMES)) { const o = $('option'); o.value = k; o.textContent = WM.THEMES[k]; if (k === WM.theme) o.selected = true; sel.append(o); }
       sel.onchange = () => { WM.setTheme(sel.value); WM.onTheme(sel.value); };
@@ -444,4 +445,39 @@ W.createEntry = async function (type, folder, opts) {
     await render();
     return win;
   };
+
+  /** gas2-mdl: the defaults of this instance's greeter (its logon / start screen) — look, colour mode and theme, greeting, tips */
+  async function greeterSection() {
+    const box = $('div', 'gas2-settings');
+    box.append($('h3', '', esc(_t('로그온 화면 (gas2-mdl)'))));
+    let cur;
+    try { cur = await W.api('GET', '/gas2/api/settings'); } catch (e) { box.append($('p', 'muted', esc(e.message))); return box; }
+    const row = (label, el) => { const r = $('label'); r.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0'; r.append($('span', '', esc(label)), el); return r; };
+    const pick = (opts, val) => { const s = $('select'); for (const [k, l] of opts) { const o = $('option'); o.value = k; o.textContent = l; if (k === val) o.selected = true; s.append(o); } return s; };
+    const look = pick([['modern', _t('모던 (뉴모피즘)')], ['flat', _t('플랫')]], cur.look);
+    const mode = pick([['system', _t('시스템')], ['light', _t('라이트')], ['dark', _t('다크')]], cur.mode);
+    const pal = $('select');
+    if (window.SBUI) {
+      for (const g of SBUI.themeGroups()) {
+        if (!g.themes.length) continue;
+        const og = document.createElement('optgroup'); og.label = _t(g.ko);
+        for (const k of g.themes) { const o = $('option'); o.value = k; o.textContent = SBUI.THEMES[k].label; if (k === cur.palette) o.selected = true; og.append(o); }
+        pal.append(og);
+      }
+    }
+    if (!pal.querySelector('option[selected], option:checked')) { const o = $('option'); o.value = cur.palette; o.textContent = cur.palette; o.selected = true; pal.prepend(o); }
+    const msg = $('input'); msg.type = 'text'; msg.maxLength = 120; msg.value = cur.message || ''; msg.placeholder = _t('비우면 시간대에 맞는 인사'); msg.style.cssText = 'flex:1;min-width:200px';
+    const tips = $('input'); tips.type = 'checkbox'; tips.checked = cur.tips !== false;
+    box.append(row(_t('기본 테마'), look), row(_t('모던 테마의 모드'), mode), row(_t('모던 테마의 색 테마'), pal), row(_t('인사말'), msg), row(_t('한 줄 팁 보이기'), tips));
+    const btns = $('div'); btns.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+    const save = $('button', 'btn', esc(_t('저장'))), view = $('button', 'btn', esc(_t('로그온 화면 열기')));
+    save.onclick = async () => {
+      try { await W.api('POST', '/gas2/api/settings', { look: look.value, mode: mode.value, palette: pal.value, message: msg.value, tips: tips.checked }); W.toast(_t('로그온 화면 설정을 저장했습니다')); }
+      catch (e) { W.toast(e.message, 5000); }
+    };
+    view.onclick = () => window.open((W.INST ? '/' + W.INST : '') + '/gas2', '_blank', 'noopener');
+    btns.append(save, view);
+    box.append(btns, $('p', 'muted', esc(_t('이 인스턴스({0})에 들어올 때 보이는 화면입니다. 비밀번호가 있으면 비밀번호를 묻고, 없으면 브라우저를 새로 열 때마다 한 번 시작하기 버튼을 보여 줍니다. 화면의 버튼으로 바꾼 테마와 다크 모드는 그 브라우저에 따로 기억됩니다.', W.INST || _t('루트')))));
+    return box;
+  }
 })(window);

@@ -91,7 +91,7 @@ const FALLBACK_MODELS = ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-
 const PROVIDERS = ['anthropic', 'openai'];
 
 module.exports = function mountOdcs(ctx, wx) {
-  const { route, send, readJSONBody, readJSON, writeAtomic, SBError, actorOf, DATA, ROOT, query, mayEnter, loginPage, instancePage, instances } = ctx;
+  const { route, send, readJSONBody, readJSON, writeAtomic, SBError, actorOf, DATA, ROOT, query, instancePage, instances } = ctx;
   const bad = (m, code) => new SBError(m, code);
   const now = () => Date.now();
   const who = a => a.inst || 'root';
@@ -459,7 +459,7 @@ module.exports = function mountOdcs(ctx, wx) {
   const WEB = path.join(ROOT, 'odcs', 'web');
   const page = (req, res, code, file) => {
     if (code && !instances[code]) return ctx.html(res, 404, instancePage(`instance ${code} does not exist or has ended.`));
-    if (!mayEnter(req, code)) return ctx.html(res, 401, loginPage(code));
+    if (!ctx.gate(req, res, code)) return; // gas2-mdl: the logon / start screen when it is due
     send(res, 200, fs.readFileSync(path.join(WEB, file || 'index.html'), 'utf8'), 'text/html; charset=utf-8');
   };
   route('GET', /^\/odcs\/?$/, (req, res) => page(req, res, null));

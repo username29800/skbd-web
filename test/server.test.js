@@ -390,7 +390,7 @@ async function main() {
     assert.strictEqual((await call('GET', '/')).status, 401);
     r = await call('GET', '/display');
     assert.strictEqual(r.status, 401, 'display page locked');
-    assert.ok(String(r.data).includes('display is locked'), 'login page instead of the display');
+    assert.ok(String(r.data).includes('id="gas2-boot"') && String(r.data).includes('"purpose":"display"'), 'the gas2-mdl logon screen (display purpose) instead of the display');
     assert.strictEqual((await call('GET', '/api/display')).status, 401, 'front buffer locked');
     assert.strictEqual((await call('GET', '/api/events')).status, 401, 'event stream locked');
     const shownSrc = Object.values((await call('GET', '/api/display', { cookie: cookR })).data.state.segs)[0].src;

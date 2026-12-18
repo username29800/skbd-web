@@ -37,7 +37,7 @@ const crypto = require('crypto');
 const C = require('../shared/ccws.js');
 
 module.exports = function mountCcws(ctx, wx) {
-  const { route, send, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, DATA, ROOT, query, mayEnter, loginPage, instancePage, instances,
+  const { route, send, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, DATA, ROOT, query, instancePage, instances,
     exchange: X, canvasStateDoc, padCopy, getCanvas, isDirectParent } = ctx;
   const bad = (m, code) => new SBError(m, code);
   const now = () => Date.now();
@@ -724,7 +724,7 @@ module.exports = function mountCcws(ctx, wx) {
   const WEB = path.join(ROOT, 'ccws', 'web');
   const page = (req, res, code) => {
     if (code && !instances[code]) return ctx.html(res, 404, instancePage(`instance ${code} does not exist or has ended.`));
-    if (!mayEnter(req, code)) return ctx.html(res, 401, loginPage(code));
+    if (!ctx.gate(req, res, code)) return; // gas2-mdl: the logon / start screen when it is due
     send(res, 200, fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), 'text/html; charset=utf-8');
   };
   route('GET', /^\/(?:ccws|space)\/?$/, (req, res) => page(req, res, null));

@@ -184,7 +184,16 @@ async function cdpPage() {
   await send('Page.enable'); await send('Runtime.enable');
   const P = {
     async size(w, h) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); },
-    async go(url, wait) { const l = once('Page.loadEventFired'); await send('Page.navigate', { url: BASE + url }); await l; await sleep(wait == null ? 1200 : wait); },
+    async go(url, wait) {
+      const l = once('Page.loadEventFired'); await send('Page.navigate', { url: BASE + url }); await l;
+      // gas2-mdl: a passwordless instance shows its start screen once per browser session; pass it like a person would
+      const boot = await P.js("const b = document.getElementById('gas2-boot'); return b ? JSON.parse(b.textContent) : null");
+      if (boot && boot.entered && !boot.direct) {
+        await P.js(`await fetch('/gas2/api/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instance: ${JSON.stringify(boot.code || '')} }) })`);
+        const l2 = once('Page.loadEventFired'); await send('Page.reload'); await l2;
+      }
+      await sleep(wait == null ? 1200 : wait);
+    },
     async js(expr) {
       const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error('page: ' + (r.exceptionDetails.exception ? r.exceptionDetails.exception.description : r.exceptionDetails.text));
