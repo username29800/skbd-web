@@ -1577,6 +1577,7 @@ route('POST', /^\/api\/import$/, async (req, res) => {
   const b = await readJSONBody(req);
   let doc;
   try { doc = exchange.decode(b.data); } catch (e) { throw new SBError(e.message); }
+  if (doc.kind === 'client') throw new SBError('a client data file is opened in the pad (settings → data storage), not imported');
   const target = b.target || (doc.kind === 'canvas' ? 'canvas' : 'snippet');
   if (target === 'canvas') {
     if (doc.kind !== 'canvas') throw new SBError(`a ${doc.kind} file imports as a snippet, not a canvas`);

@@ -251,6 +251,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 - `output auto-flip after commit`: 커밋하면 출력 화면도 바로 넘길지(서버 설정)
 - `text size`: text 도구의 글자 크기
 - `server` / `reconnect`: 접속할 서버 주소, 다시 연결
+- `data storage ▸`: 이 패드의 설정과 커밋하지 않은 작업을 어디에 둘지
+  - **cache-oriented**(기본): 브라우저에 보관합니다.
+  - **file-oriented**: `.sbml` 파일 하나에 보관합니다. `new data file…`로 새로 만들거나 `open a data file…`로 전에 만든 파일을 고릅니다. 브라우저는 파일 위치만 기억하고 다음에 열 때 자동으로 읽습니다. 브라우저가 다시 물으면 패드를 한 번 탭합니다. Chrome·Edge에서 됩니다.
+  - `💾 save`: 지금 데이터를 `.sbml` 파일로 내려받습니다.
 - `instance ▸`: 인스턴스와 권한 (→ instance)
 
 ## instance — 인스턴스와 권한

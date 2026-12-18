@@ -14,6 +14,9 @@
  *                   attachments: { sourceId: { name, mime, size, data: base64 } }
  *   kind 'segment'  segment: { id, canvas, x, y, w, h, src }   raster: base64 blob   attachments (its own, if any)
  *   kind 'snippet'  snippet: { name, store, comment, by }       raster: base64 blob
+ *   kind 'client'   client: { instance, items: { key: JSON value } }  a pad's own data that the server does not keep
+ *                             (its settings, its temp buffer): the file of the file-oriented data storage model.
+ *                             In .sbml each item is <item key=".." type="json">JSON text</item>. Not imported by the server.
  *
  * Image formats (png, jpeg, webp, pdf) are export-only renderings and import only as attachment segments.
  *
@@ -27,7 +30,7 @@
   'use strict';
 
   const VERSION = 1;
-  const KINDS = ['canvas', 'segment', 'snippet'];
+  const KINDS = ['canvas', 'segment', 'snippet', 'client'];
   const DOC_FORMATS = ['skbd', 'sbml'];
   const IMAGE_FORMATS = ['png', 'jpeg', 'webp', 'pdf'];
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
@@ -124,6 +127,11 @@
         (b.order.length ? `    <base width="${b.size.w}" height="${b.size.h}">${nl}${segs}${nl}    </base>` : `    <base width="${b.size.w}" height="${b.size.h}"/>`) + nl +
         lines('backup', c.backup) + nl + lines('history', c.history) + nl + '  </canvas>');
     }
+    if (doc.client) {
+      const items = doc.client.items || {};
+      parts.push(`  <client${attrs({ instance: doc.client.instance || '' })}>${nl}` +
+        Object.keys(items).map(k => '    ' + el('item', { key: k, type: 'json' }, esc(JSON.stringify(items[k])))).join(nl) + `${nl}  </client>`);
+    }
     if (doc.segment) parts.push('  ' + el('segment', doc.segment));
     if (doc.snippet) parts.push('  ' + el('snippet', doc.snippet));
     if (doc.raster != null) parts.push('  ' + el('raster', { encoding: 'base64' }, doc.raster));
@@ -151,6 +159,14 @@
         base.order.push(id); base.segs[id] = o;
       }
       doc.canvas = Object.assign(attrObj(c), { base, backup: kids(kid(c, 'backup'), 'e').map(e => e.text.trim()), history: kids(kid(c, 'history'), 'e').map(e => e.text.trim()) });
+    }
+    const cl = kid(r, 'client');
+    if (cl) {
+      const items = {};
+      for (const n of kids(cl, 'item')) {
+        try { items[n.attrs.key] = JSON.parse(n.text); } catch (e) { throw fail('bad client item: ' + n.attrs.key); }
+      }
+      doc.client = { instance: cl.attrs.instance || '', items };
     }
     const sg = kid(r, 'segment'); if (sg) doc.segment = attrObj(sg);
     const sn = kid(r, 'snippet'); if (sn) doc.snippet = attrObj(sn);
@@ -188,6 +204,8 @@
       if (!isObj(c) || !isObj(c.base) || !Array.isArray(c.base.order) || !isObj(c.base.segs) || !Array.isArray(c.backup) || !Array.isArray(c.history)) throw fail('canvas document is incomplete');
       if (!isObj(doc.sources)) throw fail('canvas document has no sources');
       for (const id in doc.sources) if (!isB64(doc.sources[id])) throw fail('bad source data: ' + id);
+    } else if (doc.kind === 'client') {
+      if (!isObj(doc.client) || !isObj(doc.client.items)) throw fail('client document is incomplete');
     } else {
       if (!isB64(doc.raster) || !doc.raster) throw fail(`${doc.kind} document has no raster`);
       if (doc.kind === 'segment' && !isObj(doc.segment)) throw fail('segment document is incomplete');

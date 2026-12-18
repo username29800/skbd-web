@@ -438,6 +438,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 - `output auto-flip after commit`: 커밋하면 출력 화면도 바로 넘길지(서버 설정)
 - `text size`: text 도구의 글자 크기
 - `server` / `reconnect`: 접속할 서버 주소, 다시 연결
+- `data storage ▸`: 이 패드의 설정과 커밋하지 않은 작업을 어디에 둘지
+  - **cache-oriented**(기본): 브라우저에 보관합니다.
+  - **file-oriented**: `.sbml` 파일 하나에 보관합니다. `new data file…`로 새로 만들거나 `open a data file…`로 전에 만든 파일을 고릅니다. 브라우저는 파일 위치만 기억하고 다음에 열 때 자동으로 읽습니다. 브라우저가 다시 물으면 패드를 한 번 탭합니다. Chrome·Edge에서 됩니다.
+  - `💾 save`: 지금 데이터를 `.sbml` 파일로 내려받습니다.
 - `instance ▸`: 인스턴스와 권한 (→ instance)
 
 ## instance — 인스턴스와 권한
@@ -663,6 +667,25 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "rename canvas ▸   ({0})": ["캔버스 이름 바꾸기 ▸   ({0})", "キャンバス名を変更 ▸   ({0})", "renombrar lienzo ▸   ({0})", "renommer le canevas ▸   ({0})", "Leinwand umbenennen ▸   ({0})", "renomear tela ▸   ({0})"],
     "canvas renamed to {0}": ["캔버스 이름을 {0}(으)로 바꿨습니다", "キャンバス名を {0} に変更しました", "lienzo renombrado como {0}", "canevas renommé en {0}", "Leinwand umbenannt in {0}", "tela renomeada para {0}"],
     "renaming needs the output server": ["이름을 바꾸려면 출력 서버에 연결되어 있어야 합니다", "名前の変更には出力サーバーへの接続が必要です", "para renombrar hace falta el servidor de salida", "le renommage nécessite le serveur de sortie", "zum Umbenennen wird der Ausgabeserver gebraucht", "renomear precisa do servidor de saída"],
+    "data storage": ["데이터 저장 방식", "データ保存方式", "almacenamiento de datos", "stockage des données", "Datenspeicherung", "armazenamento de dados"],
+    "data storage:  {0}": ["데이터 저장 방식:  {0}", "データ保存方式:  {0}", "almacenamiento de datos:  {0}", "stockage des données :  {0}", "Datenspeicherung:  {0}", "armazenamento de dados:  {0}"],
+    "data storage: {0}": ["데이터 저장: {0}", "データ保存: {0}", "almacenamiento de datos: {0}", "stockage des données : {0}", "Datenspeicherung: {0}", "armazenamento de dados: {0}"],
+    "cache-oriented (browser data)": ["캐시 중심 (브라우저 데이터)", "キャッシュ指向 (ブラウザーのデータ)", "orientado a caché (datos del navegador)", "orienté cache (données du navigateur)", "Cache-orientiert (Browserdaten)", "orientado a cache (dados do navegador)"],
+    "file-oriented: {0}": ["파일 중심: {0}", "ファイル指向: {0}", "orientado a archivo: {0}", "orienté fichier : {0}", "Datei-orientiert: {0}", "orientado a arquivo: {0}"],
+    "no file chosen": ["파일을 고르지 않음", "ファイル未選択", "ningún archivo elegido", "aucun fichier choisi", "keine Datei gewählt", "nenhum arquivo escolhido"],
+    "tap to reopen": ["탭해서 다시 열기", "タップして開き直す", "toca para volver a abrir", "touchez pour rouvrir", "zum erneuten Öffnen tippen", "toque para reabrir"],
+    "cannot write the file": ["파일에 쓸 수 없음", "ファイルに書き込めません", "no se puede escribir el archivo", "impossible d'écrire le fichier", "Datei kann nicht geschrieben werden", "não é possível gravar o arquivo"],
+    "cache-oriented: keep it in this browser": ["캐시 중심: 이 브라우저에 보관", "キャッシュ指向: このブラウザーに保存", "orientado a caché: guardarlo en este navegador", "orienté cache : le garder dans ce navigateur", "Cache-orientiert: in diesem Browser behalten", "orientado a cache: manter neste navegador"],
+    "file-oriented: new data file…": ["파일 중심: 새 데이터 파일…", "ファイル指向: 新しいデータファイル…", "orientado a archivo: nuevo archivo de datos…", "orienté fichier : nouveau fichier de données…", "Datei-orientiert: neue Datendatei…", "orientado a arquivo: novo arquivo de dados…"],
+    "file-oriented: open a data file…": ["파일 중심: 데이터 파일 열기…", "ファイル指向: データファイルを開く…", "orientado a archivo: abrir un archivo de datos…", "orienté fichier : ouvrir un fichier de données…", "Datei-orientiert: Datendatei öffnen…", "orientado a arquivo: abrir um arquivo de dados…"],
+    "file-oriented needs a browser that can keep a file (Chrome, Edge)": ["파일 중심 방식은 파일을 유지할 수 있는 브라우저(Chrome, Edge)가 필요합니다", "ファイル指向にはファイルを保持できるブラウザー (Chrome、Edge) が必要です", "el modo orientado a archivo necesita un navegador que pueda conservar un archivo (Chrome, Edge)", "le mode orienté fichier nécessite un navigateur capable de garder un fichier (Chrome, Edge)", "Datei-orientiert braucht einen Browser, der eine Datei behalten kann (Chrome, Edge)", "o modo orientado a arquivo precisa de um navegador que mantenha um arquivo (Chrome, Edge)"],
+    "client data is kept in this browser": ["클라이언트 데이터를 이 브라우저에 보관합니다", "クライアントデータをこのブラウザーに保存します", "los datos del cliente se guardan en este navegador", "les données du client sont gardées dans ce navigateur", "Clientdaten bleiben in diesem Browser", "os dados do cliente ficam neste navegador"],
+    "client data is kept in {0}": ["클라이언트 데이터를 {0}에 보관합니다", "クライアントデータを {0} に保存します", "los datos del cliente se guardan en {0}", "les données du client sont gardées dans {0}", "Clientdaten werden in {0} gespeichert", "os dados do cliente ficam em {0}"],
+    "client data read from {0}": ["{0}에서 클라이언트 데이터를 읽었습니다", "{0} からクライアントデータを読み込みました", "datos del cliente leídos de {0}", "données du client lues depuis {0}", "Clientdaten aus {0} gelesen", "dados do cliente lidos de {0}"],
+    "reopen {0}": ["{0} 다시 열기", "{0} を開き直す", "volver a abrir {0}", "rouvrir {0}", "{0} erneut öffnen", "reabrir {0}"],
+    "save: download the client data (.sbml)": ["저장: 클라이언트 데이터 내려받기 (.sbml)", "保存: クライアントデータをダウンロード (.sbml)", "guardar: descargar los datos del cliente (.sbml)", "enregistrer : télécharger les données du client (.sbml)", "Speichern: Clientdaten herunterladen (.sbml)", "salvar: baixar os dados do cliente (.sbml)"],
+    "tap the pad to reopen the client data file {0}": ["패드를 탭하면 클라이언트 데이터 파일 {0}을(를) 다시 엽니다", "パッドをタップするとクライアントデータファイル {0} を開き直します", "toca el pad para volver a abrir el archivo de datos del cliente {0}", "touchez le pad pour rouvrir le fichier de données du client {0}", "auf das Pad tippen, um die Clientdatendatei {0} erneut zu öffnen", "toque no pad para reabrir o arquivo de dados do cliente {0}"],
+    "file-oriented storage has no file yet: settings → data storage": ["파일 중심 저장에 아직 파일이 없습니다: settings → data storage", "ファイル指向の保存先にまだファイルがありません: settings → data storage", "el almacenamiento orientado a archivo aún no tiene archivo: settings → data storage", "le stockage orienté fichier n'a pas encore de fichier : settings → data storage", "die Datei-orientierte Speicherung hat noch keine Datei: settings → data storage", "o armazenamento orientado a arquivo ainda não tem arquivo: settings → data storage"],
     "new preset": ["새 프리셋", "新しいプリセット", "nuevo ajuste", "nouveau préréglage", "neue Vorlage", "nova predefinição"],
     "HTTP {0}": ["HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}"],
     "this instance lacks sync/read": ["이 인스턴스에 sync/read 권한이 없습니다", "このインスタンスには sync/read 権限がありません", "esta instancia no tiene sync/read", "cette instance n'a pas sync/read", "dieser Instanz fehlt sync/read", "esta instância não tem sync/read"],
@@ -2955,6 +2978,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
  *                   attachments: { sourceId: { name, mime, size, data: base64 } }
  *   kind 'segment'  segment: { id, canvas, x, y, w, h, src }   raster: base64 blob   attachments (its own, if any)
  *   kind 'snippet'  snippet: { name, store, comment, by }       raster: base64 blob
+ *   kind 'client'   client: { instance, items: { key: JSON value } }  a pad's own data that the server does not keep
+ *                             (its settings, its temp buffer): the file of the file-oriented data storage model.
+ *                             In .sbml each item is <item key=".." type="json">JSON text</item>. Not imported by the server.
  *
  * Image formats (png, jpeg, webp, pdf) are export-only renderings and import only as attachment segments.
  *
@@ -2968,7 +2994,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   'use strict';
 
   const VERSION = 1;
-  const KINDS = ['canvas', 'segment', 'snippet'];
+  const KINDS = ['canvas', 'segment', 'snippet', 'client'];
   const DOC_FORMATS = ['skbd', 'sbml'];
   const IMAGE_FORMATS = ['png', 'jpeg', 'webp', 'pdf'];
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
@@ -3065,6 +3091,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         (b.order.length ? `    <base width="${b.size.w}" height="${b.size.h}">${nl}${segs}${nl}    </base>` : `    <base width="${b.size.w}" height="${b.size.h}"/>`) + nl +
         lines('backup', c.backup) + nl + lines('history', c.history) + nl + '  </canvas>');
     }
+    if (doc.client) {
+      const items = doc.client.items || {};
+      parts.push(`  <client${attrs({ instance: doc.client.instance || '' })}>${nl}` +
+        Object.keys(items).map(k => '    ' + el('item', { key: k, type: 'json' }, esc(JSON.stringify(items[k])))).join(nl) + `${nl}  </client>`);
+    }
     if (doc.segment) parts.push('  ' + el('segment', doc.segment));
     if (doc.snippet) parts.push('  ' + el('snippet', doc.snippet));
     if (doc.raster != null) parts.push('  ' + el('raster', { encoding: 'base64' }, doc.raster));
@@ -3092,6 +3123,14 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         base.order.push(id); base.segs[id] = o;
       }
       doc.canvas = Object.assign(attrObj(c), { base, backup: kids(kid(c, 'backup'), 'e').map(e => e.text.trim()), history: kids(kid(c, 'history'), 'e').map(e => e.text.trim()) });
+    }
+    const cl = kid(r, 'client');
+    if (cl) {
+      const items = {};
+      for (const n of kids(cl, 'item')) {
+        try { items[n.attrs.key] = JSON.parse(n.text); } catch (e) { throw fail('bad client item: ' + n.attrs.key); }
+      }
+      doc.client = { instance: cl.attrs.instance || '', items };
     }
     const sg = kid(r, 'segment'); if (sg) doc.segment = attrObj(sg);
     const sn = kid(r, 'snippet'); if (sn) doc.snippet = attrObj(sn);
@@ -3129,6 +3168,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       if (!isObj(c) || !isObj(c.base) || !Array.isArray(c.base.order) || !isObj(c.base.segs) || !Array.isArray(c.backup) || !Array.isArray(c.history)) throw fail('canvas document is incomplete');
       if (!isObj(doc.sources)) throw fail('canvas document has no sources');
       for (const id in doc.sources) if (!isB64(doc.sources[id])) throw fail('bad source data: ' + id);
+    } else if (doc.kind === 'client') {
+      if (!isObj(doc.client) || !isObj(doc.client.items)) throw fail('client document is incomplete');
     } else {
       if (!isB64(doc.raster) || !doc.raster) throw fail(`${doc.kind} document has no raster`);
       if (doc.kind === 'segment' && !isObj(doc.segment)) throw fail('segment document is incomplete');
@@ -3494,6 +3535,182 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 })(typeof self !== 'undefined' ? self : globalThis);
 
 </script>
+<script>/* store.js */
+/*
+ * sboard pad — client data storage model: where the pad keeps the data the server does not (its settings and its temp
+ * buffer of uncommitted work, virtual segments included). One of two, chosen in settings → data storage:
+ *
+ *   cache-oriented  every item lives in the browser's data (localStorage), as before.
+ *   file-oriented   every item lives in one .sbml file (kind "client", shared/exchange.js). The browser keeps only the
+ *                   file's location (a file handle in IndexedDB) and reads it back by itself on the next visit; when
+ *                   the browser asks first, the next tap on the pad opens it. Each change is written back to the file.
+ *                   The save button downloads the file (any time, in either model).
+ *
+ * The model itself and the file location stay in the browser (they say where everything else is).
+ * File-oriented needs the File System Access API (Chromium browsers); elsewhere only cache-oriented is offered.
+ *
+ *   const st = SBStore.create({ prefix, instance, cacheOnly, keys: { cfg: 'sboard.cfg', stash: 'sboard.stash' }, onLoad })
+ *   st.get(item) / st.set(item, value | null)   synchronous, on the items in memory
+ *   st.ready  (promise: the file was read, or it waits for a tap)   st.info()   st.useCache()   st.newFile()   st.openFile()
+ *   st.reopen()  (within a tap)   st.download()   st.flush()
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(root);
+  else root.SBStore = factory(root);
+})(typeof self !== 'undefined' ? self : globalThis, function (root) {
+  'use strict';
+
+  const MODELS = ['cache', 'file'];
+  const X = () => root.SBExchange || (typeof require === 'function' ? require('../shared/exchange.js') : null);
+
+  /** items -> .sbml text (kind client) */
+  function encode(instance, items) {
+    return X().encode({ format: 'sbml', version: X().VERSION, kind: 'client', app: 'sboard', exportedAt: new Date().toISOString(),
+      client: { instance: instance || '', items } }, 'sbml');
+  }
+  /** .sbml / .skbd text -> items (an empty file: none) */
+  function decode(text) {
+    if (!String(text || '').trim()) return {};
+    const doc = X().decode(text);
+    if (doc.kind !== 'client') throw new Error('not a client data file (kind ' + doc.kind + ')');
+    return doc.client.items;
+  }
+  /** what the pad loads from a file: its items, except those changed here before the file was read (those are newer) */
+  function merge(fileItems, memItems, dirty) {
+    const out = Object.assign({}, fileItems);
+    for (const k of dirty) { if (memItems[k] == null) delete out[k]; else out[k] = memItems[k]; }
+    return out;
+  }
+
+  /* ---------------- IndexedDB: the file location ---------------- */
+  function idb() {
+    return new Promise((ok, no) => {
+      const rq = root.indexedDB.open('sboard', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('handles');
+      rq.onsuccess = () => ok(rq.result); rq.onerror = () => no(rq.error);
+    });
+  }
+  async function idbDo(mode, fn) {
+    const db = await idb();
+    try {
+      return await new Promise((ok, no) => {
+        const tx = db.transaction('handles', mode), rq = fn(tx.objectStore('handles'));
+        tx.oncomplete = () => ok(rq && rq.result); tx.onerror = () => no(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  const handleGet = k => idbDo('readonly', s => s.get(k)).catch(() => null);
+  const handlePut = (k, h) => idbDo('readwrite', s => h ? s.put(h, k) : s.delete(k));
+
+  function create(o) {
+    const ls = root.localStorage;
+    const lsGet = k => { try { return JSON.parse(ls.getItem(k)); } catch (e) { return null; } };
+    const lsSet = (k, v) => { try { v == null ? ls.removeItem(k) : ls.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+    const P = o.prefix ? (k => `${k}@${o.prefix}`) : (k => k);
+    const MODEL_KEY = P('sboard.storage'), HANDLE_KEY = P('sboard.datafile');
+    const keys = o.keys; // item -> localStorage key (cache-oriented)
+    const supported = !o.cacheOnly && !!(root.showSaveFilePicker && root.showOpenFilePicker && root.indexedDB); // cacheOnly: the ccws sketchboard
+    let model = lsGet(MODEL_KEY) === 'file' && supported ? 'file' : 'cache';
+    let handle = null, state = model === 'file' ? 'loading' : 'ready', error = '';
+    const mem = {}, dirty = new Set();
+    let writing = null, again = false, timer = 0;
+    if (model === 'cache') for (const k in keys) mem[k] = lsGet(keys[k]);
+
+    const PERM = { mode: 'readwrite' };
+    const items = () => { const out = {}; for (const k in mem) if (mem[k] != null) out[k] = mem[k]; return out; };
+    async function writeFile() {
+      if (writing) { again = true; return writing; }
+      writing = (async () => {
+        do {
+          again = false;
+          const w = await handle.createWritable();
+          await w.write(encode(o.instance, items())); await w.close();
+        } while (again);
+      })().catch(e => { error = e.message || String(e); state = 'error'; if (o.onState) o.onState(); }).finally(() => { writing = null; });
+      return writing;
+    }
+    const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (model === 'file' && state === 'ready') writeFile(); }, 300); };
+    /** read the file now (permission given): its items, merged with what changed here meanwhile, go to the pad */
+    async function readFile() {
+      const f = await handle.getFile();
+      const loaded = merge(decode(await f.text()), mem, dirty);
+      for (const k in keys) mem[k] = loaded[k] != null ? loaded[k] : null;
+      state = 'ready'; error = ''; dirty.clear();
+      if (o.onLoad) o.onLoad(items());
+      later();
+    }
+    async function boot() {
+      if (model !== 'file') return;
+      handle = await handleGet(HANDLE_KEY);
+      if (!handle) { state = 'none'; return; }
+      try {
+        const p = handle.queryPermission ? await handle.queryPermission(PERM) : 'granted';
+        if (p === 'granted') await readFile(); else state = 'permission';
+      } catch (e) { state = 'error'; error = e.message || String(e); }
+      if (o.onState) o.onState();
+    }
+    const ready = boot();
+
+    const api = {
+      MODELS, supported, ready,
+      get model() { return model; },
+      get(k) { return mem[k] == null ? null : mem[k]; },
+      set(k, v) {
+        mem[k] = v == null ? null : JSON.parse(JSON.stringify(v));
+        if (model === 'cache') return lsSet(keys[k], v);
+        if (state !== 'ready') dirty.add(k); // the file is not read yet: this is newer than what it holds
+        else later();
+        return true;
+      },
+      /** { model, supported, state: ready | loading | none | permission | error, file, error } */
+      info() { return { model, supported, state, file: handle ? handle.name : '', error }; },
+      /** back to the browser's data: every item is copied there; the file stays where it is, no longer used */
+      async useCache() {
+        if (model === 'cache') return;
+        for (const k in keys) lsSet(keys[k], mem[k]);
+        model = 'cache'; state = 'ready'; handle = null; lsSet(MODEL_KEY, 'cache'); await handlePut(HANDLE_KEY, null).catch(() => {});
+      },
+      /** file-oriented with a new file (within a tap): the items here are written to it, then removed from the browser */
+      async newFile() {
+        const h = await root.showSaveFilePicker({ suggestedName: `sboard-client${o.instance ? '-' + o.instance : ''}.sbml`,
+          types: [{ description: 'sboard client data (.sbml)', accept: { 'application/xml': ['.sbml'] } }] });
+        handle = h; await handlePut(HANDLE_KEY, h);
+        model = 'file'; state = 'ready'; dirty.clear(); lsSet(MODEL_KEY, 'file');
+        await writeFile();
+        for (const k in keys) lsSet(keys[k], null);
+      },
+      /** file-oriented with a file made before (within a tap): its items replace those here */
+      async openFile() {
+        const [h] = await root.showOpenFilePicker({ types: [{ description: 'sboard client data (.sbml)', accept: { 'application/xml': ['.sbml'] } }] });
+        if (h.requestPermission && (await h.requestPermission(PERM)) !== 'granted') throw new Error('no permission to write the file');
+        handle = h; dirty.clear(); await readFile(); // checks it first: a wrong file changes nothing
+        await handlePut(HANDLE_KEY, h); model = 'file'; lsSet(MODEL_KEY, 'file');
+        for (const k in keys) lsSet(keys[k], null);
+      },
+      /** the browser asked before giving the file back: ask now (within a tap) and read it */
+      async reopen() {
+        if (model !== 'file' || state !== 'permission' || !handle) return false;
+        if ((await handle.requestPermission(PERM)) !== 'granted') return false;
+        await readFile(); if (o.onState) o.onState();
+        return true;
+      },
+      /** the save button: download this client's .sbml file */
+      download() {
+        const blob = new Blob([encode(o.instance, items())], { type: 'application/xml' });
+        const a = document.createElement('a'), url = URL.createObjectURL(blob);
+        a.href = url; a.download = handle ? handle.name : `sboard-client${o.instance ? '-' + o.instance : ''}.sbml`;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      },
+      /** write what is pending now (file-oriented) */
+      flush() { clearTimeout(timer); return model === 'file' && state === 'ready' && handle ? writeFile() : Promise.resolve(); },
+    };
+    return api;
+  }
+
+  return { MODELS, encode, decode, merge, create };
+});
+
+</script>
 <script>/* app.js */
 /* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
 (function () {
@@ -3522,6 +3739,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const mine = c => !ONLY || c.id.startsWith(ONLY);
   // the sketchboard keeps its own pad settings and temp buffer: the ordinary pad must not reopen an object's canvas
   const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey(CCWS ? 'sboard.stash.ccws' : 'sboard.stash');
+  /* client data storage model (client/store.js): the settings (cfg) and the temp buffer (stash) live in the browser's
+     data (cache-oriented) or in an .sbml file whose location the browser keeps (file-oriented); per instance */
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', cacheOnly: !!CCWS, keys: { cfg: CFG_KEY, stash: STASH_KEY },
+    onLoad: items => storeLoaded(items), onState: () => schedule() });
   const ccwsSeed = () => { try { const s = parent !== window && parent.CCWSPadSeed && parent.CCWSPadSeed[ONLY]; return s && typeof s === 'object' ? JSON.parse(JSON.stringify(s)) : {}; } catch (e) { return {}; } };
   let ccwsMode = CCWS;
   // the sketchboard saves what the server holds: it first asks the pad to commit what is still pending here
@@ -3541,13 +3762,13 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
-  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : lsGet(CFG_KEY) || {});
+  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : STORE.get('cfg') || {});
   if (CCWS) cfg.themeMode = CCWS;
   cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => {
-    if (!CCWS) return lsSet(CFG_KEY, cfg);
+    if (!CCWS) return STORE.set('cfg', cfg);
     try { parent.postMessage({ ccws: 'cfg', cfg: JSON.parse(JSON.stringify(cfg)) }, location.origin); } catch (e) { /* opened on its own: kept for this visit only */ }
     return true;
   };
@@ -3560,6 +3781,19 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const THEMES_KEY = 'sboard.themes';
   let themeDraft = null;
   UI.setCustomThemes(lsGet(THEMES_KEY) || []);
+  /** the data file was read (file-oriented): its settings take over, and its temp buffer comes back on this canvas */
+  function storeLoaded(items) {
+    if (!CCWS && items.cfg) {
+      for (const k of Object.keys(cfg)) delete cfg[k];
+      Object.assign(cfg, DEFAULT_CFG, items.cfg); cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
+      if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
+      document.body.classList.toggle('drawer-closed', !cfg.drawer); document.body.classList.toggle('menu-closed', !cfg.menuOpen);
+      document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
+      applyTheme(); applyModeLayout();
+    }
+    if (items.stash && S.model && S.canvasId && !hasWork()) enqueue(async () => restoreStash());
+    toast(_t('client data read from {0}', STORE.info().file)); schedule();
+  }
   function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
   /** the server's custom presets (GET /api/themes), kept for the next start */
@@ -3697,8 +3931,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function instanceGone() {
     if (S.instGone) return;
     S.instGone = true; S.menu.length = 0; S.kb = null;
-    if (!CCWS) lsSet(CFG_KEY, null); // the sketchboard's settings are its object's
-    lsSet(STASH_KEY, null);
+    if (!CCWS) STORE.set('cfg', null); // the sketchboard's settings are its object's
+    STORE.set('stash', null);
     schedule();
   }
   const can = cap => !S.me || S.me.caps.indexOf(cap) >= 0;
@@ -3860,7 +4094,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
           staged: parts,
         }, true);
         const moved = p.id !== S.canvasId;
-        loadPayload(p, true); lsSet(STASH_KEY, null);
+        loadPayload(p, true); STORE.set('stash', null);
         toast(moved ? _t('max compaction reached → continued on {0}', p.id) : _t('committed {0} change(s) · v{1}', revCount, p.version));
         return true;
       } catch (e) {
@@ -3909,7 +4143,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     for (let k = 0; p.migratedTo && k < 8; k++) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     if (hasPending()) await rebasePending(p); else loadPayload(p);
-    lsSet(STASH_KEY, null); if (hasWork()) stash(); // the temp buffer follows the new base
+    STORE.set('stash', null); if (hasWork()) stash(); // the temp buffer follows the new base
     toast(_t('fetched {0} v{1}{2}', S.canvasId, S.model.version, pend ? (' — ' + _t('{0} pending change(s) re-applied on top; commit to send them', pendingCount())) : ''));
   }
   /**
@@ -3983,10 +4217,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const work = pendingWork(true).map(w => w.patch ? { patch: core.encodePatch(w.patch) } : w);
     const floor = S.revs.floor ? core.encodePatch(wirePatch(S.revs.floor)) : null; // the virtual segments of the last commit
     if (!work.length && !floor) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), virtual: [...S.virtual], floor })) toast(_t('temp buffer too large for local storage'));
+    if (!STORE.set('stash', { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), virtual: [...S.virtual], floor })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
-    const st = lsGet(STASH_KEY);
+    const st = STORE.get('stash');
     if (!st || st.canvasId !== S.canvasId || !Array.isArray(st.work)) return;
     const work = st.work.map(w => w.patch ? { patch: core.decodePatch(w.patch) } : w);
     const reg = { recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } };
@@ -3998,7 +4232,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     }
     const same = st.version === S.model.version && st.cursor === S.model.cursor, dropped = replayWork(work);
     S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
-    lsSet(STASH_KEY, null);
+    STORE.set('stash', null);
     if (same) { if (!dropped && work.length) toast(_t('restored {0} uncommitted change(s)', work.length)); }
     else { if (hasWork()) stash(); toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', work.length - dropped, work.length, S.model.version)); } // the canvas moved on since (e.g. a commit was refused, then the page closed)
   }
@@ -4295,7 +4529,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); if (p.version === S.model.version && p.id === S.canvasId) { S.revs.discard(); pruneSel(); } else loadPayload(p); });
       toast(_t('discarded uncommitted changes'));
     } else toast(_t('point buffers cleared'));
-    lsSet(STASH_KEY, null);
+    STORE.set('stash', null);
     schedule();
   }
 
@@ -5091,6 +5325,29 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     ].filter(Boolean),
   });
   const MODES = ['integrated', 'synced', 'local-cached', 'dedicated'], SYNCS = [0, 5, 15, 60];
+  /* data storage model: cache-oriented (browser data) or file-oriented (an .sbml file; the browser keeps its location).
+     The file pickers need the tap itself, so these items call the store directly (not through enqueue). */
+  const storageLabel = () => {
+    const i = STORE.info();
+    if (i.model === 'cache') return _t('cache-oriented (browser data)');
+    return _t('file-oriented: {0}', i.file || _t('no file chosen')) + (i.state === 'permission' ? ' · ' + _t('tap to reopen') : i.state === 'error' ? ' · ' + _t('cannot write the file') : '');
+  };
+  const storeFail = e => { if (e && e.name !== 'AbortError') toast(_t('data storage: {0}', e.message || String(e))); schedule(); };
+  const storageMenu = () => {
+    const i = STORE.info();
+    return {
+      title: _t('data storage'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it(storageLabel() + (i.error ? ' — ' + i.error : ''), null, { info: true }),
+        it(_t('cache-oriented: keep it in this browser'), () => STORE.useCache().then(() => toast(_t('client data is kept in this browser')), storeFail), { active: i.model === 'cache' }),
+        STORE.supported ? it(_t('file-oriented: new data file…'), () => { if (hasWork()) stash(); STORE.newFile().then(() => toast(_t('client data is kept in {0}', STORE.info().file)), storeFail); }, { active: i.model === 'file' })
+          : it(_t('file-oriented needs a browser that can keep a file (Chrome, Edge)'), null, { info: true }),
+        STORE.supported && it(_t('file-oriented: open a data file…'), () => STORE.openFile().catch(storeFail)),
+        i.state === 'permission' && it(_t('reopen {0}', i.file), () => STORE.reopen().catch(storeFail)),
+        it(('💾  ' + _t('save: download the client data (.sbml)')), () => { if (hasWork()) stash(); STORE.download(); }),
+      ].filter(Boolean),
+    };
+  };
   const settingsMenu = () => ({
     title: _t('settings'), layout: 'wide', items: [
       it(('◀  ' + _t('back')), back),
@@ -5105,6 +5362,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
+      !CCWS && it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
       it(_t('instance ▸   ({0})', instLabel()), () => openMenu(instanceMenu)),
       window.IIIX && it(_t('IIIX 안내') + '   ▸', () => window.IIIX.menu()), // intros, presentations and tutorials (iiix/web/host.js)
     ],
@@ -5796,7 +6054,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }, true);
 
   addEventListener('resize', schedule);
-  addEventListener('beforeunload', () => { if (hasWork()) stash(); });
+  addEventListener('beforeunload', () => { if (hasWork()) stash(); STORE.flush(); });
+  // file-oriented, when the browser asks before giving the data file back: the next tap opens it
+  addEventListener('pointerdown', () => {
+    if (STORE.info().state === 'permission') STORE.reopen().catch(storeFail);
+  }, true);
+  let workSig = '';
   if (INST) document.title = `sboard pad · ${INST}`;
   setInterval(() => {
     if (cfg.syncSec && !S.instGone && !S.authNeeded && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
@@ -5804,13 +6067,24 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       enqueue(() => sync(false).catch(e => { S.online = false; toast(_t('sync failed: {0}', e.message)); }));
     }
     if (S.toast && Date.now() - S.toastAt < 4500) schedule();
+    // file-oriented: the temp buffer follows the work into the file (the page may close before it can write)
+    if (STORE.model === 'file' && STORE.info().state === 'ready' && S.revs && hasWork()) {
+      const R = S.revs, sig = [S.canvasId, S.model.version, R.index, R.length, R.since.length, S.vEpoch, S.virtual.size, PM.count(pmLive())].join();
+      if (sig !== workSig) { workSig = sig; stash(); }
+    }
   }, 1000);
 
   // test hook
   self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
   applyModeLayout();
   localModel();
-  enqueue(connect);
+  enqueue(async () => {
+    await STORE.ready.catch(() => {}); // file-oriented: the data file first (its settings say which canvas to open)
+    const i = STORE.info();
+    if (i.state === 'permission') toast(_t('tap the pad to reopen the client data file {0}', i.file));
+    else if (i.model === 'file' && i.state === 'none') toast(_t('file-oriented storage has no file yet: settings → data storage'));
+    return connect();
+  });
 })();
 
 </script>

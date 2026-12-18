@@ -389,6 +389,44 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 - UI(`client/index.src.html`의 `#quiver`): 캔버스 위쪽 가운데 긴 버튼(`#q-main`, 마지막 기능 이름, 켜져 있으면 강조 색), 양 끝의 펼치기 버튼 `▾`(`#q-l`, `#q-r`). 펼치면 3열 타일 드롭다운(`#qdrop`, 세로 스크롤)에 최근 6개. 타일을 누르거나 펼치기 버튼을 다시 누르면 접힘. 기록이 없을 때와 키보드·탐색기 중에는 숨김. 안내 메시지는 그 아래로 내려감.
 - quiver에서 실행할 때 항목 자체의 `back`(값 고르기 메뉴가 스스로 닫는 동작)은 무시해서, 지금 열려 있는 메뉴가 닫히지 않음. 구현: `client/app.js`의 `quiverRun`/`quiverUse`/`renderQuiver`. 테스트: `test/quiver.test.js`.
 
+### data storage model (클라이언트 데이터 저장 방식, settings → data storage)
+
+사용자 명세(원문 그대로):
+```
+  - data storage model (클라이언트 데이터 저장 방식, 두 가지 중 선택 가능)
+    - file-oriented: 서버가 저장하지 않는 클라이언트의 모든 데이터는 sbml 형식의 파일로 저장됨. 웹 브라우저 데이터에 이 파일의 위치를 저장하고 자동으로 읽어올 수 있으며, 메뉴의 저장 버튼을 클릭하여 해당 클라이언트의 sbml 파일을 다운로드할 수 있음.
+    - cache-oriented: 웹 브라우저 데이터에 모든 클라이언트 데이터가 저장됨.
+```
+- 대상: 패드(인스턴스별)가 서버에 두지 않는 데이터입니다.
+  - 설정 `cfg`
+  - 임시 버퍼 `stash`: 커밋하지 않은 작업, pre-merge 버퍼, 가상 세그먼트 인덱스와 diff stack 바닥
+- 대상이 아닌 것:
+  - 서버에 있는 테마 프리셋의 캐시
+  - 화면 언어(`sboard.lang`, 세 앱이 함께 씀)
+  - quiver 기록(패드를 연 동안만)
+- 구현: `client/store.js`(`SBStore`). 앱은 `STORE.get/set('cfg' | 'stash')`만 씁니다.
+  - 저장 방식(`sboard.storage[@인스턴스]`)과 파일 위치(IndexedDB `sboard`/`handles`의 파일 핸들)는 늘 브라우저에 둡니다. 나머지가 어디 있는지 알려 주는 값이기 때문입니다.
+- **cache-oriented**(기본): 모든 항목을 localStorage에 둡니다. 예전과 같습니다.
+- **file-oriented**:
+  - 모든 항목을 .sbml 파일 하나에 둡니다. `kind="client"` 문서이고, 항목마다 `<item key=".." type="json">`입니다(`shared/exchange.js`).
+  - 브라우저에는 파일 위치만 남고 localStorage의 항목은 지웁니다.
+  - 다음 방문 때 패드는 연결하기 전에 파일을 읽습니다(`STORE.ready`). 파일의 설정이 어느 캔버스를 열지도 정하기 때문입니다.
+  - 브라우저가 권한을 다시 물으면 "패드를 탭하면 다시 엽니다" 알림을 띄우고, 다음 탭에서 권한을 요청해 읽습니다.
+  - 읽기 전에 바뀐 항목은 더 새로운 것으로 보고 그대로 둡니다(`merge`).
+  - 바뀐 항목은 0.3초 뒤 파일에 씁니다(한 번에 하나씩).
+  - 임시 버퍼는 작업이 바뀔 때마다(1초 주기 확인) 파일로 옮깁니다. 페이지가 닫힐 때 비동기 쓰기가 끝나지 못할 수 있기 때문입니다.
+- 메뉴(settings → `data storage ▸`):
+  - `cache-oriented: keep it in this browser`: 항목을 브라우저로 복사합니다. 파일은 그 자리에 둡니다.
+  - `file-oriented: new data file…`: 저장 위치를 고르면 지금 항목을 씁니다.
+  - `file-oriented: open a data file…`: 전에 만든 파일을 고르면 그 내용이 지금 설정과 임시 버퍼를 대신합니다. 클라이언트 데이터 파일이 아니면 아무것도 바꾸지 않습니다.
+  - `reopen <파일>`
+  - `💾 save: download the client data (.sbml)`: 저장 버튼입니다. 두 방식 모두에서 지금 데이터를 파일로 내려받습니다.
+- 브라우저 제한:
+  - file-oriented는 File System Access API(Chrome, Edge 등 Chromium)가 필요합니다. 없는 브라우저에서는 안내만 보이고 cache-oriented로 동작합니다.
+  - ccws 스케치보드 패드는 설정을 오브젝트에 두므로 이 메뉴가 없습니다.
+- 서버: `POST /api/import`는 client 문서를 받지 않습니다(400).
+- 테스트: `test/store.test.js`.
+
 ### 입력단 모드
 
 | 모드 | 패드 캔버스에 보이는 것 |

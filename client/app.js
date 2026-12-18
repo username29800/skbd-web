@@ -25,6 +25,10 @@
   const mine = c => !ONLY || c.id.startsWith(ONLY);
   // the sketchboard keeps its own pad settings and temp buffer: the ordinary pad must not reopen an object's canvas
   const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey(CCWS ? 'sboard.stash.ccws' : 'sboard.stash');
+  /* client data storage model (client/store.js): the settings (cfg) and the temp buffer (stash) live in the browser's
+     data (cache-oriented) or in an .sbml file whose location the browser keeps (file-oriented); per instance */
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', cacheOnly: !!CCWS, keys: { cfg: CFG_KEY, stash: STASH_KEY },
+    onLoad: items => storeLoaded(items), onState: () => schedule() });
   const ccwsSeed = () => { try { const s = parent !== window && parent.CCWSPadSeed && parent.CCWSPadSeed[ONLY]; return s && typeof s === 'object' ? JSON.parse(JSON.stringify(s)) : {}; } catch (e) { return {}; } };
   let ccwsMode = CCWS;
   // the sketchboard saves what the server holds: it first asks the pad to commit what is still pending here
@@ -44,13 +48,13 @@
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
-  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : lsGet(CFG_KEY) || {});
+  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : STORE.get('cfg') || {});
   if (CCWS) cfg.themeMode = CCWS;
   cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
   const saveCfg = () => {
-    if (!CCWS) return lsSet(CFG_KEY, cfg);
+    if (!CCWS) return STORE.set('cfg', cfg);
     try { parent.postMessage({ ccws: 'cfg', cfg: JSON.parse(JSON.stringify(cfg)) }, location.origin); } catch (e) { /* opened on its own: kept for this visit only */ }
     return true;
   };
@@ -63,6 +67,19 @@
   const THEMES_KEY = 'sboard.themes';
   let themeDraft = null;
   UI.setCustomThemes(lsGet(THEMES_KEY) || []);
+  /** the data file was read (file-oriented): its settings take over, and its temp buffer comes back on this canvas */
+  function storeLoaded(items) {
+    if (!CCWS && items.cfg) {
+      for (const k of Object.keys(cfg)) delete cfg[k];
+      Object.assign(cfg, DEFAULT_CFG, items.cfg); cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
+      if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
+      document.body.classList.toggle('drawer-closed', !cfg.drawer); document.body.classList.toggle('menu-closed', !cfg.menuOpen);
+      document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
+      applyTheme(); applyModeLayout();
+    }
+    if (items.stash && S.model && S.canvasId && !hasWork()) enqueue(async () => restoreStash());
+    toast(_t('client data read from {0}', STORE.info().file)); schedule();
+  }
   function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
   /** the server's custom presets (GET /api/themes), kept for the next start */
@@ -200,8 +217,8 @@
   function instanceGone() {
     if (S.instGone) return;
     S.instGone = true; S.menu.length = 0; S.kb = null;
-    if (!CCWS) lsSet(CFG_KEY, null); // the sketchboard's settings are its object's
-    lsSet(STASH_KEY, null);
+    if (!CCWS) STORE.set('cfg', null); // the sketchboard's settings are its object's
+    STORE.set('stash', null);
     schedule();
   }
   const can = cap => !S.me || S.me.caps.indexOf(cap) >= 0;
@@ -363,7 +380,7 @@
           staged: parts,
         }, true);
         const moved = p.id !== S.canvasId;
-        loadPayload(p, true); lsSet(STASH_KEY, null);
+        loadPayload(p, true); STORE.set('stash', null);
         toast(moved ? _t('max compaction reached → continued on {0}', p.id) : _t('committed {0} change(s) · v{1}', revCount, p.version));
         return true;
       } catch (e) {
@@ -412,7 +429,7 @@
     let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     for (let k = 0; p.migratedTo && k < 8; k++) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     if (hasPending()) await rebasePending(p); else loadPayload(p);
-    lsSet(STASH_KEY, null); if (hasWork()) stash(); // the temp buffer follows the new base
+    STORE.set('stash', null); if (hasWork()) stash(); // the temp buffer follows the new base
     toast(_t('fetched {0} v{1}{2}', S.canvasId, S.model.version, pend ? (' — ' + _t('{0} pending change(s) re-applied on top; commit to send them', pendingCount())) : ''));
   }
   /**
@@ -486,10 +503,10 @@
     const work = pendingWork(true).map(w => w.patch ? { patch: core.encodePatch(w.patch) } : w);
     const floor = S.revs.floor ? core.encodePatch(wirePatch(S.revs.floor)) : null; // the virtual segments of the last commit
     if (!work.length && !floor) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), virtual: [...S.virtual], floor })) toast(_t('temp buffer too large for local storage'));
+    if (!STORE.set('stash', { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), virtual: [...S.virtual], floor })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
-    const st = lsGet(STASH_KEY);
+    const st = STORE.get('stash');
     if (!st || st.canvasId !== S.canvasId || !Array.isArray(st.work)) return;
     const work = st.work.map(w => w.patch ? { patch: core.decodePatch(w.patch) } : w);
     const reg = { recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } };
@@ -501,7 +518,7 @@
     }
     const same = st.version === S.model.version && st.cursor === S.model.cursor, dropped = replayWork(work);
     S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
-    lsSet(STASH_KEY, null);
+    STORE.set('stash', null);
     if (same) { if (!dropped && work.length) toast(_t('restored {0} uncommitted change(s)', work.length)); }
     else { if (hasWork()) stash(); toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', work.length - dropped, work.length, S.model.version)); } // the canvas moved on since (e.g. a commit was refused, then the page closed)
   }
@@ -798,7 +815,7 @@
       else enqueue(async () => { const p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`); if (p.version === S.model.version && p.id === S.canvasId) { S.revs.discard(); pruneSel(); } else loadPayload(p); });
       toast(_t('discarded uncommitted changes'));
     } else toast(_t('point buffers cleared'));
-    lsSet(STASH_KEY, null);
+    STORE.set('stash', null);
     schedule();
   }
 
@@ -1594,6 +1611,29 @@
     ].filter(Boolean),
   });
   const MODES = ['integrated', 'synced', 'local-cached', 'dedicated'], SYNCS = [0, 5, 15, 60];
+  /* data storage model: cache-oriented (browser data) or file-oriented (an .sbml file; the browser keeps its location).
+     The file pickers need the tap itself, so these items call the store directly (not through enqueue). */
+  const storageLabel = () => {
+    const i = STORE.info();
+    if (i.model === 'cache') return _t('cache-oriented (browser data)');
+    return _t('file-oriented: {0}', i.file || _t('no file chosen')) + (i.state === 'permission' ? ' · ' + _t('tap to reopen') : i.state === 'error' ? ' · ' + _t('cannot write the file') : '');
+  };
+  const storeFail = e => { if (e && e.name !== 'AbortError') toast(_t('data storage: {0}', e.message || String(e))); schedule(); };
+  const storageMenu = () => {
+    const i = STORE.info();
+    return {
+      title: _t('data storage'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it(storageLabel() + (i.error ? ' — ' + i.error : ''), null, { info: true }),
+        it(_t('cache-oriented: keep it in this browser'), () => STORE.useCache().then(() => toast(_t('client data is kept in this browser')), storeFail), { active: i.model === 'cache' }),
+        STORE.supported ? it(_t('file-oriented: new data file…'), () => { if (hasWork()) stash(); STORE.newFile().then(() => toast(_t('client data is kept in {0}', STORE.info().file)), storeFail); }, { active: i.model === 'file' })
+          : it(_t('file-oriented needs a browser that can keep a file (Chrome, Edge)'), null, { info: true }),
+        STORE.supported && it(_t('file-oriented: open a data file…'), () => STORE.openFile().catch(storeFail)),
+        i.state === 'permission' && it(_t('reopen {0}', i.file), () => STORE.reopen().catch(storeFail)),
+        it(('💾  ' + _t('save: download the client data (.sbml)')), () => { if (hasWork()) stash(); STORE.download(); }),
+      ].filter(Boolean),
+    };
+  };
   const settingsMenu = () => ({
     title: _t('settings'), layout: 'wide', items: [
       it(('◀  ' + _t('back')), back),
@@ -1608,6 +1648,7 @@
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
+      !CCWS && it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
       it(_t('instance ▸   ({0})', instLabel()), () => openMenu(instanceMenu)),
       window.IIIX && it(_t('IIIX 안내') + '   ▸', () => window.IIIX.menu()), // intros, presentations and tutorials (iiix/web/host.js)
     ],
@@ -2299,7 +2340,12 @@
   }, true);
 
   addEventListener('resize', schedule);
-  addEventListener('beforeunload', () => { if (hasWork()) stash(); });
+  addEventListener('beforeunload', () => { if (hasWork()) stash(); STORE.flush(); });
+  // file-oriented, when the browser asks before giving the data file back: the next tap opens it
+  addEventListener('pointerdown', () => {
+    if (STORE.info().state === 'permission') STORE.reopen().catch(storeFail);
+  }, true);
+  let workSig = '';
   if (INST) document.title = `sboard pad · ${INST}`;
   setInterval(() => {
     if (cfg.syncSec && !S.instGone && !S.authNeeded && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {
@@ -2307,11 +2353,22 @@
       enqueue(() => sync(false).catch(e => { S.online = false; toast(_t('sync failed: {0}', e.message)); }));
     }
     if (S.toast && Date.now() - S.toastAt < 4500) schedule();
+    // file-oriented: the temp buffer follows the work into the file (the page may close before it can write)
+    if (STORE.model === 'file' && STORE.info().state === 'ready' && S.revs && hasWork()) {
+      const R = S.revs, sig = [S.canvasId, S.model.version, R.index, R.length, R.since.length, S.vEpoch, S.virtual.size, PM.count(pmLive())].join();
+      if (sig !== workSig) { workSig = sig; stash(); }
+    }
   }, 1000);
 
   // test hook
   self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
   applyModeLayout();
   localModel();
-  enqueue(connect);
+  enqueue(async () => {
+    await STORE.ready.catch(() => {}); // file-oriented: the data file first (its settings say which canvas to open)
+    const i = STORE.info();
+    if (i.state === 'permission') toast(_t('tap the pad to reopen the client data file {0}', i.file));
+    else if (i.model === 'file' && i.state === 'none') toast(_t('file-oriented storage has no file yet: settings → data storage'));
+    return connect();
+  });
 })();
