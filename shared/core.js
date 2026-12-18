@@ -775,6 +775,30 @@
     return S;
   }
 
+  /* ---------------- canvas names ----------------
+   * A canvas has an id (its folder, fixed) and a name shown to people: set by hand, or random — a place in the United
+   * States or Europe + an expression of the time of day + 3 random digits, e.g. "Lisbon Twilight 042". */
+  const NAME_PLACES = [
+    'Boston', 'Denver', 'Seattle', 'Austin', 'Portland', 'Savannah', 'Santa Fe', 'Nashville', 'Chicago', 'Phoenix', 'Monterey', 'Aspen',
+    'Brooklyn', 'Malibu', 'Sedona', 'Yosemite', 'Juneau', 'Honolulu', 'Memphis', 'Tahoe',
+    'Lisbon', 'Porto', 'Seville', 'Barcelona', 'Bordeaux', 'Lyon', 'Florence', 'Verona', 'Vienna', 'Prague', 'Krakow', 'Budapest',
+    'Bruges', 'Utrecht', 'Hamburg', 'Bergen', 'Oslo', 'Helsinki', 'Tallinn', 'Dublin', 'Edinburgh', 'Bath', 'Zurich', 'Salzburg',
+    'Ljubljana', 'Dubrovnik', 'Santorini', 'Valletta', 'Reykjavik', 'Copenhagen',
+  ];
+  const NAME_TIMES = [
+    'Dawn', 'Daybreak', 'Sunrise', 'Morning', 'Late Morning', 'Noon', 'Midday', 'Afternoon', 'Golden Hour', 'Sunset', 'Dusk',
+    'Twilight', 'Blue Hour', 'Evening', 'Nightfall', 'Night', 'Midnight', 'Small Hours',
+  ];
+  /** A random canvas name. rnd: () => [0, 1) (Math.random by default) */
+  function randomCanvasName(rnd) {
+    const r = typeof rnd === 'function' ? rnd : Math.random, pick = a => a[Math.min(a.length - 1, Math.floor(r() * a.length))];
+    return `${pick(NAME_PLACES)} ${pick(NAME_TIMES)} ${String(Math.min(999, Math.floor(r() * 1000))).padStart(3, '0')}`;
+  }
+  const NAME_MAX = 60;
+  /** A name as stored: one line, no control characters, spaces collapsed, at most NAME_MAX characters ('' = none). */
+  function cleanCanvasName(s) {
+    return Array.from(String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, NAME_MAX).join('').trim();
+  }
   function randomId(prefix) {
     let s = '';
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -788,7 +812,7 @@
     parseEntry, formatEntry, makeEntry, describeEntry,
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
-    CanvasModel, randomId,
+    CanvasModel, randomId, randomCanvasName, cleanCanvasName, NAME_PLACES, NAME_TIMES, NAME_MAX,
     recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions, commitBefore,
   };
 });

@@ -369,7 +369,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 | save | 커밋 (commit 버튼과 같음) |
 | sync now | 서버에서 바로 최신 내용 받기 |
 | load ▸ | 다른 캔버스로 전환 |
-| new canvas ▸ | 새 캔버스. W/H를 넣거나 −/+로 조정, `presets`에서 크기 고르기 |
+| new canvas ▸ | 새 캔버스. 먼저 이름을 정하거나(`set name`) 무작위 이름(`random name`, 예: Lisbon Twilight 042)을 고른 뒤, `canvas size`에서 W/H를 넣거나 −/+로 조정하고 `create` |
+| rename canvas ▸ | 지금 캔버스의 이름 바꾸기 (직접 입력 또는 무작위). id는 그대로 |
 | resize canvas ▸ | 현재 캔버스 크기 변경 (커밋해야 반영, 되돌리기 가능) |
 | delete ▸ | 캔버스 삭제 — **되돌릴 수 없습니다** |
 | canvas → snippet | 캔버스 전체를 스니펫으로 저장 |
@@ -652,6 +653,16 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "virtual and common segments cannot be selected together": ["가상 세그먼트와 일반 세그먼트는 함께 선택할 수 없습니다", "仮想セグメントと通常のセグメントは一緒に選択できません", "los segmentos virtuales y comunes no se pueden seleccionar juntos", "les segments virtuels et communs ne peuvent pas être sélectionnés ensemble", "virtuelle und normale Segmente können nicht zusammen ausgewählt werden", "segmentos virtuais e comuns não podem ser selecionados juntos"],
     "select a virtual segment first": ["먼저 가상 세그먼트를 선택하세요", "先に仮想セグメントを選択してください", "selecciona primero un segmento virtual", "sélectionnez d'abord un segment virtuel", "zuerst ein virtuelles Segment auswählen", "selecione primeiro um segmento virtual"],
     "{0} virtual segment(s) made common: commit to send them": ["가상 세그먼트 {0}개를 일반으로 전환했습니다: 커밋하면 보냅니다", "仮想セグメント {0} 件を通常に切り替えました: コミットすると送信されます", "{0} segmento(s) virtual(es) convertido(s) en común: confirma para enviarlo(s)", "{0} segment(s) virtuel(s) rendu(s) commun(s) : validez pour les envoyer", "{0} virtuelle(s) Segment(e) in normal umgewandelt: zum Senden committen", "{0} segmento(s) virtual(is) tornado(s) comum(ns): confirme para enviá-lo(s)"],
+    "canvas size": ["캔버스 크기", "キャンバスサイズ", "tamaño del lienzo", "taille du canevas", "Leinwandgröße", "tamanho da tela"],
+    "set name": ["이름 정하기", "名前を決める", "poner nombre", "choisir un nom", "Namen festlegen", "definir nome"],
+    "random name": ["무작위 이름", "ランダムな名前", "nombre aleatorio", "nom aléatoire", "zufälliger Name", "nome aleatório"],
+    "canvas name": ["캔버스 이름", "キャンバス名", "nombre del lienzo", "nom du canevas", "Name der Leinwand", "nome da tela"],
+    "enter a canvas name": ["캔버스 이름을 입력하세요", "キャンバス名を入力してください", "escribe un nombre para el lienzo", "saisissez un nom de canevas", "einen Namen für die Leinwand eingeben", "digite um nome para a tela"],
+    "new canvas · {0}": ["새 캔버스 · {0}", "新しいキャンバス · {0}", "lienzo nuevo · {0}", "nouveau canevas · {0}", "neue Leinwand · {0}", "nova tela · {0}"],
+    "rename canvas · {0}": ["캔버스 이름 바꾸기 · {0}", "キャンバス名を変更 · {0}", "renombrar lienzo · {0}", "renommer le canevas · {0}", "Leinwand umbenennen · {0}", "renomear tela · {0}"],
+    "rename canvas ▸   ({0})": ["캔버스 이름 바꾸기 ▸   ({0})", "キャンバス名を変更 ▸   ({0})", "renombrar lienzo ▸   ({0})", "renommer le canevas ▸   ({0})", "Leinwand umbenennen ▸   ({0})", "renomear tela ▸   ({0})"],
+    "canvas renamed to {0}": ["캔버스 이름을 {0}(으)로 바꿨습니다", "キャンバス名を {0} に変更しました", "lienzo renombrado como {0}", "canevas renommé en {0}", "Leinwand umbenannt in {0}", "tela renomeada para {0}"],
+    "renaming needs the output server": ["이름을 바꾸려면 출력 서버에 연결되어 있어야 합니다", "名前の変更には出力サーバーへの接続が必要です", "para renombrar hace falta el servidor de salida", "le renommage nécessite le serveur de sortie", "zum Umbenennen wird der Ausgabeserver gebraucht", "renomear precisa do servidor de saída"],
     "new preset": ["새 프리셋", "新しいプリセット", "nuevo ajuste", "nouveau préréglage", "neue Vorlage", "nova predefinição"],
     "HTTP {0}": ["HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}", "HTTP {0}"],
     "this instance lacks sync/read": ["이 인스턴스에 sync/read 권한이 없습니다", "このインスタンスには sync/read 権限がありません", "esta instancia no tiene sync/read", "cette instance n'a pas sync/read", "dieser Instanz fehlt sync/read", "esta instância não tem sync/read"],
@@ -1957,6 +1968,30 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     return S;
   }
 
+  /* ---------------- canvas names ----------------
+   * A canvas has an id (its folder, fixed) and a name shown to people: set by hand, or random — a place in the United
+   * States or Europe + an expression of the time of day + 3 random digits, e.g. "Lisbon Twilight 042". */
+  const NAME_PLACES = [
+    'Boston', 'Denver', 'Seattle', 'Austin', 'Portland', 'Savannah', 'Santa Fe', 'Nashville', 'Chicago', 'Phoenix', 'Monterey', 'Aspen',
+    'Brooklyn', 'Malibu', 'Sedona', 'Yosemite', 'Juneau', 'Honolulu', 'Memphis', 'Tahoe',
+    'Lisbon', 'Porto', 'Seville', 'Barcelona', 'Bordeaux', 'Lyon', 'Florence', 'Verona', 'Vienna', 'Prague', 'Krakow', 'Budapest',
+    'Bruges', 'Utrecht', 'Hamburg', 'Bergen', 'Oslo', 'Helsinki', 'Tallinn', 'Dublin', 'Edinburgh', 'Bath', 'Zurich', 'Salzburg',
+    'Ljubljana', 'Dubrovnik', 'Santorini', 'Valletta', 'Reykjavik', 'Copenhagen',
+  ];
+  const NAME_TIMES = [
+    'Dawn', 'Daybreak', 'Sunrise', 'Morning', 'Late Morning', 'Noon', 'Midday', 'Afternoon', 'Golden Hour', 'Sunset', 'Dusk',
+    'Twilight', 'Blue Hour', 'Evening', 'Nightfall', 'Night', 'Midnight', 'Small Hours',
+  ];
+  /** A random canvas name. rnd: () => [0, 1) (Math.random by default) */
+  function randomCanvasName(rnd) {
+    const r = typeof rnd === 'function' ? rnd : Math.random, pick = a => a[Math.min(a.length - 1, Math.floor(r() * a.length))];
+    return `${pick(NAME_PLACES)} ${pick(NAME_TIMES)} ${String(Math.min(999, Math.floor(r() * 1000))).padStart(3, '0')}`;
+  }
+  const NAME_MAX = 60;
+  /** A name as stored: one line, no control characters, spaces collapsed, at most NAME_MAX characters ('' = none). */
+  function cleanCanvasName(s) {
+    return Array.from(String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, NAME_MAX).join('').trim();
+  }
   function randomId(prefix) {
     let s = '';
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -1970,7 +2005,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     parseEntry, formatEntry, makeEntry, describeEntry,
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
-    CanvasModel, randomId,
+    CanvasModel, randomId, randomCanvasName, cleanCanvasName, NAME_PLACES, NAME_TIMES, NAME_MAX,
     recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions, commitBefore,
   };
 });
@@ -2912,7 +2947,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
  *   .skbd  JSON  { format: 'skbd', version: 1, kind, app: 'sboard', exportedAt, ... }
  *   .sbml  XML   <sbml format="sbml" version="1" kind=".." app="sboard" exportedAt=".."> ... </sbml>
  *
- *   kind 'canvas'   canvas: { id, width, height, compressCount, version, cursor, created, migratedFrom,
+ *   kind 'canvas'   canvas: { id, name, width, height, compressCount, version, cursor, created, migratedFrom,
  *                             base: { size: {w,h}, order: [id..], segs: { id: {src,x,y,w,h} } }, backup: [lines], history: [lines],
  *                             commits: "from-to from-to ..." (the history commit buffer's spans; absent: one entry each) }
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
@@ -3646,7 +3681,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
       if (vState) S.revs.layFloor(VS.carry(S.revs.base, vState, S.virtual)); // the virtual segments stay, on the floor
     }
-    S.canvasId = p.id; S.behind = null; // a payload is the latest
+    S.canvasId = p.id; S.canvasName = p.name || ''; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
@@ -3656,7 +3691,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; newCache('local'); S.attachments = {}; S.virtual = new Set(); S.vEpoch++;
+    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.virtual = new Set(); S.vEpoch++;
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -4821,9 +4856,55 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       ],
     };
   };
+  /** a canvas as people see it: its name, with the id after it (a canvas from before names: the id) */
+  const canvasLabel = (name, id) => name ? `${name} · ${id}` : id;
+  /**
+   * New canvas: choose one — set the name (typed) or a random name (a US / European place + a time of day + 3 digits,
+   * core.randomCanvasName; each press draws another) — then the size (typed or − / +), and create.
+   */
+  function newCanvasMenu() {
+    const d = { mode: 'random', name: core.randomCanvasName() };
+    return () => ({
+      title: _t('new canvas · {0}', d.name), layout: 'square', items: [
+        it('◀', back),
+        it(('✎\n' + _t('set name')), () => openKeyboard(_t('canvas name'), d.mode === 'set' ? d.name : '', v => {
+          const n = core.cleanCanvasName(v); if (!n) return toast(_t('enter a canvas name'));
+          d.mode = 'set'; d.name = n;
+        }), { active: d.mode === 'set' }),
+        it(('🎲\n' + _t('random name')), () => { d.mode = 'random'; d.name = core.randomCanvasName(); }, { active: d.mode === 'random' }),
+        it(('▭\n' + _t('canvas size') + ' ▸'), () => openMenu(sizeEditor({
+          title: _t('new canvas · {0}', d.name), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
+          done: (w, h) => enqueue(async () => {
+            if (hasPending() && !(await commit(true))) return;
+            loadPayload(await api('POST', '/api/canvases', { width: w, height: h, name: d.name })); S.menu.length = 0;
+            toast(_t('new canvas {0} ({1}×{2})', canvasLabel(S.canvasName, S.canvasId), w, h));
+          }),
+        }))),
+      ],
+    });
+  }
+  /** Rename this canvas: type a name, or draw a random one. The id stays. */
+  function renameCanvas(body) {
+    if (!S.online || S.canvasId === 'local') return toast(_t('renaming needs the output server'));
+    enqueue(async () => {
+      const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/rename`, body);
+      S.canvasName = r.name; S.menu.length = 0; schedule();
+      toast(_t('canvas renamed to {0}', r.name));
+    });
+  }
+  const renameMenu = () => ({
+    title: _t('rename canvas · {0}', S.canvasName || S.canvasId), layout: 'square', items: [
+      it('◀', back),
+      it(('✎\n' + _t('set name')), () => openKeyboard(_t('canvas name'), S.canvasName, v => {
+        const n = core.cleanCanvasName(v); if (!n) return toast(_t('enter a canvas name'));
+        renameCanvas({ name: n });
+      })),
+      it(('🎲\n' + _t('random name')), () => renameCanvas({ random: true })),
+    ],
+  });
   function canvasInfo() {
     const m = S.model;
-    return `${S.canvasId}${S.online ? '' : ' (offline)'} · v${m.version} · compactions ${m.compressCount} · pos ${m.cursor}/${m.length} · pending ${pendingCount()}`;
+    return `${canvasLabel(S.canvasName, S.canvasId)}${S.online ? '' : ' (offline)'} · v${m.version} · compactions ${m.compressCount} · pos ${m.cursor}/${m.length} · pending ${pendingCount()}`;
   }
   /**
    * Canvas size editor: type a number or step it with the − / + buttons. o: { title, w, h, apply, presets, done(w, h) }
@@ -4971,19 +5052,14 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       it((_t('load') + ' ▸'), () => enqueue(async () => {
         const list = (await api('GET', '/api/canvases')).filter(mine);
         openMenu(() => ({ title: _t('load canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(
-          `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
+          `${canvasLabel(c.name, c.id)}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
             if (hasPending() && !(await commit(true))) return; // refused: keep the pending work on this canvas
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
-      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(sizeEditor({
-        title: _t('new canvas'), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
-        done: (w, h) => enqueue(async () => {
-          if (hasPending() && !(await commit(true))) return;
-          loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast(_t('new canvas {0} ({1}×{2})', S.canvasId, w, h));
-        }),
-      }))),
+      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(newCanvasMenu())),
+      !CCWS && it(_t('rename canvas ▸   ({0})', S.canvasName || S.canvasId), () => openMenu(renameMenu)),
       it(_t('resize canvas ▸   ({0}×{1})', wsize().w, wsize().h), () => {
         if (S.explorer) return toast(_t('history explorer is read-only'));
         openMenu(sizeEditor({
@@ -4993,12 +5069,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       }),
       it((_t('delete') + ' ▸'), () => enqueue(async () => {
         const list = (await api('GET', '/api/canvases')).filter(mine);
-        openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
-          title: _t('delete {0}? this cannot be undone', c.id), layout: 'square', items: [
+        openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${canvasLabel(c.name, c.id)}   v${c.version}`, () => openMenu(() => ({
+          title: _t('delete {0}? this cannot be undone', canvasLabel(c.name, c.id)), layout: 'square', items: [
             it(('✕\n' + _t('keep')), back),
             it(('🗑\n' + _t('delete')), () => enqueue(async () => {
               await api('DELETE', `/api/canvases/${encodeURIComponent(c.id)}`);
-              toast(_t('deleted {0}', c.id)); S.menu.length = 0;
+              toast(_t('deleted {0}', canvasLabel(c.name, c.id))); S.menu.length = 0;
               if (c.id === S.canvasId) { S.canvasId = null; await connect(); }
             })),
           ],
@@ -5544,7 +5620,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const m = S.model; if (!m) return;
     const me = S.me, sess = me && me.sessionMode;
     infoEl.innerHTML = [ // one span per line (landscape) or per " · " item (portrait)
-      `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasId)}</b>${S.busy ? ' …' : ''}`,
+      `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasName || S.canvasId)}</b>${S.canvasName ? ' · ' + escapeHtml(S.canvasId) : ''}${S.busy ? ' …' : ''}`,
       `${isRoot ? _t('root instance') : _t('instance {0}', escapeHtml(instLabel()))}${sess ? ' · <span class="sess">' + _t('session') + '</span>' : ''}`,
       sess && !isRoot ? _t('role: {0}', escapeHtml(me.role ? me.role.preset || _t('custom') : _t('none'))) : '',
       _t('tool: {0}', escapeHtml(toolLabel(true))) + ' · ' + _t('mode: {0}', cfg.mode),

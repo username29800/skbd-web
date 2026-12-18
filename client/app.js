@@ -184,7 +184,7 @@
       S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
       if (vState) S.revs.layFloor(VS.carry(S.revs.base, vState, S.virtual)); // the virtual segments stay, on the floor
     }
-    S.canvasId = p.id; S.behind = null; // a payload is the latest
+    S.canvasId = p.id; S.canvasName = p.name || ''; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
@@ -194,7 +194,7 @@
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; newCache('local'); S.attachments = {}; S.virtual = new Set(); S.vEpoch++;
+    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.virtual = new Set(); S.vEpoch++;
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -1359,9 +1359,55 @@
       ],
     };
   };
+  /** a canvas as people see it: its name, with the id after it (a canvas from before names: the id) */
+  const canvasLabel = (name, id) => name ? `${name} · ${id}` : id;
+  /**
+   * New canvas: choose one — set the name (typed) or a random name (a US / European place + a time of day + 3 digits,
+   * core.randomCanvasName; each press draws another) — then the size (typed or − / +), and create.
+   */
+  function newCanvasMenu() {
+    const d = { mode: 'random', name: core.randomCanvasName() };
+    return () => ({
+      title: _t('new canvas · {0}', d.name), layout: 'square', items: [
+        it('◀', back),
+        it(('✎\n' + _t('set name')), () => openKeyboard(_t('canvas name'), d.mode === 'set' ? d.name : '', v => {
+          const n = core.cleanCanvasName(v); if (!n) return toast(_t('enter a canvas name'));
+          d.mode = 'set'; d.name = n;
+        }), { active: d.mode === 'set' }),
+        it(('🎲\n' + _t('random name')), () => { d.mode = 'random'; d.name = core.randomCanvasName(); }, { active: d.mode === 'random' }),
+        it(('▭\n' + _t('canvas size') + ' ▸'), () => openMenu(sizeEditor({
+          title: _t('new canvas · {0}', d.name), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
+          done: (w, h) => enqueue(async () => {
+            if (hasPending() && !(await commit(true))) return;
+            loadPayload(await api('POST', '/api/canvases', { width: w, height: h, name: d.name })); S.menu.length = 0;
+            toast(_t('new canvas {0} ({1}×{2})', canvasLabel(S.canvasName, S.canvasId), w, h));
+          }),
+        }))),
+      ],
+    });
+  }
+  /** Rename this canvas: type a name, or draw a random one. The id stays. */
+  function renameCanvas(body) {
+    if (!S.online || S.canvasId === 'local') return toast(_t('renaming needs the output server'));
+    enqueue(async () => {
+      const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/rename`, body);
+      S.canvasName = r.name; S.menu.length = 0; schedule();
+      toast(_t('canvas renamed to {0}', r.name));
+    });
+  }
+  const renameMenu = () => ({
+    title: _t('rename canvas · {0}', S.canvasName || S.canvasId), layout: 'square', items: [
+      it('◀', back),
+      it(('✎\n' + _t('set name')), () => openKeyboard(_t('canvas name'), S.canvasName, v => {
+        const n = core.cleanCanvasName(v); if (!n) return toast(_t('enter a canvas name'));
+        renameCanvas({ name: n });
+      })),
+      it(('🎲\n' + _t('random name')), () => renameCanvas({ random: true })),
+    ],
+  });
   function canvasInfo() {
     const m = S.model;
-    return `${S.canvasId}${S.online ? '' : ' (offline)'} · v${m.version} · compactions ${m.compressCount} · pos ${m.cursor}/${m.length} · pending ${pendingCount()}`;
+    return `${canvasLabel(S.canvasName, S.canvasId)}${S.online ? '' : ' (offline)'} · v${m.version} · compactions ${m.compressCount} · pos ${m.cursor}/${m.length} · pending ${pendingCount()}`;
   }
   /**
    * Canvas size editor: type a number or step it with the − / + buttons. o: { title, w, h, apply, presets, done(w, h) }
@@ -1509,19 +1555,14 @@
       it((_t('load') + ' ▸'), () => enqueue(async () => {
         const list = (await api('GET', '/api/canvases')).filter(mine);
         openMenu(() => ({ title: _t('load canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(
-          `${c.id}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
+          `${canvasLabel(c.name, c.id)}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
             if (hasPending() && !(await commit(true))) return; // refused: keep the pending work on this canvas
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
-      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(sizeEditor({
-        title: _t('new canvas'), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
-        done: (w, h) => enqueue(async () => {
-          if (hasPending() && !(await commit(true))) return;
-          loadPayload(await api('POST', '/api/canvases', { width: w, height: h })); S.menu.length = 0; toast(_t('new canvas {0} ({1}×{2})', S.canvasId, w, h));
-        }),
-      }))),
+      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(newCanvasMenu())),
+      !CCWS && it(_t('rename canvas ▸   ({0})', S.canvasName || S.canvasId), () => openMenu(renameMenu)),
       it(_t('resize canvas ▸   ({0}×{1})', wsize().w, wsize().h), () => {
         if (S.explorer) return toast(_t('history explorer is read-only'));
         openMenu(sizeEditor({
@@ -1531,12 +1572,12 @@
       }),
       it((_t('delete') + ' ▸'), () => enqueue(async () => {
         const list = (await api('GET', '/api/canvases')).filter(mine);
-        openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${c.id}   v${c.version}`, () => openMenu(() => ({
-          title: _t('delete {0}? this cannot be undone', c.id), layout: 'square', items: [
+        openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${canvasLabel(c.name, c.id)}   v${c.version}`, () => openMenu(() => ({
+          title: _t('delete {0}? this cannot be undone', canvasLabel(c.name, c.id)), layout: 'square', items: [
             it(('✕\n' + _t('keep')), back),
             it(('🗑\n' + _t('delete')), () => enqueue(async () => {
               await api('DELETE', `/api/canvases/${encodeURIComponent(c.id)}`);
-              toast(_t('deleted {0}', c.id)); S.menu.length = 0;
+              toast(_t('deleted {0}', canvasLabel(c.name, c.id))); S.menu.length = 0;
               if (c.id === S.canvasId) { S.canvasId = null; await connect(); }
             })),
           ],
@@ -2082,7 +2123,7 @@
     const m = S.model; if (!m) return;
     const me = S.me, sess = me && me.sessionMode;
     infoEl.innerHTML = [ // one span per line (landscape) or per " · " item (portrait)
-      `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasId)}</b>${S.busy ? ' …' : ''}`,
+      `<b>${S.online ? '●' : '○'} ${escapeHtml(S.canvasName || S.canvasId)}</b>${S.canvasName ? ' · ' + escapeHtml(S.canvasId) : ''}${S.busy ? ' …' : ''}`,
       `${isRoot ? _t('root instance') : _t('instance {0}', escapeHtml(instLabel()))}${sess ? ' · <span class="sess">' + _t('session') + '</span>' : ''}`,
       sess && !isRoot ? _t('role: {0}', escapeHtml(me.role ? me.role.preset || _t('custom') : _t('none'))) : '',
       _t('tool: {0}', escapeHtml(toolLabel(true))) + ' · ' + _t('mode: {0}', cfg.mode),

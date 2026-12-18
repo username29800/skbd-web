@@ -239,7 +239,7 @@ const TOOLS = [
       const [list, info] = await Promise.all([http('GET', '/api/canvases'), http('GET', '/api/info')]);
       if (!list.length) return text('no canvases yet');
       const front = info.front && info.front.canvasId;
-      return text(list.map(c => `${c.id}  ${c.width}x${c.height}  version ${c.version}  compactions ${c.compressCount}` +
+      return text(list.map(c => `${c.id}${c.name ? `  "${c.name}"` : ''}  ${c.width}x${c.height}  version ${c.version}  compactions ${c.compressCount}` +
         (c.id === front ? '  [on display]' : '') + (c.migratedTo ? `  (continued as ${c.migratedTo})` : '')).join('\n'));
     },
   },
@@ -248,13 +248,14 @@ const TOOLS = [
     description: 'Create a new empty canvas. Coordinates on a canvas are pixels with the origin at the top-left.',
     inputSchema: obj({
       id: { type: 'string', description: 'Optional id (letters, digits, _ and -). Generated when omitted.' },
+      name: { type: 'string', description: 'The canvas name shown to people (one line, at most 60 characters). Omit for a random name: a US or European place + a time of day + 3 digits.' },
       width: { type: 'integer', description: 'Width in px, at least 64 (no upper limit). Default 1600.' },
       height: { type: 'integer', description: 'Height in px, at least 64 (no upper limit). Default 1000.' },
     }),
     async run(a) {
-      const p = await http('POST', '/api/canvases', { id: a.id, width: a.width, height: a.height });
+      const p = await http('POST', '/api/canvases', { id: a.id, width: a.width, height: a.height, name: a.name || undefined });
       await http('POST', '/api/flip', { canvasId: p.id });
-      return text(`created canvas ${p.id} (${p.width}x${p.height}) and put it on the display`);
+      return text(`created canvas ${p.id} "${p.name}" (${p.width}x${p.height}) and put it on the display`);
     },
   },
   {
@@ -762,15 +763,15 @@ const TOOLS = [
   },
   {
     name: 'sboard_canvas',
-    description: 'Canvas-level operations. resize: new width / height (committed to the history as tmp NEW + CSZ + DEL, like the pad). ' +
+    description: 'Canvas-level operations. rename: a new name (name), or a random one when name is omitted; the id stays. resize: new width / height (committed to the history as tmp NEW + CSZ + DEL, like the pad). ' +
       'continue: copy the current state as a compacted snapshot into a new canvas (<id>~n) and continue there. ' +
       'to_snippet: merge all segments (temporarily, not in the history) into one raster and save it as a snippet. ' +
       'cleanup: remove segment sources no state refers to any more. delete: remove the canvas and its history for good.',
     inputSchema: obj({
-      action: { type: 'string', enum: ['resize', 'continue', 'to_snippet', 'cleanup', 'delete'] },
+      action: { type: 'string', enum: ['rename', 'resize', 'continue', 'to_snippet', 'cleanup', 'delete'] },
       canvas: canvasProp,
       width: { type: 'integer' }, height: { type: 'integer' },
-      name: { type: 'string', description: 'to_snippet: the snippet name.' },
+      name: { type: 'string', description: 'rename: the new canvas name (omit for a random one). to_snippet: the snippet name.' },
       store: { type: 'string', description: 'to_snippet: snippet store (session mode: "root" or "public" is not allowed for saving; default the own store).' },
     }, ['action']),
     async run(a) {
@@ -786,6 +787,7 @@ const TOOLS = [
             } catch (e) { if (e.status === 409 && k < 3) continue; throw e; }
           }
         }
+        case 'rename': { const r = await http('POST', `${base}/rename`, a.name ? { name: a.name } : { random: true }); return text(`renamed ${cv.id} to "${r.name}"`); }
         case 'continue': { const r = await http('POST', `${base}/migrate`, {}); return text(`continued ${cv.id} on the new canvas ${r.id} (compacted snapshot, compress count 0)`); }
         case 'cleanup': { const r = await http('POST', `${base}/gc`, {}); return text(`removed ${Array.isArray(r.removed) ? r.removed.length : r.removed} unreferenced sources of ${cv.id}`); }
         case 'delete': await http('DELETE', base); return text(`deleted canvas ${cv.id} and its history`);

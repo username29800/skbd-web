@@ -570,6 +570,27 @@ async function main() {
     fs.writeFileSync(path.join(cdir, 'base.7.json'), '{}');
     const tmp = JSON.parse(fs.readFileSync(path.join(cdir, 'temp.json'))); tmp.status = 13;
     fs.writeFileSync(path.join(cdir, 'temp.json'), JSON.stringify(tmp));
+    // canvas names: set, random (a US / European place + a time of day + 3 digits), rename; the id stays
+    {
+      const NAME = new RegExp(`^(${core.NAME_PLACES.join('|')}) (${core.NAME_TIMES.join('|')}) \\d{3}$`);
+      const set = (await api('POST', '/api/canvases', { id: 'nm1', width: 200, height: 100, name: '  Field   notes \u0007 ' })).data;
+      assert.strictEqual(set.name, 'Field notes', 'a set name, cleaned');
+      const rnd = (await api('POST', '/api/canvases', { id: 'nm2', width: 200, height: 100 })).data;
+      assert.ok(NAME.test(rnd.name), 'no name: a random one — ' + rnd.name);
+      assert.ok(NAME.test((await api('POST', '/api/canvases', { id: 'nm3', width: 200, height: 100, name: 'x', random: true })).data.name), 'random: true');
+      assert.strictEqual((await api('POST', '/api/canvases', { id: 'nm4', name: '   ' })).status, 400, 'an empty name is refused');
+      const list = (await api('GET', '/api/canvases')).data;
+      assert.strictEqual(list.find(c => c.id === 'nm1').name, 'Field notes', 'listed with its name');
+      const rn = await api('POST', '/api/canvases/nm1/rename', { name: 'Margin notes' });
+      assert.strictEqual(rn.status, 200); assert.deepStrictEqual([rn.data.id, rn.data.name], ['nm1', 'Margin notes']);
+      assert.strictEqual((await api('GET', '/api/canvases/nm1')).data.name, 'Margin notes', 'renamed; the id stays');
+      assert.ok(NAME.test((await api('POST', '/api/canvases/nm1/rename', { random: true })).data.name), 'renamed at random');
+      assert.strictEqual((await api('POST', '/api/canvases/nm1/rename', { name: '' })).status, 400);
+      assert.strictEqual((await api('POST', '/api/canvases/nm1/rename', { name: 'x'.repeat(100) })).data.name.length, core.NAME_MAX, 'cut to the longest name');
+      const t1 = (await api('GET', '/api/canvases/t1')).data, t11 = (await api('GET', '/api/canvases/t1~1')).data;
+      assert.ok(t1.name && t11.name === t1.name, 'a canvas continued elsewhere keeps its name');
+      for (const id of ['nm1', 'nm2', 'nm3']) await api('DELETE', '/api/canvases/' + id);
+    }
     console.log('all server tests passed (phase 1)');
   } finally {
     srv.kill();

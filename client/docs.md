@@ -182,7 +182,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 | save | 커밋 (commit 버튼과 같음) |
 | sync now | 서버에서 바로 최신 내용 받기 |
 | load ▸ | 다른 캔버스로 전환 |
-| new canvas ▸ | 새 캔버스. W/H를 넣거나 −/+로 조정, `presets`에서 크기 고르기 |
+| new canvas ▸ | 새 캔버스. 먼저 이름을 정하거나(`set name`) 무작위 이름(`random name`, 예: Lisbon Twilight 042)을 고른 뒤, `canvas size`에서 W/H를 넣거나 −/+로 조정하고 `create` |
+| rename canvas ▸ | 지금 캔버스의 이름 바꾸기 (직접 입력 또는 무작위). id는 그대로 |
 | resize canvas ▸ | 현재 캔버스 크기 변경 (커밋해야 반영, 되돌리기 가능) |
 | delete ▸ | 캔버스 삭제 — **되돌릴 수 없습니다** |
 | canvas → snippet | 캔버스 전체를 스니펫으로 저장 |

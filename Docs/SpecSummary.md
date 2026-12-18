@@ -199,9 +199,31 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 
 ### 캔버스 단위 작업 (메뉴 패널 → canvas)
 
+사용자 명세(원문 그대로):
+```
+  - canvas-level operations
+    - create / remove canvas
+      - set canvas name / randomize canvas name (choose one)
+        - randomize canvas name의 경우, 미국 또는 유럽의 지명 + 시간대 표현 + 3자리 랜덤 숫자로 구성된 랜덤 이름이 부여됨.
+    - rename canvas
+    - resize canvas (숫자 입력 또는 증감 버튼) (임시로 크기 1x1의 빈 세그먼트를 생성하고, 캔버스 크기 조정 동작을 기록하는 세그먼트 ID로 사용한 뒤 삭제) (캔버스의 크기에는 제한이 없음)
+```
+- 캔버스 이름:
+  - 캔버스에는 id(폴더 이름, 바뀌지 않음)와 따로 사람에게 보이는 이름이 있습니다(`meta.name`).
+  - 이름은 한 줄입니다. 제어 문자는 빼고 공백은 하나로 줄이며, 최대 60자입니다(`core.cleanCanvasName`, `NAME_MAX`).
+  - 무작위 이름(`core.randomCanvasName`)은 미국·유럽 지명(`NAME_PLACES`) + 시간대 표현(`NAME_TIMES`) + 3자리 숫자(000–999)입니다. 예: `Lisbon Twilight 042`.
+  - 이름은 캔버스 목록과 페이로드(`name`)에 들어가고, continue로 이어진 캔버스와 .skbd/.sbml 내보내기·가져오기로 이어집니다.
+  - 이름이 없던 이전 캔버스는 id로 보입니다.
+- API:
+  - `POST /api/canvases { name }`: 이름을 정해 생성합니다. `name`을 빼거나 `random: true`를 주면 무작위 이름입니다. 빈 이름은 400입니다.
+  - `POST /api/canvases/<id>/rename { name } | { random: true }`: 이름을 바꿉니다(`sys/canvas`).
+  - MCP: `sboard_create_canvas`에 `name`이 생겼고, `sboard_canvas`에 `rename` 동작이 생겼습니다.
+
 | 항목 | 동작 |
 |---|---|
-| new canvas ▸ / delete ▸ | 캔버스 생성(크기 편집기: W/H 숫자 입력 또는 −/+ 버튼, 증감 단위 10·50·100·500, 프리셋) / 삭제(확인 후, 되돌릴 수 없음) |
+| new canvas ▸ | 이름을 하나 고릅니다: `✎ set name`(입력) 또는 `🎲 random name`(누를 때마다 새로 뽑음, 기본값). 메뉴 제목에 지금 이름이 보입니다. 그다음 `▭ canvas size ▸` 크기 편집기(W/H 숫자 입력 또는 −/+ 버튼, 증감 단위 10·50·100·500, 프리셋) → `✚ create` |
+| rename canvas ▸ | 지금 캔버스의 이름 바꾸기: `✎ set name`(지금 이름이 채워진 입력) 또는 `🎲 random name`. id는 그대로 |
+| delete ▸ | 삭제(확인 후, 되돌릴 수 없음). 목록에는 `이름 · id`로 보임 |
 | resize canvas ▸ | 같은 크기 편집기로 현재 캔버스 크기 변경(위쪽 제한 없음, 가로·세로 `MIN_CANVAS` 64px 이상). 히스토리에 `tmp+NEW:0,0,1,1,…` → `tmp+CSZ:w,h` → `tmp+DEL` 세 줄로 기록되어 다른 편집처럼 커밋 전까지 대기하고, 실행 취소·탐색기 미리보기·압축·마이그레이션을 그대로 따릅니다. 세그먼트 좌표는 그대로라 줄여서 가려진 잉크는 다시 키우면 돌아옵니다. 같은 기록을 서버에서 바로 커밋하는 `POST /api/canvases/<id>/resize`도 있습니다 |
 | continue on a new canvas (snapshot) | 현재 상태를 압축 스냅샷으로 새 캔버스(`<id>~n`)에 이어서 작업 |
 | canvas → snippet | 모든 세그먼트를 z-순서대로 임시 합성(히스토리에는 기록 안 함)하고 잉크 영역(캔버스 안)으로 잘라 스니펫으로 저장 |

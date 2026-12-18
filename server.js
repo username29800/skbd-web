@@ -561,7 +561,7 @@ class Canvas {
       if (am && fs.existsSync(this.attFile(sid))) nc.putAttachment(sid, am, fs.readFileSync(this.attFile(sid)));
     }
     writeAtomic(nc.historyFile(0), '');                            // 4. new history buffer
-    nc.meta = { id: nc.id, width: this.meta.width, height: this.meta.height, gen: 0, compressCount: 0, // 5. count = 0
+    nc.meta = { id: nc.id, name: this.meta.name || '', width: this.meta.width, height: this.meta.height, gen: 0, compressCount: 0, // 5. count = 0
       cursor: plan.backup.length, version: m.version, created: Date.now(), migratedFrom: this.id, commits: remapCommits(this.meta.commits, plan.baseT, t == null ? m.length : t) };
     nc.temp = { status: STATUS.NORMAL };
     nc.writeMeta();
@@ -579,7 +579,8 @@ function getCanvas(id) {
   if (!c) { c = new Canvas(id).load(); canvases.set(id, c); }
   return c;
 }
-function createCanvas(id, width, height) {
+/** name: the canvas name shown to people (core.cleanCanvasName; empty: a random one, core.randomCanvasName) */
+function createCanvas(id, width, height, name) {
   if (!ID_RE.test(id || '')) throw new SBError('bad canvas id');
   const c = new Canvas(id);
   if (fs.existsSync(c.f('meta.json'))) throw new SBError('canvas exists: ' + id, 'conflict');
@@ -587,7 +588,7 @@ function createCanvas(id, width, height) {
   writeAtomic(c.baseFile(0), JSON.stringify(core.emptyState()));
   writeAtomic(c.backupFile(0), '');
   writeAtomic(c.historyFile(0), '');
-  c.meta = { id, width: clampDim(width, 1600), height: clampDim(height, 1000), gen: 0, compressCount: 0, cursor: 0, version: 0, created: Date.now(), commits: [] };
+  c.meta = { id, name: core.cleanCanvasName(name) || core.randomCanvasName(), width: clampDim(width, 1600), height: clampDim(height, 1000), gen: 0, compressCount: 0, cursor: 0, version: 0, created: Date.now(), commits: [] };
   writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
   c.writeMeta();
   c.load(); canvases.set(id, c);
@@ -613,14 +614,14 @@ function listCanvases() {
     if (!meta) continue;
     const temp = readJSON(path.join(CANVAS_DIR, name, 'temp.json'), {});
     const size = (temp.state && temp.state.size) || { w: meta.width, h: meta.height }; // temp buffer = latest state
-    out.push({ id: meta.id, width: size.w, height: size.h, compressCount: meta.compressCount,
+    out.push({ id: meta.id, name: meta.name || '', width: size.w, height: size.h, compressCount: meta.compressCount,
       version: meta.version, created: meta.created, migratedTo: meta.migratedTo || null, status: temp.status || 0 });
   }
   return out.sort((a, b) => (b.created || 0) - (a.created || 0));
 }
 function modelPayload(c) {
   return Object.assign(c.model.toJSON(), {
-    status: c.temp.status, migratedTo: c.meta.migratedTo || null, migratedFrom: c.meta.migratedFrom || null, commits: c.meta.commits || null,
+    name: c.meta.name || '', status: c.temp.status, migratedTo: c.meta.migratedTo || null, migratedFrom: c.meta.migratedFrom || null, commits: c.meta.commits || null,
     limits: LIM, autoFlip: settings.autoFlip, attachments: c.attachments(),
   });
 }
@@ -1104,7 +1105,9 @@ route('POST', /^\/api\/canvases$/, async (req, res) => {
   const b = await readJSONBody(req);
   const a = need(actorOf(req, b), 'sys/canvas');
   const id = b.id || ('c' + new Date().toISOString().replace(/\D/g, '').slice(2, 14));
-  const c = createCanvas(id, b.width, b.height);
+  // set the name, or leave it out (or random: true) for a random one
+  if (b.name != null && !b.random && !core.cleanCanvasName(b.name)) throw new SBError('bad canvas name');
+  const c = createCanvas(id, b.width, b.height, b.random ? '' : b.name);
   if (sessionOn() && a.inst) grantCanvas(a.inst, c.id);
   send(res, 201, modelPayload(c));
 });
@@ -1118,6 +1121,15 @@ route('GET', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => send(res, 200, model
 route('GET', /^\/api\/canvases\/([^/]+)\/head$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), mm = c.model;
   send(res, 200, { id: c.id, version: mm.version, length: mm.length, cursor: mm.cursor, migratedTo: c.meta.migratedTo || null });
+});
+/** Rename: { name } (one line, at most core.NAME_MAX characters), or { random: true } for a random name. */
+route('POST', /^\/api\/canvases\/([^/]+)\/rename$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  const c = canvasFor(need(actorOf(req, b), 'sys/canvas'), m);
+  const name = b.random ? core.randomCanvasName() : core.cleanCanvasName(b.name);
+  if (!name) throw new SBError('bad canvas name');
+  c.meta.name = name; c.writeMeta();
+  send(res, 200, { ok: true, id: c.id, name });
 });
 route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sys/destructive'), m);
@@ -1418,7 +1430,7 @@ function canvasDoc(c) {
   }
   const j = m.toJSON();
   return Object.assign(docHead('canvas'), {
-    canvas: { id: c.id, width: j.width, height: j.height, compressCount: j.compressCount, version: j.version, cursor: j.cursor,
+    canvas: { id: c.id, name: c.meta.name || undefined, width: j.width, height: j.height, compressCount: j.compressCount, version: j.version, cursor: j.cursor,
       created: c.meta.created, migratedFrom: c.meta.migratedFrom || undefined,
       base: { size: m.base.size, order: m.base.order.slice(), segs: m.base.segs }, backup: j.backup, history: j.history,
       commits: Array.isArray(c.meta.commits) ? c.meta.commits.map(s => s.join('-')).join(' ') : undefined }, // the history commit buffer's spans
@@ -1435,7 +1447,7 @@ function canvasStateDoc(c) {
   }
   const segs = {}; for (const id of st.order) segs[id] = Object.assign({}, st.segs[id]);
   return Object.assign(docHead('canvas'), {
-    canvas: { id: c.id, width: st.size.w, height: st.size.h, compressCount: 0, version: 0, cursor: 0, created: c.meta.created,
+    canvas: { id: c.id, name: c.meta.name || undefined, width: st.size.w, height: st.size.h, compressCount: 0, version: 0, cursor: 0, created: c.meta.created,
       base: { size: st.size, order: st.order.slice(), segs }, backup: [], history: [] },
     sources, attachments,
   });
@@ -1516,7 +1528,7 @@ function importCanvas(doc, a, wantId) {
     writeAtomic(c.historyFile(0), model.history.map(e => core.formatEntry(e) + '\n').join(''));
     writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
     c.meta = { id: c.id, width, height, gen: 0, compressCount: model.compressCount, cursor: model.cursor, version: 0, created: Date.now(),
-      importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format }, commits };
+      name: core.cleanCanvasName(d.name) || core.randomCanvasName(), importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format }, commits };
     c.writeMeta();
     c.load();
     c.materializeState(c.model.current());

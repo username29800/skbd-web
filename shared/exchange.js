@@ -6,7 +6,7 @@
  *   .skbd  JSON  { format: 'skbd', version: 1, kind, app: 'sboard', exportedAt, ... }
  *   .sbml  XML   <sbml format="sbml" version="1" kind=".." app="sboard" exportedAt=".."> ... </sbml>
  *
- *   kind 'canvas'   canvas: { id, width, height, compressCount, version, cursor, created, migratedFrom,
+ *   kind 'canvas'   canvas: { id, name, width, height, compressCount, version, cursor, created, migratedFrom,
  *                             base: { size: {w,h}, order: [id..], segs: { id: {src,x,y,w,h} } }, backup: [lines], history: [lines],
  *                             commits: "from-to from-to ..." (the history commit buffer's spans; absent: one entry each) }
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
