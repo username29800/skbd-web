@@ -54,6 +54,7 @@ function assetFiles() {
     ...list('odcs/web', /\.(js|css|html)$/),
     ...list('odcs/web/img', /\.webp$/),
     ...list('iiix/web', /\.(js|css|html)$/),
+    ...list('gas2/web', /\.(js|css|html)$/),
   ].filter(f => fs.existsSync(path.join(ROOT, f)));
 }
 /** local modules reachable from the entries through require('./…' | '../…') */

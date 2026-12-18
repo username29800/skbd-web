@@ -22,6 +22,7 @@ const SBUI = globalThis.SBUI;
 /* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
 const WSPC = process.argv.includes('--wspc') || /^(1|true|on|yes)$/i.test(process.env.SB_WSPC || '');
 let iiixApi = null; // IIIX (iiix/server.js), mounted below: { drop }
+let gas2Api = null; // gas2-mdl, the greeter / authenticator screen (gas2/server.js), mounted below: { gate, page, drop }
 let wspcApi = null; // set when wspc is mounted: { unitExists, units, within } (entries, folders and workspaces are scope units)
 /** is a scope unit covered by a scope — literally, or (wspc) through the folder or workspace that contains it? */
 const covers = (scope, id) => inScope(scope, id) || !!(wspcApi && wspcApi.within(scope, id));
@@ -834,16 +835,6 @@ function instancePage(msg, clearCode) {
     `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
     `<div style="text-align:center"><p>${esc(msg)}</p><p><a style="color:#8fb3ff" href="/">root pad</a> · <a style="color:#8fb3ff" href="/inst">new instance</a></p></div>${clear}`;
 }
-function loginPage(code, msg) {
-  const label = code ? `instance ${code}` : 'root instance';
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sboard · login</title>` +
-    `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
-    `<form id="f" style="text-align:center"><p>${msg || label + ' is password protected.'}</p>` +
-    `<p><input id="pw" type="password" autocomplete="current-password" autofocus style="font:inherit;padding:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee"> ` +
-    `<button style="font:inherit;padding:8px 14px;border-radius:8px;border:0;background:#3b5bdb;color:#fff">enter</button></p><p id="e" style="color:#ff8787"></p></form>` +
-    `<script>f.onsubmit=async ev=>{ev.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},` +
-    `body:JSON.stringify({instance:${JSON.stringify(code)},password:pw.value})});if(r.ok)location.reload();else{e.textContent=(await r.json()).error;pw.value=''}}</script>`;
-}
 function termPage(code) {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>sboard · end instance</title>` +
     `<body style="font:16px system-ui;background:#1b1e24;color:#e8ebf0;display:grid;place-items:center;height:100vh;margin:0">` +
@@ -862,19 +853,19 @@ function endInstance(code) {
   unlinkQuiet(roleFile(code)); // role space is released with the instance
   fs.rmSync(path.join(SNIP_DIR, code), { recursive: true, force: true }); // so is its snippet store
   if (iiixApi) iiixApi.drop(code); // and its IIIX state (what it has seen and been asked)
+  if (gas2Api) gas2Api.drop(code); // and its greeter settings
   broadcast('instances', { ended: code });
 }
-route('GET', /^\/$/, (req, res) => mayEnter(req, null) ? serveFile(res, padFile(), 'text/html; charset=utf-8') : html(res, 401, loginPage(null)));
+route('GET', /^\/$/, (req, res) => { if (gas2Api.gate(req, res, null)) serveFile(res, padFile(), 'text/html; charset=utf-8'); });
 route('GET', /^\/inst\/?$/, (req, res) => {
   // session mode: creating is a root action here (a page request names no other instance)
-  if (sessionOn() && !mayEnter(req, null)) return html(res, 401, loginPage(null, 'session mode: creating an instance here needs the root password.'));
+  if (sessionOn() && !mayEnter(req, null)) return html(res, 401, gas2Api.page(null, { purpose: 'create' }));
   const code = createInstance();
   res.writeHead(302, { Location: '/' + code, 'Cache-Control': 'no-store' }); res.end();
 });
 route('GET', /^\/([a-z]+\d{4})\/?$/, (req, res, m) => {
   if (!instances[m[1]]) return html(res, 404, instancePage(`instance ${m[1]} does not exist or has ended.`));
-  if (!mayEnter(req, m[1])) return html(res, 401, loginPage(m[1]));
-  serveFile(res, padFile(), 'text/html; charset=utf-8');
+  if (gas2Api.gate(req, res, m[1])) serveFile(res, padFile(), 'text/html; charset=utf-8');
 });
 route('GET', /^\/([a-z]+\d{4})\/term\/?$/, (req, res, m) => {
   const code = m[1];
@@ -1052,8 +1043,8 @@ route('GET', /^\/about\/(sboard-theme\.(css|js)|img\/[a-z0-9-]+\.(webp))$/, (req
   });
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
-  : html(res, 401, loginPage(null, 'the display is locked with the root instance password.')));
-route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|desktop|odcs|iiix|i18n|i18n-pad|i18n-wspc|i18n-wspc-en|i18n-ccws|i18n-odcs|i18n-iiix)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+  : html(res, 401, gas2Api.page(null, { purpose: 'display' })));
+route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|desktop|odcs|iiix|i18n|i18n-pad|i18n-wspc|i18n-wspc-en|i18n-ccws|i18n-odcs|i18n-iiix|i18n-gas2)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
 route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(), wspc: WSPC,
   front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));
@@ -1609,13 +1600,22 @@ route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) =
   sendFile(res, meta.name, fs.readFileSync(c.attFile(src)), meta.mime);
 });
 
+/* gas2-mdl: the greeter / authenticator screen, the entry point of every instance (wspc-web or not) */
+const themeDef = k => {
+  if (SBUI.THEMES[k] && SBUI.THEMES[k].builtin) return { id: k, builtin: true };
+  const c = customThemes.find(t => t.id === k);
+  return c ? Object.assign({ custom: true }, c) : null;
+};
+gas2Api = require('./gas2/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
+  hasPassword, mayEnter, themeDef, WSPC });
+
 /* IIIX: the introductions and tutorials of the solution and its components, on every page (wspc-web or not) */
 iiixApi = require('./iiix/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, sessionOn, DATA, ROOT, WSPC });
 
 if (WSPC) {
   wspcApi = require('./wspc/server.js')({
     route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
-    grantScope: grantCanvas, revokeScope: revokeCanvas, isDirectParent, instances, DATA, ROOT, query, mayEnter, loginPage, instancePage,
+    grantScope: grantCanvas, revokeScope: revokeCanvas, isDirectParent, instances, DATA, ROOT, query, mayEnter, instancePage, gate: gas2Api.gate,
     exchange, diff: diffLib, canvasStateDoc, padCopy, getCanvas, segmentDoc, APPROVAL_MS,
   });
 }

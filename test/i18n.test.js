@@ -23,7 +23,7 @@ ok('seven languages: four full, three partial with an English fallback');
 
 // the rows
 const names = I18N.catalogs.map(c => c.name);
-for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-wspc-en', 'i18n-ccws', 'i18n-odcs', 'i18n-odcs-en', 'i18n-iiix', 'i18n-iiix-story']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
+for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-wspc-en', 'i18n-ccws', 'i18n-odcs', 'i18n-odcs-en', 'i18n-iiix', 'i18n-iiix-story', 'i18n-gas2', 'i18n-gas2-text']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
 const all = new Set();
 for (const c of I18N.catalogs) {
   for (const k of c.keys) {
@@ -62,11 +62,12 @@ function used(file) {
   for (const m of src.matchAll(/data-i18n(?:-title|-ph|-aria)?="([^"]*)"/g)) out.push(m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
   return out;
 }
-const files = ['client/app.js', 'client/index.src.html', 'wspc/web/index.html', 'ccws/web/index.html', 'odcs/web/index.html']
+const files = ['client/app.js', 'client/index.src.html', 'wspc/web/index.html', 'ccws/web/index.html', 'odcs/web/index.html', 'gas2/web/greeter.html']
   .concat(fs.readdirSync(path.join(ROOT, 'wspc/web')).filter(f => f.endsWith('.js')).map(f => 'wspc/web/' + f))
   .concat(fs.readdirSync(path.join(ROOT, 'ccws/web')).filter(f => f.endsWith('.js')).map(f => 'ccws/web/' + f))
   .concat(fs.readdirSync(path.join(ROOT, 'odcs/web')).filter(f => f.endsWith('.js')).map(f => 'odcs/web/' + f))
-  .concat(fs.readdirSync(path.join(ROOT, 'iiix/web')).filter(f => f.endsWith('.js')).map(f => 'iiix/web/' + f));
+  .concat(fs.readdirSync(path.join(ROOT, 'iiix/web')).filter(f => f.endsWith('.js')).map(f => 'iiix/web/' + f))
+  .concat(fs.readdirSync(path.join(ROOT, 'gas2/web')).filter(f => f.endsWith('.js')).map(f => 'gas2/web/' + f));
 let count = 0;
 for (const f of files) for (const k of used(f)) { count++; assert.ok(all.has(k), `${f}: "${k}" is in a catalog`); }
 ok(`${count} texts looked up in ${files.length} files are all in a catalog`);

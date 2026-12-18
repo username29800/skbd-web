@@ -8,7 +8,7 @@
     "build": "node build.js",
     "start": "node build.js && node server.js",
     "start:wspc": "node build.js && node server.js --wspc",
-    "test": "node test/shapes.test.js && node test/dynamics.test.js && node test/premerge.test.js && node test/virtual.test.js && node test/store.test.js && node test/theme.test.js && node test/autovp.test.js && node test/quiver.test.js && node test/wspc.test.js && node test/fork.test.js && node test/desktop.test.js && node test/modern.test.js && node test/ccws.test.js && node test/hangul.test.js && node test/docs.test.js && node test/exchange.test.js && node test/server.test.js && node test/apply.test.js && node test/patch.test.js && node test/mcp.test.js && node test/odcs.test.js && node test/i18n.test.js && node test/iiix.test.js && node test/sliss.test.js && node test/witmed.test.js && node test/pwa.test.js",
+    "test": "node test/shapes.test.js && node test/dynamics.test.js && node test/premerge.test.js && node test/virtual.test.js && node test/store.test.js && node test/theme.test.js && node test/autovp.test.js && node test/quiver.test.js && node test/wspc.test.js && node test/fork.test.js && node test/desktop.test.js && node test/modern.test.js && node test/ccws.test.js && node test/hangul.test.js && node test/docs.test.js && node test/exchange.test.js && node test/server.test.js && node test/apply.test.js && node test/patch.test.js && node test/mcp.test.js && node test/odcs.test.js && node test/i18n.test.js && node test/iiix.test.js && node test/gas2.test.js && node test/sliss.test.js && node test/witmed.test.js && node test/pwa.test.js",
     "mcp": "node mcp/server.js",
     "build:exe": "node tools/build-exe.js",
     "test:exe": "node test/exe.test.js"
