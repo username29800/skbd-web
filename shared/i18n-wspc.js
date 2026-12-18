@@ -7,6 +7,11 @@
 (function (I18N) {
   if (!I18N) return;
   I18N.add({ name: 'i18n-wspc', src: 'ko', cols: ['ja', 'en', 'es', 'fr', 'de', 'pt'] }, {
+  '클립보드': ['クリップボード', 'Clipboard', 'Portapapeles', 'Presse-papiers', 'Zwischenablage', 'Área de transferência'],
+  '정리': ['整理', 'Organize', 'Organizar', 'Organiser', 'Ordnen', 'Organizar'],
+  '기록·내보내기': ['履歴・書き出し', 'History & export', 'Historial y exportar', 'Historique et export', 'Verlauf & Export', 'Histórico e exportar'],
+  '만들기·지우기': ['作成・削除', 'Create & delete', 'Crear y eliminar', 'Créer et supprimer', 'Erstellen & Löschen', 'Criar e excluir'],
+  '기본 탐색기로 열기 (여러 칸, 끌어 놓기)': ['標準エクスプローラーで開く (複数ペイン、ドラッグ＆ドロップ)', 'Open in the default explorer (several panes, drag and drop)', 'Abrir en el explorador predeterminado (varios paneles, arrastrar y soltar)', 'Ouvrir dans l\'explorateur par défaut (plusieurs volets, glisser-déposer)', 'Im Standard-Explorer öffnen (mehrere Bereiche, Drag & Drop)', 'Abrir no explorador padrão (vários painéis, arrastar e soltar)'],
   '웹 데스크톱': ['Webデスクトップ', 'Web desktop', 'Escritorio web', 'Bureau web', 'Web-Desktop', 'Área de trabalho web'],
   '플랫 대시보드': ['フラットダッシュボード', 'Flat dashboard', 'Panel plano', 'Tableau de bord plat', 'Flaches Dashboard', 'Painel plano'],
   '모던 대시보드': ['モダンダッシュボード', 'Modern dashboard', 'Panel moderno', 'Tableau de bord moderne', 'Modernes Dashboard', 'Painel moderno'],

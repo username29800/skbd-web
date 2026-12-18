@@ -24,6 +24,17 @@
   'use strict';
   const W = root.WSPC, { $, esc } = WM;
   const FEATURES = ['multi', 'open', 'openWith', 'copy', 'cut', 'paste', 'fork', 'move', 'rename', 'history', 'touch', 'download', 'new', 'delete', 'hide', 'perm', 'preview'];
+  /* the explorer's ribbon menu: its actions in groups (o.ribbon 'grouped'), or each on its own (o.ribbon 'flat') */
+  const RIBBON_GROUPS = [
+    ['open', '열기', ['open', 'openWith']],
+    ['clip', '클립보드', ['copy', 'cut', 'paste']],
+    ['arrange', '정리', ['fork', 'move', 'rename', 'touch']],
+    ['record', '기록·내보내기', ['history', 'download']],
+    ['make', '만들기·지우기', ['new', 'delete', 'hide']],
+    ['perm', '권한', ['perm']],
+  ];
+  const RIBBONS = ['grouped', 'flat'];
+  const rgLabel = id => ({ open: _t('열기'), clip: _t('클립보드'), arrange: _t('정리'), record: _t('기록·내보내기'), make: _t('만들기·지우기'), perm: _t('권한') })[id] || id;
   const MODE_DEFAULT = { browse: FEATURES.filter(f => f !== 'multi').concat(['multi']), open: ['preview'], save: ['new'], folder: ['new'] };
   const THEMES = ['auto', 'light', 'dark', 'glass'];
   const AREAS = ['full', 'bottom', 'right', 'center'];
@@ -75,6 +86,15 @@
     const want = Array.isArray(list) ? list : MODE_DEFAULT[mode] || [];
     return new Set(want.filter(f => FEATURES.includes(f)));
   }
+  /** the ribbon's layout for the actions shown (in FEATURES order): grouped -> [{ id, label, keys }] (empty groups left
+   *  out), flat -> [{ id: null, label: '', keys }]. style: the caller's ('grouped' | 'flat'), else the mode's default
+   *  (browse: grouped; the pickers open, save and folder: flat) */
+  function ribbonLayout(keys, style, mode) {
+    const st = RIBBONS.includes(style) ? style : mode === 'browse' ? 'grouped' : 'flat';
+    const order = k => FEATURES.indexOf(k), ks = keys.slice().sort((a, b) => order(a) - order(b));
+    if (st === 'flat') return ks.length ? [{ id: null, label: '', keys: ks }] : [];
+    return RIBBON_GROUPS.map(([id, label, g]) => ({ id, label, keys: ks.filter(k => g.includes(k)) })).filter(g => g.keys.length);
+  }
   /** the version and time stamp query of an entry's raw file */
   const rawQuery = (m, version) => (version != null ? 'version=' + (+version) + '&' : '') + 't=' + (m.stamp || 0);
 
@@ -83,7 +103,7 @@
     settings: { on: true, theme: 'auto' },
     clip: null, // the explorer's own clipboard: { op: copy | cut, ws, items: [{ kind, id, name }] }
     lastFolder: null,
-    _: { isHidden, viewKind, fileKind, forkFormats, featureSet, extOf },
+    _: { isHidden, viewKind, fileKind, forkFormats, featureSet, extOf, ribbonLayout, RIBBON_GROUPS },
     on() { return this.settings.on !== false; },
     async load() {
       const v = await W.load('sliss', {});
@@ -144,7 +164,7 @@
       var watch = setInterval(() => { if (!card.isConnected && finish()) onCancel(); }, 1500);
       return { card, hostEl: el, close: finish, cancel() { if (finish()) onCancel(); } };
     }
-    const h = S.hostOf(hostArg);
+    const h = o.window ? null : S.hostOf(hostArg); // o.window: a window of its own (the workspace explorer)
     if (h) el = h.el;
     else {
       own = WM.open({ title: o.title || 'wspc-sliss', icon: o.icon || '🧩', width: o.width || 680, height: o.height || 500, onClose: () => { if (finish()) { ov.remove(); onCancel(); } } });
@@ -443,7 +463,7 @@
     return new Promise(resolve => {
       let done = false;
       const st = { folder: W.folder(o.folder) ? o.folder : (mode !== 'browse' && W.folder(S.lastFolder)) ? S.lastFolder : 'root', sel: new Map(), anchor: null, q: '', hidden: false, view: 'list', hist: null, prevKey: null };
-      const m = mount(o.host, { area: o.area || 'full', title: o.title || TITLE[mode], icon: '🗂', width: 820, height: 560, embed: o.embed }, () => end(null, true));
+      const m = mount(o.host, { area: o.area || 'full', title: o.title || TITLE[mode], icon: '🗂', width: o.window ? 900 : 820, height: 560, embed: o.embed, window: !!o.window }, () => end(null, true));
       const card = m.card; card.classList.add('sliss-ex');
       const listener = x => { if (x === 'clip') return; if (!card.isConnected) return end(null, true); render(); };
       W.listeners.push(listener);
@@ -461,6 +481,8 @@
       const up = btn('⬆', () => { const f = W.folder(st.folder); if (f && f.parent) go(f.parent, { kind: 'f', id: f.id }); }, _t('상위 폴더 (Backspace)'));
       const eye = btn('👁', () => { st.hidden = !st.hidden; eye.classList.toggle('on', st.hidden); render(); }, _t('숨긴 항목 보기'));
       nav.append(up, crumbs, q, eye);
+      // as wspc-web's workspace explorer: the default (multi-pane) explorer is one press away
+      if (o.basicLink && W.apps.explorerBasic) nav.append(btn('🗃', () => W.apps.explorerBasic({ folder: st.folder }), _t('기본 탐색기로 열기 (여러 칸, 끌어 놓기)')));
       const acts = $('div', 'sliss-acts'), main = $('div', 'sliss-main'), list = $('div', 'sliss-list'), side = $('div', 'sliss-side'), foot = $('div', 'sliss-foot');
       list.tabIndex = 0; main.append(list);
       if (feats.has('preview') && mode !== 'folder') main.append(side);
@@ -478,7 +500,7 @@
 
       /* ---------- actions ---------- */
       const ACT = {
-        open: ['↗ ' + _t('열기'), () => { const s = sel(); if (!s.length) return W.toast(_t('열 항목을 고르세요')); if (s.length === 1 && s[0].kind === 'f') return go(s[0].id); for (const x of s) if (x.kind === 'e') W.openEntry(x.id, {}); }],
+        open: ['↗ ' + _t('열기'), () => { const s = sel(); if (!s.length) return W.toast(_t('열 항목을 고르세요')); if (s.length === 1 && s[0].kind === 'f') return go(s[0].id); for (const x of s) if (x.kind === 'e') openIt(x.id); }],
         openWith: ['▾ ' + _t('앱으로 연결'), e => { const s = one('e'); if (s) W.openWith(s.id, e.clientX, e.clientY + 10, {}); }],
         copy: ['⎘ ' + _t('복사'), () => setClip('copy'), 'Ctrl+C'],
         cut: ['✂ ' + _t('잘라내기'), () => setClip('cut'), 'Ctrl+X'],
@@ -494,8 +516,15 @@
         hide: ['🙈 ' + _t('숨기기'), () => hide(), _t('숨긴 항목은 👁 로 다시 볼 수 있습니다')],
         perm: ['🔐 ' + _t('권한 설정'), () => { const s = sel(); const u = s.length === 1 ? s[0] : { kind: 'f', id: st.folder }; W.permDialog(u.kind, u.id); }],
       };
-      for (const k of FEATURES) if (ACT[k] && feats.has(k) && (mode === 'browse' || ['new', 'rename', 'hide', 'delete', 'fork', 'copy', 'paste', 'perm', 'download', 'touch', 'move', 'history', 'cut', 'openWith'].includes(k))) {
-        const b = btn(ACT[k][0], ACT[k][1], ACT[k][2]); b.dataset.act = k; acts.append(b);
+      const openIt = id => (o.onOpen ? o.onOpen(id) : W.openEntry(id, {}));
+      // the ribbon menu: the actions the caller turned on, grouped or each on its own (o.ribbon)
+      const shown = FEATURES.filter(k => ACT[k] && feats.has(k) && (mode === 'browse' || ['new', 'rename', 'hide', 'delete', 'fork', 'copy', 'paste', 'perm', 'download', 'touch', 'move', 'history', 'cut', 'openWith'].includes(k)));
+      const ribbon = ribbonLayout(shown, o.ribbon, mode);
+      acts.classList.toggle('sliss-grouped', !!(ribbon[0] && ribbon[0].id));
+      for (const g of ribbon) {
+        const into = g.id ? $('div', 'sliss-rg') : acts, row = g.id ? $('div', 'sliss-rg-btns') : acts;
+        for (const k of g.keys) { const b = btn(ACT[k][0], ACT[k][1], ACT[k][2]); b.dataset.act = k; row.append(b); }
+        if (g.id) { into.dataset.group = g.id; into.append(row, $('span', 'sliss-rg-label', esc(rgLabel(g.id)))); acts.append(into); }
       }
       if (!acts.children.length) acts.remove();
 
@@ -712,7 +741,7 @@
         const s = { kind: tr.dataset.k, id: tr.dataset.id };
         if (s.kind === 'f') return go(s.id);
         if (mode === 'open') { const e = W.entry(s.id); if (e && allowed(e)) end(multi ? [e] : e); return; }
-        if (mode === 'browse') W.openEntry(s.id, {});
+        if (mode === 'browse') openIt(s.id);
       }
       // a folder opens with a double click or double tap on its row, its › button, Enter or → (and the footer's 📂 button);
       // taps are timed here because touch screens send no dblclick
@@ -750,6 +779,22 @@
       setTimeout(() => { if (mode === 'save') { const nm = foot.querySelector('.sliss-name'); if (nm) { nm.focus(); nm.select(); return; } } list.focus({ preventScroll: true }); }, 0);
     });
   };
+
+  /* ================= wspc-web's workspace explorer ================= */
+  // while sliss is on, opening the workspace explorer opens the universal subsession explorer instead (browse, every
+  // feature, in a window of its own, or in the element the caller gives: an editor pane); the default explorer stays as
+  // W.apps.explorerBasic (opts.basic, or the 🗃 button in the sliss explorer)
+  const basicExplorer = W.apps.explorer;
+  if (basicExplorer && !W.apps.explorerBasic) {
+    W.apps.explorerBasic = basicExplorer;
+    W.apps.explorer = function (opts) {
+      opts = opts || {};
+      if (opts.basic || !S.on()) return basicExplorer.call(this, opts);
+      S.explorer({ mode: 'browse', window: !opts.embed, embed: opts.embed || null, folder: opts.folder, onOpen: opts.onOpen, ribbon: opts.ribbon,
+        title: _t('explorer · {0}', W.listing ? W.listing.name : ''), basicLink: true });
+      return null;
+    };
+  }
 
   /* ================= sliss launcher ================= */
   W.apps.sliss = function () {

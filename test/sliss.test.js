@@ -80,6 +80,17 @@ function unit() {
   const all = _.featureSet('browse');
   for (const x of ['multi', 'open', 'openWith', 'copy', 'paste', 'cut', 'fork', 'move', 'rename', 'history', 'touch', 'download', 'new', 'delete', 'hide', 'perm']) assert.ok(all.has(x), 'browse has ' + x);
 
+  // the ribbon menu: grouped or each action on its own, as the caller asks; browse groups by default, the pickers do not
+  const ids = r => r.map(g => [g.id, g.keys]);
+  eq(ids(_.ribbonLayout(['paste', 'open', 'copy', 'perm', 'new'], 'grouped', 'open')),
+    [['open', ['open']], ['clip', ['copy', 'paste']], ['make', ['new']], ['perm', ['perm']]], 'grouped: empty groups left out, FEATURES order');
+  eq(ids(_.ribbonLayout(['paste', 'open', 'copy'], 'flat', 'browse')), [[null, ['open', 'copy', 'paste']]], 'flat: one row');
+  eq(ids(_.ribbonLayout(['new', 'rename'], undefined, 'save')), [[null, ['rename', 'new']]], 'a picker: flat');
+  assert.strictEqual(_.ribbonLayout(['new'], undefined, 'browse')[0].id, 'make', 'browse: grouped');
+  eq(_.ribbonLayout([], 'grouped', 'browse'), [], 'nothing to show');
+  const grouped = new Set(_.RIBBON_GROUPS.flatMap(g => g[2]));
+  for (const f of S.FEATURES) if (!['multi', 'preview'].includes(f)) assert.ok(grouped.has(f), 'every action has a group: ' + f);
+
   // hidden items (meta concealed: '1' on entries, true on folders)
   assert.ok(_.isHidden({ concealed: '1' }) && _.isHidden({ concealed: true }));
   assert.ok(!_.isHidden({}) && !_.isHidden({ concealed: '' }) && !_.isHidden(null));
@@ -94,6 +105,21 @@ function unit() {
     await W.useWorkspace('w3');
     assert.strictEqual(S.on(), true); assert.strictEqual(S.settings.theme, 'auto', 'an unknown theme falls back to auto');
     S.set({ on: false }); eq(saved.sliss, { on: false, theme: 'auto' });
+    // while sliss is on it is wspc-web's workspace explorer; the default one stays as W.apps.explorerBasic
+    {
+      const basic = [], W2 = { apps: { explorer(o) { basic.push(o); return 'basic'; } }, listeners: [], async load() { return {}; }, save() {}, async useWorkspace() {} };
+      vm.runInNewContext(read('wspc/web/sliss.js'), Object.assign({ window: { WSPC: W2 }, document: { addEventListener() {} }, WM: { $: () => ({}), esc: s => String(s), wins: [] } }, I18NENV.ctx()));
+      const got = []; W2.sliss.explorer = o => { got.push(o); return new Promise(() => {}); };
+      assert.strictEqual(typeof W2.apps.explorerBasic, 'function', 'the default explorer is kept');
+      W2.apps.explorer({ folder: 'f1' });
+      eq(got.map(o => [o.mode, o.window, o.folder, o.basicLink]), [['browse', true, 'f1', true]], 'sliss on: the universal subsession explorer in a window of its own');
+      const pane = {}; W2.apps.explorer({ embed: pane, onOpen: 'cb' });
+      assert.ok(got[1].embed === pane && got[1].window === false && got[1].onOpen === 'cb', 'in an editor pane: embedded there, documents opened there');
+      assert.strictEqual(W2.apps.explorer({ basic: true }), 'basic', 'asked for: the default explorer');
+      W2.sliss.set({ on: false });
+      assert.strictEqual(W2.apps.explorer({ folder: 'f2' }), 'basic', 'sliss off: the default explorer');
+      eq(basic.map(o => o.folder || null), [null, 'f2']); assert.strictEqual(got.length, 2);
+    }
     console.log('sliss unit: ok');
   })();
 }
