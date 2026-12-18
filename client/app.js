@@ -1,7 +1,7 @@
 /* sboard input end — point-and-flip pad. Runs from a single HTML file (see build.js). */
 (function () {
   'use strict';
-  const core = self.SBCore, PM = self.SBPreMerge, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
+  const core = self.SBCore, PM = self.SBPreMerge, VS = self.SBVirtual, UI = self.SBUI, Calc = self.SBCalc, Shapes = self.SBShapes, X = self.SBExchange;
   const pad = document.getElementById('pad'), ctx = pad.getContext('2d');
   const infoEl = document.getElementById('info'), revEl = document.getElementById('rev'), toastEl = document.getElementById('toast');
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
@@ -84,6 +84,7 @@
     instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
     preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
+    virtual: new Set(), vEpoch: 0, // the virtual segment index buffer (shared/virtual.js): ids of segments never committed
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -143,20 +144,46 @@
      goes back a commit at a time (each commit's changes summed, from the server's timeline and its commit spans,
      S.model.commits). A commit sums the path since the last commit, oldest first, and sends it as ONE change (a PAT
      entry); its revisions become stRevPst. */
-  const hasPending = () => !!(S.revs && S.revs.pending());
-  const pendingCount = () => { const R = S.revs; if (!R || !R.pending()) return 0; const ch = R.chain(); return ch ? ch.length : R.since.length; };
+  /** what a commit would send: the working state without the virtual segments, against the committed state (memoised) */
+  let sumMemo = null;
+  function commitSum() {
+    const R = S.revs; if (!R) return null;
+    const key = [R.index, R.length, R.since.length, S.vEpoch, S.virtual.size];
+    if (sumMemo && sumMemo.R === R && sumMemo.work === R.work && sumMemo.base === R.base && sumMemo.key.join() === key.join()) return sumMemo.sum;
+    const sum = core.stateDiff(R.base, VS.strip(R.work, S.virtual));
+    sumMemo = { R, work: R.work, base: R.base, key, sum };
+    return sum;
+  }
+  const hasPending = () => !!commitSum();
+  const pendingCount = () => { // revisions that only touch virtual segments are not counted
+    const R = S.revs; if (!hasPending()) return 0;
+    const ch = R.chain(), own = r => !(r.entries.length && r.entries.every(e => isV(e.seg)));
+    return Math.max(1, ch ? ch.filter(own).length : R.since.filter(own).length);
+  };
+  /** anything for the temp buffer: changes since the last commit (virtual ones too) or virtual segments on the floor */
+  const hasWork = () => !!(S.revs && (S.revs.pending() || hasPending() || S.revs.floor));
+  const isV = id => S.virtual.has(id);
+  /** a virtual segment is selected: new segments are virtual, common ones cannot be selected */
+  const virtualSel = () => explicitSel().some(isV);
+  /** after a commit: the virtual segments' changes leave the commit's revisions for the floor of the stack (rebased) */
+  const rebaseVirtual = () => { S.revs.rebaseFloor(isV); sumMemo = null; };
   /** the canvas size of the working state */
   const wsize = () => S.revs ? S.revs.work.size : S.model.size;
   /** keepRevs: the payload is this pad's own commit — the working state is committed, the revisions stay (undoable) */
-  function loadPayload(p, keepRevs) {
-    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false; }
+  /** vFrom: where the virtual segments come from on a fetch ('floor': the last commit's, for a replay of the work since) */
+  function loadPayload(p, keepRevs, vFrom) {
+    const vState = S.canvasId === p.id && S.revs && S.virtual.size ? (vFrom === 'floor' ? S.revs.floorState() : S.revs.work) : null;
+    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false; S.virtual = new Set(); S.vEpoch++; }
     const old = S.model;
     S.model = new core.CanvasModel(p);
     S.model.allSources();
     if (old && old.recipes) for (const [k, v] of old.recipes) if (!S.model.recipes.has(k)) S.model.recipes.set(k, v); // ids are recipe hashes: local work's derived rasters stay known
     S.model.commits = Array.isArray(p.commits) ? p.commits : null; // [[from, to], ...] the commits' timeline spans (undo by commit)
-    if (keepRevs && S.revs) S.revs.committed(S.model.cursor, core.commitBefore(S.model.commits, S.model.cursor));
-    else S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
+    if (keepRevs && S.revs) { S.revs.committed(S.model.cursor, core.commitBefore(S.model.commits, S.model.cursor)); rebaseVirtual(); }
+    else {
+      S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
+      if (vState) S.revs.layFloor(VS.carry(S.revs.base, vState, S.virtual)); // the virtual segments stay, on the floor
+    }
     S.canvasId = p.id; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
@@ -167,7 +194,7 @@
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; newCache('local'); S.attachments = {};
+    S.canvasId = 'local'; newCache('local'); S.attachments = {}; S.virtual = new Set(); S.vEpoch++;
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -196,7 +223,7 @@
       // offline work: replay its revisions onto the server canvas as pending changes (rasters inlined before the cache switches)
       const local = S.canvasId === 'local' && S.revs ? (S.revs.chain() || []).map(r => r.entries.map(wireLine)) : [];
       loadPayload(p);
-      let lost = 0; for (const ls of local) if (ls.length && !applyLocal(ls.map(core.parseEntry), true, { keepPre: true })) lost++;
+      let lost = 0; for (const ls of local) if (ls.length && !applyLocal(ls.map(core.parseEntry), true, { keepPre: true, replay: true })) lost++;
       if (lost) toast(_t('offline changes could not be applied to {0}', p.id));
       restoreStash();
       toast(_t('connected · {0}', S.canvasId));
@@ -232,11 +259,17 @@
       const st = R.work, lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
       if (ts.length) { flushed = PM.plan(lv, ts); entries = flushed.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)).concat(entries); }
     }
+    // virtual and common segments do not mix; what an entry makes joins the kind of what it uses (from nothing: virtual
+    // while a virtual segment is selected, or when asked with opts.virtual)
+    if (flushed) flushed = VS.sameKind(flushed, S.virtual);
+    const vc = VS.check(R.work, entries, S.virtual, opts && opts.replay ? false : !!(opts && opts.virtual) || virtualSel());
+    if (!vc.ok) { if (!quiet) toast(_t('virtual and common segments cannot be used together ({0})', vc.id)); return false; }
     try {
       next = core.validateEntries(R.work, entries, {
         recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
       });
     } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
+    if (vc.added.length) { for (const id of vc.added) S.virtual.add(id); S.vEpoch++; }
     const rev = R.push(next, entries); // one revision (nothing changed: none)
     // a merge segments operation of the user's (not the pre-merge buffers' merges): its segments, for an undo to select
     if (rev && !(opts && opts.auto)) { const mg = own.filter(e => e.op === 'MRG'); if (mg.length) rev.merged = mg.map(e => [e.seg, e.params.slice()]); }
@@ -270,7 +303,7 @@
       if (R.bottom == null) return toast(_t('no more revisions to undo'));
       const from = core.commitBefore(m.commits, R.bottom);
       if (from == null) return toast(_t('nothing to undo'));
-      const step = R.undoCommit(from, R.bottom, m.stateAt(from));
+      const step = R.undoCommit(from, R.bottom, VS.carry(m.stateAt(from), R.work, S.virtual)); // virtual segments are not in the timeline: they stay
       if (!step) return toast(_t('nothing to undo'));
       if (step.fwd) { pruneSel(); schedule(); return toast(_t('undone one commit · history {0}/{1}', from, m.length)); }
     }
@@ -281,7 +314,7 @@
     pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redoLeft));
   }
   /** a whole state as one revision (the history explorer's "set here") */
-  function setWork(state) { const r = S.revs.push(core.cloneState(state), []); pruneSel(); schedule(); return !!r; }
+  function setWork(state) { const r = S.revs.push(VS.carry(state, S.revs.work, S.virtual), []); pruneSel(); schedule(); return !!r; }
   /**
    * A patch for the wire: the recipes of the derived rasters it uses and the rasters the server does not have yet
    * (this pad's new ones), followed back from its segments to what the committed state already uses.
@@ -293,7 +326,7 @@
       const id = todo.pop(); if (seen.has(id) || known.has(id)) continue; seen.add(id);
       const r = id[0] === 'd' && S.model.recipes.get(id);
       if (r) { recipes[id] = r; todo.push(...core.recipeInputs(r)); }
-      else if (S.pendingBlobs.has(id)) blobs[id] = S.pendingBlobs.get(id);
+      else if (S.pendingBlobs.has(id) || cache.bytes.has(id)) blobs[id] = S.pendingBlobs.get(id) || cache.bytes.get(id); // a virtual segment turned common: its raster is only here
     }
     return Object.assign({}, pt, Object.keys(recipes).length ? { recipes } : {}, Object.keys(blobs).length ? { blobs } : {});
   }
@@ -310,8 +343,8 @@
     if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
     await flushPreMerge(); // the pre-merge buffers go into their segments now, one MRG per segment
-    const m = S.model, sum = S.revs.summed();
-    if (!sum) { if (S.revs.pending()) { S.revs.committed(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
+    const m = S.model, sum = commitSum(); // virtual segments are not committed
+    if (!sum) { if (S.revs.pending()) { S.revs.committed(); rebaseVirtual(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
     const revCount = pendingCount();
     const lines = core.splitPatch(wirePatch(sum), UI.COMMIT_BATCH).map(patLine);
     for (let attempt = 0; ; attempt++) {
@@ -379,7 +412,7 @@
     let p = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     for (let k = 0; p.migratedTo && k < 8; k++) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
     if (hasPending()) await rebasePending(p); else loadPayload(p);
-    lsSet(STASH_KEY, null); if (hasPending()) stash(); // the temp buffer follows the new base
+    lsSet(STASH_KEY, null); if (hasWork()) stash(); // the temp buffer follows the new base
     toast(_t('fetched {0} v{1}{2}', S.canvasId, S.model.version, pend ? (' — ' + _t('{0} pending change(s) re-applied on top; commit to send them', pendingCount())) : ''));
   }
   /**
@@ -390,7 +423,7 @@
   function replayWork(work) {
     let dropped = 0;
     for (const w of work) {
-      if (w.lines && w.lines.length) { if (!applyLocal(w.lines.map(l => typeof l === 'string' ? core.parseEntry(l) : core.parseEntry(core.formatEntry(l))), true, { keepPre: true })) dropped++; continue; }
+      if (w.lines && w.lines.length) { if (!applyLocal(w.lines.map(l => typeof l === 'string' ? core.parseEntry(l) : core.parseEntry(core.formatEntry(l))), true, { keepPre: true, replay: true })) dropped++; continue; }
       try { if (w.patch) S.revs.push(core.applyPatch(core.cloneState(S.revs.work), w.patch, true), []); } catch (e) { dropped++; }
     }
     pruneSel(); schedule();
@@ -408,7 +441,7 @@
     const work = pendingWork(false), blobs = S.pendingBlobs;
     let p = payload || await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
-    loadPayload(p); S.pendingBlobs = blobs;
+    loadPayload(p, false, 'floor'); S.pendingBlobs = blobs; // the virtual segments of the last commit; the work since replays the rest
     const dropped = replayWork(work);
     if (dropped) toast(_t('{0} pending change(s) no longer apply and were dropped', dropped));
   }
@@ -449,21 +482,28 @@
   }
   /** the temp buffer (local storage): the work since the last commit — its revisions' entries, or its diffs — with rasters inline */
   function stash() {
-    const m = S.model; if (!m || S.instGone || !hasPending()) return;
+    const m = S.model; if (!m || S.instGone || !hasWork()) return;
     const work = pendingWork(true).map(w => w.patch ? { patch: core.encodePatch(w.patch) } : w);
-    if (!work.length) return;
-    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive() })) toast(_t('temp buffer too large for local storage'));
+    const floor = S.revs.floor ? core.encodePatch(wirePatch(S.revs.floor)) : null; // the virtual segments of the last commit
+    if (!work.length && !floor) return;
+    if (!lsSet(STASH_KEY, { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), virtual: [...S.virtual], floor })) toast(_t('temp buffer too large for local storage'));
   }
   function restoreStash() {
     const st = lsGet(STASH_KEY);
     if (!st || st.canvasId !== S.canvasId || !Array.isArray(st.work)) return;
     const work = st.work.map(w => w.patch ? { patch: core.decodePatch(w.patch) } : w);
-    for (const w of work) if (w.patch) core.patchSources(w.patch, { recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } });
+    const reg = { recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } };
+    for (const w of work) if (w.patch) core.patchSources(w.patch, reg);
+    // the virtual segment index, and the virtual segments of the last commit back on the floor (when nothing is done yet)
+    for (const id of VS.normalize(st.virtual)) S.virtual.add(id); S.vEpoch++;
+    if (st.floor && !S.revs.length && !S.revs.pending()) {
+      try { const f = core.decodePatch(st.floor); core.patchSources(f, reg); S.revs.layFloor(VS.carry(S.revs.base, core.applyPatch(core.cloneState(S.revs.base), f, true), S.virtual)); } catch (e) { /* dropped */ }
+    }
     const same = st.version === S.model.version && st.cursor === S.model.cursor, dropped = replayWork(work);
     S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
     lsSet(STASH_KEY, null);
-    if (same) { if (!dropped) toast(_t('restored {0} uncommitted change(s)', work.length)); }
-    else { if (hasPending()) stash(); toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', work.length - dropped, work.length, S.model.version)); } // the canvas moved on since (e.g. a commit was refused, then the page closed)
+    if (same) { if (!dropped && work.length) toast(_t('restored {0} uncommitted change(s)', work.length)); }
+    else { if (hasWork()) stash(); toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', work.length - dropped, work.length, S.model.version)); } // the canvas moved on since (e.g. a commit was refused, then the page closed)
   }
 
   /* ---------------- helpers ---------------- */
@@ -517,11 +557,17 @@
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
   async function flushPreMerge() {
-    const steps = PM.plan(pmLive());
+    const steps = VS.sameKind(PM.plan(pmLive()), S.virtual); // a buffer merges only segments of its target's kind
     if (!steps.length) { S.preMerge = Object.create(null); return; }
-    const es = (steps.some(([t]) => t === DEFAULT_SEG) ? await defaultEntries() : [])
-      .concat(steps.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)));
-    if (applyLocal(es, true, { keepPre: true, auto: true })) S.preMerge = Object.create(null);
+    // common and virtual targets as two revisions (a commit rebases the virtual one to the floor of the stack)
+    const common = steps.filter(([t]) => !isV(t)), virt = steps.filter(([t]) => isV(t));
+    let ok = true;
+    if (common.length) {
+      const es = (common.some(([t]) => t === DEFAULT_SEG) ? await defaultEntries() : []).concat(common.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)));
+      ok = applyLocal(es, true, { keepPre: true, auto: true });
+    }
+    if (virt.length) ok = applyLocal(virt.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)), true, { keepPre: true, auto: true }) && ok;
+    if (ok) S.preMerge = Object.create(null);
   }
   const clampPt = p => [Math.round(p[0]), Math.round(p[1])];
   /** Topmost segment with ink near (x,y); falls back to the topmost bounding box. */
@@ -587,11 +633,12 @@
     const bb = bboxOf(polys, rOut); if (!bb) return;
     const st = curState(), p = primary(), lv = pmLive();
     const pend = PM.closure(lv, p || (autoDefault() ? DEFAULT_SEG : ''));
-    let targets = p ? [p] : core.segmentsIntersecting(st, bb);
+    const common = id => !isV(id); // nothing selected: common segments only (a virtual one is erased while selected)
+    let targets = p ? [p] : core.segmentsIntersecting(st, bb).filter(common);
     if (pend.length) {
       // a segment includes the ink still waiting in its pre-merge buffer (before the first commit there is no default
       // segment yet: then only that ink is erased, as the default segment alone would be)
-      const hit = new Set(core.segmentsIntersecting(st, bb));
+      const hit = new Set(core.segmentsIntersecting(st, bb).filter(id => p ? isV(id) === isV(p) : common(id)));
       targets = (p ? [p] : []).concat(pend.filter(id => hit.has(id)));
     }
     if (!targets.length) { toast(_t('nothing to erase here')); return; }
@@ -601,9 +648,18 @@
     for (const t of targets) { const nid = core.randomId('e'); es.push(await newEntry(nid, bb.x, bb.y, r, bytes), core.makeEntry(t, 'SUB', [nid])); }
     applyLocal(es, false, { keepPre: true });
   }
-  async function addFreeSegment(x, y, r, select) {
-    const nid = core.randomId('s');
-    if (applyLocal([await newEntry(nid, Math.round(x), Math.round(y), r)]) && select) S.sel = [nid];
+  async function addFreeSegment(x, y, r, select, virtual) {
+    const nid = core.randomId(virtual ? 'v' : 's');
+    if (applyLocal([await newEntry(nid, Math.round(x), Math.round(y), r)], false, virtual ? { virtual: true } : null) && select) { S.sel = [nid]; S.selHidden.clear(); }
+  }
+  /** The selected virtual segments become common (with the segments waiting to merge into them): the next commit has them. */
+  function makeCommon() {
+    const sel = explicitSel().filter(isV);
+    if (!sel.length) return toast(_t('select a virtual segment first'));
+    const ids = new Set(); for (const id of sel) for (const k of VS.closure(pmLive(), id)) if (isV(k)) ids.add(k);
+    for (const id of ids) S.virtual.delete(id);
+    S.vEpoch++; schedule();
+    toast(_t('{0} virtual segment(s) made common: commit to send them', ids.size));
   }
 
   /* ---------------- tools ---------------- */
@@ -611,13 +667,13 @@
     draw: 'draw', erase: 'erase', modify: 'modify', src: 'line src', dst: 'line dst', cont: 'continuous line',
     select: 'select', selectAdd: 'select +', create: 'create segment (2 corners)', resize: 'resize (new bottom-right)',
     position: 'position (new top-left)', duplicate: 'duplicate (tap target)', text: 'text (tap top-left)',
-    graph: 'place graph (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape', attach: 'place attachment (tap top-left)', extract: 'extract segment (2 corners)',
+    graph: 'place graph (2 corners)', vcreate: 'virtual segment (2 corners)', vpos: 'viewport top-left (tap)', snippet: 'place snippet (tap top-left)', shape: 'shape', attach: 'place attachment (tap top-left)', extract: 'extract segment (2 corners)',
   };
   /** Status label of the current tool; the shape tool names its shape and the point it waits for. */
   const INKING = { draw: 1, erase: 1, modify: 1, src: 1, dst: 1, cont: 1, shape: 1, text: 1 };
   function toolLabel(short) {
     const into = INKING[S.tool] && !explicitSel().length && autoDefault() && (S.tool === 'erase' ? curState().segs[DEFAULT_SEG] || preMergeLive().length : cfg.inkTarget === 'auto') ? ' → ' + _t('default segment') : '';
-    return baseToolLabel(short) + into;
+    return baseToolLabel(short) + (into || (INKING[S.tool] && virtualSel() ? ' → ' + _t('virtual segment') : ''));
   }
   function baseToolLabel(short) {
     if (S.tool !== 'shape') return _t(TOOLS[S.tool]);
@@ -664,17 +720,24 @@
         enqueue(() => inkAdd(polys, cfg.lineR, 0, cfg.color));
         break;
       }
-      case 'select': { const id = hitSegment(st, x, y); S.sel = id ? [id] : []; S.selHidden.clear(); break; }
+      case 'select': {
+        const id = hitSegment(st, x, y);
+        if (id && !isV(id) && virtualSel()) { toast(_t('a virtual segment is selected: unselect it to select a common segment')); break; }
+        S.sel = id ? [id] : []; S.selHidden.clear(); break;
+      }
       case 'selectAdd': {
         const id = hitSegment(st, x, y); if (!id) break;
+        const cur = explicitSel();
+        if (cur.length && cur.indexOf(id) < 0 && isV(id) !== isV(cur[0])) { toast(isV(cur[0]) ? _t('a virtual segment is selected: unselect it to select a common segment') : _t('virtual and common segments cannot be selected together')); break; }
         const k = S.sel.indexOf(id); k >= 0 ? S.sel.splice(k, 1) : S.sel.push(id); S.selHidden.delete(id); break;
       }
-      case 'create': case 'graph': case 'extract': {
+      case 'create': case 'vcreate': case 'graph': case 'extract': {
         S.points.pick.push(P);
         if (S.points.pick.length < 2) break;
         const [a, b] = S.points.pick; S.points.pick = [];
         const x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]), w = Math.max(1, Math.abs(a[0] - b[0])), h = Math.max(1, Math.abs(a[1] - b[1]));
         if (S.tool === 'create') enqueue(() => addFreeSegment(x0, y0, core.blankRaster(w, h), true));
+        else if (S.tool === 'vcreate') enqueue(() => addFreeSegment(x0, y0, core.blankRaster(w, h), true, true));
         else if (S.tool === 'extract') enqueue(() => extractArea(x0, y0, w, h));
         else enqueue(() => placeGraph(x0, y0, w, h));
         break;
@@ -1101,6 +1164,8 @@
       toolItem(('☝\n' + _t('select')), 'select'), toolItem(('☝+\n' + _t('select add')), 'selectAdd'),
       it(('∅\n' + _t('unselect')), unselect),
       toolItem(('▭\n' + _t('create')), 'create'),
+      toolItem(('◌\n' + _t('virtual')), 'vcreate'),
+      it(('◌→▭\n' + _t('make common')), makeCommon),
       it(('🗑\n' + _t('remove')), () => segOp('DEL')),
       toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
       it(('⊕\n' + _t('merge')), () => segOp('MRG')), it(('⊖\n' + _t('subtract')), () => segOp('SUB')),
@@ -1130,7 +1195,7 @@
     const st = curState(), n = cfg.smallSeg;
     // small: ink waiting to merge into a selected segment belongs to that segment, so it stays out
     const lv = pmLive(), waiting = new Set(Object.keys(lv).filter(t => t !== DEFAULT_SEG).flatMap(t => PM.closure(lv, t)));
-    const ids = st.order.filter(id => id !== DEFAULT_SEG && (!small || (Math.max(st.segs[id].w, st.segs[id].h) <= n && !waiting.has(id))));
+    const ids = st.order.filter(id => id !== DEFAULT_SEG && !isV(id) && (!small || (Math.max(st.segs[id].w, st.segs[id].h) <= n && !waiting.has(id))));
     if (!ids.length) return toast(small ? _t('no segment of {0}px or less', n) : _t('no other segment to merge'));
     const es = (await defaultEntries()).concat([core.makeEntry(DEFAULT_SEG, 'MRG', ids)]);
     if (applyLocal(es, false, { keepPre: true })) { S.preMerge = pmLive(); S.sel = S.sel.filter(id => ids.indexOf(id) < 0); toast(_t('merged {0} segment(s) into the default segment', ids.length)); }
@@ -1150,7 +1215,7 @@
   async function extractArea(x, y, w, h) {
     const st = curState(), sel = explicitSel();
     const hit = id => { const g = st.segs[id]; return g.x < x + w && g.y < y + h && x < g.x + g.w && y < g.y + g.h; };
-    const targets = (sel.length ? sel : st.order).filter(hit);
+    const targets = (sel.length ? sel : st.order.filter(id => !isV(id))).filter(hit);
     if (!targets.length) return toast(_t('no segment in that area'));
     const full = core.blankRaster(w, h); full.data.fill(255);
     const f = core.randomId('f'), nid = core.randomId('x');
@@ -1817,7 +1882,7 @@
   function leavePad(url) {
     enqueue(async () => {
       if (hasPending() && S.online && S.canvasId !== 'local') { if (!(await commit(true))) return; } // refused: stay (FLIP, commit, then leave)
-      else if (hasPending()) stash();
+      else if (hasWork()) stash();
       location.href = url;
     });
   }
@@ -1864,7 +1929,7 @@
     if (S.vpPick && S.vpPick.prev && view.feedback !== 'none') outlineViewport(S.vpPick.prev, rect);
     // live input feedback (integrated): selection boxes, line points, tool badge, the stroke being drawn
     if (view.feedback === 'live') {
-      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { badgeTop: true, badgeRight: POPUP_MODES.includes(cfg.mode) }), st, rect, frame);
+      UI.drawOverlay(ctx, Object.assign(uiSnapshot(), { badgeTop: true, badgeRight: POPUP_MODES.includes(cfg.mode), virtual: st.order.filter(isV) }), st, rect, frame);
       if (S.stroke && S.stroke.pts.length) {
         const t = S.stroke.tool;
         drawPolys([S.stroke.pts], strokeRadius(t), t === 'draw' ? cfg.color : t === 'erase' ? 'rgba(220,53,69,0.45)' : 'rgba(240,140,0,0.6)', rect);
@@ -2000,7 +2065,7 @@
   mscr.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (S.instGone) { location.href = '/'; return; }
-    if (S.authNeeded) { if (hasPending()) stash(); location.reload(); return; }
+    if (S.authNeeded) { if (hasWork()) stash(); location.reload(); return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const menu = currentMenu(); if (!menu) return;
     const b = mscr.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -2055,7 +2120,7 @@
     if (!S.model || !S.rect) return;
     e.preventDefault();
     if (S.instGone) { location.href = '/'; return; }
-    if (S.authNeeded) { if (hasPending()) stash(); location.reload(); return; }
+    if (S.authNeeded) { if (hasWork()) stash(); location.reload(); return; }
     if (S.ended) { S.ended = false; schedule(); return; }
     const p = devPt(e);
     if (activePointer != null) return;
@@ -2193,7 +2258,7 @@
   }, true);
 
   addEventListener('resize', schedule);
-  addEventListener('beforeunload', () => { if (hasPending()) stash(); });
+  addEventListener('beforeunload', () => { if (hasWork()) stash(); });
   if (INST) document.title = `sboard pad · ${INST}`;
   setInterval(() => {
     if (cfg.syncSec && !S.instGone && !S.authNeeded && !S.busy && !S.stroke && !S.kb && !S.explorer && Date.now() - S.lastSync >= cfg.syncSec * 1000) {

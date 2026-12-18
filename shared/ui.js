@@ -569,6 +569,12 @@
     const X = x => rect.x + x * rect.s, Y = y => rect.y + y * rect.s;
     const u = Math.max(1, F.w / 800);
     ctx.save();
+    // virtual segments (the pad's, never committed): a thin violet dotted outline
+    if (state && ui.virtual) for (const id of ui.virtual) {
+      const g = state.segs[id]; if (!g) continue;
+      ctx.strokeStyle = 'rgba(155,48,255,0.7)'; ctx.lineWidth = u; ctx.setLineDash([2 * u, 3 * u]);
+      ctx.strokeRect(X(g.x) - u / 2, Y(g.y) - u / 2, g.w * rect.s + u, g.h * rect.s + u);
+    }
     if (state && ui.sel) ui.sel.forEach((id, k) => {
       const g = state.segs[id]; if (!g) return;
       ctx.strokeStyle = k === 0 ? '#2f6bff' : '#ff8a00'; ctx.lineWidth = 2 * u;
