@@ -33,9 +33,6 @@ button, input, select, textarea { font: inherit; }
 .icon-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; } /* windows start at z-index 11 */
 .icon-layer > * { pointer-events: auto; }
 .win.max .grip { display: none; }
-/* a window whose size is held (WM.holdSize: a wspc-sliss component that may not be resized is shown in it) */
-.win.size-held .grip { display: none !important; }
-.win.size-held .tb .btns button.max { opacity: .35; pointer-events: none; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #ccd; background: #f2f4f8; position: sticky; top: 0; z-index: 3; }
 .toolbar button, .btn { padding: 2px 8px; border: 1px solid #9aa3b5; background: linear-gradient(#fff, #e6e9f0); border-radius: 3px; cursor: pointer; }
 .toolbar button.on { background: #cfe0ff; border-color: #6b8fd6; }
@@ -1831,6 +1828,14 @@ body.gd-dragging, body.gd-dragging * { cursor: grabbing !important; }
 .sliss-head .sliss-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sliss-x { border: 0; background: none; color: var(--sl-dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
 .sliss-x:hover { color: var(--sl-fg); }
+/* resizing the window from inside a sliss app (launcher, or a window replacing a default app): title-row buttons and a grip */
+.sliss-size { display: flex; gap: 2px; flex: none; }
+.sliss-size button { border: 1px solid transparent; background: none; color: var(--sl-dim); font: 14px/1 system-ui, sans-serif; min-width: 24px; height: 22px; padding: 0 4px; border-radius: 4px; cursor: pointer; }
+.sliss-size button:hover { color: var(--sl-fg); border-color: var(--sl-line); }
+.sliss-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 2; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, var(--sl-dim) 50% 58%, transparent 58% 68%, var(--sl-dim) 68% 76%, transparent 76%); opacity: .7; }
+.sliss-grip:hover { opacity: 1; }
+@media (pointer: coarse) { .sliss-size button { min-width: 32px; height: 30px; } .sliss-grip { width: 28px; height: 28px; } }
 .sliss-btn { border: 1px solid var(--sl-line); background: var(--sl-field); color: var(--sl-fg); border-radius: 4px; padding: 3px 9px; cursor: pointer; font: inherit; white-space: nowrap; }
 .sliss-btn:hover:not(:disabled) { border-color: var(--sl-acc); }
 .sliss-btn:disabled { opacity: .5; cursor: default; }
