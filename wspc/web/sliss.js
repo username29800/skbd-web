@@ -97,21 +97,23 @@
     return RIBBON_GROUPS.map(([id, label, g]) => ({ id, label, keys: ks.filter(k => g.includes(k)) })).filter(g => g.keys.length);
   }
   /**
-   * May the window a component is shown in be resized? (user spec: "sliss launcher을 통해 호출되었거나 기본 앱을 완전히
-   * 대체하도록 창 전체에 임베딩된 경우 창 크기 조절이 가능함.")
-   *   'free': yes — a window of a sliss app: the sliss launcher's window (every component it calls is shown there) or the
-   *           window of its own that replaces a default app (o.window: the workspace explorer). Marked win.slissApp.
-   *   'hold': no, while the component is shown — a caller's window it is embedded in for a while, or the small window of
-   *           its own opened when it was called from outside every window. WM.holdSize keeps the size.
-   *   'none': no window to speak of (drawn inline with embed, or over an element outside every window).
-   * c: { embed, own, window, hostWin }
+   * May the app resize its window from inside? (user spec: "sliss launcher을 통해 호출되었거나 기본 앱을 완전히 대체하도록
+   * 창 전체에 임베딩된 경우 앱 내에서 창 크기 조절이 가능함." — and while the app runs)
+   *   'app':  yes — the component fills a sliss app's window: the sliss launcher's window (every component the launcher
+   *           calls is shown there) or the window of its own that replaces a default app (o.window: the workspace
+   *           explorer). Both are marked win.slissApp. The component's title row gets size buttons and its corner a grip.
+   *   'none': no in-app control — embedded for a while in a caller's window, drawn inline (embed), a card or a side part
+   *           (area center, bottom, right), or no window. The window manager's own resizing is left as it is everywhere.
+   * c: { embed, own, window, hostWin, area }
    */
   function sizeRule(c) {
     if (c.embed) return 'none';
-    if (c.own) return c.window ? 'free' : 'hold';
-    if (!c.hostWin) return 'none';
-    return c.hostWin.slissApp ? 'free' : 'hold';
+    if (c.own) return c.window ? 'app' : 'none';
+    if (!c.hostWin || !c.hostWin.slissApp) return 'none';
+    return (c.area || 'full') === 'full' ? 'app' : 'none';
   }
+  /** a step of the in-app size buttons: smaller or larger by about a sixth */
+  const SIZE_STEP = { smaller: 1 / 1.18, larger: 1.18 };
   /** the version and time stamp query of an entry's raw file */
   const rawQuery = (m, version) => (version != null ? 'version=' + (+version) + '&' : '') + 't=' + (m.stamp || 0);
 
@@ -120,7 +122,7 @@
     settings: { on: true, theme: 'auto' },
     clip: null, // the explorer's own clipboard: { op: copy | cut, ws, items: [{ kind, id, name }] }
     lastFolder: null,
-    _: { isHidden, viewKind, fileKind, forkFormats, featureSet, extOf, ribbonLayout, RIBBON_GROUPS, sizeRule },
+    _: { isHidden, viewKind, fileKind, forkFormats, featureSet, extOf, ribbonLayout, RIBBON_GROUPS, sizeRule, SIZE_STEP },
     on() { return this.settings.on !== false; },
     async load() {
       const v = await W.load('sliss', {});
@@ -186,12 +188,8 @@
     else {
       own = WM.open({ title: o.title || 'wspc-sliss', icon: o.icon || '🧩', width: o.width || 680, height: o.height || 500, onClose: () => { if (finish()) { ov.remove(); onCancel(); } } });
       el = own.body; el.classList.add('sliss-own');
-      if (o.window) own.slissApp = true; // it replaces a default app: a sliss app window, resizable
+      if (o.window) own.slissApp = true; // it replaces a default app: a sliss app window, resizable from inside
     }
-    // window size: resizable only in a sliss app's window (see sizeRule); any other window keeps its size meanwhile
-    const sizeWin = own || (h && h.win) || null;
-    const held = sizeRule({ own: !!own, window: !!o.window, hostWin: h && h.win }) === 'hold' && WM.holdSize ? sizeWin : null;
-    if (held) WM.holdSize(held, true);
     const area = own ? 'full' : AREAS.includes(o.area) ? o.area : 'full';
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
     const depth = +(el.dataset.slissDepth || 0);
@@ -200,6 +198,9 @@
     const ov = $('div', `sliss sliss-${area} sliss-t-${themeFor(el)}`);
     ov.style.top = el.scrollTop + 'px'; ov.style.left = el.scrollLeft + 'px';
     const card = $('div', 'sliss-card'); ov.append(card);
+    // in-app resizing (see sizeRule): the window the app fills
+    const appWin = sizeRule({ own: !!own, window: !!o.window, hostWin: h && h.win, area }) === 'app' ? own || h.win : null;
+    if (appWin) ov.append(sizeGrip(appWin));
     el.append(ov);
     ov.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
@@ -211,17 +212,54 @@
     var watch = setInterval(() => { if (!ov.isConnected) cancel(); }, 800); // the host window closed under it
     function release() {
       ov.remove();
-      if (held) WM.holdSize(held, false);
       const d = Math.max(0, +(el.dataset.slissDepth || 1) - 1);
       if (d) el.dataset.slissDepth = d; else { delete el.dataset.slissDepth; el.style.overflow = el._slissOv || ''; el.classList.remove('sliss-host'); }
     }
     function close() { if (!finish()) return; release(); if (own && WM.wins.includes(own)) WM.close(own); }
     function cancel() { if (!finish()) return; release(); if (own && WM.wins.includes(own)) WM.close(own); onCancel(); }
-    return { card, hostEl: el, close, cancel, own };
+    return { card, hostEl: el, close, cancel, own, appWin };
   }
-  /** the component's title row */
-  function head(card, icon, title, onClose) {
+  /**
+   * Resize a sliss app's window from inside the app, while it runs: 'smaller' and 'larger' step the size (SIZE_STEP),
+   * 'max' maximises or restores. A tiled dashboard lays its windows out itself: a note instead.
+   */
+  S.resizeWin = function (win, how) {
+    if (!win || !WM.wins.includes(win)) return false;
+    if (!WM.canResize || !WM.canResize(win)) { if (W.toast) W.toast(_t('지금 창 관리자에서는 창 크기를 바꿀 수 없습니다')); return false; }
+    if (how === 'max') { WM.toggleMax(win); return true; }
+    const k = SIZE_STEP[how];
+    if (!k) return false;
+    if (win.max && how === 'smaller') { WM.toggleMax(win); return true; } // maximised: smaller first brings it back
+    const r = win.el.getBoundingClientRect();
+    return WM.resizeTo(win, r.width * k, r.height * k);
+  };
+  /** the grip in the app's corner: drag to resize its window (pointer events: mouse, pen and touch) */
+  function sizeGrip(win) {
+    const g = $('div', 'sliss-grip'); g.title = _t('끌어서 창 크기 조절');
+    g.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!WM.canResize || !WM.canResize(win)) { if (W.toast) W.toast(_t('지금 창 관리자에서는 창 크기를 바꿀 수 없습니다')); return; }
+      const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
+      try { g.setPointerCapture(id); } catch (err) { /* pointer already gone */ }
+      const mv = ev => { if (ev.pointerId === id) WM.resizeTo(win, r.width + ev.clientX - sx, r.height + ev.clientY - sy, { keepPos: true, quiet: true }); };
+      const up = ev => { if (ev.pointerId !== id) return; g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); if (WM.changed) WM.changed(); };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+    return g;
+  }
+  /** the component's title row; appWin: the sliss app's window, which gets the size buttons */
+  function head(card, icon, title, onClose, appWin) {
     const h = $('div', 'sliss-head', `<span class="sliss-ico">${esc(icon)}</span><span class="sliss-title">${esc(title || '')}</span>`);
+    if (appWin) {
+      const box = $('span', 'sliss-size');
+      for (const [how, label, tip] of [['smaller', '−', _t('창 줄이기')], ['larger', '+', _t('창 키우기')], ['max', '⤢', _t('창 최대화 / 원래 크기')]]) {
+        const b = $('button', 'sliss-sz-' + how, esc(label)); b.type = 'button'; b.title = tip;
+        b.onclick = e => { e.stopPropagation(); S.resizeWin(appWin, how); };
+        box.append(b);
+      }
+      h.append(box);
+    }
     if (onClose) { const x = $('button', 'sliss-x', '×'); x.type = 'button'; x.title = _t('닫기 (Esc)'); x.onclick = onClose; h.append(x); }
     card.append(h); return h;
   }
@@ -253,7 +291,7 @@
       const w = o.width || 420;
       const m = mount(o.host, { area: o.area || 'center', title: o.title, icon: o.icon || '✎', width: w + 40, height: Math.min(640, 160 + (o.fields || []).length * 64) }, () => { if (!done) { done = true; resolve(null); } });
       const card = m.card; card.style.width = `min(${w}px, 100%)`;
-      head(card, o.icon || '✎', o.title, () => m.cancel());
+      head(card, o.icon || '✎', o.title, () => m.cancel(), m.appWin);
       const f = $('form', 'sliss-form'); f.noValidate = true; card.append(f);
       const getters = {};
       for (const fd of o.fields || []) {
@@ -370,7 +408,7 @@
     const title = meta ? entryName(meta) : o.file ? o.file.name : _t('universal viewer');
     const m = mount(o.host, { area: o.area || 'full', title, icon: '👁', width: 760, height: 560, embed: o.embed }, () => { urls.forEach(u => URL.revokeObjectURL(u)); resolveDone(); });
     const card = m.card, feats = new Set((o.features || (o.embed ? [] : ['download', 'openWith'])).filter(f => ['download', 'openWith'].includes(f)));
-    if (!o.embed) head(card, '👁', title, () => m.cancel());
+    if (!o.embed) head(card, '👁', title, () => m.cancel(), m.appWin);
     const info = $('div', 'sliss-info'), bar = $('div', 'sliss-bar'), box = $('div', 'sliss-view');
     card.append(info, bar, box);
     if (meta) {
@@ -501,7 +539,7 @@
         if (!cancelled) { if (mode !== 'browse') S.lastFolder = st.folder; m.close(); }
         resolve(v);
       }
-      if (!o.embed) head(card, '🗂', o.title || TITLE[mode], () => m.cancel());
+      if (!o.embed) head(card, '🗂', o.title || TITLE[mode], () => m.cancel(), m.appWin);
       // navigation row: parent, path, search, hidden items
       const nav = $('div', 'sliss-nav'), crumbs = $('div', 'sliss-crumbs'), q = $('input', 'sliss-q');
       q.type = 'search'; q.placeholder = _t('이름·경로 검색 (워크스페이스 전체)');
@@ -833,7 +871,7 @@
   /* ================= sliss launcher ================= */
   W.apps.sliss = function () {
     const win = WM.open({ title: _t('sliss launcher'), icon: '🧩', width: 620, height: 520 });
-    win.slissApp = true; // components called through the launcher are shown in its window, which stays resizable
+    win.slissApp = true; // components called through the launcher fill its window and can resize it from inside
     const box = $('div', 'sliss-launch'); win.body.append(box);
     const draw = () => {
       box.innerHTML = `<h3>🧩 wspc-sliss</h3><p class="muted">${esc(_t('앱과 시스템 사이의 정보 교환(파일 열기·저장 경로, 보기, 입력)을 맡는 통합 계층입니다. 켜 두면 앱이 기본 구현보다 먼저 씁니다.'))}</p>`;

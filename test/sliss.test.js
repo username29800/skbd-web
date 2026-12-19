@@ -88,22 +88,39 @@ function unit() {
   eq(ids(_.ribbonLayout(['paste', 'open', 'copy'], 'flat', 'browse')), [[null, ['open', 'copy', 'paste']]], 'flat: one row');
   eq(ids(_.ribbonLayout(['new', 'rename'], undefined, 'save')), [[null, ['rename', 'new']]], 'a picker: flat');
 
-  // window size: resizable in a sliss app's window (the launcher's, or the one that replaces a default app), held elsewhere
+  // in-app window resizing: a sliss app filling the launcher's window, or the window of its own that replaces a default app
   const app = { slissApp: true }, other = {};
-  assert.strictEqual(_.sizeRule({ hostWin: app }), 'free', 'called through the sliss launcher: its window stays resizable');
-  assert.strictEqual(_.sizeRule({ own: true, window: true }), 'free', 'a window of its own replacing a default app: resizable');
-  assert.strictEqual(_.sizeRule({ hostWin: other }), 'hold', "embedded for a while in a caller's window: its size is held");
-  assert.strictEqual(_.sizeRule({ own: true }), 'hold', 'the small window of its own opened from outside every window: held');
-  assert.strictEqual(_.sizeRule({ embed: true, hostWin: other }), 'none', 'drawn inline: no window to hold');
-  assert.strictEqual(_.sizeRule({}), 'none', 'over an element outside every window');
+  assert.strictEqual(_.sizeRule({ hostWin: app }), 'app', 'called through the sliss launcher: resizable from inside');
+  assert.strictEqual(_.sizeRule({ hostWin: app, area: 'full' }), 'app');
+  assert.strictEqual(_.sizeRule({ hostWin: app, area: 'center' }), 'none', 'a card over the launcher (a form) is not the app');
+  assert.strictEqual(_.sizeRule({ own: true, window: true }), 'app', 'a window of its own replacing a default app');
+  assert.strictEqual(_.sizeRule({ hostWin: other }), 'none', "embedded for a while in a caller's window: no in-app control");
+  assert.strictEqual(_.sizeRule({ own: true }), 'none', 'the small window of its own opened from outside every window');
+  assert.strictEqual(_.sizeRule({ embed: true, hostWin: app }), 'none', 'drawn inline');
+  assert.strictEqual(_.sizeRule({}), 'none');
+  assert.ok(_.SIZE_STEP.smaller < 1 && _.SIZE_STEP.larger > 1 && Math.abs(_.SIZE_STEP.smaller * _.SIZE_STEP.larger - 1) < 1e-9, 'the two steps undo each other');
   assert.ok(/win\.slissApp = true/.test(src) && /if \(o\.window\) own\.slissApp = true/.test(src), 'the launcher window and the default-app window are marked');
-  assert.ok(/WM\.holdSize\(held, true\)/.test(src) && /WM\.holdSize\(held, false\)/.test(src), 'held while shown, released when closed');
-  const wm = read('wspc/web/wm.js');
-  for (const fn of ['resizeWith', 'toggleMax', 'snap']) {
-    const body = wm.slice(wm.indexOf('    ' + fn + '('), wm.indexOf('    ' + fn + '(') + 400);
-    assert.ok(/sizeHeld\(win\)/.test(body), fn + ' respects a held size');
+  assert.ok(!/holdSize|sizeHeld/.test(src + read('wspc/web/wm.js')) && !/size-held/.test(read('wspc/web/wspc.css')), 'no window size is held any more');
+  for (const c of ["head(card, o.icon || '✎', o.title, () => m.cancel(), m.appWin)", "head(card, '👁', title, () => m.cancel(), m.appWin)", "head(card, '🗂', o.title || TITLE[mode], () => m.cancel(), m.appWin)"])
+    assert.ok(src.includes(c), 'size buttons in the title row: ' + c.slice(10, 20));
+  { // WM.resizeTo: inside the usable area, above the grip's minimum, out of maximised; nothing on a tiled dashboard
+    const wm = read('wspc/web/wm.js'), a = wm.indexOf('    canResize(win)'), b = wm.indexOf('    resizeWith(grip, win)');
+    const M = vm.runInNewContext('({' + wm.slice(a, b) + '})');
+    let tiled = false, changed = 0, resized = 0;
+    Object.assign(M, { dashLike: () => tiled, dashFloat: () => false, area: () => ({ x: 0, y: 0, w: 1000, h: 700 }), changed: () => changed++ });
+    const cls = new Set(['max']);
+    const win = { max: true, onResize: () => resized++, el: { style: { left: '900px', top: '100px' }, classList: { remove: c => cls.delete(c) },
+      getBoundingClientRect() { return { left: parseFloat(this.style.left), top: parseFloat(this.style.top), width: 400, height: 300 }; } } };
+    assert.strictEqual(M.resizeTo(win, 600, 2000), true);
+    assert.ok(!win.max && !cls.has('max'), 'out of maximised');
+    assert.strictEqual(win.el.style.width, '600px'); assert.strictEqual(win.el.style.height, '700px', 'no taller than the area');
+    assert.strictEqual(win.el.style.left, '400px', 'moved in to fit'); assert.strictEqual(win.el.style.top, '0px');
+    M.resizeTo(win, 10, 10); assert.strictEqual(win.el.style.width + win.el.style.height, '220px120px', 'the minimum');
+    win.el.style.left = '900px'; M.resizeTo(win, 500, 200, { keepPos: true, quiet: true });
+    assert.strictEqual(win.el.style.left, '900px', 'a drag keeps the corner'); assert.strictEqual(win.el.style.width, '220px', 'up to the edge, above the minimum');
+    assert.ok(resized === 3 && changed === 2, 'onResize every time, renderChrome only when not quiet');
+    tiled = true; assert.strictEqual(M.resizeTo(win, 500, 500), false, 'a tiled dashboard lays out its windows itself');
   }
-  assert.ok(/\.win\.size-held \.grip \{ display: none !important; \}/.test(read('wspc/web/wspc.css')), 'a held window shows no grip');
   assert.strictEqual(_.ribbonLayout(['new'], undefined, 'browse')[0].id, 'make', 'browse: grouped');
   eq(_.ribbonLayout([], 'grouped', 'browse'), [], 'nothing to show');
   const grouped = new Set(_.RIBBON_GROUPS.flatMap(g => g[2]));

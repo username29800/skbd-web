@@ -891,6 +891,11 @@
   'wspc-web 시작 중…': ['wspc-web を起動中…', 'Starting wspc-web…', 'Iniciando wspc-web…', 'Démarrage de wspc-web…', 'wspc-web wird gestartet…', 'Iniciando o wspc-web…'],
   // wspc-sliss (sliss.js)
   '닫기 (Esc)': ['閉じる (Esc)', 'Close (Esc)', 'Cerrar (Esc)'],
+  '창 줄이기': ['ウィンドウを小さく', 'Make the window smaller', 'Reducir la ventana'],
+  '창 키우기': ['ウィンドウを大きく', 'Make the window larger', 'Ampliar la ventana'],
+  '창 최대화 / 원래 크기': ['ウィンドウの最大化 / 元のサイズ', 'Maximise / restore the window', 'Maximizar / restaurar la ventana'],
+  '끌어서 창 크기 조절': ['ドラッグしてウィンドウのサイズを変更', 'Drag to resize the window', 'Arrastre para cambiar el tamaño de la ventana'],
+  '지금 창 관리자에서는 창 크기를 바꿀 수 없습니다': ['今のウィンドウマネージャーではウィンドウのサイズを変えられません', 'The current window manager does not let windows be resized', 'El gestor de ventanas actual no permite cambiar el tamaño de las ventanas'],
   '{0}: 값을 넣으세요': ['{0}: 値を入力してください', '{0}: enter a value', '{0}: escribe un valor'],
   '고른 파일 없음': ['ファイル未選択', 'No file chosen', 'Ningún archivo elegido'],
   '파일 고르기': ['ファイルを選ぶ', 'Choose a file', 'Elegir un archivo'],
