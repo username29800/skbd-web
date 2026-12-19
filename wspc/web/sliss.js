@@ -96,6 +96,22 @@
     if (st === 'flat') return ks.length ? [{ id: null, label: '', keys: ks }] : [];
     return RIBBON_GROUPS.map(([id, label, g]) => ({ id, label, keys: ks.filter(k => g.includes(k)) })).filter(g => g.keys.length);
   }
+  /**
+   * May the window a component is shown in be resized? (user spec: "sliss launcher을 통해 호출되었거나 기본 앱을 완전히
+   * 대체하도록 창 전체에 임베딩된 경우 창 크기 조절이 가능함.")
+   *   'free': yes — a window of a sliss app: the sliss launcher's window (every component it calls is shown there) or the
+   *           window of its own that replaces a default app (o.window: the workspace explorer). Marked win.slissApp.
+   *   'hold': no, while the component is shown — a caller's window it is embedded in for a while, or the small window of
+   *           its own opened when it was called from outside every window. WM.holdSize keeps the size.
+   *   'none': no window to speak of (drawn inline with embed, or over an element outside every window).
+   * c: { embed, own, window, hostWin }
+   */
+  function sizeRule(c) {
+    if (c.embed) return 'none';
+    if (c.own) return c.window ? 'free' : 'hold';
+    if (!c.hostWin) return 'none';
+    return c.hostWin.slissApp ? 'free' : 'hold';
+  }
   /** the version and time stamp query of an entry's raw file */
   const rawQuery = (m, version) => (version != null ? 'version=' + (+version) + '&' : '') + 't=' + (m.stamp || 0);
 
@@ -104,7 +120,7 @@
     settings: { on: true, theme: 'auto' },
     clip: null, // the explorer's own clipboard: { op: copy | cut, ws, items: [{ kind, id, name }] }
     lastFolder: null,
-    _: { isHidden, viewKind, fileKind, forkFormats, featureSet, extOf, ribbonLayout, RIBBON_GROUPS },
+    _: { isHidden, viewKind, fileKind, forkFormats, featureSet, extOf, ribbonLayout, RIBBON_GROUPS, sizeRule },
     on() { return this.settings.on !== false; },
     async load() {
       const v = await W.load('sliss', {});
@@ -170,7 +186,12 @@
     else {
       own = WM.open({ title: o.title || 'wspc-sliss', icon: o.icon || '🧩', width: o.width || 680, height: o.height || 500, onClose: () => { if (finish()) { ov.remove(); onCancel(); } } });
       el = own.body; el.classList.add('sliss-own');
+      if (o.window) own.slissApp = true; // it replaces a default app: a sliss app window, resizable
     }
+    // window size: resizable only in a sliss app's window (see sizeRule); any other window keeps its size meanwhile
+    const sizeWin = own || (h && h.win) || null;
+    const held = sizeRule({ own: !!own, window: !!o.window, hostWin: h && h.win }) === 'hold' && WM.holdSize ? sizeWin : null;
+    if (held) WM.holdSize(held, true);
     const area = own ? 'full' : AREAS.includes(o.area) ? o.area : 'full';
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
     const depth = +(el.dataset.slissDepth || 0);
@@ -190,6 +211,7 @@
     var watch = setInterval(() => { if (!ov.isConnected) cancel(); }, 800); // the host window closed under it
     function release() {
       ov.remove();
+      if (held) WM.holdSize(held, false);
       const d = Math.max(0, +(el.dataset.slissDepth || 1) - 1);
       if (d) el.dataset.slissDepth = d; else { delete el.dataset.slissDepth; el.style.overflow = el._slissOv || ''; el.classList.remove('sliss-host'); }
     }
@@ -811,6 +833,7 @@
   /* ================= sliss launcher ================= */
   W.apps.sliss = function () {
     const win = WM.open({ title: _t('sliss launcher'), icon: '🧩', width: 620, height: 520 });
+    win.slissApp = true; // components called through the launcher are shown in its window, which stays resizable
     const box = $('div', 'sliss-launch'); win.body.append(box);
     const draw = () => {
       box.innerHTML = `<h3>🧩 wspc-sliss</h3><p class="muted">${esc(_t('앱과 시스템 사이의 정보 교환(파일 열기·저장 경로, 보기, 입력)을 맡는 통합 계층입니다. 켜 두면 앱이 기본 구현보다 먼저 씁니다.'))}</p>`;

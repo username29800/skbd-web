@@ -797,7 +797,7 @@
       return r ? { x: r[0], y: r[1], w: r[2], h: r[3] } : null;
     },
     snap(win, where) {
-      const r = win && this.snapRect(where);
+      const r = win && !this.sizeHeld(win) && this.snapRect(where);
       if (!r) return;
       if (win.max) { win.max = false; win.el.classList.remove('max'); }
       win.min = false; win.el.classList.remove('hidden');
@@ -810,6 +810,7 @@
     tileOff() { for (const w of this.wins) w.el.classList.remove('tile', 'sel'); },
     restore(win) { win.min = false; win.el.classList.remove('hidden'); if (win.desk !== this.desk) this.switchDesk(win.desk); this.focus(win); this.changed(); },
     toggleMax(win) {
+      if (this.sizeHeld(win)) return; // its size is held (see holdSize)
       if (this.dashLike() && !this.dashFloat()) return; // every dashboard window already fills the content area (not in floating mode)
       win.max = !win.max; win.el.classList.toggle('max', win.max);
       const st = win.el.style;
@@ -850,9 +851,20 @@
         handle.addEventListener('pointermove', mv); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
       });
     },
+    /**
+     * Hold a window's size (wspc-sliss: a component shown in a window that may not be resized, see sliss.js mount).
+     * While held the window has no corner grip and cannot be maximised, restored or snapped; it still moves, minimises
+     * and closes. Holds are counted, so components nested in one window release it in turn.
+     */
+    holdSize(win, on) {
+      if (!win || !win.el) return;
+      win.sizeHolds = Math.max(0, (win.sizeHolds || 0) + (on ? 1 : -1));
+      win.el.classList.toggle('size-held', win.sizeHolds > 0);
+    },
+    sizeHeld(win) { return !!(win && win.sizeHolds > 0); },
     resizeWith(grip, win) {
       grip.addEventListener('pointerdown', e => {
-        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || (this.dashLike() && !this.dashFloat())) return;
+        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || this.sizeHeld(win) || (this.dashLike() && !this.dashFloat())) return;
         const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
         try { grip.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault(); e.stopPropagation();
         const mv = ev => { if (ev.pointerId !== id) return; win.snapped = null; win.el.style.width = Math.max(220, Math.min(innerWidth - r.left, r.width + ev.clientX - sx)) + 'px'; win.el.style.height = Math.max(120, Math.min(innerHeight - r.top, r.height + ev.clientY - sy)) + 'px'; if (win.onResize) win.onResize(); };
