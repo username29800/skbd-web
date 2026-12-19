@@ -8,6 +8,7 @@
 <title>sboard</title>
 <!-- gas2-mdl: the greeter / authenticator screen of an instance (gas2/server.js). the boot JSON below is filled in by the server. -->
 <link rel="stylesheet" href="/gas2/web/greeter.css">
+<link rel="stylesheet" href="/gas2/web/skins.css">
 <script src="/shared/i18n.js"></script>
 <script src="/shared/i18n-gas2.js"></script>
 <script src="/shared/ui.js"></script>
@@ -21,8 +22,10 @@
   <div class="tools">
     <button id="introBtn" class="nb" type="button" aria-expanded="false" aria-controls="intro"><span class="ic" aria-hidden="true">ⓘ</span><span class="lbl" data-i18n="소개">소개</span></button>
     <button id="lookBtn" class="nb" type="button"><span class="ic" aria-hidden="true">◧</span><span class="lbl" id="lookLbl"></span></button>
+    <button id="themeBtn" class="nb" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="themeMenu"><span class="ic" aria-hidden="true">🎨</span><span class="lbl" id="themeLbl"></span></button>
     <button id="darkBtn" class="nb" type="button" aria-pressed="false"><span class="ic" id="darkIc" aria-hidden="true">☾</span><span class="lbl" data-i18n="다크 모드">다크 모드</span></button>
   </div>
+  <div id="themeMenu" role="menu" hidden></div>
 </header>
 
 <main id="main">

@@ -3,8 +3,10 @@
  * page needs in #gas2-boot: { who, code, name, locked, entered, purpose, note, direct, next, wspc, settings, theme }.
  *
  *   look   'modern': neumorphism in an sboard colour theme (SBUI.palette, like the modern dashboard), light or dark;
- *          'flat':   the flat dashboard's look (white panels, grey page, blue accent), light only.
- *          The look and the dark mode buttons keep their choice in this browser (localStorage 'sboard.gas2@<who>');
+ *                    the 🎨 button picks the colour theme, the ☾ button the dark mode.
+ *          'flat':   the flat dashboard's look: plain (white panels, grey page, blue accent) or one of its skeuomorphic
+ *                    themes (B.skins, the --sk-* variables of /gas2/web/skins.css); the 🎨 button picks it.
+ *          The look, theme and dark mode buttons keep their choice in this browser (localStorage 'sboard.gas2@<who>');
  *          until then the instance's greeter settings decide.
  *   form   locked and not entered: the password goes to POST /api/login, then the page loads again (the app this time);
  *          otherwise a start button: POST /gas2/api/start (passwordless: the start cookie), then the same.
@@ -20,7 +22,7 @@
   const I18N = root.I18N, SBUI = root.SBUI;
   let B;
   try { B = JSON.parse($('gas2-boot').textContent); } catch (e) { B = { who: 'root', settings: {} }; }
-  const S = Object.assign({ look: 'modern', mode: 'system', palette: 'sboard', message: '', tips: true }, B.settings || {});
+  const S = Object.assign({ look: 'modern', mode: 'system', palette: 'sboard', skin: 'flat', message: '', tips: true }, B.settings || {});
   if (I18N) I18N.apply();
 
   /* ---------------- look and colour mode ---------------- */
@@ -30,7 +32,13 @@
   const LOOKS = ['modern', 'flat'];
   let look = LOOKS.includes(local.look) ? local.look : S.look;
   let mode = ['light', 'dark', 'system'].includes(local.mode) ? local.mode : S.mode;
-  if (B.theme && SBUI) { try { SBUI.setCustomThemes([B.theme]); } catch (e) { /* the built-in preset then */ } }
+  const customs = (B.themes && B.themes.length ? B.themes : B.theme ? [B.theme] : []);
+  if (customs.length && SBUI) { try { SBUI.setCustomThemes(customs); } catch (e) { /* the built-in presets then */ } }
+  const hasPalette = k => !!(SBUI && SBUI.THEMES && SBUI.THEMES[k]);
+  let palette = hasPalette(local.palette) ? local.palette : S.palette;
+  const SKINS = Array.isArray(B.skins) ? B.skins : [];
+  const skinLabel = k => { for (const g of SKINS) for (const l of g.looks) if (l.key === k) return l.label; return null; };
+  let skin = local.skin && skinLabel(local.skin) ? local.skin : skinLabel(S.skin) ? S.skin : 'flat';
   const mq = root.matchMedia ? root.matchMedia('(prefers-color-scheme: dark)') : null;
   const dark = () => mode === 'dark' || (mode === 'system' && !!(mq && mq.matches));
 
@@ -59,12 +67,16 @@
     if (look === 'modern') {
       isDark = dark();
       let p;
-      try { p = SBUI ? SBUI.palette(S.palette, isDark ? 'dark' : 'light') : null; } catch (e) { p = null; }
+      try { p = SBUI ? SBUI.palette(palette, isDark ? 'dark' : 'light') : null; } catch (e) { p = null; }
       p = p || FALLBACK[isDark ? 'dark' : 'light'];
       const v = modernVars(p);
       for (const k in v) st.setProperty(k, v[k]);
       themeColor = v['--g-base'];
     }
+    const sk = look === 'flat' && skin !== 'flat' ? skin : null;
+    body.classList.toggle('skeuo', !!sk);
+    for (const c of Array.from(body.classList)) if (c.startsWith('skin-') && c !== 'skin-' + sk) body.classList.remove(c);
+    if (sk) body.classList.add('skin-' + sk);
     body.classList.toggle('dark', isDark);
     doc.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     const meta = doc.querySelector('meta[name="theme-color"]'); if (meta) meta.content = themeColor;
@@ -77,8 +89,57 @@
     db.setAttribute('aria-pressed', isDark ? 'true' : 'false');
     db.title = isDark ? _t('라이트 모드로') : _t('다크 모드로');
     $('darkIc').textContent = isDark ? '☀' : '☾';
+    const tb = $('themeBtn');
+    $('themeLbl').textContent = look === 'modern' ? paletteLabel(palette) : _t(skinLabel(skin) || '플랫');
+    tb.title = look === 'modern' ? _t('색 테마 고르기') : _t('플랫 대시보드 테마 고르기');
+    tb.setAttribute('aria-label', tb.title);
+    tb.hidden = look === 'modern' ? !SBUI : !SKINS.length;
+    if (!menu.hidden) fillMenu();
   }
-  $('lookBtn').onclick = () => { look = look === 'modern' ? 'flat' : 'modern'; local.look = look; keep(); apply(); };
+  function paletteLabel(k) { const t = SBUI && SBUI.THEMES && SBUI.THEMES[k]; return t ? t.label : k; }
+
+  /* the theme menu: the sboard colour themes (modern) or the flat dashboard's themes (flat), by category */
+  const menu = $('themeMenu');
+  function fillMenu() {
+    menu.textContent = '';
+    const add = (label, on, pick, swatch) => {
+      const b = doc.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.className = 'mi' + (on ? ' on' : '');
+      if (swatch) { const sw = doc.createElement('span'); sw.className = 'sw'; sw.setAttribute('aria-hidden', 'true'); for (const c of swatch) { const i = doc.createElement('i'); i.style.background = c; sw.appendChild(i); } b.appendChild(sw); }
+      const t = doc.createElement('span'); t.textContent = label; b.appendChild(t);
+      b.onclick = () => { pick(); keep(); apply(); closeMenu(true); };
+      menu.appendChild(b);
+    };
+    const head = text => { if (!text) return; const h = doc.createElement('div'); h.className = 'mh'; h.setAttribute('role', 'presentation'); h.textContent = text; menu.appendChild(h); };
+    if (look === 'modern') {
+      for (const g of SBUI.themeGroups()) {
+        if (!g.themes.length) continue;
+        head(_t(g.ko));
+        for (const k of g.themes) { const t = SBUI.THEMES[k]; add(t.label, k === palette, () => { palette = k; local.palette = k; }, [t.secondary, t.accent, t.point]); }
+      }
+    } else {
+      for (const g of SKINS) {
+        head(_t(g.tag));
+        for (const l of g.looks) add(_t(l.label), l.key === skin, () => { skin = l.key; local.skin = l.key; });
+      }
+    }
+  }
+  function openMenu() {
+    fillMenu(); menu.hidden = false; $('themeBtn').setAttribute('aria-expanded', 'true');
+    const on = menu.querySelector('.mi.on') || menu.querySelector('.mi'); if (on) { on.focus(); if (on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); }
+  }
+  function closeMenu(refocus) { if (menu.hidden) return; menu.hidden = true; $('themeBtn').setAttribute('aria-expanded', 'false'); if (refocus) $('themeBtn').focus(); }
+  $('themeBtn').onclick = () => (menu.hidden ? openMenu() : closeMenu(false));
+  doc.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && !$('themeBtn').contains(e.target)) closeMenu(false); });
+  menu.addEventListener('keydown', e => {
+    const items = Array.from(menu.querySelectorAll('.mi')), i = items.indexOf(doc.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]; if (n) n.focus(); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); const n = e.key === 'Home' ? items[0] : items[items.length - 1]; if (n) n.focus(); }
+    else if (e.key === 'Tab') closeMenu(false);
+  });
+  $('lookBtn').onclick = () => { closeMenu(false); look = look === 'modern' ? 'flat' : 'modern'; local.look = look; keep(); apply(); };
   $('darkBtn').onclick = () => { mode = dark() ? 'light' : 'dark'; local.mode = mode; keep(); apply(); };
   if (mq) { const f = () => { if (mode === 'system') apply(); }; if (mq.addEventListener) mq.addEventListener('change', f); else if (mq.addListener) mq.addListener(f); }
   apply();
@@ -225,5 +286,5 @@
     }
   });
 
-  root.GAS2 = { boot: B, get look() { return look; }, get dark() { return look === 'modern' && dark(); }, openIntro, closeIntro };
+  root.GAS2 = { boot: B, get look() { return look; }, get dark() { return look === 'modern' && dark(); }, get palette() { return palette; }, get skin() { return skin; }, openIntro, closeIntro, openMenu, closeMenu };
 })(typeof self !== 'undefined' ? self : globalThis);

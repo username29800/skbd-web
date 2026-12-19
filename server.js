@@ -1607,7 +1607,7 @@ const themeDef = k => {
   return c ? Object.assign({ custom: true }, c) : null;
 };
 gas2Api = require('./gas2/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
-  hasPassword, mayEnter, themeDef, WSPC });
+  hasPassword, mayEnter, themeDef, themes: () => customThemes, WSPC });
 
 /* IIIX: the introductions and tutorials of the solution and its components, on every page (wspc-web or not) */
 iiixApi = require('./iiix/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, sessionOn, DATA, ROOT, WSPC });

@@ -1,7 +1,7 @@
 /* shared/i18n-gas2.js — gas2-mdl (greeter / authenticator screen service) catalog
  * Loaded after shared/i18n.js on the greeter (gas2/web/greeter.html) and on wspc-web (its ⚙ greeter settings).
  * Source language: Korean (the key is the Korean text of gas2/web/greeter.html, gas2/web/greeter.js and the
- * greeter section of wspc/web/explorer.js). Columns: ja, en, es, fr, de, pt.
+ * greeter section of wspc/web/explorer.js; the theme menu's names come from shared/ui.js and wspc/web/wm.js). Columns: ja, en, es, fr, de, pt.
  * The first table is feature text (buttons, labels, messages: all six); the second is the introduction panel and the
  * one-line tips (primary languages). Rows that other catalogs also have are repeated here word for word, because the
  * greeter loads no other catalog.
@@ -59,6 +59,45 @@
     '저장': ['保存', 'Save', 'Guardar', 'Enregistrer', 'Speichern', 'Salvar'],
     '로그온 화면 열기': ['ログオン画面を開く', 'Open the logon screen', 'Abrir la pantalla de inicio de sesión', "Ouvrir l'écran d'ouverture de session", 'Anmeldebildschirm öffnen', 'Abrir a tela de logon'],
     '로그온 화면 설정을 저장했습니다': ['ログオン画面の設定を保存しました', 'Logon screen settings saved', 'Ajustes de la pantalla de inicio guardados', "Réglages de l'écran d'ouverture enregistrés", 'Einstellungen des Anmeldebildschirms gespeichert', 'Configurações da tela de logon salvas'],
+    '색 테마 고르기': ['色テーマを選ぶ', 'Choose a colour theme', 'Elegir un tema de color', 'Choisir un thème de couleurs', 'Farbthema wählen', 'Escolher um tema de cores'],
+    '플랫 대시보드 테마 고르기': ['フラットダッシュボードのテーマを選ぶ', 'Choose a flat dashboard theme', 'Elegir un tema del panel plano', 'Choisir un thème du tableau de bord plat', 'Design des flachen Dashboards wählen', 'Escolher um tema do painel plano'],
+    '플랫 테마의 대시보드 테마': ['フラットテーマのダッシュボードテーマ', 'Dashboard theme of the flat theme', 'Tema de panel del tema plano', 'Thème de tableau de bord du thème plat', 'Dashboard-Design des flachen Designs', 'Tema de painel do tema plano'],
+    // the theme menu: the sboard colour themes' moods (shared/ui.js) and the flat dashboard's themes and categories
+    // (wspc/web/wm.js), word for word as in the pad and wspc-web catalogs
+    '따뜻함': ['暖かさ', 'Warm', 'Cálido', 'Chaleur', 'Warm', 'Quente'],
+    '시원함': ['涼しさ', 'Cool', 'Fresco', 'Fraîcheur', 'Kühl', 'Fresco'],
+    '창작과 열정': ['創作と情熱', 'Creative', 'Creatividad y pasión', 'Création et passion', 'Kreativität und Leidenschaft', 'Criatividade e paixão'],
+    '차분한 집중': ['落ち着いた集中', 'Calm focus', 'Concentración tranquila', 'Concentration calme', 'Ruhiger Fokus', 'Foco tranquilo'],
+    '정갈함': ['すっきり', 'Clean', 'Limpio', 'Épuré', 'Klar', 'Limpo'],
+    '금속': ['金属', 'Metal', 'Metal', 'Métal', 'Metall', 'Metal'],
+    '가죽 표지 노란 노트': ['革表紙の黄色いノート', 'Yellow notepad in a leather cover', 'Bloc amarillo con tapa de cuero', 'Bloc jaune à couverture en cuir', 'Gelber Block mit Ledereinband', 'Bloco amarelo com capa de couro'],
+    '투명한 유리': ['透明なガラス', 'Clear glass', 'Vidrio transparente', 'Verre transparent', 'Klares Glas', 'Vidro transparente'],
+    '반투명한 유리': ['すりガラス', 'Frosted glass', 'Vidrio esmerilado', 'Verre dépoli', 'Milchglas', 'Vidro fosco'],
+    '목제 테이블': ['木のテーブル', 'Wooden table', 'Mesa de madera', 'Table en bois', 'Holztisch', 'Mesa de madeira'],
+    '흰 종이': ['白い紙', 'White paper', 'Papel blanco', 'Papier blanc', 'Weißes Papier', 'Papel branco'],
+    '풀숲': ['草むら', 'Grass', 'Hierba', 'Herbe', 'Gras', 'Grama'],
+    '다다미': ['畳', 'Tatami', 'Tatami', 'Tatami', 'Tatami', 'Tatame'],
+    '판타지 숲': ['ファンタジーの森', 'Fantasy forest', 'Bosque de fantasía', 'Forêt féerique', 'Märchenwald', 'Floresta de fantasia'],
+    '나무 집': ['木の家', 'Tree house', 'Casa del árbol', 'Maison dans l’arbre', 'Baumhaus', 'Casa na árvore'],
+    '솜사탕·마시멜로': ['綿あめ・マシュマロ', 'Cotton candy & marshmallow', 'Algodón de azúcar y malvavisco', 'Barbe à papa et guimauve', 'Zuckerwatte & Marshmallow', 'Algodão-doce e marshmallow'],
+    '산뜻한 방': ['すっきりした部屋', 'Fresh room', 'Habitación luminosa', 'Pièce claire', 'Helles Zimmer', 'Quarto claro'],
+    '포근한 방': ['ほっこりした部屋', 'Cozy room', 'Habitación acogedora', 'Pièce douillette', 'Gemütliches Zimmer', 'Quarto aconchegante'],
+    '우주·성운': ['宇宙・星雲', 'Space & nebula', 'Espacio y nebulosa', 'Espace et nébuleuse', 'Weltraum & Nebel', 'Espaço e nebulosa'],
+    '저택 정원': ['屋敷の庭園', 'Manor garden', 'Jardín de la mansión', 'Jardin du manoir', 'Herrenhausgarten', 'Jardim da mansão'],
+    '궁전': ['宮殿', 'Palace', 'Palacio', 'Palais', 'Palast', 'Palácio'],
+    '궁전(실내)': ['宮殿（室内）', 'Palace (inside)', 'Palacio (interior)', 'Palais (intérieur)', 'Palast (innen)', 'Palácio (interior)'],
+    '정장': ['スーツ', 'Suit', 'Traje', 'Costume', 'Anzug', 'Terno'],
+    '식탁': ['食卓', 'Dining table', 'Mesa de comedor', 'Table à manger', 'Esstisch', 'Mesa de jantar'],
+    '디저트 카페': ['デザートカフェ', 'Dessert café', 'Cafetería de postres', 'Café pâtisserie', 'Dessertcafé', 'Café de sobremesas'],
+    '파인 다이닝': ['ファインダイニング', 'Fine dining', 'Alta cocina', 'Gastronomie', 'Fine Dining', 'Alta gastronomia'],
+    '고귀한 데스크탑. 품격있는 테마.': ['高貴なデスクトップ。品格のあるテーマ。', 'A noble desktop. Themes with class.', 'Un escritorio noble. Temas con clase.', 'Un bureau noble. Des thèmes qui ont de la classe.', 'Ein edler Desktop. Designs mit Stil.', 'Uma área de trabalho nobre. Temas com classe.'],
+    '남다른 데스크탑. 한 발 앞서나가는 테마.': ['ひと味違うデスクトップ。一歩先を行くテーマ。', 'A desktop unlike others. Themes a step ahead.', 'Un escritorio diferente. Temas un paso adelante.', 'Un bureau pas comme les autres. Des thèmes en avance.', 'Ein Desktop wie kein anderer. Designs einen Schritt voraus.', 'Uma área de trabalho diferente. Temas um passo à frente.'],
+    '재미있는 디자인을 원한다면': ['楽しいデザインがお好みなら', 'If you want a playful design', 'Si quieres un diseño divertido', 'Pour un design amusant', 'Wenn Sie ein verspieltes Design möchten', 'Se você quer um design divertido'],
+    '데스크탑 또한 사람 사는 곳.': ['デスクトップも人が暮らす場所。', 'A desktop is a place people live in, too.', 'El escritorio también es un lugar donde se vive.', 'Le bureau aussi est un lieu de vie.', 'Auch ein Desktop ist ein Ort zum Leben.', 'A área de trabalho também é um lugar onde se vive.'],
+    '포근한 색깔. 포근한 데스크탑.': ['やさしい色。ほっこりデスクトップ。', 'Cozy colours. A cozy desktop.', 'Colores acogedores. Un escritorio acogedor.', 'Des couleurs douces. Un bureau douillet.', 'Gemütliche Farben. Ein gemütlicher Desktop.', 'Cores aconchegantes. Uma área de trabalho aconchegante.'],
+    '깔끔. 시야에 들어오는 그 무엇보다도.': ['すっきり。視界に入る何よりも。', 'Clean. Cleaner than anything in sight.', 'Limpio. Más que cualquier cosa a la vista.', 'Net. Plus que tout ce qui est en vue.', 'Aufgeräumt. Mehr als alles, was ins Auge fällt.', 'Limpo. Mais do que qualquer coisa à vista.'],
+    '반짝반짝 작은 별, 추억의 유리 테마': ['キラキラ光る小さな星、思い出のガラステーマ', 'Twinkle, twinkle: the glass themes we remember', 'Brilla, brilla, estrellita: los temas de cristal de antaño', 'Brille, brille, petite étoile : les thèmes de verre d’antan', 'Funkel, funkel, kleiner Stern: die Glas-Designs von damals', 'Brilha, brilha, estrelinha: os temas de vidro de outrora'],
+    '구관이 명관, 스큐어모피즘의 자취': ['昔ながらが一番、スキューモーフィズムの名残', 'The old ones are the good ones: traces of skeuomorphism', 'Lo clásico nunca falla: huellas del esqueumorfismo', 'Les anciens ont du bon : traces du skeuomorphisme', 'Das Alte bewährt sich: Spuren des Skeuomorphismus', 'Os clássicos são os melhores: vestígios do esqueuomorfismo'],
   });
 
   I18N.add({ name: 'i18n-gas2-text', src: 'ko', cols: ['ja', 'en', 'es', 'fr', 'de', 'pt'] }, {
