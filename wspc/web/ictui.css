@@ -17,6 +17,17 @@ body.hub-dash.ict-ui {
   --ict-font: ui-monospace, "D2Coding", "Nanum Gothic Coding", "Cascadia Mono", Consolas, "Noto Sans Mono CJK KR", "Courier New", monospace;
   --ict-size: 14px;
   --ict-lh: 20px;
+  color-scheme: var(--ict-scheme, dark);
+  background: var(--ict-bg) !important; color: var(--ict-fg) !important;
+  font: var(--ict-size)/var(--ict-lh) var(--ict-font) !important;
+  scrollbar-color: var(--ict-dim) var(--ict-bg);
+  font-variant-emoji: text;
+}
+
+/* the apps' own colour variables follow the preset. They are set on every element, not only on body: an app puts its own
+ * on an element of its own (the editor window's --ed-* / --tk-* inline, wspc-sliss's theme class .sliss-t-<k> with its
+ * --sl-*), and a value set there would win over one inherited from body. */
+body.hub-dash.ict-ui, body.hub-dash.ict-ui * {
   /* the editor's colours: the preset's editor scheme (SBUI.editorScheme), over whatever the editor window chose */
   --ed-bg: var(--ict-ed-bg) !important; --ed-fg: var(--ict-ed-fg) !important; --ed-gut-bg: var(--ict-ed-gut-bg) !important;
   --ed-gut-fg: var(--ict-ed-gut-fg) !important; --ed-sel: var(--ict-ed-sel) !important; --ed-caret: var(--ict-ed-caret) !important;
@@ -30,12 +41,7 @@ body.hub-dash.ict-ui {
   /* the hub's own accent and wspc-sliss's colours follow the preset too */
   --dash-acc: var(--ict-acc) !important;
   --sl-bg: var(--ict-bg) !important; --sl-fg: var(--ict-fg) !important; --sl-dim: var(--ict-dim) !important; --sl-line: var(--ict-dim) !important;
-  --sl-acc: var(--ict-acc) !important; --sl-sel: var(--ict-acc) !important; --sl-field: var(--ict-field) !important; --sl-shade: transparent !important;
-  color-scheme: var(--ict-scheme, dark);
-  background: var(--ict-bg) !important; color: var(--ict-fg) !important;
-  font: var(--ict-size)/var(--ict-lh) var(--ict-font) !important;
-  scrollbar-color: var(--ict-dim) var(--ict-bg);
-  font-variant-emoji: text;
+  --sl-acc: var(--ict-acc) !important; --sl-sel: var(--ict-acc) !important; --sl-field: var(--ict-field) !important; --sl-shade: color-mix(in srgb, var(--ict-bg) 70%, transparent) !important;
 }
 
 /* ---------- every element: the grid's font, solid colours, plain lines ----------
@@ -87,6 +93,11 @@ body.hub-dash.ict-ui .win .tb .title::after { content: " ]"; }
 body.hub-dash.ict-ui :is(.win.dash-sel, .win.focus) .tb { background: var(--ict-acc) !important; color: var(--ict-acc-fg) !important; }
 body.hub-dash.ict-ui :is(.win.dash-sel, .win.focus) .tb * { color: var(--ict-acc-fg) !important; }
 body.hub-dash.ict-ui .win.dash-on:not(.dash-sel):not(.focus) .tb { color: var(--ict-dim) !important; }
+/* wspc-sliss components embedded in a window (sliss.js mount): the card covers the app under it, the list's sticky
+ * header row covers the rows scrolled under it, and a card in the middle dims what is behind it */
+body.hub-dash.ict-ui :is(.sliss-card, .sliss-inline, .sliss-grid th) { background: var(--ict-bg) !important; }
+body.hub-dash.ict-ui .sliss-center { background: var(--sl-shade) !important; }
+body.hub-dash.ict-ui .sliss-center .sliss-card { border: 1px solid var(--ict-fg) !important; }
 /* pop-ups over the work: a single box */
 body.hub-dash.ict-ui :is(.ac, .odcs-pop, .odcs-toast, .mo-tip, [role="listbox"], [role="tooltip"]) { border: 1px solid var(--ict-fg) !important; }
 /* the handle between two tiled windows: a dim bar */
