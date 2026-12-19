@@ -79,6 +79,22 @@ const generic = css.slice(css.indexOf('body.hub-dash.ict-ui :where(*:not('), css
 for (const m of ['svg', 'svg *', 'img', 'canvas', 'video', 'iframe', 'picture', 'object', 'embed', '.ed *', '.witmed *', '[style*="background"]']) assert.ok(generic.includes(m), `pictures and drawn areas stay as they are: ${m}`);
 ok(`${rules.length} rules, all scoped; pictures, canvases, SVG, video, frames and inline backgrounds are left alone`);
 
+// --- the apps' own colour variables yield, and an embedded wspc-sliss component covers what is under it ---------------
+// An app sets its variables on an element of its own (the editor window's --ed-* inline, sliss's .sliss-t-<k> class with
+// its --sl-*): a value set on body alone would lose to those, so the mapping is on every element.
+const ruleOf = sel => { const i = css.indexOf(sel + ' {'); assert.ok(i >= 0, 'rule ' + sel); return css.slice(i, css.indexOf('}', i)); };
+const mapping = ruleOf('body.hub-dash.ict-ui, body.hub-dash.ict-ui *');
+for (const v of ['--ed-bg', '--ed-fg', '--tk-keyword', '--sl-bg', '--sl-fg', '--sl-sel', '--sl-field', '--sl-line', '--sl-shade', '--dash-acc']) assert.ok(new RegExp(v + ': [^;]*!important').test(mapping), `${v} is mapped on every element`);
+assert.ok(!/--(ed|tk|sl)-[a-z-]+:/.test(ruleOf('body.hub-dash.ict-ui')), 'and not on body alone');
+// the generic rule makes backgrounds transparent: an embedded card (sliss.js mount: .sliss-card over the host window's
+// body, .sliss-inline drawn into an element) and the list's sticky header row must be opaque again, or the app under
+// them shows through
+const opaque = ruleOf('body.hub-dash.ict-ui :is(.sliss-card, .sliss-inline, .sliss-grid th)');
+assert.ok(/background: var\(--ict-bg\) !important/.test(opaque), 'embedded sliss cards and the list header are opaque');
+assert.ok(css.indexOf(opaque) > css.indexOf('body.hub-dash.ict-ui :where(*:not('), 'after the generic rule');
+assert.ok(/background: var\(--sl-shade\) !important/.test(ruleOf('body.hub-dash.ict-ui .sliss-center')), 'a centred card dims what is behind it');
+ok('the editor\'s and wspc-sliss\'s own colours follow the preset; embedded sliss components are opaque');
+
 // --- the page loads both files, after the dashboard code ----------------------------------------------------------------
 const html = read('wspc/web/index.html');
 assert.ok(html.indexOf('/wspc/web/ictui.css') > html.indexOf('/wspc/web/wspc.css'), 'ictui.css after wspc.css');
