@@ -927,6 +927,10 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
 
 - **켜고 끄기·테마**: sliss launcher 앱(🧩, 런처 `sliss`)의 스위치. 인스턴스 데이터 `sliss` `{on, theme}`(워크스페이스마다; `W.useWorkspace` 뒤에 다시 읽음). 테마 `auto`(호스트의 `.dark` 또는 배경 밝기를 따라 light/dark), `light`, `dark`, `glass`. 통합이 먼저라 호스트의 시각 효과와 다를 수 있습니다.
 - **임베딩**: 각 컴포넌트는 호출한 앱의 창 본문 위에 잠시 겹쳐 나타납니다(`area`: `full` 전체, `bottom` 아래 58%, `right` 오른쪽, `center` 가운데 카드). 호스트는 `host`(창, 그 안의 요소, 이벤트)로 지정하거나, 지정하지 않으면 마지막으로 누르거나 입력한 창(그 창에서 연 메뉴·리본 메뉴 포함)입니다. 창 밖(대시보드 패널, 홈 화면)에서 불리면 작은 창 하나를 따로 엽니다. Esc·×로 닫고(취소), 호스트 창이 닫히면 함께 취소됩니다. `embed: 요소`는 겹치지 않고 그 요소 안에 그립니다(미리 보기 칸, 편집기 칸).
+- **창 크기 조절** — 명세(원문 그대로): `- sliss launcher을 통해 호출되었거나 기본 앱을 완전히 대체하도록 창 전체에 임베딩된 경우 창 크기 조절이 가능함.`
+  - 크기를 조절할 수 있는 창(sliss 앱 창, `win.slissApp`): sliss launcher의 창(런처가 부른 컴포넌트는 모두 이 창에 겹쳐 나타나고, 그 안에서 다시 부른 폼·탐색기도 같음)과 기본 앱을 대체하는 자기 창(`window: true` — sliss가 켜져 있을 때의 워크스페이스 탐색기). 컴포넌트는 창을 채우므로 창 크기를 따라 다시 배치됩니다.
+  - 그 밖의 경우는 컴포넌트가 떠 있는 동안 창 크기를 고정합니다(`sizeRule` → `'hold'`): 호출한 앱의 창에 잠시 겹쳐 나타날 때(편집기의 열기·포크, 채팅의 엔트리 넣기, `W.form` 등)는 그 창을, 창 밖에서 불려 따로 연 작은 창은 그 창을. 컴포넌트를 닫으면 풀립니다. `embed`로 요소 안에 그릴 때는 해당 없음.
+  - 고정은 `WM.holdSize(win, on)`(겹친 컴포넌트마다 세는 카운터, `WM.sizeHeld(win)`): 크기 조절 모서리를 숨기고(`.win.size-held`), 최대화 단추·제목 표시줄 두 번 누르기·스냅을 막습니다. 이동·최소화·닫기는 그대로입니다. 타일링 대시보드는 원래 창 크기를 CSS가 정하므로 달라지는 것이 없습니다.
 - **universal input form** `W.sliss.form({host, title, fields, ok, width, area, process})` → 값 객체 | `null`. `W.form(title, fields, okLabel, width)`가 sliss가 켜져 있으면 이것을 부릅니다. 필드 형식: `text`·`textarea`·`number`·`password`·`color`·`select`(옵션은 배열 또는 함수)·`checks`·`note`, `file`(버튼·끌어 놓기·미리 보기; `multiple`, `read: 'text'|'b64'`, `import: true`면 `folder` 또는 `folderField`의 폴더에 올려 새 엔트리 id를 돌려줌), `entry`(universal subsession explorer로 고름; `multi`, `types`, `filter`), `folder`. `required`, 필드별 `process(value, values)`와 폼의 `process(values)`(오류를 던지면 폼에 표시하고 닫지 않음; 돌려준 값이 결과). 기본 구현 `W.formBasic`은 `entry`·`folder`를 목록 선택으로 보입니다.
 - 추가 명세(원문 그대로; 첫 줄은 뒤에 "드롭다운 메뉴로 그룹화"로 고쳐짐 — 아래):
 ```

@@ -87,6 +87,23 @@ function unit() {
     [['open', ['open']], ['clip', ['copy', 'paste']], ['make', ['new']], ['perm', ['perm']]], 'grouped: empty groups left out, FEATURES order');
   eq(ids(_.ribbonLayout(['paste', 'open', 'copy'], 'flat', 'browse')), [[null, ['open', 'copy', 'paste']]], 'flat: one row');
   eq(ids(_.ribbonLayout(['new', 'rename'], undefined, 'save')), [[null, ['rename', 'new']]], 'a picker: flat');
+
+  // window size: resizable in a sliss app's window (the launcher's, or the one that replaces a default app), held elsewhere
+  const app = { slissApp: true }, other = {};
+  assert.strictEqual(_.sizeRule({ hostWin: app }), 'free', 'called through the sliss launcher: its window stays resizable');
+  assert.strictEqual(_.sizeRule({ own: true, window: true }), 'free', 'a window of its own replacing a default app: resizable');
+  assert.strictEqual(_.sizeRule({ hostWin: other }), 'hold', "embedded for a while in a caller's window: its size is held");
+  assert.strictEqual(_.sizeRule({ own: true }), 'hold', 'the small window of its own opened from outside every window: held');
+  assert.strictEqual(_.sizeRule({ embed: true, hostWin: other }), 'none', 'drawn inline: no window to hold');
+  assert.strictEqual(_.sizeRule({}), 'none', 'over an element outside every window');
+  assert.ok(/win\.slissApp = true/.test(src) && /if \(o\.window\) own\.slissApp = true/.test(src), 'the launcher window and the default-app window are marked');
+  assert.ok(/WM\.holdSize\(held, true\)/.test(src) && /WM\.holdSize\(held, false\)/.test(src), 'held while shown, released when closed');
+  const wm = read('wspc/web/wm.js');
+  for (const fn of ['resizeWith', 'toggleMax', 'snap']) {
+    const body = wm.slice(wm.indexOf('    ' + fn + '('), wm.indexOf('    ' + fn + '(') + 400);
+    assert.ok(/sizeHeld\(win\)/.test(body), fn + ' respects a held size');
+  }
+  assert.ok(/\.win\.size-held \.grip \{ display: none !important; \}/.test(read('wspc/web/wspc.css')), 'a held window shows no grip');
   assert.strictEqual(_.ribbonLayout(['new'], undefined, 'browse')[0].id, 'make', 'browse: grouped');
   eq(_.ribbonLayout([], 'grouped', 'browse'), [], 'nothing to show');
   const grouped = new Set(_.RIBBON_GROUPS.flatMap(g => g[2]));
