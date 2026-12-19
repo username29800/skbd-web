@@ -176,6 +176,11 @@ api.every(1000, () => {
       if (!G.state.loaded || G.state.ws !== W.ws) G.load().then(() => { if (f.isConnected) fill(); }, () => {});
       ds.append(f);
     }
+    // the window manager: the binary-tree tiling (at most two windows; a new one halves the selected window's tile
+    // along its longer side) or floating windows, as on the web desktop
+    const wmf = $('div', 'mo-form');
+    wmf.append(wmSeg('mo-seg'), $('p', 'mo-hint', esc(_t('타일링은 창을 두 개까지 화면에 나눠 보여요. 플로팅은 웹 데스크톱처럼 창을 옮기고 크기를 바꿔요.'))));
+    sec(_t('창 관리자')).append(wmf);
     // the sboard colour theme, by mood
     const th = sec(_t('색 테마'), _t('sboard 색 테마 프리셋'));
     for (const g of SBUI.themeGroups()) {
@@ -381,6 +386,13 @@ api.every(1000, () => {
     for (const [v, l] of suitKinds()) { const b = $('button', v === p.suit ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.suit = v; b.setAttribute('aria-pressed', v === p.suit ? 'true' : 'false'); b.onclick = () => set({ suit: v }); sg.append(b); }
     return sg;
   }
+  /** the dashboards' two window managers (WM.setDashWm): the hub's own tiling, or the web desktop's floating windows */
+  const wmKinds = () => [['tile', '▥ ' + _t('타일링')], ['float', '❐ ' + _t('플로팅')]];
+  function wmSeg(cls) {
+    const cur = WM.dashWm(), g = $('div', cls); g.setAttribute('role', 'group'); g.setAttribute('aria-label', _t('창 관리자'));
+    for (const [v, l] of wmKinds()) { const b = $('button', v === cur ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.wm = v; b.setAttribute('aria-pressed', v === cur ? 'true' : 'false'); b.onclick = () => WM.setDashWm(v); g.append(b); }
+    return g;
+  }
   const DASH_BACKDROPS = {
     lake: { label: _t('호수'), css: 'radial-gradient(ellipse at 20% 15%, rgba(255,255,255,.55), transparent 45%), linear-gradient(165deg, #a8d8ef 0, #5aa0cf 40%, #23628f 75%, #143a5c)' },
     sunset: { label: _t('노을'), css: 'radial-gradient(circle at 70% 72%, #ffe29a 0, #ffb36b 12%, transparent 40%), linear-gradient(#2c2f5e 0, #8a4f86 42%, #e8845f 72%, #f6c37a)' },
@@ -413,6 +425,8 @@ api.every(1000, () => {
     }
     // the suit theme's fabrics: a light cloth behind and dark cloth for the UI, or the other way round
     if (p.look === 'suit') th.append($('h4', 'ds-sub', esc(_t('정장 원단'))), suitSeg('ds-seg', p, set));
+    // the window manager: tiling (at most two windows) or floating windows, as on the web desktop
+    sec(_t('창 관리자'), _t('타일링은 창을 두 개까지 화면에 나눠 보여요. 플로팅은 웹 데스크톱처럼 창을 옮기고 크기를 바꿔요.')).append(wmSeg('ds-seg'));
     // the window layout: at most two windows side by side or one above the other
     const ly = sec(_t('창 배치'), _t('창은 두 개까지 함께 보여요. 두 창 사이의 손잡이를 끌면 나누는 비율이 바뀌어요.')), seg = $('div', 'ds-seg');
     for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
@@ -421,6 +435,7 @@ api.every(1000, () => {
     reset.type = 'button'; reset.disabled = Math.abs(p.ratio - 0.5) < 0.005; reset.onclick = () => set({ ratio: 0.5 });
     rr.append($('span', 'ds-note', esc(_t('지금 비율: {0}% / {1}%', Math.round(p.ratio * 100), 100 - Math.round(p.ratio * 100)))), reset);
     ly.append(rr, $('p', 'ds-hint', esc(_t('자동은 넓은 화면에서 좌우로, 높은 화면에서 위아래로 나눠요. 폭이 640 px 이하이면 늘 위아래로 놓여요.'))));
+    if (p.wm === 'float') ly.append($('p', 'ds-hint', esc(_t('창 배치는 타일링에서 쓰여요.'))));
     // the backdrop: the glass themes', or the palaces' own while a palace theme is on
     const { key: bkey, palace, bd } = bdFor(p);
     const gs = palace ? sec(_t('궁전 테마 배경'), _t('궁전 테마에서는 궁전 뒤의 하늘로, 궁전(실내) 테마에서는 창밖으로 보이는 배경이에요. 기본 하늘은 테마의 맑은 하늘이에요.'))
@@ -467,7 +482,12 @@ api.every(1000, () => {
       el.append(ag);
     }
     if (p.look === 'suit') { sec(_t('정장 원단')); el.append(suitSeg('fd-seg', p, set)); }
+    // the window manager: tiling (at most two windows) or floating windows
+    sec(_t('창 관리자'));
+    el.append(wmSeg('fd-seg'));
+    el.append($('p', 'fd-hint', esc(_t('타일링은 창을 두 개까지 화면에 나눠 보여요. 플로팅은 웹 데스크톱처럼 창을 옮기고 크기를 바꿔요.'))));
     sec(_t('창 배치'));
+    if (p.wm === 'float') el.append($('p', 'fd-hint', esc(_t('창 배치는 타일링에서 쓰여요.'))));
     const seg = $('div', 'fd-seg');
     for (const [v, l] of [['auto', _t('자동')], ['row', _t('좌우로')], ['col', _t('위아래로')]]) { const b = $('button', v === p.split ? 'on' : '', esc(l)); b.type = 'button'; b.dataset.split = v; b.setAttribute('aria-pressed', v === p.split ? 'true' : 'false'); b.onclick = () => set({ split: v }); seg.append(b); }
     el.append(seg);

@@ -264,14 +264,14 @@ async function shots(P, s) {
     await P.shot('feat-desktop');
     await P.js(area('dash'));
   }
-  if (want('feat-float')) { // the floating mode: title bars again, three windows snapped (left half, two quarters)
+  if (want('feat-float')) { // the floating window manager: title bars again, three windows snapped (left half, two quarters)
     await P.go(dash);
-    await P.js(`${alone} ${area('float')} ${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} ${openApp('cloud')}
+    await P.js(`${alone} ${area('dash')} WM.setDashWm('float'); await new Promise(r => setTimeout(r, 1200)); ${openApp('editor', { eid: s.codeEntry })} ${openApp('calc')} ${openApp('cloud')}
       const [a, b, c] = WM.wins.slice(-3); WM.snap(a, 'l'); WM.snap(b, 'tr'); WM.snap(c, 'br');
       const q = sel => c.el.querySelector(sel); q('[data-t]').value = ${JSON.stringify(CLOUD_TEXT)}; q('[data-t]').dispatchEvent(new Event('input', { bubbles: true })); q('[data-run]').click();
       await new Promise(r => setTimeout(r, 1500));`);
     await P.shot('feat-float');
-    await P.js(`${alone} ${area('dash')}`);
+    await P.js(`WM.setDashWm('tile'); ${alone} ${area('dash')}`);
   }
   if (want('feat-wspc-pad')) { // the sboard pad as a wspc-web app: the lesson canvas in a tile of the modern dashboard
     await P.go(dash);
