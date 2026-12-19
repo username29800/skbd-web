@@ -675,6 +675,22 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash .win.dash-sel .tb { box-shadow: inset 0 -2px 0 var(--dash-acc); }
 .hub-dash .win.dash-on:not(.dash-sel) .tb { color: #6b7280; }
 .hub-dash .win.dash-frame::after { content: ''; position: absolute; inset: 0; z-index: 5; cursor: pointer; } /* the first press on a framed page selects its window */
+/* the flat dashboard's floating windows (body.fd-float; wm.js fdFloat, setDashWm): the web desktop's window manager —
+   title bars move them, the corner grip resizes them, they maximise (to the area between the now panel and the dock)
+   and minimise; the home page or the widget desktop lies under them */
+.hub-dash.fd-float .win { display: flex; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: 0 10px 28px rgba(15,23,42,.16); min-width: 220px; min-height: 120px; }
+.hub-dash.fd-float .win.hidden, .hub-dash.fd-float .win.off-desk { display: none; }
+.hub-dash.fd-float .win.focus .tb { box-shadow: inset 0 -2px 0 var(--dash-acc); }
+.hub-dash.fd-float .win:not(.focus) .tb { color: #6b7280; }
+.hub-dash.fd-float .win .tb { cursor: grab; }
+.hub-dash.fd-float .win .tb .btns button.max { display: inline-block; }
+.hub-dash.fd-float .win .grip { display: block; z-index: 6; width: 16px; height: 16px; opacity: .55;
+  background: linear-gradient(135deg, transparent 55%, #9ca3af 55% 62%, transparent 62% 72%, #9ca3af 72% 79%, transparent 79%); }
+.hub-dash.fd-float .win.max { border-radius: 0; }
+.hub-dash.fd-float .win.max .grip { display: none; }
+.hub-dash.dash-skeuo.fd-float .win.focus .tb { box-shadow: inset 0 -3px 0 var(--sk-on-edge); }
+.hub-dash.dash-skeuo.fd-float .win:not(.focus) .tb { color: var(--sk-tb-fg); opacity: .82; }
+.hub-dash.dash-look-glass.fd-float .win.focus .tb { box-shadow: none; }
 .dash-split { position: absolute; z-index: 3; touch-action: none; }
 .dash-split.row { cursor: col-resize; }
 .dash-split.col { cursor: row-resize; }
@@ -884,7 +900,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-skeuo .dash-tag { background: var(--sk-btn); color: var(--sk-btn-fg); border: 1px solid var(--sk-btn-edge); }
 .hub-dash.dash-skeuo .dash-app { border-radius: 10px; }
 .hub-dash.dash-skeuo .dash-app .g { filter: drop-shadow(0 1px 1px rgba(0,0,0,.3)); }
-.hub-dash.dash-skeuo .win.dash-on { box-shadow: var(--sk-win-sh); }
+.hub-dash.dash-skeuo .win.dash-on, .hub-dash.dash-skeuo.fd-float .win { box-shadow: var(--sk-win-sh); }
 .hub-dash.dash-skeuo .win .tb { background: var(--sk-tb); color: var(--sk-tb-fg); border-bottom: 1px solid var(--sk-tb-edge); text-shadow: var(--sk-tb-ts, none); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
 .hub-dash.dash-skeuo .win.dash-on:not(.dash-sel) .tb { color: var(--sk-tb-fg); opacity: .82; }
 .hub-dash.dash-skeuo .win.dash-sel .tb { box-shadow: inset 0 -3px 0 var(--sk-on-edge); }
@@ -991,10 +1007,10 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-dash.dash-look-glass .dash-home { text-shadow: var(--aero-glow); }
 .hub-dash.dash-look-glass .dash-home .dash-card, .hub-dash.dash-look-glass .dash-home .dash-stat { text-shadow: none; }
 /* the windows sit in a thin glass frame, as Aero windows do */
-.hub-dash.dash-look-glass .win.dash-on { background: var(--aero-glass); border: 1px solid var(--sk-side-edge); border-radius: 9px; padding: 0 5px 5px;
+.hub-dash.dash-look-glass .win.dash-on, .hub-dash.dash-look-glass.fd-float .win { background: var(--aero-glass); border: 1px solid var(--sk-side-edge); border-radius: 9px; padding: 0 5px 5px;
   backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
-.hub-dash.dash-look-glass .win.dash-on .tb { background: transparent; border-bottom: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.hub-dash.dash-look-glass .win.dash-on .body { border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 0 0 2px rgba(255,255,255,.35); }
+.hub-dash.dash-look-glass .win.dash-on .tb, .hub-dash.dash-look-glass.fd-float .win .tb { background: transparent; border-bottom: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.hub-dash.dash-look-glass .win.dash-on .body, .hub-dash.dash-look-glass.fd-float .win .body { border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 0 0 2px rgba(255,255,255,.35); }
 .hub-dash.dash-look-glass .win.dash-sel .tb { box-shadow: none; }
 .hub-dash.dash-look-glass .win.dash-sel { box-shadow: var(--sk-win-sh), 0 0 0 2px var(--sk-on-edge); }
 /* the panels' lens edges: a bright rim along the top of the dock and the bottom of the now panel */
@@ -1023,8 +1039,8 @@ table.grid tr:hover td { background: #f3f6fc; }
   --sk-card: rgba(255,255,255,.55); --sk-card-edge: rgba(255,255,255,.75); --sk-card-sh: 0 8px 24px rgba(0,0,0,.12); --sk-radius: 14px;
   --sk-tb: rgba(255,255,255,.55); --sk-tb-fg: #111827; --sk-tb-edge: rgba(255,255,255,.75);
   --sk-win-sh: 0 10px 30px rgba(0,0,0,.2); --sk-grip: rgba(255,255,255,.9); --sk-menu: rgba(255,255,255,.62); --sk-menu-fg: #111827; }
-.hub-dash.dash-look-frost .win.dash-on { background: rgba(255,255,255,.5); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
-.hub-dash.dash-look-frost .win.dash-on .body { background: rgba(255,255,255,.62); }
+.hub-dash.dash-look-frost .win.dash-on, .hub-dash.dash-look-frost.fd-float .win { background: rgba(255,255,255,.5); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+.hub-dash.dash-look-frost .win.dash-on .body, .hub-dash.dash-look-frost.fd-float .win .body { background: rgba(255,255,255,.62); }
 
 /* wood: a wooden table of planks, a walnut side bar, a maple top bar, maple panels, wooden blocks for buttons */
 .hub-dash.dash-look-wood {
@@ -1623,6 +1639,7 @@ table.grid tr:hover td { background: #f3f6fc; }
 .mo-item .l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mo-item .m { flex: none; color: var(--mo-mute); font-size: 11.5px; }
 .mo-empty { color: var(--mo-mute); font-size: 12.5px; padding: 6px 12px; }
+.mo-hint { margin: 0; color: var(--mo-mute); font-size: 12px; line-height: 1.5; }
 .mo-companion:empty { display: none; } /* the AI companion's place in the dash panel (wm.js hooks.dashCompanion), unused for now */
 .mo-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .mo-app { display: grid; justify-items: center; gap: 6px; padding: 14px 6px; border-radius: 16px; background: var(--mo-base); box-shadow: var(--mo-out-s); font-size: 11.5px; text-align: center; cursor: pointer; }
@@ -1675,9 +1692,10 @@ table.grid tr:hover td { background: #f3f6fc; }
 .hub-modern .dash-app:hover { background: var(--mo-base); color: var(--mo-acc); }
 .hub-modern .dash-app:active { box-shadow: var(--mo-in); }
 
-/* ---------- modern hub: the floating-mode desktop (body.mo-float; wm.js moFloat) ----------
-   Windows float as on a web desktop: their title bars come back, they move, resize, maximise and minimise; the now
-   panel's right end holds the snap buttons (halves and quarters of the area between the now panel and the dock). */
+/* ---------- modern hub: the floating window manager (body.mo-float; wm.js moFloat, setDashWm) ----------
+   Windows float as on a web desktop over the area's page (the dashboard or the grid desktop): their title bars come
+   back, they move, resize, maximise and minimise; the now panel's right end holds the snap buttons (halves and
+   quarters of the area between the now panel and the dock). */
 .hub-modern.mo-float .win { display: flex; border-radius: var(--mo-r); background: var(--mo-surf); -webkit-backdrop-filter: var(--mo-glass); backdrop-filter: var(--mo-glass);
   box-shadow: var(--mo-out); border: 1px solid var(--mo-line); overflow: hidden; color: var(--mo-fg); min-width: 220px; min-height: 120px; }
 .hub-modern.mo-float .win.hidden, .hub-modern.mo-float .win.off-desk { display: none; }
@@ -1689,7 +1707,6 @@ table.grid tr:hover td { background: #f3f6fc; }
   background: linear-gradient(135deg, transparent 55%, var(--mo-mute) 55% 62%, transparent 62% 72%, var(--mo-mute) 72% 79%, transparent 79%); opacity: .6; }
 .hub-modern.mo-float .win.max .grip { display: none; }
 .hub-modern.mo-float .win.max { border-radius: 14px; }
-.hub-modern.mo-float .dash-home, .hub-modern.mo-float .grid-desk { display: none; }
 /* the snap buttons: a little screen with the part the window takes filled in */
 .mo-snaps { display: flex; align-items: center; gap: 4px; flex: none; }
 .mo-nbtn.snap { position: relative; width: 26px; height: 24px; border-radius: 8px; }

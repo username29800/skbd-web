@@ -1,9 +1,11 @@
 /* wspc-web window manager: windows (move, resize, minimise, maximise, close, focus), four virtual desks, the
  * per-theme desktop chrome (KDE 3 Kicker panel, Plasma 4 translucent panel, vtwm/ctwm root menu + icon manager, CDE front
  * panel, AfterStep wharf, GNOME 2 top and bottom panels with script widgets, GNOME 3 top bar with the Activities
- * overview) and the alternative hubs: a flat web dashboard (a flat or a skeuomorphic look), and the modern dashboard (neumorphic surfaces in an sboard
- * colour theme over a wallpaper, translucent, with sliding panels, and three areas: the dashboard, the grid desktop and
- * the floating-mode desktop). Customisation dialogs, the dashboard home page, the
+ * overview) and the alternative hubs: a flat web dashboard (a flat or a skeuomorphic look, a widget desktop), and the
+ * modern dashboard (neumorphic surfaces in an sboard colour theme over a wallpaper, translucent, with sliding panels, and
+ * two areas: the dashboard and the grid desktop). Each dashboard has two window managers, switched in its settings panel
+ * (dashWm / setDashWm): its own tiling (at most two windows) and the web desktop's floating windows. Customisation
+ * dialogs, the dashboard home page, the
  * modern dashboard's look and the built-in panel widgets live in desk.js (WM.hooks). */
 (function (root) {
   'use strict';
@@ -32,9 +34,11 @@
     // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn); suit: the suit theme's fabrics —
     // light (a light cloth behind, dark cloth for the UI) or dark (a dark cloth behind, light cloth for the UI);
     // palaceBackdrop: the palace themes' own backdrop (the sky, the view through the windows) — kind 'theme' is their sky
+    // wm (both dashboards): the window manager — tile (the hub's own tiling, at most two windows) or float (the web
+    // desktop's floating windows); DASH_WMS, dashWm, setDashWm
     dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, suit: 'light',
-      palaceBackdrop: { kind: 'theme', value: '', fit: 'cover' } },
-    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true },
+      palaceBackdrop: { kind: 'theme', value: '', fit: 'cover' }, wm: 'tile' },
+    modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true, wm: 'tile' },
   };
 
   /** the flat dashboard's skeuomorphic themes (flat is the plain look), in the spec's order; an earlier single look
@@ -67,9 +71,11 @@
   const DASH_LOOK_ALIAS = { skeuo: 'metal' };
   /** the glass theme's two kinds (prefs.dashboard.aero) */
   const DASH_AERO = ['clear', 'opaque'];
+  /** the dashboards' window managers (prefs.dashboard.wm, prefs.modern.wm): the hub's own tiling, or floating windows */
+  const DASH_WMS = ['tile', 'float'];
 
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, DASH_GROUPS, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, DASH_GROUPS, DASH_WMS, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
@@ -85,6 +91,7 @@
       p.hide = p.hide !== false;
       if (DASH_AERO.indexOf(p.aero) < 0) p.aero = 'clear';
       if (DASH_SUIT.indexOf(p.suit) < 0) p.suit = 'light';
+      if (DASH_WMS.indexOf(p.wm) < 0) p.wm = 'tile';
       return p;
     },
     /** the category of a look (DASH_GROUPS; an unknown look: the first) */
@@ -144,14 +151,53 @@
     setDashLook(look) { look = DASH_LOOK_ALIAS[look] || look; this.setPrefs('dashboard', { look: DASH_LOOKS[look] ? look : 'flat' }); },
     /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
     dashLike() { return this.hub === 'dashboard' || this.hub === 'modern'; },
-    /** the modern hub's areas (the dash panel moves between them; not kept: the hub opens on the dashboard):
-     *  dash — the workspace's dashboard (the home page), windows tiled over it;
-     *  desk — the grid desktop (griddesk.js, hooks.deskShow), windows tiled over it;
-     *  float — the floating-mode desktop: windows with title bars, moved, resized, maximised and minimised as on a
-     *          web desktop, and snapped from the now panel */
-    MO_AREAS: ['dash', 'desk', 'float'],
+    /** the modern hub's two areas (the dash panel moves between them; not kept: the hub opens on the dashboard):
+     *  dash — the workspace's dashboard (the home page), the windows over it;
+     *  desk — the grid desktop (griddesk.js, hooks.deskShow), the windows over it.
+     *  The windows follow the hub's window manager (dashWm) in either area. */
+    MO_AREAS: ['dash', 'desk'],
     moArea: 'dash',
-    moFloat() { return this.hub === 'modern' && this.moArea === 'float'; },
+    /** the window manager of the dashboard hub shown: 'tile' — the hub's own tiling (the flat dashboard's two-window
+     *  split, dashPair; the modern dashboard's binary tree, tiles), at most two windows on screen — or 'float' — the web
+     *  desktop's floating windows (title bars back; moved, resized, maximised and minimised as there). Kept per hub in
+     *  prefs.dashboard.wm / prefs.modern.wm, switched in the hub's settings panel (setDashWm); other hubs: 'tile'. */
+    dashWm() {
+      const p = this.hub === 'modern' ? this.prefs.modern : this.hub === 'dashboard' ? this.prefs.dashboard : null;
+      return p && p.wm === 'float' ? 'float' : 'tile';
+    },
+    /** the modern dashboard floats its windows (body.mo-float) */
+    moFloat() { return this.hub === 'modern' && this.dashWm() === 'float'; },
+    /** the flat dashboard floats its windows (body.fd-float) */
+    fdFloat() { return this.hub === 'dashboard' && this.dashWm() === 'float'; },
+    /** either dashboard floats its windows */
+    dashFloat() { return this.moFloat() || this.fdFloat(); },
+    /** switch the dashboard's window manager ('tile' | 'float'; kept with the hub's settings). To floating: the tiling
+     *  lets go of the windows (the flat dashboard's pair and the modern tree are kept for the way back), every window
+     *  comes inside the area and the selected one stays in front. To tiling: the window in front is tiled (none: the
+     *  area's page). */
+    setDashWm(wm) {
+      const key = this.hub === 'modern' ? 'modern' : this.hub === 'dashboard' ? 'dashboard' : null;
+      if (!key) return;
+      wm = wm === 'float' ? 'float' : 'tile';
+      if (this.dashWm() === wm) return;
+      const live = w => !!w && !w.min && this.wins.includes(w);
+      const cur = live(this.dashCur) && !(key === 'modern' && this.moHome) ? this.dashCur : live(this.focused) ? this.focused : null;
+      this.prefs[key] = Object.assign({}, this.prefs[key], { wm });
+      if (wm === 'float') {
+        for (const w of this.wins) { w.el.classList.remove('tile', 'sel', 'mo-frame', 'dash-on', 'dash-sel', 'dash-frame'); w.tileKey = null; w.dashKey = null; }
+        this.moClampWins();
+        const top = cur || this.visible().sort((x, y) => y.el.style.zIndex - x.el.style.zIndex)[0] || null;
+        this.dashCur = null; this.focused = null;
+        if (key === 'dashboard') this.dashShow(top); // the flat dashboard: the page under the windows, the one in front selected
+        if (top) this.focus(top);
+      } else {
+        for (const w of this.wins) if (w.max) { w.max = false; w.el.classList.remove('max'); if (w.prev) Object.assign(w.el.style, w.prev); }
+        this.focused = null; this.dashCur = null;
+        if (cur) this.focus(cur); else this.dashShow(null);
+      }
+      this.setPrefs(key, { wm });
+      for (const w of this.wins) if (w.onResize) setTimeout(() => w.onResize(), 0);
+    },
     /** merge customisation for a theme, persist (onPrefs), re-apply */
     setPrefs(theme, patch) {
       this.prefs[theme] = Object.assign({}, this.prefs[theme], patch);
@@ -168,6 +214,7 @@
       document.body.classList.toggle('dash-skeuo', look !== 'flat');
       for (const k of Object.keys(DASH_LOOKS)) document.body.classList.toggle('dash-look-' + k, look === k);
       document.body.classList.toggle('dash-pro', this.fdPro());
+      document.body.classList.toggle('fd-float', this.fdFloat());
       this.fdLight(DASH_LIGHT.indexOf(look) >= 0);
       const aero = look === 'glass' ? this.dashPref().aero : null;
       document.body.classList.toggle('dash-aero-opaque', aero === 'opaque');
@@ -232,7 +279,11 @@
       if (this.hub === 'modern' && h !== 'modern') this.tileOff();
       if (this.hub === 'dashboard' && h !== 'dashboard') { this.fdUnstash(); this.fdPalClose(); for (const w of this.wins.filter(x => x.dashOnly)) this.close(w); for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.hub = h; this.closeMenu(); this.moPanel = null; clearTimeout(this.fdTimer); this.fdPanel = null; this.fdShut = false; this.fdMin = { now: false, dock: false }; this.moHid = { now: false, dock: false };
-      if (this.dashLike()) { document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash'; this.dashShow(this.focused && !this.focused.min ? this.focused : null); }
+      if (this.dashLike()) {
+        document.body.className = h === 'modern' ? 'hub-modern' : 'hub-dash';
+        if (this.dashFloat()) this.moClampWins(); // floating windows: inside the area between the now panel and the dock
+        this.dashShow(this.focused && !this.focused.min ? this.focused : null);
+      }
       else { document.body.className = 'theme-' + this.theme; for (const w of this.wins) w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); }
       this.applyPrefs(); this.changed(); this.fitMax();
       for (const w of this.wins) if (w.onResize) w.onResize();
@@ -240,7 +291,14 @@
     },
     /** dashboard: show one window in the content area, or the home page (null); the modern hub tiles instead */
     dashShow(win) {
-      if (this.moFloat()) { if (win) { win.min = false; win.el.classList.remove('hidden'); } this.dashCur = null; return; } // windows float: nothing to lay out
+      if (this.dashFloat()) { // windows float: nothing to lay out; the area's page (home, desktop) stays under them
+        if (win) { win.min = false; win.el.classList.remove('hidden'); }
+        if (this.hub === 'modern') { this.dashCur = null; return; }
+        if (win) this.dashCur = win; // the flat dashboard's selected window is the one in front (the now panel's)
+        else if (this.fdMin) this.fdBarAll(false);
+        this.dashLayout(); this.fdHomes(true);
+        return;
+      }
       if (this.hub === 'modern') return this.tileShow(win);
       this.dashCur = win || null;
       if (!win) this.focused = null; // so picking the same window again shows it
@@ -294,6 +352,10 @@
     /** place the shown windows (none while the home page is up); a window whose place changed is told (onResize) */
     dashLayout() {
       this.dashPair = this.dashPair.filter(w => this.wins.includes(w) && !w.min);
+      if (this.fdFloat()) { // floating windows keep their own place (the pair is kept for the way back to tiling)
+        for (const w of this.wins) { w.el.classList.remove('dash-on', 'dash-sel', 'dash-frame'); w.dashRect = null; w.dashKey = null; }
+        return;
+      }
       const home = !this.dashCur, rects = home ? [] : this.dashRects(), two = rects.length === 2;
       for (const w of this.wins) {
         const i = home ? -1 : this.dashPair.indexOf(w), r = i >= 0 ? rects[i] : null;
@@ -309,7 +371,7 @@
     },
     /** the handle between two shown windows: dragging it changes the split (15-85 %, kept in prefs.dashboard.ratio) */
     dashSplitter(c) {
-      if (!this.dashCur || this.dashPair.length !== 2) return;
+      if (!this.dashCur || this.dashPair.length !== 2 || this.fdFloat()) return;
       const a = this.area(), G = this.DASH_GAP, row = this.dashDir() === 'row', first = this.dashRects()[0];
       const h = $('div', 'dash-split ' + (row ? 'row' : 'col'));
       const place = f => Object.assign(h.style, row ? { left: (f.x + f.w) + 'px', top: a.y + 'px', width: G + 'px', height: a.h + 'px' } : { left: a.x + 'px', top: (f.y + f.h) + 'px', width: a.w + 'px', height: G + 'px' });
@@ -352,7 +414,7 @@
       return a;
     },
     fitMax() {
-      if (this.dashLike() && !this.moFloat()) return; // a dashboard lays its one window out with CSS (floating mode: as here)
+      if (this.dashLike() && !this.dashFloat()) return; // a dashboard lays its one window out with CSS (floating mode: as here)
       const a = this.maxArea();
       for (const w of this.wins) if (w.max) { Object.assign(w.el.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px' }); if (w.onResize) w.onResize(); }
     },
@@ -543,41 +605,49 @@
     },
     focus(win) {
       const modernHome = this.hub === 'modern' && !this.moFloat() && (this.moHome || !this.tileFind(win));
+      const float = this.dashFloat();
+      if (float && win.min) { win.min = false; win.el.classList.remove('hidden'); } // a dashboard's dock, dash or palette brings a minimised window back
+      if (this.fdFloat()) this.dashCur = win; // the flat dashboard's selected window: the one in front
       if (this.focused === win && win.el.style.zIndex == this.z && !modernHome) return;
       for (const w of this.wins) w.el.classList.toggle('focus', w === win);
       win.el.style.zIndex = ++this.z; this.focused = win; win.used = ++this.useSeq;
       if (win.desk !== this.desk) this.switchDesk(win.desk);
-      if (this.dashLike() && !this.moFloat() && (this.dashCur !== win || modernHome)) { this.dashShow(win); }
+      if (this.dashLike() && !this.dashFloat() && (this.dashCur !== win || modernHome)) { this.dashShow(win); }
       this.changed();
     },
     close(win) {
       if (win.onClose && win.onClose() === false) return;
       win.el.remove(); this.wins = this.wins.filter(w => w !== win);
       if (this.tiles) { if (this.hub !== 'modern') this.tileDrop(win); else { this.tileRemove(win); if (!this.moFloat()) { this.focused = this.dashCur; this.changed(); return; } } }
-      if (this.hub === 'dashboard' && this.dashDrop(win)) { this.focused = null; if (this.dashCur) this.focus(this.dashCur); else this.dashShow(null); this.dashLayout(); this.changed(); return; } // the other shown window takes the area
-      if (this.dashLike() && !this.moFloat() && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
+      if (this.fdFloat()) this.fdFloatDrop(win);
+      else if (this.hub === 'dashboard' && this.dashDrop(win)) { this.focused = null; if (this.dashCur) this.focus(this.dashCur); else this.dashShow(null); this.dashLayout(); this.changed(); return; } // the other shown window takes the area
+      if (this.dashLike() && !this.dashFloat() && this.dashCur === win) { this.focused = null; this.dashShow(null); } // back to the home page
       else if (this.focused === win) { this.focused = null; const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
     },
+    /** the flat dashboard's floating mode: a window closed or minimised leaves the pair kept for tiling and stops being
+     *  the selected one (the window in front next takes its place) */
+    fdFloatDrop(win) { this.dashPair = this.dashPair.filter(w => w !== win); if (this.dashCur === win) this.dashCur = null; },
     minimize(win) {
       win.min = true; win.el.classList.add('hidden'); if (this.focused === win) this.focused = null;
       if (this.tiles) { if (this.hub !== 'modern') this.tileDrop(win); else { this.tileRemove(win); if (!this.moFloat()) { this.focused = this.dashCur; this.changed(); return; } } }
-      if (this.hub === 'dashboard' && this.dashDrop(win)) { if (this.dashCur) this.focus(this.dashCur); else this.dashShow(null); this.dashLayout(); this.changed(); return; }
-      if (this.dashLike() && !this.moFloat() && this.dashCur === win) this.dashShow(null);
-      if (this.moFloat() && !this.focused) { const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
+      if (this.fdFloat()) this.fdFloatDrop(win);
+      else if (this.hub === 'dashboard' && this.dashDrop(win)) { if (this.dashCur) this.focus(this.dashCur); else this.dashShow(null); this.dashLayout(); this.changed(); return; }
+      if (this.dashLike() && !this.dashFloat() && this.dashCur === win) this.dashShow(null);
+      if (this.dashFloat() && !this.focused) { const top = this.visible().sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0]; if (top) this.focus(top); }
       this.changed();
     },
 
-    /* ---------- modern hub: a tiling window manager (binary tree, at most 3 windows on screen) ----------
+    /* ---------- modern hub: a tiling window manager (binary tree, at most 2 windows on screen) ----------
      * The content area under the bar is a binary tree: a leaf holds a window, an inner node splits its rectangle in two
      * (dir 'row' = side by side, 'col' = one above the other, ratio = the first part's share). Showing a window splits
      * the selected window's tile along its longer side (wider than tall: side by side, else stacked); the new window
-     * takes the second half and becomes the selected one. With 3 windows on screen, the least recently used one other
-     * than the selected leaves the screen first (it stays open: the bar's pills and the left panel bring it back).
+     * takes the second half and becomes the selected one. With 2 windows on screen (TILE_MAX), the one other than the
+     * selected leaves the screen first (it stays open: the bar's pills and the left panel bring it back).
      * Closing or minimising a tiled window gives its space to its sibling. Tiles are placed through CSS variables
      * (--tx --ty --tw --th), so the windows keep their own geometry for the web desktop. */
     tiles: null, useSeq: 0, moHome: false,
-    TILE_MAX: 3, TILE_GAP: 12,
+    TILE_MAX: 2, TILE_GAP: 12,
     tileLeaves(n) { n = n === undefined ? this.tiles : n; return !n ? [] : n.win ? [n] : this.tileLeaves(n.a).concat(this.tileLeaves(n.b)); },
     tileFind(win, n, parent) {
       n = n === undefined ? this.tiles : n;
@@ -643,9 +713,9 @@
     /** place the tiled windows (or the home page); a window whose tile changed is told (onResize) */
     tileLayout() {
       this.tilePrune();
-      if (this.moFloat()) { // floating mode: every window keeps its own place, nothing is tiled, no home page
+      if (this.moFloat()) { // floating mode: every window keeps its own place, nothing is tiled; the area's page lies under them
         for (const w of this.wins) { w.el.classList.remove('tile', 'sel', 'mo-frame', 'dash-on'); w.tileKey = null; }
-        this.moHomes(false);
+        this.moHomes(true);
         return;
       }
       if (!this.tiles) this.moHome = true;
@@ -677,22 +747,18 @@
         if (was && !this.deskEl.hidden && this.hooks.deskShow) this.hooks.deskShow(this.deskEl);
       }
     },
-    /** move to an area of the modern hub (the dash panel): the dashboard or the grid desktop shows its page (the tiled
-     *  windows stay for the dock to bring back); the floating mode shows every window that is not minimised */
+    /** move to an area of the modern hub (the dash panel): the dashboard or the grid desktop shows its page. Tiling:
+     *  the page comes to the front (the tiled windows stay for the dock to bring back); floating: the page changes
+     *  under the windows, which stay where they are */
     setArea(a) {
       if (this.MO_AREAS.indexOf(a) < 0) a = 'dash';
-      const was = this.moArea;
       this.moArea = a;
       if (this.hub !== 'modern') return;
-      if (a === 'float') {
-        this.dashCur = null;
-        if (was !== 'float') this.moClampWins();
-        if (!this.focused || this.focused.min) { const top = this.visible().sort((x, y) => y.el.style.zIndex - x.el.style.zIndex)[0]; this.focused = top || null; }
-        this.changed();
-      } else { this.tileShow(null); this.changed(); }
+      if (this.moFloat()) { this.changed(); return; }
+      this.tileShow(null); this.changed();
       for (const w of this.wins) if (w.onResize) setTimeout(() => w.onResize(), 0);
     },
-    /** floating mode: keep each window's title bar inside the area between the now panel and the dock */
+    /** floating windows (either dashboard): keep each window's title bar inside the area between the now panel and the dock */
     moClampWins() {
       const a = this.area();
       for (const w of this.wins) {
@@ -728,7 +794,7 @@
     tileOff() { for (const w of this.wins) w.el.classList.remove('tile', 'sel'); },
     restore(win) { win.min = false; win.el.classList.remove('hidden'); if (win.desk !== this.desk) this.switchDesk(win.desk); this.focus(win); this.changed(); },
     toggleMax(win) {
-      if (this.dashLike() && !this.moFloat()) return; // every dashboard window already fills the content area (not in floating mode)
+      if (this.dashLike() && !this.dashFloat()) return; // every dashboard window already fills the content area (not in floating mode)
       win.max = !win.max; win.el.classList.toggle('max', win.max);
       const st = win.el.style;
       if (win.max) { win.prev = { left: st.left, top: st.top, width: st.width, height: st.height }; this.fitMax(); }
@@ -755,7 +821,7 @@
           if (t - (win.lastTap || 0) < 350) { win.lastTap = 0; win.tapMaxAt = t; this.toggleMax(win); e.preventDefault(); return; }
           win.lastTap = t;
         }
-        if (win.max || (this.dashLike() && !this.moFloat())) return;
+        if (win.max || (this.dashLike() && !this.dashFloat())) return;
         const r = win.el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, id = e.pointerId, A = this.area();
         try { handle.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault();
         const mv = ev => {
@@ -770,7 +836,7 @@
     },
     resizeWith(grip, win) {
       grip.addEventListener('pointerdown', e => {
-        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || (this.dashLike() && !this.moFloat())) return;
+        if ((e.pointerType === 'mouse' && e.button !== 0) || win.max || (this.dashLike() && !this.dashFloat())) return;
         const r = win.el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, id = e.pointerId;
         try { grip.setPointerCapture(id); } catch (err) { /* pointer already gone */ } e.preventDefault(); e.stopPropagation();
         const mv = ev => { if (ev.pointerId !== id) return; win.snapped = null; win.el.style.width = Math.max(220, Math.min(innerWidth - r.left, r.width + ev.clientX - sx)) + 'px'; win.el.style.height = Math.max(120, Math.min(innerHeight - r.top, r.height + ev.clientY - sy)) + 'px'; if (win.onResize) win.onResize(); };
@@ -1058,6 +1124,7 @@
       document.body.classList.toggle('fd-' + which + '-min', min);
       if (min) this.fdAway = Object.assign({}, this.fdAway, { [which]: !(e && this.fdIn(this.fdBarRect(which), e.clientX, e.clientY)) });
       this.dashLayout();
+      if (this.fdFloat()) this.fitMax(); // a maximised floating window follows the area
       if (this.chrome) { for (const h of this.chrome.querySelectorAll('.dash-split')) h.remove(); this.dashSplitter(this.chrome); }
     },
     /** a window is on screen (not the home page: no window at all, or every one minimised or put away); without one the
@@ -1131,8 +1198,9 @@
      *  redraw: draw the home again (as dashShow always did) */
     fdDesk: false,
     fdHomes(redraw) {
-      const desk = this.hub === 'dashboard' && this.fdDesk && !this.dashCur;
-      if (this.homeEl) { const was = this.homeEl.hidden; this.homeEl.hidden = !!this.dashCur || desk; if (!this.homeEl.hidden && (redraw || was) && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
+      const page = this.fdFloat() || !this.dashCur; // floating windows: the page always lies under them
+      const desk = this.hub === 'dashboard' && this.fdDesk && page;
+      if (this.homeEl) { const was = this.homeEl.hidden; this.homeEl.hidden = !page || desk; if (!this.homeEl.hidden && (redraw || was) && this.hooks.dashHome) this.hooks.dashHome(this.homeEl); }
       if (this.fdDeskEl) { const was = this.fdDeskEl.hidden; this.fdDeskEl.hidden = !desk; if (desk && was && this.hooks.fdDeskShow) this.hooks.fdDeskShow(this.fdDeskEl); }
     },
     /** go to the home page (desk false) or the widget desktop (desk true), the windows out of view */
@@ -1144,7 +1212,7 @@
       if (!this.homeEl) { this.homeEl = $('div', 'dash-home'); this.homeEl.hidden = true; this.desktop.append(this.homeEl); }
       if (!this.fdDeskEl) { this.fdDeskEl = $('div', 'fd-desk'); this.fdDeskEl.hidden = true; this.fdDeskEl.setAttribute('role', 'region'); this.fdDeskEl.setAttribute('aria-label', _t('바탕 화면')); this.desktop.append(this.fdDeskEl); }
       this.fdHomes(false);
-      const cur = this.dashCur, pro = this.fdPro(), shownWins = this.fdWins();
+      const cur = this.dashCur, pro = this.fdPro(), shownWins = this.fdWins(), float = this.fdFloat(), page = float || !cur;
       this.fdBarWatch();
       if (!this.fdShown()) { this.fdBarMin('now', false); this.fdBarMin('dock', false); } // no window on screen: both stay open
       if (cur && cur !== this.fdLast) { if (this.fdLast && this.wins.includes(this.fdLast)) this.fdPrev = this.fdLast; this.fdLast = cur; } // Alt+` goes back
@@ -1163,7 +1231,7 @@
         : $('div', 'fd-tip', esc(this.fdTip()));
       if (pro) tip.append($('kbd', 'fd-kbd', 'Ctrl K'));
       right.append(clock());
-      if (pro && cur && this.dashPair.length === 2) right.append(btn('fd-nbtn', '⇄', '', _t('두 창 자리 바꾸기') + ' (Alt+X)', () => this.fdSwap()));
+      if (pro && cur && !float && this.dashPair.length === 2) right.append(btn('fd-nbtn', '⇄', '', _t('두 창 자리 바꾸기') + ' (Alt+X)', () => this.fdSwap()));
       if (cur) right.append(btn('fd-nbtn', '_', '', _t('창 최소화') + (pro ? ' (Alt+M)' : ''), () => this.minimize(cur)), btn('fd-nbtn', '×', '', _t('창 닫기') + (pro ? ' (Alt+W)' : ''), () => this.close(cur)));
       now.append(title, tip, right);
       this.fdBar(now, 'now');
@@ -1174,7 +1242,7 @@
       dock.setAttribute('role', 'toolbar'); dock.setAttribute('aria-label', _t('독'));
       const dname = (w, k) => w.title + (w.min ? (' (' + _t('최소화됨') + ')') : '') + (w.ribbonOff ? (' · ' + _t('리본 숨김')) : '') + (pro && k < 9 ? ` (Alt+${k + 1})` : '');
       for (const [k, w] of shownWins.entries()) {
-        const shown = !!cur && this.dashPair.includes(w);
+        const shown = float ? !w.min : !!cur && this.dashPair.includes(w);
         // a click on the selected window hides or shows its ribbon; in pro mode a click always brings the window up
         // (the ribbon: Alt+R, the menu)
         const d = btn('fd-dwin' + (shown && w !== cur ? ' vis' : '') + (w.min ? ' min' : '') + (w.ribbonOff ? ' noribbon' : ''), w.icon, w.title, dname(w, k), () => {
@@ -1198,8 +1266,8 @@
       }
       if (!shownWins.length) wins.append($('span', 'fd-dempty', _t('열린 창이 없습니다')));
       dock.append(btn('fd-dbtn', '☰', '', _t('dash — 앱, 열린 창, 워크스페이스, 허브'), () => this.fdToggle('left'), this.fdPanel === 'left'),
-        btn('fd-dbtn', '⌂', '', _t('홈'), () => this.fdShowPage(false), !cur && !this.fdDesk),
-        btn('fd-dbtn fd-deskbtn', '▦', '', _t('바탕 화면 — 위젯을 놓는 곳'), () => this.fdShowPage(true), !cur && this.fdDesk), wins,
+        btn('fd-dbtn', '⌂', '', _t('홈'), () => this.fdShowPage(false), page && !this.fdDesk),
+        btn('fd-dbtn fd-deskbtn', '▦', '', _t('바탕 화면 — 위젯을 놓는 곳'), () => this.fdShowPage(true), page && this.fdDesk), wins,
         btn('fd-dbtn', '⚙', '', _t('설정 — 테마, 창 배치, 배경, 언어'), () => this.fdToggle('right'), this.fdPanel === 'right'));
       this.fdBar(dock, 'dock');
       c.append(dock);
@@ -1233,15 +1301,16 @@
         if (extra) d.append(extra); return d;
       };
       const sec = t => $('div', 'dash-sec', `<span class="l">${esc(t)}</span>`);
-      body.append(item('⌂', _t('홈'), !this.dashCur && !this.fdDesk, () => this.fdShowPage(false)),
-        item('▦', _t('바탕 화면'), !this.dashCur && this.fdDesk, () => this.fdShowPage(true)));
+      const page = this.fdFloat() || !this.dashCur; // floating windows: the page always lies under them
+      body.append(item('⌂', _t('홈'), page && !this.fdDesk, () => this.fdShowPage(false)),
+        item('▦', _t('바탕 화면'), page && this.fdDesk, () => this.fdShowPage(true)));
       const open = this.fdWins();
       if (open.length) {
         body.append(sec(_t('열린 창')));
         for (const w of open) {
           const x = $('b', 'dash-x', '×'); x.title = _t('닫기'); x.onclick = e => { e.stopPropagation(); this.close(w); };
           const d = item(w.icon, w.title, w === this.dashCur, () => this.focus(w), x);
-          if (this.dashCur && w !== this.dashCur && this.dashPair.includes(w)) d.classList.add('vis');
+          if (this.dashCur && w !== this.dashCur && (this.fdFloat() ? !w.min : this.dashPair.includes(w))) d.classList.add('vis');
           body.append(d);
         }
       }
@@ -1305,9 +1374,13 @@
     /** the open windows the flat dashboard lists: not those put away for another workspace */
     fdWins() { return this.wins.filter(w => !w.fdStash); },
     /** pro: swap the two shown windows */
-    fdSwap() { if (this.dashPair.length !== 2) return; this.dashPair.reverse(); this.dashLayout(); this.changed(); },
+    fdSwap() { if (this.dashPair.length !== 2 || this.fdFloat()) return; this.dashPair.reverse(); this.dashLayout(); this.changed(); },
     /** pro: select the other window of the pair */
-    fdOther() { const o = this.dashCur && this.dashPair.find(w => w !== this.dashCur); if (o) this.focus(o); },
+    fdOther() {
+      const o = this.fdFloat() ? this.visible().filter(w => !w.fdStash && w !== this.dashCur).sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0] // floating: the next window down
+        : this.dashCur && this.dashPair.find(w => w !== this.dashCur);
+      if (o) this.focus(o);
+    },
     /** pro: switch workspace keeping each workspace's windows apart (without pro mode: hooks.useWorkspace as is) */
     fdUseWorkspace(id) {
       const from = this.hooks.currentWorkspace ? this.hooks.currentWorkspace() : null;
@@ -1326,7 +1399,7 @@
       for (const w of back) { delete w.fdStash; w.min = !!w.fdWasMin; delete w.fdWasMin; if (!w.min) w.el.classList.remove('hidden'); }
       if (this.hub !== 'dashboard' || !back.length) { this.changed(); return; }
       this.dashPair = ((ctx && ctx.pair) || []).filter(w => back.includes(w) && !w.min);
-      const cur = ctx && this.dashPair.includes(ctx.cur) ? ctx.cur : this.dashPair[0];
+      const cur = ctx && (this.dashPair.includes(ctx.cur) || (this.fdFloat() && back.includes(ctx.cur) && !ctx.cur.min)) ? ctx.cur : this.dashPair[0];
       this.focused = null;
       if (cur) this.focus(cur); else this.dashShow(null);
       this.dashLayout(); this.changed();
@@ -1361,7 +1434,8 @@
       for (const [k, w] of this.fdWins().entries()) add('@', w.icon, w.title, (w === cur ? _t('선택된 창') : w.min ? _t('최소화됨') : '') + (k < 9 ? `  Alt+${k + 1}` : ''), () => this.focus(w));
       add('>', '⌂', _t('홈'), 'Alt+0', () => this.fdShowPage(false));
       add('>', '▦', _t('바탕 화면'), '', () => this.fdShowPage(true));
-      if (this.dashPair.length === 2) { add('>', '⇄', _t('두 창 자리 바꾸기'), 'Alt+X', () => this.fdSwap()); add('>', '⇥', _t('다른 창으로'), 'Alt+O', () => this.fdOther()); }
+      if (this.fdFloat()) { if (this.visible().filter(w => !w.fdStash).length > 1) add('>', '⇥', _t('다른 창으로'), 'Alt+O', () => this.fdOther()); }
+      else if (this.dashPair.length === 2) { add('>', '⇄', _t('두 창 자리 바꾸기'), 'Alt+X', () => this.fdSwap()); add('>', '⇥', _t('다른 창으로'), 'Alt+O', () => this.fdOther()); }
       if (cur) {
         if (this.hasRibbon(cur)) add('>', '▤', cur.ribbonOff ? _t('리본 보이기') : _t('리본 숨기기'), 'Alt+R', () => { this.setRibbon(cur); this.renderChrome(); });
         add('>', '_', _t('창 최소화'), 'Alt+M', () => this.minimize(cur));
@@ -1721,11 +1795,12 @@
       // the companion (odcs-web, hooks.dashCompanion): the top or the bottom of the panel, or none (prefs.modern.companionDash)
       const compAt = this.modPref().companionDash, comp = this.hooks.dashCompanion && compAt !== 'off' ? $('div', 'mo-companion') : null;
       if (comp) { this.hooks.dashCompanion(comp); if (compAt !== 'bottom') body.append(comp); }
-      // the areas: the dashboard (the workspace's home page), the grid desktop, the floating-mode desktop
+      // the two areas: the dashboard (the workspace's home page) and the grid desktop (the window manager — tiling or
+      // floating — is switched in the settings panel)
       body.append(sec(_t('영역')));
       const deskName = this.hooks.deskName ? this.hooks.deskName() : '';
-      for (const [k, icon, label, meta] of [['dash', '◫', _t('대시보드'), st && st.ws], ['desk', '▦', _t('바탕 화면'), deskName], ['float', '❐', _t('플로팅 모드 데스크톱'), '']]) {
-        const on = this.moArea === k && (k === 'float' || this.moHome);
+      for (const [k, icon, label, meta] of [['dash', '◫', _t('대시보드'), st && st.ws], ['desk', '▦', _t('바탕 화면'), deskName]]) {
+        const on = this.moArea === k && (this.moFloat() || this.moHome);
         const d = item(icon, label, on, () => this.setArea(k), meta);
         d.dataset.area = k; d.setAttribute('aria-current', on ? 'true' : 'false');
         body.append(d);

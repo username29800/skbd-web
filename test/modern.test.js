@@ -549,14 +549,14 @@ function render(state) {
 }
 
 
-// the three areas (dash panel) and the floating-mode desktop: the now panel's right end holds the snap buttons in
-// place of minimise and close; snapping puts the window on a half or a quarter of the area between the panels
+// the floating window manager (prefs.modern.wm): the now panel's right end holds the snap buttons in place of minimise
+// and close; snapping puts the window on a half or a quarter of the area between the panels
 {
   const doc = w.document, body = doc.body;
   const mkWin = (id, title) => { const el = new El('div'); el.className = 'win'; el.style.left = '40px'; el.style.top = '90px'; el.style.width = '500px'; el.style.height = '300px'; return { id, title, icon: '▢', min: false, max: false, el, body: new El('div') }; };
   const win = mkWin('wf', 'Float me');
   const snaps = [];
-  let now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, moArea: 'float', focused: win, snap: (x, k) => snaps.push(x.id + ' ' + k), focus() {}, close() {}, minimize() {} } });
+  let now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, prefs: { modern: { wm: 'float' } }, focused: win, snap: (x, k) => snaps.push(x.id + ' ' + k), focus() {}, close() {}, minimize() {} } });
   assert.ok(body.classList.contains('mo-float'), 'the body is marked for the floating mode');
   assert.ok(now.querySelector('.mo-now-l').textContent.includes('Float me'), 'the focused window is named at the left end');
   const sb = now.querySelectorAll('.mo-nbtn');
@@ -570,12 +570,12 @@ function render(state) {
   assert.strictEqual(WM.chrome.querySelectorAll('.mo-split').length, 0, 'no tile splitters in the floating mode');
   // a narrow screen: one button that opens the list
   w.innerWidth = 600;
-  now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, moArea: 'float', focused: win, focus() {}, close() {}, minimize() {} } });
+  now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, prefs: { modern: { wm: 'float' } }, focused: win, focus() {}, close() {}, minimize() {} } });
   const one = now.querySelectorAll('.mo-nbtn');
   assert.deepStrictEqual(one.map(b => b.getAttribute('aria-label')), ['창 스냅'], 'one snap button on a phone');
   w.innerWidth = 1280;
   // no focused window: nothing to snap
-  now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, moArea: 'float', focused: null } });
+  now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, prefs: { modern: { wm: 'float' } }, focused: null } });
   assert.strictEqual(now.querySelectorAll('.mo-nbtn').length, 0);
 
   // the geometry: halves and quarters fill the area between the now panel and the dock, with gaps, and do not overlap
@@ -601,11 +601,12 @@ function render(state) {
   assert.ok(!win.max && !win.el.classList.contains('max') && !win.min, 'no longer maximised or minimised');
   assert.strictEqual(win.snapped, 'tr');
   assert.deepStrictEqual(calls, ['focus wf', 'changed']);
-  now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, moArea: 'float', focused: win, area: real('area'), moBands: real('moBands') } });
+  now = render({ cur: null, wm: { wins: [win], dashCur: null, moHome: true, prefs: { modern: { wm: 'float' } }, focused: win, area: real('area'), moBands: real('moBands') } });
   assert.ok(now.querySelector('.snap-tr').classList.contains('on'), "the window's snap button shows it");
 }
-// moving between the areas: the dash panel lists them; the floating mode keeps windows inside the area, lays nothing
-// out as tiles and hides the home pages; the dashboard and the grid desktop show their own page
+// moving between the two areas (the dash panel) and switching the window manager (the settings panel): floating windows
+// stay inside the area, nothing is laid out as tiles, and the area's page lies under them; tiling brings the page to the
+// front and tiles the window in front
 {
   const doc = w.document;
   const picked = [];
@@ -613,41 +614,81 @@ function render(state) {
   WM.hooks.deskName = () => 'home desk';
   WM.chrome.children = []; WM.renderModern(WM.chrome, () => new El('div'), { ws: 'my workspace' });
   const rows = WM.chrome.querySelectorAll('.mo-item').filter(x => x.dataset.area);
-  assert.deepStrictEqual(rows.map(x => x.dataset.area), ['dash', 'desk', 'float'], 'dash lists the three areas');
-  assert.deepStrictEqual(rows.map(x => x.querySelector('.l').textContent), ['대시보드', '바탕 화면', '플로팅 모드 데스크톱']);
+  assert.deepStrictEqual(rows.map(x => x.dataset.area), ['dash', 'desk'], 'dash lists the two areas');
+  assert.deepStrictEqual(rows.map(x => x.querySelector('.l').textContent), ['대시보드', '바탕 화면']);
   assert.ok(rows[0].querySelector('.m').textContent === 'my workspace' && rows[1].querySelector('.m').textContent === 'home desk', 'the workspace and the desktop in view as their notes');
-  assert.deepStrictEqual(rows.map(x => x.classList.contains('on')), [false, true, false], 'the area in view is marked');
-  dispatch(doc, 'click', rows[2], { detail: 0 });
-  assert.deepStrictEqual(picked, ['float'], 'a row moves to its area');
+  assert.deepStrictEqual(rows.map(x => x.classList.contains('on')), [false, true], 'the area in view is marked');
+  dispatch(doc, 'click', rows[0], { detail: 0 });
+  assert.deepStrictEqual(picked, ['dash'], 'a row moves to its area');
+  assert.strictEqual(JSON.stringify(WM_ORIG.MO_AREAS), '["dash","desk"]', 'two areas: the dashboard and the desktop');
 
   const real = k => WM_ORIG[k].bind(WM);
   const win = { id: 'wa', title: 'A', icon: '▢', desk: 1, min: false, max: false, el: new El('div'), body: new El('div') };
   Object.assign(win.el.style, { left: '3000px', top: '-50px', width: '5000px', height: '300px' });
   win.el.className = 'win tile sel';
-  const home = new El('div'), deskEl = new El('div'), shown = [];
+  const home = new El('div'), deskEl = new El('div'), shown = [], kept = [];
   home.hidden = false; deskEl.hidden = true;
-  Object.assign(WM, { hub: 'modern', wins: [win], desk: 1, tiles: null, focused: null, dashCur: null, homeEl: home, deskEl, hooks: { dashHome: () => shown.push('dash'), deskShow: () => shown.push('desk') },
+  Object.assign(WM, { hub: 'modern', wins: [win], desk: 1, tiles: { win }, moHome: false, moArea: 'dash', focused: win, dashCur: win, homeEl: home, deskEl, prefs: {}, hooks: { dashHome: () => shown.push('dash'), deskShow: () => shown.push('desk') },
     area: real('area'), moBands: real('moBands'), setArea: real('setArea'), moClampWins: real('moClampWins'), tileLayout: real('tileLayout'), tilePrune() {}, moHomes: real('moHomes'),
-    dashShow: real('dashShow'), changed() { WM.tileLayout(); }, tileShow(x) { WM.moHome = !x; WM.tileLayout(); }, focus: x => { WM.focused = x; } });
-  WM.setArea('float');
-  assert.ok(WM.moFloat(), 'the floating mode is on');
+    dashWm: real('dashWm'), moFloat: real('moFloat'), fdFloat: real('fdFloat'), dashFloat: real('dashFloat'), setDashWm: real('setDashWm'), visible: real('visible'),
+    setPrefs(k, patch) { WM.prefs[k] = Object.assign({}, WM.prefs[k], patch); kept.push(k + ' ' + JSON.stringify(patch)); WM.changed(); },
+    dashShow: real('dashShow'), changed() { WM.tileLayout(); }, tileShow(x) { WM.moHome = !x; WM.dashCur = x || null; WM.tileLayout(); }, focus: x => { WM.focused = x; if (!WM.dashFloat()) WM.dashShow(x); } });
+  assert.ok(!WM.moFloat() && WM.dashWm() === 'tile', 'tiling is the default');
+  WM.setDashWm('float');
+  assert.ok(WM.moFloat() && WM.prefs.modern.wm === 'float', 'the floating window manager is on');
+  assert.deepStrictEqual(kept, ['modern {"wm":"float"}'], 'and kept with the modern settings');
   const A = WM.area(), st = win.el.style;
   assert.ok(parseFloat(st.width) <= A.w && parseFloat(st.left) >= A.x && parseFloat(st.left) + parseFloat(st.width) <= A.x + A.w && parseFloat(st.top) >= A.y, 'a window off the area is brought inside it');
-  assert.ok(!win.el.classList.contains('tile') && !win.el.classList.contains('sel'), 'no tiles in the floating mode');
-  assert.ok(home.hidden && deskEl.hidden, 'no home page in the floating mode');
-  assert.strictEqual(WM.focused, win, 'the top window is focused');
+  assert.ok(!win.el.classList.contains('tile') && !win.el.classList.contains('sel'), 'no tiles while floating');
+  assert.ok(!home.hidden && deskEl.hidden, 'the dashboard lies under the floating windows');
+  assert.strictEqual(WM.focused, win, 'the selected window stays in front');
   WM.dashShow(win);
   assert.strictEqual(WM.dashCur, null, 'nothing is laid out as the dashboard window');
   WM.setArea('desk');
-  assert.ok(!WM.moFloat() && WM.moArea === 'desk' && !deskEl.hidden && home.hidden, 'the grid desktop shows its page');
-  assert.deepStrictEqual(shown, ['desk'], 'drawn as it comes into view');
+  assert.ok(WM.moFloat() && home.hidden && !deskEl.hidden, 'the desktop area: the grid desktop under the floating windows');
+  assert.ok(!win.el.classList.contains('tile'), 'which stay floating');
+  WM.setDashWm('tile');
+  assert.ok(!WM.moFloat() && WM.prefs.modern.wm === 'tile', 'back to tiling');
+  assert.ok(WM.dashCur === win && win.el.classList.contains('tile') && home.hidden && deskEl.hidden, 'the window in front is tiled over the area');
+  WM.setArea('dash');
+  assert.ok(WM.moArea === 'dash' && !home.hidden && deskEl.hidden, 'the dashboard shows its page');
   WM.setArea('nowhere');
   assert.ok(WM.moArea === 'dash' && !home.hidden && deskEl.hidden, 'an unknown area is the dashboard');
-  assert.deepStrictEqual(shown, ['desk', 'dash']);
-  WM.hub = 'dashboard';
-  assert.ok(!WM.moFloat(), 'the floating mode belongs to the modern hub');
-  WM.hub = 'modern'; WM.moArea = 'dash';
-  Object.assign(WM, { area: WM_ORIG.area, moBands: WM_ORIG.moBands, setArea: WM_ORIG.setArea, tileLayout: WM_ORIG.tileLayout, dashShow: WM_ORIG.dashShow, moHomes: WM_ORIG.moHomes, snap: WM_ORIG.snap, focus: WM_ORIG.focus, changed: WM_ORIG.changed, snapRect: WM_ORIG.snapRect });
+  WM.setArea('float');
+  assert.ok(WM.moArea === 'dash' && !WM.moFloat(), 'floating is no area any more');
+  WM.prefs.modern = { wm: 'float' }; WM.hub = 'dashboard';
+  assert.ok(!WM.moFloat() && !WM.fdFloat(), "the modern hub's window manager belongs to it");
+  WM.hub = 'modern'; WM.moArea = 'dash'; WM.prefs = {};
+  for (const k of ['area', 'moBands', 'setArea', 'tileLayout', 'dashShow', 'moHomes', 'snap', 'focus', 'changed', 'snapRect', 'setPrefs', 'tileShow', 'moClampWins', 'visible', 'dashWm', 'moFloat', 'fdFloat', 'dashFloat', 'setDashWm', 'tilePrune']) WM[k] = WM_ORIG[k];
+}
+// the modern tiling: at most two windows on screen; a new window halves the selected window's tile along its longer side
+// (side by side when it is wider than tall, else one above the other), and with two on screen the one not selected
+// makes way
+{
+  const keep = Object.assign({}, WM);
+  for (const k in WM_ORIG) if (typeof WM_ORIG[k] === 'function') WM[k] = WM_ORIG[k];
+  Object.assign(WM, { hub: 'modern', prefs: {}, tiles: null, dashCur: null, focused: null, moHome: true, moArea: 'dash', homeEl: null, deskEl: null, desk: 1, wins: [], changed() {} });
+  const mk = id => { const x = { id, title: id, icon: '▢', desk: 1, min: false, el: new El('div'), body: new El('div') }; WM.wins.push(x); return x; };
+  const [a, b, c] = ['a', 'b', 'c'].map(mk);
+  const leaves = () => WM.tileLeaves().map(l => l.win.id).join(',');
+  assert.strictEqual(WM.TILE_MAX, 2, 'two windows at most');
+  WM.tileShow(a);
+  WM.tileShow(b);
+  assert.strictEqual(leaves(), 'a,b', 'the second window shares the area');
+  assert.strictEqual(WM.tiles.dir, 'row', 'a wide tile is split side by side');
+  assert.strictEqual(WM.dashCur, b, 'the new window is selected');
+  WM.tileShow(c);
+  assert.strictEqual(leaves(), 'b,c', 'a third window: the one not selected makes way and the selected one is split');
+  assert.ok(WM.wins.includes(a) && WM.dashCur === c, 'the window that made way stays open');
+  const iw = w.innerWidth, ih = w.innerHeight;
+  w.innerWidth = 700; w.innerHeight = 1200;
+  WM.tiles = { win: a }; WM.dashCur = a; WM.tileShow(b);
+  assert.strictEqual(WM.tiles.dir, 'col', 'a tall tile is split one above the other');
+  w.innerWidth = iw; w.innerHeight = ih;
+  WM.tileRemove(b);
+  assert.ok(WM.tiles.win === a && WM.dashCur === a, 'closing one gives its place to the other');
+  for (const k in WM) if (!(k in keep)) delete WM[k];
+  Object.assign(WM, keep);
 }
 // the flat dashboard: themes (flat, or one of twenty-one skeuomorphic ones), the settings app's button, and tiling of at most
 // two windows (prefs.dashboard: look, split, ratio, backdrop)
@@ -827,6 +868,42 @@ function render(state) {
   assert.ok(WM.dashCur === a && WM.dashPair.length === 1, 'minimising one does too');
   WM.close(a);
   assert.ok(!WM.dashCur && !WM.homeEl.hidden, 'with none left, the home page shows');
+  // the window manager (prefs.dashboard.wm): the web desktop's floating windows, switched in the settings panel, and back
+  assert.strictEqual(WM.dashPref().wm, 'tile', 'tiling is the default window manager');
+  const [f1, f2] = ['f1', 'f2'].map(mk);
+  for (const x of [f1, f2]) Object.assign(x.el.style, { left: '4000px', top: '-80px', width: '6000px', height: '300px' });
+  WM.focus(f1); WM.focus(f2);
+  assert.deepStrictEqual(pair(), ['f1', 'f2']);
+  saved.length = 0;
+  WM.setDashWm('float');
+  assert.ok(WM.fdFloat() && WM.dashWm() === 'float' && body.classList.contains('fd-float'), 'the switch floats the windows (body.fd-float)');
+  assert.strictEqual(saved[saved.length - 1].dashboard.wm, 'float', 'and is kept with the flat dashboard settings');
+  assert.ok(![f1, f2].some(x => x.el.classList.contains('dash-on')), 'nothing is laid out by the tiling');
+  const FA = WM.area();
+  for (const x of [f1, f2]) assert.ok(parseFloat(x.el.style.width) <= FA.w && parseFloat(x.el.style.left) >= FA.x && parseFloat(x.el.style.left) + parseFloat(x.el.style.width) <= FA.x + FA.w && parseFloat(x.el.style.top) >= FA.y, x.id + ' comes inside the area');
+  assert.ok(WM.focused === f2 && WM.dashCur === f2, 'the selected window stays in front and is the now panel\'s');
+  assert.ok(!WM.homeEl.hidden, 'the home page lies under the windows');
+  draw();
+  assert.ok(!chrome.querySelector('.dash-split'), 'no handle between floating windows');
+  const fdw = chrome.querySelectorAll('.fd-dwin').filter(d => /^f\d/.test(d.getAttribute('aria-label')));
+  assert.ok(fdw[1].classList.contains('on') && fdw[0].classList.contains('vis'), 'the dock: the one in front, the other one on screen');
+  assert.ok(chrome.querySelector('.fd-dock').querySelectorAll('.fd-dbtn')[1].classList.contains('on'), 'the home page is the page under them');
+  WM.minimize(f2);
+  assert.ok(f2.min && WM.dashCur === f1 && WM.focused === f1, 'minimising brings the next window to the front');
+  WM.focus(f2);
+  assert.ok(!f2.min && WM.dashCur === f2 && WM.focused === f2, 'the dock (focus) brings a minimised window back');
+  WM.toggleMax(f2);
+  assert.ok(f2.max, 'a floating window maximises');
+  WM.toggleMax(f2);
+  WM.fdShowPage(true);
+  assert.ok(!WM.fdDeskEl.hidden && WM.homeEl.hidden && WM.dashCur === f2 && !f2.min, 'the widget desktop lies under the windows, which stay');
+  WM.fdShowPage(false);
+  WM.setDashWm('tile');
+  assert.ok(!WM.fdFloat() && !body.classList.contains('fd-float') && f2.el.classList.contains('dash-on') && WM.dashCur === f2, 'back to tiling: the window in front is tiled');
+  WM.close(f1); WM.close(f2);
+  WM.prefs.dashboard = { wm: 'grid' };
+  assert.strictEqual(WM.dashPref().wm, 'tile', 'an unknown window manager is tiling');
+  WM.prefs.dashboard = {};
   const s = mk('settings'); s.dashOnly = true;
   WM.setHub('modern');
   assert.ok(!WM.wins.includes(s), 'the settings app closes when the flat dashboard is left');

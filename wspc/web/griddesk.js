@@ -443,7 +443,8 @@
   }
 
   /* ---------- the modern dashboard's desktops (with entries) ---------- */
-  const modern = make({ flat: false, goDesk: draw => { if (WM.hub === 'modern') { if (WM.moArea !== 'desk') WM.setArea('desk'); else { WM.tileShow(null); draw(); } } } });
+  // goDesk: bring the desktop into view (floating windows stay where they are; tiled ones make way for it)
+  const modern = make({ flat: false, goDesk: draw => { if (WM.hub === 'modern') { if (WM.moArea !== 'desk') WM.setArea('desk'); else if (WM.moFloat()) draw(); else { WM.tileShow(null); draw(); } } } });
   WM.hooks.deskShow = modern.show;
   WM.hooks.deskName = modern.name;
   W.grid = modern;
