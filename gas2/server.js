@@ -35,17 +35,21 @@ const path = require('path');
 
 const LOOKS = ['modern', 'flat'];
 const MODES = ['system', 'light', 'dark'];
-const DEFAULTS = { look: 'modern', mode: 'system', palette: 'sboard', message: '', tips: true };
+const DEFAULTS = { look: 'modern', mode: 'system', palette: 'sboard', skin: 'flat', message: '', tips: true };
 const MSG_MAX = 120;
 
 /** a settings change checked against the current settings; throws Error with the reason */
-function applySettings(cur, b, themeExists) {
+function applySettings(cur, b, themeExists, skinExists) {
   const out = Object.assign({}, DEFAULTS, cur || {});
   if (b.look != null) { if (!LOOKS.includes(b.look)) throw new Error('look is modern or flat'); out.look = b.look; }
   if (b.mode != null) { if (!MODES.includes(b.mode)) throw new Error('mode is system, light or dark'); out.mode = b.mode; }
   if (b.palette != null) {
     if (typeof b.palette !== 'string' || !themeExists(b.palette)) throw new Error('no such sboard colour theme: ' + b.palette);
     out.palette = b.palette;
+  }
+  if (b.skin != null) {
+    if (typeof b.skin !== 'string' || !(b.skin === 'flat' || (skinExists && skinExists(b.skin)))) throw new Error('no such flat dashboard theme: ' + b.skin);
+    out.skin = b.skin;
   }
   if (b.message != null) {
     if (typeof b.message !== 'string') throw new Error('message is a string');
@@ -59,13 +63,14 @@ function applySettings(cur, b, themeExists) {
 
 module.exports = function mountGas2(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
-    hasPassword, mayEnter, themeDef, WSPC } = ctx;
+    hasPassword, mayEnter, themeDef, themes, WSPC } = ctx;
   const DIR = path.join(DATA, 'gas2');
   fs.mkdirSync(DIR, { recursive: true });
   const WEB = path.join(ROOT, 'gas2', 'web');
   const file = w => path.join(DIR, w + '.json');
   const load = w => Object.assign({}, DEFAULTS, readJSON(file(w), {}) || {});
   const who = code => code || 'root';
+  const SK = skins(ROOT);
 
   function cookies(req) {
     const out = {};
@@ -89,6 +94,7 @@ module.exports = function mountGas2(ctx) {
       locked: hasPassword(w), entered: !!opts.entered, purpose: opts.purpose || null, note: opts.note || null,
       direct: !!opts.direct, next: opts.direct ? (WSPC ? here + '/wspc' : here || '/') : null,
       wspc: !!WSPC, settings: s, theme: def && def.custom ? def : null,
+      themes: themes ? themes() : [], skins: SK.groups,
     };
   }
   /** the greeter page (null = the root instance) */
@@ -135,13 +141,14 @@ module.exports = function mountGas2(ctx) {
   route('POST', /^\/gas2\/api\/settings$/, async (req, res) => {
     const b = await readJSONBody(req), a = actorOf(req, b), w = who(a.inst);
     let next;
-    try { next = applySettings(load(w), b, k => !!(themeDef && themeDef(k))); } catch (e) { throw new SBError(e.message); }
+    try { next = applySettings(load(w), b, k => !!(themeDef && themeDef(k)), k => !!SK.labels[k]); } catch (e) { throw new SBError(e.message); }
     writeAtomic(file(w), JSON.stringify(next));
     send(res, 200, next);
   });
 
   /* the greeter's static files (public: they hold nothing of any instance) */
   const TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+  route('GET', /^\/gas2\/web\/skins\.css$/, (req, res) => send(res, 200, SK.css, TYPES.css));
   route('GET', /^\/gas2\/web\/([a-z-]+)\.(js|css)$/, (req, res, m) => {
     fs.readFile(path.join(WEB, `${m[1]}.${m[2]}`), 'utf8', (err, data) => err ? send(res, 404, 'not found') : send(res, 200, data, TYPES[m[2]]));
   });
@@ -152,5 +159,37 @@ module.exports = function mountGas2(ctx) {
     drop: code => unlinkQuiet(file(code)),
   };
 };
+
+/**
+ * The flat dashboard's skeuomorphic themes, reused from wspc-web as they are: their names and categories from
+ * wspc/web/wm.js (DASH_LOOKS, DASH_GROUPS), their colours and materials from wspc/web/wspc.css (the --sk-* variables of
+ * .hub-dash.dash-skeuo and of each .hub-dash.dash-look-<k> rule, served as /gas2/web/skins.css on body.skeuo.skin-<k>). Read once; a theme missing from
+ * either file is left out. Live backgrounds, lights and table food stay in the dashboard.
+ */
+function skins(ROOT) {
+  const read = f => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (e) { return ''; } };
+  const wm = read('wspc/web/wm.js'), css = read('wspc/web/wspc.css');
+  const labels = {}, blocks = [];
+  const base = /^\.hub-dash\.dash-skeuo \{([^{}]*)\}/m.exec(css);
+  if (base) blocks.push(`body.look-flat.skeuo {${base[1]}}`);
+  const looks = /const DASH_LOOKS = \{([\s\S]*?)\};/.exec(wm);
+  const named = {};
+  if (looks) for (const m of looks[1].matchAll(/([a-z]+): _t\('([^']+)'\)/g)) named[m[1]] = m[2];
+  for (const m of css.matchAll(/^\.hub-dash\.dash-look-([a-z]+) \{([^{}]*)\}/gm)) {
+    if (!named[m[1]] || labels[m[1]]) continue;
+    const body = m[2].replace(/url\((['"]?)(?![a-z]+:|\/|#)([^'")]+)\1\)/g, (x, q, u) => `url(${q}/wspc/web/${u}${q})`);
+    labels[m[1]] = named[m[1]];
+    blocks.push(`body.look-flat.skin-${m[1]} {${body}}`);
+  }
+  const groups = [];
+  const gm = /const DASH_GROUPS = \[([\s\S]*?)\];/.exec(wm);
+  if (gm) for (const m of gm[1].matchAll(/key: '([a-z]+)', tag: _t\('([^']+)'\), looks: \[([^\]]*)\]/g)) {
+    const ks = [...m[3].matchAll(/'([a-z]+)'/g)].map(x => x[1]).filter(k => k === 'flat' || labels[k]);
+    if (ks.length) groups.push({ key: m[1], tag: m[2], looks: ks.map(k => ({ key: k, label: k === 'flat' ? '플랫' : labels[k] })) });
+  }
+  if (!groups.some(g => g.looks.some(l => l.key === 'flat'))) groups.unshift({ key: 'flat', tag: '', looks: [{ key: 'flat', label: '플랫' }] });
+  return { labels, groups, css: '/* the flat dashboard\'s skeuomorphic themes, from wspc/web/wspc.css (gas2-mdl) */\n' + blocks.join('\n') + '\n' };
+}
+module.exports.skins = skins;
 module.exports.applySettings = applySettings;
 module.exports.DEFAULTS = DEFAULTS;

@@ -17,15 +17,33 @@ const ok = msg => { n++; console.log('ok ' + msg); };
 
 /* ---------------- the settings model ---------------- */
 function model() {
-  assert.deepStrictEqual(G.DEFAULTS, { look: 'modern', mode: 'system', palette: 'sboard', message: '', tips: true });
-  const has = id => id === 'sboard' || id === 'ocean';
-  let s = G.applySettings(G.DEFAULTS, { look: 'flat', mode: 'dark', palette: 'ocean', message: '  hello  ', tips: false }, has);
-  assert.deepStrictEqual(s, { look: 'flat', mode: 'dark', palette: 'ocean', message: 'hello', tips: false });
-  assert.deepStrictEqual(G.applySettings(s, {}, has), s, 'an empty change keeps everything');
-  for (const bad of [{ look: 'retro' }, { mode: 'dim' }, { palette: 'nope' }, { message: 3 }, { tips: 'yes' }, { message: 'x'.repeat(121) }]) {
-    assert.throws(() => G.applySettings(G.DEFAULTS, bad, has), Error, JSON.stringify(bad).slice(0, 40));
+  assert.deepStrictEqual(G.DEFAULTS, { look: 'modern', mode: 'system', palette: 'sboard', skin: 'flat', message: '', tips: true });
+  const has = id => id === 'sboard' || id === 'ocean', skin = k => k === 'metal';
+  let s = G.applySettings(G.DEFAULTS, { look: 'flat', mode: 'dark', palette: 'ocean', skin: 'metal', message: '  hello  ', tips: false }, has, skin);
+  assert.deepStrictEqual(s, { look: 'flat', mode: 'dark', palette: 'ocean', skin: 'metal', message: 'hello', tips: false });
+  assert.deepStrictEqual(G.applySettings(s, {}, has, skin), s, 'an empty change keeps everything');
+  assert.strictEqual(G.applySettings(s, { skin: 'flat' }, has, skin).skin, 'flat', 'plain flat is always there');
+  for (const bad of [{ look: 'retro' }, { mode: 'dim' }, { palette: 'nope' }, { skin: 'velvet' }, { skin: 3 }, { message: 3 }, { tips: 'yes' }, { message: 'x'.repeat(121) }]) {
+    assert.throws(() => G.applySettings(G.DEFAULTS, bad, has, skin), Error, JSON.stringify(bad).slice(0, 40));
   }
-  ok('settings: look, mode, palette, greeting and tips are checked; an empty change keeps them');
+  ok('settings: look, mode, palette, flat theme, greeting and tips are checked; an empty change keeps them');
+
+  // the flat dashboard's skeuomorphic themes, reused from wspc-web: every look of wm.js, its --sk-* block from wspc.css
+  const wm = fs.readFileSync(path.join(ROOT, 'wspc/web/wm.js'), 'utf8');
+  const looks = [.../const DASH_LOOKS = \{([\s\S]*?)\};/.exec(wm)[1].matchAll(/([a-z]+): _t\(/g)].map(m => m[1]);
+  const SK = G.skins(ROOT);
+  assert.ok(looks.length >= 20);
+  assert.deepStrictEqual(Object.keys(SK.labels).sort(), looks.slice().sort(), 'every skeuomorphic theme of the flat dashboard');
+  const inGroups = SK.groups.flatMap(g => g.looks.map(l => l.key));
+  assert.deepStrictEqual(inGroups.slice().sort(), looks.concat('flat').sort(), 'each in one category, plain flat included');
+  assert.ok(SK.css.includes('body.look-flat.skeuo {'), 'the shared defaults');
+  for (const k of looks) {
+    const block = new RegExp(`body\\.look-flat\\.skin-${k} \\{([^{}]*)\\}`).exec(SK.css);
+    assert.ok(block, k);
+    for (const v of ['--sk-desk', '--sk-card', '--sk-ink', '--sk-btn', '--sk-on', '--sk-field', '--sk-top']) assert.ok(block[1].includes(v + ':'), `${k}: ${v}`);
+  }
+  assert.ok(!/url\((['"]?)(?![a-z]+:|\/|#)/.test(SK.css), 'relative pictures point at /wspc/web');
+  ok(`flat dashboard themes: ${looks.length} skeuomorphic themes in ${SK.groups.length} categories, from wm.js and wspc.css`);
 }
 
 /* ---------------- the server ---------------- */
@@ -61,7 +79,7 @@ async function server() {
   try {
     const A = browser(), B = browser();
     // the assets and the catalog are public
-    for (const [u, type] of [['/gas2/web/greeter.js', 'javascript'], ['/gas2/web/greeter.css', 'text/css'], ['/shared/i18n-gas2.js', 'javascript']]) {
+    for (const [u, type] of [['/gas2/web/greeter.js', 'javascript'], ['/gas2/web/greeter.css', 'text/css'], ['/gas2/web/skins.css', 'text/css'], ['/shared/i18n-gas2.js', 'javascript']]) {
       const r = await A.call('GET', u);
       assert.strictEqual(r.status, 200, u); assert.ok(r.type.includes(type), `${u}: ${r.type}`);
     }
@@ -77,6 +95,9 @@ async function server() {
     assert.ok(boot, 'a top-level browser load gets the greeter');
     assert.strictEqual(boot.code, null); assert.strictEqual(boot.locked, false); assert.strictEqual(boot.entered, true);
     assert.strictEqual(boot.settings.look, 'modern'); assert.strictEqual(r.cache, 'no-store');
+    assert.ok(boot.skins.length && boot.skins.some(g => g.looks.some(l => l.key === 'metal')), 'the flat dashboard themes for the theme menu');
+    assert.ok(Array.isArray(boot.themes), 'the custom colour themes for the theme menu');
+    assert.ok(r.text.includes('/gas2/web/skins.css'));
     assert.ok(r.text.includes('/shared/i18n-gas2.js') && r.text.includes('/gas2/web/greeter.js'));
     r = await A.call('POST', '/gas2/api/start', { body: {} });
     assert.strictEqual(r.status, 200); assert.strictEqual(A.jar.sb_go_root, '1');
@@ -101,8 +122,10 @@ async function server() {
     assert.strictEqual(r.status, 200); assert.strictEqual(r.json.look, 'flat'); assert.strictEqual(r.json.tips, false);
     assert.strictEqual((await A.call('POST', '/gas2/api/settings', { body: { mode: 'dim' } })).status, 400);
     assert.strictEqual((await A.call('POST', '/gas2/api/settings', { body: { palette: 'no-such-theme' } })).status, 400);
+    assert.strictEqual((await A.call('POST', '/gas2/api/settings', { body: { skin: 'no-such-look' } })).status, 400);
+    assert.strictEqual((await A.call('POST', '/gas2/api/settings', { body: { skin: 'wood' } })).json.skin, 'wood');
     boot = bootOf((await B.call('GET', '/gas2')).text);
-    assert.strictEqual(boot.settings.look, 'flat'); assert.strictEqual(boot.settings.message, 'Welcome to the lab');
+    assert.strictEqual(boot.settings.look, 'flat'); assert.strictEqual(boot.settings.message, 'Welcome to the lab'); assert.strictEqual(boot.settings.skin, 'wood');
     ok('settings: the root changes its greeter, bad values are refused, every browser gets the new defaults');
 
     // an instance with a password: 401 greeter for every client until the login, then in

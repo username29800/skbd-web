@@ -466,13 +466,20 @@ W.createEntry = async function (type, folder, opts) {
       }
     }
     if (!pal.querySelector('option[selected], option:checked')) { const o = $('option'); o.value = cur.palette; o.textContent = cur.palette; o.selected = true; pal.prepend(o); }
+    const skin = $('select'); // the flat look's theme: plain flat or one of the flat dashboard's skeuomorphic themes
+    for (const g of WM.DASH_GROUPS || []) {
+      const og = document.createElement('optgroup'); og.label = g.tag;
+      for (const k of g.looks) { const o = $('option'); o.value = k; o.textContent = k === 'flat' ? _t('플랫') : WM.DASH_LOOKS[k]; if (k === (cur.skin || 'flat')) o.selected = true; og.append(o); }
+      skin.append(og);
+    }
+    if (!skin.options.length) { const o = $('option'); o.value = 'flat'; o.textContent = _t('플랫'); skin.append(o); }
     const msg = $('input'); msg.type = 'text'; msg.maxLength = 120; msg.value = cur.message || ''; msg.placeholder = _t('비우면 시간대에 맞는 인사'); msg.style.cssText = 'flex:1;min-width:200px';
     const tips = $('input'); tips.type = 'checkbox'; tips.checked = cur.tips !== false;
-    box.append(row(_t('기본 테마'), look), row(_t('모던 테마의 모드'), mode), row(_t('모던 테마의 색 테마'), pal), row(_t('인사말'), msg), row(_t('한 줄 팁 보이기'), tips));
+    box.append(row(_t('기본 테마'), look), row(_t('모던 테마의 모드'), mode), row(_t('모던 테마의 색 테마'), pal), row(_t('플랫 테마의 대시보드 테마'), skin), row(_t('인사말'), msg), row(_t('한 줄 팁 보이기'), tips));
     const btns = $('div'); btns.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
     const save = $('button', 'btn', esc(_t('저장'))), view = $('button', 'btn', esc(_t('로그온 화면 열기')));
     save.onclick = async () => {
-      try { await W.api('POST', '/gas2/api/settings', { look: look.value, mode: mode.value, palette: pal.value, message: msg.value, tips: tips.checked }); W.toast(_t('로그온 화면 설정을 저장했습니다')); }
+      try { await W.api('POST', '/gas2/api/settings', { look: look.value, mode: mode.value, palette: pal.value, skin: skin.value, message: msg.value, tips: tips.checked }); W.toast(_t('로그온 화면 설정을 저장했습니다')); }
       catch (e) { W.toast(e.message, 5000); }
     };
     view.onclick = () => window.open((W.INST ? '/' + W.INST : '') + '/gas2', '_blank', 'noopener');

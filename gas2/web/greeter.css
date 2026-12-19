@@ -1,7 +1,9 @@
 /* gas2-mdl greeter. Two looks:
    body.look-modern  neumorphism on an sboard colour theme (the --g-* variables come from greeter.js, like the modern
                      dashboard's --mo-*): raised (--g-out) and pressed (--g-in) surfaces of one tone; light or dark.
-   body.look-flat    the flat dashboard: white panels with a hairline, a light grey page, blue accent; light only. */
+   body.look-flat    the flat dashboard: white panels with a hairline, a light grey page, blue accent; light only.
+     .skeuo.skin-<k> one of the flat dashboard's skeuomorphic themes instead: its --sk-* variables come from
+                     /gas2/web/skins.css (taken from wspc/web/wspc.css by gas2/server.js) and dress the same parts. */
 :root { --g-r: 22px; }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -72,6 +74,65 @@ body.look-flat .envs li { background: #f9fafb; border: 1px solid var(--g-line); 
 body.look-flat .envs .ei { background: #fff; border: 1px solid var(--g-line); border-radius: 6px; }
 body.look-flat .def { background: #f9fafb; border: 1px solid var(--g-line); border-radius: 6px; }
 body.look-flat #time { font-weight: 600; }
+
+/* ---------------- flat + a skeuomorphic theme (the flat dashboard's --sk-* materials) ---------------- */
+body.look-flat.skeuo {
+  --g-base: transparent; --g-fg: var(--sk-ink); --g-mute: var(--sk-mute); --g-acc: var(--sk-link); --g-acc2: var(--sk-link);
+  --g-line: var(--sk-line); --g-point: #c2410c; background: var(--sk-desk); background-attachment: fixed; color: var(--sk-ink);
+}
+body.look-flat.skeuo #bar { background: var(--sk-top); color: var(--sk-top-fg); border-bottom: 1px solid var(--sk-top-edge); box-shadow: var(--sk-top-sh); text-shadow: var(--sk-top-ts, none);
+  backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+body.look-flat.skeuo .brand .sub { color: inherit; opacity: .75; }
+body.look-flat.skeuo .nb { background: var(--sk-btn); color: var(--sk-btn-fg); border: 1px solid var(--sk-btn-edge); border-radius: 7px; text-shadow: var(--sk-btn-ts, none);
+  box-shadow: inset 0 1px 0 var(--sk-btn-hi), 0 1px 2px rgba(0, 0, 0, .28); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+body.look-flat.skeuo .nb:hover { background: var(--sk-btn); filter: brightness(1.06); border-color: var(--sk-on-edge); }
+body.look-flat.skeuo .nb:active, body.look-flat.skeuo .nb[aria-expanded="true"] { background: var(--sk-btn-press, var(--sk-btn)); box-shadow: var(--sk-press); color: var(--sk-btn-fg); transform: translateY(1px); }
+body.look-flat.skeuo #clock { padding: 14px 26px 12px; background: var(--sk-plaque, var(--sk-card)); border: 1px solid var(--sk-card-edge); border-radius: var(--sk-radius);
+  box-shadow: var(--sk-card-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+body.look-flat.skeuo #time { color: var(--sk-head, var(--sk-ink)); text-shadow: var(--sk-emboss, none); }
+body.look-flat.skeuo #card { background: var(--sk-card); color: var(--sk-ink); border: 1px solid var(--sk-card-edge); border-top: var(--sk-card-top, 1px solid var(--sk-card-edge));
+  border-radius: var(--sk-radius); box-shadow: var(--sk-card-sh); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+body.look-flat.skeuo #iname { color: var(--sk-head, var(--sk-ink)); text-shadow: var(--sk-emboss, none); }
+body.look-flat.skeuo #avatar { background: var(--sk-on); color: var(--sk-on-fg); border: 1px solid var(--sk-on-edge); text-shadow: var(--sk-on-ts, none); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 2px 5px rgba(0, 0, 0, .25); }
+body.look-flat.skeuo .pill { background: var(--sk-field); color: var(--sk-mute); border: 1px solid var(--sk-field-edge); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .15); }
+body.look-flat.skeuo .pill code, body.look-flat.skeuo .pill.locked { color: var(--sk-ink); }
+body.look-flat.skeuo .pwrow { background: var(--sk-field); border: 1px solid var(--sk-field-edge); border-radius: 9px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .2), 0 1px 0 var(--sk-btn-hi); }
+body.look-flat.skeuo .pwrow:focus-within { border-color: var(--sk-on-edge); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .2), 0 0 0 2px var(--sk-on-edge); }
+body.look-flat.skeuo #pw { color: var(--sk-ink); }
+body.look-flat.skeuo #pw::placeholder { color: var(--sk-mute); }
+body.look-flat.skeuo #go, body.look-flat.skeuo #start { background: var(--sk-on); color: var(--sk-on-fg); border: 1px solid var(--sk-on-edge); text-shadow: var(--sk-on-ts, none);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 1px 3px rgba(0, 0, 0, .3); }
+body.look-flat.skeuo #go:hover, body.look-flat.skeuo #start:hover { background: var(--sk-on); filter: brightness(1.06); }
+body.look-flat.skeuo #go:active, body.look-flat.skeuo #start:active { box-shadow: var(--sk-press); transform: translateY(1px); }
+body.look-flat.skeuo #tipBtn { background: var(--sk-btn); color: var(--sk-btn-fg); border: 1px solid var(--sk-btn-edge); border-radius: 9px; text-shadow: var(--sk-btn-ts, none);
+  box-shadow: inset 0 1px 0 var(--sk-btn-hi), 0 1px 2px rgba(0, 0, 0, .25); backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+body.look-flat.skeuo #intro { background: var(--sk-menu); color: var(--sk-menu-fg); border-left: 1px solid var(--sk-card-edge); box-shadow: -8px 0 24px rgba(0, 0, 0, .3);
+  backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+body.look-flat.skeuo #intro .muted, body.look-flat.skeuo .envs span:not(.ei) { color: inherit; opacity: .78; }
+body.look-flat.skeuo .envs li { background: var(--sk-card); color: var(--sk-ink); border: 1px solid var(--sk-card-edge); border-radius: var(--sk-radius); box-shadow: var(--sk-card-sh); }
+body.look-flat.skeuo .envs .ei { background: var(--sk-btn); color: var(--sk-btn-fg); border: 1px solid var(--sk-btn-edge); border-radius: 6px; }
+body.look-flat.skeuo .def { background: var(--sk-field); color: var(--sk-link); border: 1px solid var(--sk-field-edge); border-radius: 6px; }
+body.look-flat.skeuo .envs li.core b, body.look-flat.skeuo .more a { color: var(--sk-link); }
+body.look-flat.skeuo #err, body.look-flat.skeuo #note { color: var(--g-point); text-shadow: none; }
+body.look-flat.skeuo #date { color: var(--sk-mute); }
+
+/* ---------------- the theme menu (🎨) ---------------- */
+#themeMenu { position: absolute; top: calc(100% - 4px); right: clamp(14px, 3vw, 28px); z-index: 8; width: min(300px, calc(100vw - 28px)); max-height: min(70vh, 520px); overflow: auto;
+  padding: 8px; border-radius: 14px; background: var(--g-menu, #fff); color: var(--g-fg); box-shadow: 0 12px 32px rgba(0, 0, 0, .22); }
+body.look-modern #themeMenu { background: var(--g-base); box-shadow: var(--g-out); border-radius: 20px; }
+body.look-flat #themeMenu { background: #fff; color: #111827; border: 1px solid var(--g-line); border-radius: 10px; }
+body.look-flat.skeuo #themeMenu { background: var(--sk-menu); color: var(--sk-menu-fg); border: 1px solid var(--sk-card-edge); border-radius: var(--sk-radius); text-shadow: none;
+  backdrop-filter: var(--sk-blur); -webkit-backdrop-filter: var(--sk-blur); }
+#themeMenu .mh { padding: 10px 10px 4px; font-size: 11.5px; font-weight: 600; opacity: .7; }
+#themeMenu .mi { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent; text-align: left; font-size: 14px; }
+#themeMenu .mi:hover, #themeMenu .mi:focus-visible { background: rgba(127, 127, 127, .14); outline: none; }
+#themeMenu .mi.on { font-weight: 700; }
+#themeMenu .mi.on::after { content: "✓"; margin-left: auto; }
+body.look-modern #themeMenu .mi.on { box-shadow: var(--g-in); color: var(--g-acc); }
+body.look-flat:not(.skeuo) #themeMenu .mi.on { background: #eff6ff; color: var(--g-acc); }
+body.look-flat.skeuo #themeMenu .mi.on { background: var(--sk-on); color: var(--sk-on-fg); }
+#themeMenu .sw { display: inline-flex; flex: none; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, .12); }
+#themeMenu .sw i { width: 12px; height: 18px; }
 
 /* ---------------- layout ---------------- */
 #bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px clamp(14px, 3vw, 28px); position: relative; z-index: 2; }
@@ -148,8 +209,10 @@ body.intro-open #intro { transform: none; }
   #card { padding: 24px 18px 18px; }
   #intro { top: auto; left: 0; width: 100vw; max-height: 86vh; border-radius: 22px 22px 0 0; transform: translateY(104%); }
   body.look-flat #intro { border-left: 0; border-top: 1px solid var(--g-line); }
+  #themeMenu { right: 14px; left: 14px; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   #intro, #scrim, #tipText, #card.ok, .nb { transition: none; }
+  body.look-flat.skeuo .nb:active, body.look-flat.skeuo #go:active, body.look-flat.skeuo #start:active { transform: none; }
   #card.shake { animation: none; }
 }
