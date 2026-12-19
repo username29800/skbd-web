@@ -1,0 +1,159 @@
+/* wspc-web: ICT-UI — Interactive Clickable UI (the flat dashboard hub only: body.hub-dash.ict-ui; prefs.dashboard.ictui)
+ *
+ * A text-mode UI for every wspc-web and wspc-sliss app: one monospace font in one size, the cells of a character grid,
+ * solid colours from the text-mode version of an sboard colour preset (ictui.js puts them on body as --ict-*), no
+ * rounded corners, shadows, gradients, blur or motion, lines as box-drawing lines, buttons as [ label ], check boxes as
+ * [x], radio buttons as (*), and the selected, pressed or chosen item in reverse video. Everything is still worked with
+ * the mouse as before: only the look changes.
+ * What text can't show stays as it is, inline: pictures, canvases, SVG, video, framed pages (the sliss viewer, the pad),
+ * the theme samples of the settings, and anything that draws its own background inline (colour swatches, previews).
+ * The text editor and witmed are already text: they keep their layout and take the preset's editor colours (--ed-*,
+ * --tk-*).
+ * The rules use !important because they sit over every app's own stylesheet and over the skeuomorphic themes (which rest
+ * while ICT-UI is on: WM.dashLook) and are meant to win everywhere under body.ict-ui.
+ */
+
+body.hub-dash.ict-ui {
+  --ict-font: ui-monospace, "D2Coding", "Nanum Gothic Coding", "Cascadia Mono", Consolas, "Noto Sans Mono CJK KR", "Courier New", monospace;
+  --ict-size: 14px;
+  --ict-lh: 20px;
+  /* the editor's colours: the preset's editor scheme (SBUI.editorScheme), over whatever the editor window chose */
+  --ed-bg: var(--ict-ed-bg) !important; --ed-fg: var(--ict-ed-fg) !important; --ed-gut-bg: var(--ict-ed-gut-bg) !important;
+  --ed-gut-fg: var(--ict-ed-gut-fg) !important; --ed-sel: var(--ict-ed-sel) !important; --ed-caret: var(--ict-ed-caret) !important;
+  --ed-cur: var(--ict-ed-cur) !important;
+  --tk-keyword: var(--ict-tk-keyword) !important; --tk-type: var(--ict-tk-type) !important; --tk-constant: var(--ict-tk-constant) !important;
+  --tk-builtin: var(--ict-tk-builtin) !important; --tk-string: var(--ict-tk-string) !important; --tk-number: var(--ict-tk-number) !important;
+  --tk-comment: var(--ict-tk-comment) !important; --tk-operator: var(--ict-tk-operator) !important; --tk-punctuation: var(--ict-tk-punctuation) !important;
+  --tk-function: var(--ict-tk-function) !important; --tk-tag: var(--ict-tk-tag) !important; --tk-attr: var(--ict-tk-attr) !important;
+  --tk-heading: var(--ict-tk-heading) !important; --tk-emphasis: var(--ict-tk-emphasis) !important; --tk-link: var(--ict-tk-link) !important;
+  --tk-meta: var(--ict-tk-meta) !important; --tk-variable: var(--ict-tk-variable) !important;
+  /* the hub's own accent and wspc-sliss's colours follow the preset too */
+  --dash-acc: var(--ict-acc) !important;
+  --sl-bg: var(--ict-bg) !important; --sl-fg: var(--ict-fg) !important; --sl-dim: var(--ict-dim) !important; --sl-line: var(--ict-dim) !important;
+  --sl-acc: var(--ict-acc) !important; --sl-sel: var(--ict-acc) !important; --sl-field: var(--ict-field) !important; --sl-shade: transparent !important;
+  color-scheme: var(--ict-scheme, dark);
+  background: var(--ict-bg) !important; color: var(--ict-fg) !important;
+  font: var(--ict-size)/var(--ict-lh) var(--ict-font) !important;
+  scrollbar-color: var(--ict-dim) var(--ict-bg);
+  font-variant-emoji: text;
+}
+
+/* ---------- every element: the grid's font, solid colours, plain lines ----------
+ * :where() keeps this at the weight of body.hub-dash.ict-ui alone, so the rules after it (reverse video, buttons, the
+ * window frames) win over it by coming later. */
+body.hub-dash.ict-ui :where(*:not(svg, svg *, img, canvas, video, audio, iframe, picture, object, embed,
+    .ed *, .witmed *, .ds-prev, .ds-prev *, .ict-prev, .ict-prev *, [style*="background"])) {
+  font-family: var(--ict-font) !important;
+  font-size: var(--ict-size) !important;
+  font-style: normal !important;
+  letter-spacing: 0 !important;
+  text-shadow: none !important;
+  color: var(--ict-fg) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: var(--ict-dim) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline-color: var(--ict-acc) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  transition: none !important;
+  animation: none !important;
+  scrollbar-color: var(--ict-dim) var(--ict-bg);
+}
+/* headings: the same size, marked by weight and case as a terminal would */
+body.hub-dash.ict-ui :is(h1, h2, h3, h4, h5, h6, th, .dash-sec, .ds-sec h3, .fd-phead, .mo-sec) { font-weight: 700 !important; text-transform: uppercase; }
+/* quiet text: hints, notes, meta columns */
+body.hub-dash.ict-ui :is(.hint, .meta, .fd-hint, .ds-hint, .ds-note, .dash-empty, .fd-dempty, .fd-tip, .mute, .muted, small, .tm, .who) { color: var(--ict-dim) !important; }
+body.hub-dash.ict-ui :is(a, a *) { color: var(--ict-acc) !important; text-decoration: underline !important; }
+body.hub-dash.ict-ui :is(.warn, .err, .error, .fail, .odcs-err, .dirty, .badge) { color: var(--ict-pt) !important; }
+
+/* ---------- the screen: the desk, the panels, the windows (opaque cells over one background) ---------- */
+body.hub-dash.ict-ui #desktop { background: var(--ict-bg) !important; }
+body.hub-dash.ict-ui #desktop::before, body.hub-dash.ict-ui #desktop::after { content: none !important; display: none !important; }
+body.hub-dash.ict-ui :is(.fd-now, .fd-dock, .dash-top, .dash-side, .fd-panel, .fd-set, .fd-pal, .menu, .rb-menu, .win, .win .body, .ribbon, .dash-home,
+    .ac, .odcs-pop, .odcs-toast, .mo-tip, dialog, [popover], [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"]) {
+  background: var(--ict-bg) !important; color: var(--ict-fg) !important;
+}
+/* the now panel and the dock: a status line and a function-key line */
+body.hub-dash.ict-ui .fd-now { border-bottom: 1px solid var(--ict-dim) !important; }
+body.hub-dash.ict-ui .fd-dock { border-top: 1px solid var(--ict-dim) !important; }
+body.hub-dash.ict-ui :is(.fd-panel, .fd-set, .dash-side) { border: 0 solid var(--ict-dim) !important; border-width: 0 1px !important; }
+/* windows, menus and the palette: a double box (═║), the title in the top line */
+body.hub-dash.ict-ui :is(.win, .menu, .rb-menu, .fd-pal) { border: 3px double var(--ict-fg) !important; }
+body.hub-dash.ict-ui .win .tb { background: var(--ict-panel) !important; color: var(--ict-fg) !important; border-bottom: 1px solid var(--ict-dim) !important; font-weight: 700 !important; }
+body.hub-dash.ict-ui .win .tb .title::before { content: "[ "; }
+body.hub-dash.ict-ui .win .tb .title::after { content: " ]"; }
+/* the selected (or focused) window: its title line in reverse video */
+body.hub-dash.ict-ui :is(.win.dash-sel, .win.focus) .tb { background: var(--ict-acc) !important; color: var(--ict-acc-fg) !important; }
+body.hub-dash.ict-ui :is(.win.dash-sel, .win.focus) .tb * { color: var(--ict-acc-fg) !important; }
+body.hub-dash.ict-ui .win.dash-on:not(.dash-sel):not(.focus) .tb { color: var(--ict-dim) !important; }
+/* pop-ups over the work: a single box */
+body.hub-dash.ict-ui :is(.ac, .odcs-pop, .odcs-toast, .mo-tip, [role="listbox"], [role="tooltip"]) { border: 1px solid var(--ict-fg) !important; }
+/* the handle between two tiled windows: a dim bar */
+body.hub-dash.ict-ui .dash-split::before { background: var(--ict-dim) !important; border-radius: 0 !important; box-shadow: none !important; }
+/* the shrunk panels' handle: a line of dashes */
+body.hub-dash.ict-ui.fd-now-min .fd-now::after, body.hub-dash.ict-ui.fd-dock-min .fd-dock::after { content: "────" !important; background: none !important; width: auto !important; height: auto !important; margin: 0 !important; transform: translate(-50%, -50%); line-height: 1; color: var(--ict-dim); opacity: 1 !important; }
+/* the toggle switches: their label already says on or off; the switch is a [x] */
+body.hub-dash.ict-ui .fd-sw { width: auto !important; height: auto !important; background: transparent !important; }
+body.hub-dash.ict-ui .fd-sw i { display: none !important; }
+body.hub-dash.ict-ui .fd-sw::before { content: "[ ]"; }
+body.hub-dash.ict-ui .on > .fd-sw::before, body.hub-dash.ict-ui [aria-checked="true"] > .fd-sw::before { content: "[x]"; }
+
+/* ---------- controls ---------- */
+/* buttons: [ label ] (a button that holds a picture or a sample stays as it is, inline) */
+body.hub-dash.ict-ui button:not(:has(img, canvas, svg, .ds-prev, .ict-prev, [style*="background"])) {
+  border: 0 !important; padding: 0 2px !important; min-height: 0 !important; cursor: pointer;
+}
+body.hub-dash.ict-ui button:not(:has(img, canvas, svg, .ds-prev, .ict-prev, [style*="background"]))::before { content: "["; color: var(--ict-dim); margin-right: 1px; }
+body.hub-dash.ict-ui button:not(:has(img, canvas, svg, .ds-prev, .ict-prev, [style*="background"]))::after { content: "]"; color: var(--ict-dim); margin-left: 1px; position: static !important; inset: auto !important; width: auto !important; height: auto !important; background: none !important; }
+body.hub-dash.ict-ui button:has(img, canvas, svg, .ds-prev, .ict-prev, [style*="background"]) { border: 1px solid var(--ict-dim) !important; }
+body.hub-dash.ict-ui button:disabled { color: var(--ict-dim) !important; cursor: default; }
+/* text fields: a field-coloured run of cells with an underline */
+body.hub-dash.ict-ui :is(input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="date"], input[type="time"], textarea, select):not(.ime):not(.wm-ime) {
+  background: var(--ict-field) !important; color: var(--ict-fg) !important; caret-color: var(--ict-acc);
+  border: 0 !important; border-bottom: 1px solid var(--ict-fg) !important; padding: 0 1ch !important;
+}
+body.hub-dash.ict-ui :is(input, textarea, select)::placeholder { color: var(--ict-dim) !important; opacity: 1; }
+/* check boxes [x] and radio buttons (*) */
+body.hub-dash.ict-ui input[type="checkbox"], body.hub-dash.ict-ui input[type="radio"] {
+  appearance: none; -webkit-appearance: none; width: 3ch !important; height: var(--ict-lh) !important; margin: 0 1ch 0 0 !important;
+  border: 0 !important; background: transparent !important; display: inline-block; vertical-align: middle; cursor: pointer;
+}
+body.hub-dash.ict-ui input[type="checkbox"]::before { content: "[ ]"; color: var(--ict-fg); }
+body.hub-dash.ict-ui input[type="checkbox"]:checked::before { content: "[x]"; color: var(--ict-acc); }
+body.hub-dash.ict-ui input[type="checkbox"]:indeterminate::before { content: "[-]"; }
+body.hub-dash.ict-ui input[type="radio"]::before { content: "( )"; color: var(--ict-fg); }
+body.hub-dash.ict-ui input[type="radio"]:checked::before { content: "(*)"; color: var(--ict-acc); }
+body.hub-dash.ict-ui input[type="range"], body.hub-dash.ict-ui progress, body.hub-dash.ict-ui meter { accent-color: var(--ict-acc); }
+body.hub-dash.ict-ui input[type="color"] { border: 1px solid var(--ict-dim) !important; padding: 0 !important; }
+body.hub-dash.ict-ui :focus-visible { outline: 1px dashed var(--ict-acc) !important; outline-offset: 0 !important; }
+body.hub-dash.ict-ui hr { border: 0 !important; border-top: 1px dashed var(--ict-dim) !important; }
+body.hub-dash.ict-ui :is(table, td, th) { border-color: var(--ict-dim) !important; }
+body.hub-dash.ict-ui kbd { border: 1px solid var(--ict-dim) !important; padding: 0 1px !important; }
+body.hub-dash.ict-ui ::selection { background: var(--ict-acc); color: var(--ict-acc-fg); }
+
+/* ---------- pointing at things: the row or button under the mouse gets the highlight bar ---------- */
+body.hub-dash.ict-ui :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], .menu div, .rb-menu div, .dash-item, .dash-row, .dash-btn, .fd-app, .fd-pal-row, .sliss-grid tr, table.grid tr, li[data-id], [data-w]):not(:disabled):hover {
+  background: var(--ict-hi) !important; color: var(--ict-fg) !important;
+}
+/* the chosen, selected or pressed item: reverse video */
+body.hub-dash.ict-ui :is(.on, .sel, .open, .cur.dash-item, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], tr.sel td, .dash-item.vis):not(.ed *):not(.witmed *):not(.ict-tile) {
+  background: var(--ict-acc) !important; color: var(--ict-acc-fg) !important;
+}
+body.hub-dash.ict-ui :is(.on, .sel, .open, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]):not(.ed *):not(.witmed *):not(.ict-tile) :not(img, canvas, svg, svg *, iframe, video, [style*="background"]) { color: var(--ict-acc-fg) !important; }
+body.hub-dash.ict-ui :is(.on, .sel, .open, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]):not(.ict-tile)::before,
+body.hub-dash.ict-ui :is(.on, .sel, .open, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]):not(.ict-tile)::after { color: var(--ict-acc-fg) !important; }
+
+/* ---------- text-only apps keep their own layout ---------- */
+body.hub-dash.ict-ui .ed .caret { background: var(--ict-acc) !important; }
+body.hub-dash.ict-ui .witmed .wm-caret { background: var(--ict-fg) !important; }
+
+/* ---------- ICT-UI's own settings (ictui.js section): the theme tiles show their text-mode sample ---------- */
+.ict-themes { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.ict-mood { margin: 6px 0 2px; font-size: 11.5px; color: #6b7280; }
+.ict-tile { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; font: inherit; font-size: 12px; cursor: pointer; }
+.ict-tile.on { border-color: var(--dash-acc, #2563eb); box-shadow: 0 0 0 1px var(--dash-acc, #2563eb); }
+.ict-prev { display: inline-block; padding: 0 4px; font: 12px/18px ui-monospace, "D2Coding", Consolas, monospace; white-space: pre; }
+.ict-prev b, .ict-prev u { font-weight: 400; text-decoration: none; padding: 0 2px; }
+body.hub-dash.ict-ui .ict-tile.on { outline: 1px solid var(--ict-acc) !important; }
+body.hub-dash.ict-ui .ict-tile.on > .l { background: var(--ict-acc) !important; color: var(--ict-acc-fg) !important; }

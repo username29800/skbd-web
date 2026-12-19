@@ -66,7 +66,7 @@ api.every(1000, () => {
     const d = WM.desktop; if (!d) return;
     if (WM.hub === 'modern') return setWall(d, mo().wallpaper || PREFS_MO.wallpaper, wp => graphicCss(wp.value, moPalette()), moPalette().bg);
     const bs = document.body.style;
-    if (WM.hub === 'dashboard' && DASH_PALACE.indexOf(WM.dashPref().look) >= 0) {
+    if (WM.hub === 'dashboard' && DASH_PALACE.indexOf(WM.dashLook()) >= 0) {
       // the palaces draw their own scene and put their backdrop (prefs.dashboard.palaceBackdrop) behind it, through
       // --dash-backdrop on body: outside it is the sky, inside it is what the windows look out on; 'theme' = the palace's sky
       d.style.background = '';
@@ -77,7 +77,7 @@ api.every(1000, () => {
     bs.removeProperty('--dash-backdrop');
     if (WM.hub === 'dashboard') { // the flat dashboard: only the glass themes show a backdrop; the others draw their own desk
       const dp = WM.dashPref();
-      if (DASH_GLASS.indexOf(dp.look) < 0) { d.style.background = ''; return; }
+      if (DASH_GLASS.indexOf(WM.dashLook()) < 0) { d.style.background = ''; return; } // ICT-UI rests the look: no backdrop
       return setWall(d, dp.backdrop || WM.PREFS.dashboard.backdrop, wp => (DASH_BACKDROPS[wp.value] || DASH_BACKDROPS.lake).css, '#1d3550');
     }
     if (WM.hub !== 'desktop' || WM.theme !== 'gnome2') { d.style.background = ''; return; }
@@ -414,6 +414,8 @@ api.every(1000, () => {
     const top = body.scrollTop;
     body.innerHTML = '';
     const sec = (title, hint) => { const s = $('section', 'ds-sec'); s.append($('h3', '', esc(title))); if (hint) s.append($('p', 'ds-hint', esc(hint))); body.append(s); return s; };
+    // ICT-UI (Interactive Clickable UI, ictui.js): the switch, its text-mode colour theme and mode
+    if (W.ictui) W.ictui.section(body, 'ds');
     // the theme: flat, then the skeuomorphic themes (each tile a small sample of the look)
     const th = sec(_t('테마'), _t('플랫 대시보드의 모양이에요. 스큐어모피즘 테마는 실제 재질처럼 보여요.') + ' ' + _t('분류를 고르고 그 안에서 테마를 골라요.'));
     th.append(lookPicker(p, 'ds', () => drawDashSettings(body)));
@@ -473,6 +475,7 @@ api.every(1000, () => {
   function dashPanel(el) {
     const p = WM.dashPref(), set = patch => WM.setPrefs('dashboard', patch);
     const sec = t => el.append($('div', 'dash-sec', `<span class="l">${esc(t)}</span>`));
+    if (W.ictui) W.ictui.section(el, 'fd'); // ICT-UI (ictui.js): the switch, its colour theme and mode
     sec(_t('테마'));
     el.append(lookPicker(p, 'fd', () => WM.renderChrome()));
     if (p.look === 'glass') {

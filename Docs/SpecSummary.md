@@ -704,6 +704,20 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
     - 허브 (alternative-2): 뉴모피즘 디자인, sboard color themes, 배경 화면(그래픽 및 이미지), 반투명 효과, 웹 데스크탑(main 허브)에 사용되는 플로팅 창 관리자 및 독자적인 타일링 창 관리자(binary tree 방식, 최대 창 2개까지 동시에 표시 - 현재 선택된 창을 기준으로, 가로와 세로 중 길이가 더 긴 방향으로 창 영역 분할), 슬라이딩 팝업 패널 위주의 UI가 적용된 웹 대시보드 (명칭: 모던 대시보드)
       - 모던 대시보드는 대시보드와 바탕 화면의 두 가지 영역으로 구성됨. dash 메뉴를 통해 각 영역으로 이동할 수 있음.
     ```
+  - **ICT-UI 모드** (12월 19일 추가) 사용자 스펙 원문 (ICT-UI = Interactive Clickable UI):
+
+    ```
+    - 허브 (main): 웹 데스크탑 셸 - 다음 데스크탑 환경을 모티브로 한 테마 제공, 테마에 따라 기능적 차이 부여. 대시보드 허브의 ICT-UI는 지원되지 않음.
+    - 허브 (alternative): … 
+      - ICT-UI 모드: 모든 앱이 sboard color themes를 텍스트 모드 버전으로 지원하며, 모든 wspc-web 및 wspc-sliss 앱에서 완전한 텍스트 모드 UI가 제공됨. UI는 여전히 마우스 클릭으로 조작할 수 있으며, 이미지 및 렌더링 영역 등 텍스트로 표시할 수 없는 영역은 인라인 방식으로 그대로 표시됨.
+    ```
+
+    - 구현 (wspc/web/ictui.js, ictui.css): 플랫 대시보드 허브에서만 켜지는 모드. 설정 `prefs.dashboard.ictui = { on, theme, mode }`(기본 `{ on: false, theme: 'sboard', mode: 'dark' }`, 잘못된 값은 기본값으로; wm.js `dashPref` 정규화, `WM.fdIct()` = 플랫 대시보드 허브이고 on, `WM.setDashIct(patch)`). 켜져 있으면 `applyPrefs`가 `body.ict-ui`를 붙이고 `hooks.ictApply(on)`(ictui.js)가 텍스트 모드 팔레트를 body의 `--ict-*` 변수로 넣습니다. 웹 데스크톱(main 허브)과 모던 대시보드에서는 꺼져 있습니다(설정은 남음).
+    - 켜져 있는 동안 스큐어모피즘 테마는 쉽니다: `WM.dashLook()`이 `flat`을 돌려주어 `dash-skeuo`·`dash-look-<k>`·조명·유리 배경·궁전 배경이 모두 빠지고, 고른 테마(`prefs.dashboard.look`)는 그대로 저장되어 끄면 돌아옵니다.
+    - 텍스트 모드 팔레트 (`W.ictui.textPalette(theme, mode)`): sboard 프리셋(내장 16종과 서버의 사용자 프리셋, `SBUI.palette`)에서 단색 몇 가지만 — 배경 `bg`, 패널 `panel`(surface), 입력 칸 `field`(btn), 글자 `fg`, 흐린 글자·선 `dim`(mute), 강조 `acc`와 그 위 글자 `accFg`(반전 표시), 포인터 아래 막대 `hi`(배경과 강조 사이, 글자 대비 4.5:1 이상), 경고 `pt`(point). 편집기 색은 같은 프리셋의 `SBUI.editorScheme`(`--ed-*`, `--tk-*`를 덮어씀). 모드는 다크(기본)·라이트·시스템.
+    - 텍스트 모드 UI (ictui.css, 모든 규칙이 `body.hub-dash.ict-ui` 아래): 모든 요소가 고정폭 글꼴 한 크기(14 px, 줄 20 px), 단색, 둥근 모서리·그림자·그라데이션·흐림·전환·애니메이션 없음, 선은 흐린 글자색. 제목은 굵게 대문자, 창·메뉴·명령 팔레트는 이중선 상자(═║), 창 제목은 `[ 제목 ]`이고 선택된 창의 제목 줄은 반전. 단추는 `[ 이름 ]`, 체크 상자 `[x]`, 라디오 `(*)`, 스위치 `[x]`/`[ ]`, 입력 칸은 field 색 칸에 밑줄. 포인터 아래 행·단추는 `hi` 막대, 선택·눌림·켜짐(`.on`, `.sel`, `aria-selected/checked/pressed`)은 반전. wspc-sliss의 `--sl-*`, 대시보드 강조 `--dash-acc`도 팔레트를 따릅니다. 동작(클릭, 키보드, 끌기)은 바뀌지 않습니다.
+    - 텍스트로 보일 수 없는 것은 그대로 인라인: `img`, `canvas`, `svg`, `video`, `audio`, `iframe`(sliss 뷰어, 패드), `picture`, `object`, `embed`, 인라인 `style`로 배경을 가진 요소(색 견본, 미리보기), 설정의 테마 견본(`.ds-prev`). 텍스트 편집기(`.ed`)와 witmed(`.witmed`)는 원래 글자 UI라 배치는 그대로 두고 색만 프리셋을 따릅니다.
+    - 설정: 플랫 대시보드의 설정 패널(⚙, `hooks.dashPanel`)과 대시보드 설정 앱 맨 위의 "ICT-UI 텍스트 모드" (`W.ictui.section(el, 'fd' | 'ds')`): 스위치(`.fd-pro.ict-switch`, `role=switch`), 켜져 있으면 모드(`data-ict-mode`)와 분위기별 sboard 프리셋 타일(`.ict-tile`, `data-ict-theme`, 텍스트 모드 견본 `.ict-prev`). 다른 허브에서는 섹션이 없습니다.
 
     - **창 관리자** (wm.js `DASH_WMS` = `tile` | `float`, `WM.dashWm()`, `WM.setDashWm(wm)`, `moFloat()` / `fdFloat()` / `dashFloat()`): 두 대시보드 모두 허브 고유의 타일링(`tile`, 기본; 화면에 최대 2개)과 웹 데스크톱의 플로팅 창 관리자(`float`) 중 하나를 씁니다. 허브마다 `prefs.dashboard.wm` / `prefs.modern.wm`에 저장하고, 각 허브의 **설정 패널**(플랫 ⚙ `hooks.dashPanel`, 모던 ◐ `hooks.modernSettings`)의 "창 관리자" 단추 두 개(`.fd-seg` / `.mo-seg`, `data-wm`, `aria-pressed`)로 바꿉니다. 플랫 대시보드는 대시보드 설정 앱의 "창 관리자" 섹션에서도 바꿉니다(desk.js `wmSeg`).
       - **플로팅으로**: 타일 클래스(`tile sel mo-frame` / `dash-on dash-sel dash-frame`)를 떼고(플랫의 `dashPair`와 모던의 `tiles`는 돌아올 때를 위해 남김), `moClampWins`로 모든 창을 now 패널과 독 사이 영역 안으로 당기며, 선택된 창(없으면 맨 위 창)을 맨 앞에 둡니다. 창은 제목 표시줄·최대화 단추·크기 손잡이가 다시 보이고 끌기·크기 조절·최대화(`area()`를 채움)·최소화는 웹 데스크톱과 같은 경로(`dragTo` / `resizeWith` / `toggleMax` / `minimize`)입니다. 독·dash 패널·명령 팔레트로 최소화된 창을 고르면(`focus`) 되돌립니다. 창 아래에는 지금 페이지가 깔립니다: 플랫은 홈 또는 위젯 바탕 화면(⌂ / ▦, `fdHomes`), 모던은 지금 영역(대시보드 홈 또는 격자 바탕 화면, `moHomes(true)`).

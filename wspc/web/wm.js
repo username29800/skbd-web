@@ -36,8 +36,12 @@
     // palaceBackdrop: the palace themes' own backdrop (the sky, the view through the windows) — kind 'theme' is their sky
     // wm (both dashboards): the window manager — tile (the hub's own tiling, at most two windows) or float (the web
     // desktop's floating windows); DASH_WMS, dashWm, setDashWm
+    // ictui (the flat dashboard only): ICT-UI, Interactive Clickable UI — every app in a text-mode UI in the text-mode
+    // version of an sboard colour preset (theme: a preset key of shared/ui.js, mode: dark | light | system), still worked
+    // with the mouse; pictures and drawn areas show inline as they are (ictui.js, ictui.css; body.ict-ui). While it is
+    // on the look rests (dashLook: flat) and comes back when it is off. The web desktop hub does not support it.
     dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, suit: 'light',
-      palaceBackdrop: { kind: 'theme', value: '', fit: 'cover' }, wm: 'tile' },
+      palaceBackdrop: { kind: 'theme', value: '', fit: 'cover' }, wm: 'tile', ictui: { on: false, theme: 'sboard', mode: 'dark' } },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true, wm: 'tile' },
   };
 
@@ -73,9 +77,11 @@
   const DASH_AERO = ['clear', 'opaque'];
   /** the dashboards' window managers (prefs.dashboard.wm, prefs.modern.wm): the hub's own tiling, or floating windows */
   const DASH_WMS = ['tile', 'float'];
+  /** ICT-UI's light / dark modes (prefs.dashboard.ictui.mode) */
+  const ICT_MODES = ['dark', 'light', 'system'];
 
   const WM = {
-    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, DASH_GROUPS, DASH_WMS, esc, $,
+    THEMES, HUBS, HUB_KO, PREFS, DASH_LOOKS, DASH_AERO, DASH_LIGHT, DASH_SUIT, DASH_GROUPS, DASH_WMS, ICT_MODES, esc, $,
     wins: [], z: 10, desk: 1, theme: 'kde3', hub: 'desktop', launchers: [], onChange: null,
     desktop: null, chrome: null, prefs: {}, hooks: {}, widgetLive: new Map(), dashCur: null,
     pref(k) { return Object.assign({}, PREFS[this.theme] && JSON.parse(JSON.stringify(PREFS[this.theme])), this.prefs[this.theme]); },
@@ -92,12 +98,20 @@
       if (DASH_AERO.indexOf(p.aero) < 0) p.aero = 'clear';
       if (DASH_SUIT.indexOf(p.suit) < 0) p.suit = 'light';
       if (DASH_WMS.indexOf(p.wm) < 0) p.wm = 'tile';
+      const ict = Object.assign({}, PREFS.dashboard.ictui, p.ictui && typeof p.ictui === 'object' ? p.ictui : {});
+      p.ictui = { on: ict.on === true, theme: typeof ict.theme === 'string' && ict.theme ? ict.theme : 'sboard', mode: ICT_MODES.indexOf(ict.mode) >= 0 ? ict.mode : 'dark' };
       return p;
     },
+    /** ICT-UI (Interactive Clickable UI) is on: the flat dashboard only (the web desktop and the modern hub never) */
+    fdIct() { return this.hub === 'dashboard' && this.dashPref().ictui.on; },
+    /** the look the flat dashboard shows: its own, or flat while ICT-UI is on (the chosen look is kept for later) */
+    dashLook() { return this.fdIct() ? 'flat' : this.dashPref().look; },
+    /** change ICT-UI's settings (on, theme, mode), kept with the flat dashboard's */
+    setDashIct(patch) { this.setPrefs('dashboard', { ictui: Object.assign({}, this.dashPref().ictui, patch) }); },
     /** the category of a look (DASH_GROUPS; an unknown look: the first) */
     dashGroupOf(look) { return (DASH_GROUPS.find(g => g.looks.indexOf(look) >= 0) || DASH_GROUPS[0]).key; },
     /** the flat dashboard shows a skeuomorphic theme (any look but flat) */
-    dashSkeuo() { return this.dashPref().look !== 'flat'; },
+    dashSkeuo() { return this.dashLook() !== 'flat'; },
     /** dynamic lighting (the fantasy forest): body.dash-fx-light, and a light that wanders by itself — every 2.5–6 s
      *  it heads for a new random place in the upper part of the screen (x 40–88 %, y 8–46 %) with a new random strength
      *  (0.75–1.2), eased there; --fx-x / --fx-y (% of the screen) and --fx-a on body, about 25 times a second. wspc.css
@@ -210,8 +224,10 @@
       if (this.theme === 'plasma4') { b.setProperty('--p4-op', p.opacity); b.setProperty('--p4-acc', p.accent); }
       document.body.classList.toggle('p4-top', this.theme === 'plasma4' && p.pos === 'top');
       document.body.classList.toggle('p4-noglass', this.theme === 'plasma4' && !p.glass);
-      const look = this.hub === 'dashboard' ? this.dashPref().look : 'flat';
+      const look = this.hub === 'dashboard' ? this.dashLook() : 'flat';
       document.body.classList.toggle('dash-skeuo', look !== 'flat');
+      document.body.classList.toggle('ict-ui', this.fdIct());
+      if (this.hooks.ictApply) this.hooks.ictApply(this.fdIct()); // ictui.js: the text-mode palette on body, or none
       for (const k of Object.keys(DASH_LOOKS)) document.body.classList.toggle('dash-look-' + k, look === k);
       document.body.classList.toggle('dash-pro', this.fdPro());
       document.body.classList.toggle('fd-float', this.fdFloat());
