@@ -817,6 +817,33 @@ function render(state) {
   WM.prefs.dashboard = { ratio: 3, split: 'diagonal' };
   assert.ok(WM.dashPref().ratio === 0.85 && WM.dashPref().split === 'auto', 'the ratio and the split are checked');
   WM.prefs.dashboard = {};
+  // ICT-UI (Interactive Clickable UI, prefs.dashboard.ictui): the flat dashboard's text mode; the look rests while it is on
+  same(WM.dashPref().ictui, { on: false, theme: 'sboard', mode: 'dark' }, 'off by default, sboard in dark');
+  const ictCalls = []; WM.hooks.ictApply = on => ictCalls.push(on);
+  WM.setDashLook('metal');
+  assert.ok(!body.classList.contains('ict-ui') && body.classList.contains('dash-look-metal') && WM.dashLook() === 'metal', 'off: the look shows');
+  WM.setDashIct({ on: true });
+  assert.ok(WM.fdIct() && body.classList.contains('ict-ui'), 'on: body.ict-ui');
+  assert.ok(!body.classList.contains('dash-skeuo') && !body.classList.contains('dash-look-metal') && WM.dashLook() === 'flat' && !WM.dashSkeuo(), 'the skeuomorphic look rests');
+  assert.ok(WM.dashPref().look === 'metal' && saved[saved.length - 1].dashboard.look === 'metal' && saved[saved.length - 1].dashboard.ictui.on === true, 'but is kept, and ICT-UI is saved');
+  assert.strictEqual(ictCalls[ictCalls.length - 1], true, 'ictui.js is told to put its palette on');
+  WM.setDashLook('fantasy');
+  assert.ok(!body.classList.contains('dash-fx-light') && !body.classList.contains('dash-look-fantasy'), 'a look picked meanwhile waits too');
+  WM.setDashIct({ theme: 'neon', mode: 'light' });
+  same(WM.dashPref().ictui, { on: true, theme: 'neon', mode: 'light' }, 'the theme and mode are kept with the switch');
+  WM.prefs.dashboard.ictui = { on: 'yes', theme: 7, mode: 'sepia' };
+  same(WM.dashPref().ictui, { on: false, theme: 'sboard', mode: 'dark' }, 'bad values fall back');
+  WM.setDashIct({ on: true });
+  WM.hub = 'modern'; WM.applyPrefs();
+  assert.ok(!WM.fdIct() && !body.classList.contains('ict-ui') && ictCalls[ictCalls.length - 1] === false, 'the modern hub does not support ICT-UI');
+  WM.hub = 'desktop'; WM.applyPrefs();
+  assert.ok(!WM.fdIct() && !body.classList.contains('ict-ui'), 'nor does the web desktop (the main hub)');
+  WM.hub = 'dashboard'; WM.applyPrefs();
+  assert.ok(body.classList.contains('ict-ui'), 'it comes back with the flat dashboard');
+  WM.setDashIct({ on: false });
+  assert.ok(!body.classList.contains('ict-ui') && body.classList.contains('dash-look-fantasy') && body.classList.contains('dash-fx-light'), 'off: the look comes back');
+  delete WM.hooks.ictApply;
+  WM.prefs.dashboard = {}; WM.applyPrefs();
 
   // tiling: at most two windows on screen
   const mk = name => { const x = { id: name, title: name, el: new El('div'), body: new El('div'), desk: WM.desk, min: false }; WM.wins.push(x); return x; };

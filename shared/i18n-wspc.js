@@ -1090,5 +1090,17 @@
   '안에': ['の中に', 'holding', 'con dentro', 'contenant', 'mit darin', 'contendo'],
   'XML 열기': ['XML を開く', 'Open XML', 'Abrir XML', 'Ouvrir le XML', 'XML öffnen', 'Abrir XML'],
   'XML · JSON 붙여넣기': ['XML · JSON を貼り付け', 'Paste XML · JSON', 'Pegar XML · JSON', 'Coller du XML · JSON', 'XML · JSON einfügen', 'Colar XML · JSON'],
+  // ICT-UI (Interactive Clickable UI, wspc/web/ictui.js): the flat dashboard's text-mode UI
+  'ICT-UI 텍스트 모드': ['ICT-UI テキストモード', 'ICT-UI text mode', 'Modo de texto ICT-UI', 'Mode texte ICT-UI', 'ICT-UI-Textmodus', 'Modo de texto ICT-UI'],
+  'ICT-UI 켜짐': ['ICT-UI: オン', 'ICT-UI on', 'ICT-UI activado', 'ICT-UI activé', 'ICT-UI an', 'ICT-UI ativado'],
+  'ICT-UI 꺼짐': ['ICT-UI: オフ', 'ICT-UI off', 'ICT-UI desactivado', 'ICT-UI désactivé', 'ICT-UI aus', 'ICT-UI desativado'],
+  'Interactive Clickable UI: 모든 앱을 sboard 색 테마의 텍스트 모드로 보여 줘요. 마우스로 그대로 누를 수 있고, 그림과 그려지는 영역은 그대로 보여요.': [
+    'Interactive Clickable UI: すべてのアプリを sboard カラーテーマのテキストモードで表示します。マウスでそのまま操作でき、画像や描画領域はそのまま表示されます。',
+    'Interactive Clickable UI: every app is shown in a text mode of an sboard colour theme. You can still click everything, and pictures and drawn areas show as they are.',
+    'Interactive Clickable UI: todas las apps se muestran en un modo de texto de un tema de color de sboard. Todo se sigue pudiendo pulsar, y las imágenes y áreas dibujadas se muestran tal cual.',
+    'Interactive Clickable UI : toutes les apps s’affichent dans un mode texte d’un thème de couleurs sboard. Tout reste cliquable, et les images et zones dessinées s’affichent telles quelles.',
+    'Interactive Clickable UI: Alle Apps erscheinen im Textmodus eines sboard-Farbthemas. Alles bleibt anklickbar, Bilder und gezeichnete Bereiche erscheinen unverändert.',
+    'Interactive Clickable UI: todos os apps aparecem num modo de texto de um tema de cores do sboard. Tudo continua clicável, e imagens e áreas desenhadas aparecem como estão.'],
+  '켜져 있는 동안에는 대시보드 테마가 쉬고, 끄면 돌아와요.': ['オンの間はダッシュボードのテーマはお休みし、オフにすると戻ります。', 'While it is on, the dashboard theme rests; it comes back when you turn it off.', 'Mientras está activado, el tema del panel descansa; vuelve al desactivarlo.', 'Tant qu’il est activé, le thème du tableau de bord est mis de côté ; il revient quand vous le désactivez.', 'Solange es an ist, ruht das Dashboard-Thema; es kehrt zurück, wenn Sie es ausschalten.', 'Enquanto está ativado, o tema do painel descansa; ele volta quando você o desativa.'],
   });
 })(typeof self !== 'undefined' ? self.I18N : typeof global !== 'undefined' ? global.I18N : null);
