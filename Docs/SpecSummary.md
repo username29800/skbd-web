@@ -315,11 +315,19 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
   - **내보내기**는 모든 형식으로, 대상은 캔버스, 세그먼트, 스니펫입니다.
   - **가져오기**는 자체 포맷만 받습니다. 캔버스 파일은 새 캔버스가 되고, 스니펫 파일과 세그먼트 파일은 스니펫이 됩니다(세그먼트는 스니펫으로 변환). png/jpeg/webp/pdf는 **attachment 세그먼트**로만 들어옵니다.
 - 문서 모델(두 인코딩이 같은 데이터를 담음): `{format, version: 1, kind, app: 'sboard', exportedAt, …}`.
-  - `kind: 'canvas'`: `canvas {id, width, height, compressCount, version, cursor, created, migratedFrom, base {size, order, segs}, backup [줄], history [줄]}`, `sources {소스 id: base64 래스터 블롭}`, `attachments {미리보기 소스 id: {name, mime, size, data}}`.
-    - 소스는 타임라인에 필요한 것 전부입니다. 파생 소스(`d…`)는 히스토리의 레시피로 다시 계산할 수 없는 것(압축된 기본 스냅샷이 가리키는 것)만 넣습니다.
+  - `kind: 'canvas'`: `canvas {id, width, height, compressCount, version, cursor, created, migratedFrom, base {size, order, segs}, backup [줄], history [줄]}`, `segmentSources {common, default, virtual}`, `virtual {order, segs}`(패드 내보내기만), `sources {소스 id: base64 래스터 블롭}`, `attachments {미리보기 소스 id: {name, mime, size, data}}`.
+    - 소스는 타임라인에 필요한 것 전부입니다. 파생 소스(`d…`)는 히스토리의 레시피로 다시 계산할 수 없는 것(압축된 기본 스냅샷이 가리키는 것)과, 아래 세그먼트 원본 메타데이터가 가리키는 것을 넣습니다.
+    - **세그먼트 원본 메타데이터** — 사용자 스펙 원문:
+      ```
+      - 캔버스를 skbd/sbml 형식으로 내보내는 경우, segment source garbage collection을 수행한 뒤 모든 일반/기본/가상 세그먼트 원본을 메타데이터에 추가하여 내보냄.
+      ```
+      - 구현: 서버 `canvasDoc`이 먼저 그 캔버스의 원본 GC(`Canvas.gc`, 메뉴의 clean up unreferenced sources와 같음)를 돌립니다. 그다음 `segmentSources {common: {세그먼트: 소스}, default: {…}, virtual: {…}}`에 커밋된 상태(커서 위치)의 세그먼트마다 원본 id를 종류별로 적고(id가 `default`면 기본, 나머지는 일반), 그 원본은 파생 소스라도 계산해서 `sources`에 넣습니다.
+      - 가상 세그먼트는 패드에만 있으므로 패드가 넣습니다. 가상 세그먼트가 있으면 패드는 `.skbd`를 받아 작업 상태의 가상 세그먼트(커밋하지 않은 지금 모습)를 `virtual {order, segs}`와 `segmentSources.virtual`에 더하고, 원본은 내용 해시 id(`n…`)로 넣은 뒤(파생 래스터도 인코딩해서; 가져갈 캔버스에는 레시피가 없음) 고른 형식으로 다시 인코딩합니다. 가상 세그먼트가 없거나 MCP·API로 내보내면 `virtual`은 비어 있습니다.
+      - 가져오기: 서버는 타임라인에 필요한 원본만 저장합니다(레시피로 다시 계산할 수 있는 파생 소스와 가상 세그먼트 원본은 저장하지 않음). 서버에는 가상 세그먼트가 없으므로 `virtual`은 무시하고, 패드가 파일을 직접 읽어 새 캔버스의 diff stack 바닥에 가상 세그먼트로 다시 놓습니다(원본 해시가 맞고, 커밋된 세그먼트와 id가 겹치지 않는 것만).
+      - 검증: `segmentSources`와 `virtual`이 가리키는 원본은 파일의 `sources`에 있어야 합니다. 메타데이터가 없는 예전 파일도 그대로 읽습니다.
   - `kind: 'segment'`: `segment {id, canvas, x, y, w, h, src}`, `raster`, 첨부이면 `attachments`.
   - `kind: 'snippet'`: `snippet {name, store, comment, by}`, `raster`.
-  - `.sbml`: `<sbml format version kind app exportedAt>` 아래 `<canvas …><base width height><seg id src x y w h/>…</base><backup><e>줄</e>…</backup><history>…</history></canvas>`, `<segment …/>`, `<snippet …/>`, `<raster encoding="base64">`, `<sources><source id>`, `<attachments><attachment src name mime size>`. 읽기는 자체 소형 파서이며 DOCTYPE/엔티티 선언은 거부합니다.
+  - `.sbml`: `<sbml format version kind app exportedAt>` 아래 `<canvas …><base width height><seg id src x y w h/>…</base><backup><e>줄</e>…</backup><history>…</history></canvas>`, `<segment …/>`, `<snippet …/>`, `<raster encoding="base64">`, `<segmentSources><seg kind="common|default|virtual" id src/>…</segmentSources>`, `<virtual><seg id src x y w h/>…</virtual>`, `<sources><source id>`, `<attachments><attachment src name mime size>`. 읽기는 자체 소형 파서이며 DOCTYPE/엔티티 선언은 거부합니다.
 - 서버 API (`.skbd`/`.sbml`만 만들고 읽습니다; 커밋된 상태 기준).
   - `GET /api/canvases/<id>/export?format=skbd|sbml` (sync/read)
   - `GET /api/canvases/<id>/segments/<seg>/export?format=…` (커밋된 상태에 없는 세그먼트는 404)

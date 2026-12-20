@@ -822,7 +822,7 @@
   /* ---------------- exchange: export / import ----------------
    * Export (canvas, segment, snippet): .skbd / .sbml come from the server; png / jpeg / webp / pdf are rendered here
    * from the same committed data (canvas: the server's render.png; segment / snippet: its raster). Uncommitted
-   * changes are not included. Import takes .skbd / .sbml only (canvas file -> new canvas, segment or snippet file ->
+   * changes are not included, except the virtual segments (never committed) in a canvas .skbd / .sbml. Import takes .skbd / .sbml only (canvas file -> new canvas, segment or snippet file ->
    * snippet); png / jpeg / webp / pdf come in only as an attachment segment: a preview raster (the image, or a card for
    * a PDF) placed like a snippet, with the original kept on the server (see server.js "exchange").
    */
@@ -870,14 +870,63 @@
   }
   const rasterImage = async (b64, fmt) => encodeImage(UI.canvasFromRaster(await UI.decodeBlob(core.b64decode(b64))), fmt);
   const pendingNote = () => hasPending() ? ' (' + _t('uncommitted changes not included') + ')' : '';
+  /**
+   * .skbd / .sbml of the canvas: the server runs the source GC and puts the sources of the committed state's common and
+   * default segments into the file's segmentSources metadata; this pad adds its virtual segments (never committed, so
+   * only here) as they are now, with their sources. A virtual segment's derived raster goes in by its content (an n…
+   * source id): the canvas it is imported into has no recipe for it.
+   */
+  async function addVirtual(doc) {
+    const w = S.revs && S.revs.work, ids = w ? w.order.filter(isV) : [];
+    if (!ids.length) return 0;
+    const ss = doc.segmentSources = Object.assign({ common: {}, default: {} }, doc.segmentSources, { virtual: {} });
+    const virtual = { order: [], segs: {} }, as = new Map();
+    for (const id of ids) {
+      const g = w.segs[id];
+      if (!as.has(g.src)) {
+        const own = g.src[0] === 'n' && (S.pendingBlobs.get(g.src) || cache.bytes.get(g.src));
+        const bytes = own || await UI.encodeRaster(await cache.raster(g.src)), sid = core.sourceIdForBlob(bytes);
+        as.set(g.src, sid); doc.sources[sid] = core.b64encode(bytes);
+      }
+      const sid = as.get(g.src);
+      virtual.order.push(id); virtual.segs[id] = { src: sid, x: g.x, y: g.y, w: g.w, h: g.h }; ss.virtual[id] = sid;
+    }
+    doc.virtual = virtual;
+    return ids.length;
+  }
+  /** A canvas file's virtual segments, laid on the floor of the stack of the canvas it was just imported into. */
+  async function restoreVirtual(doc) {
+    const v = doc && doc.virtual, R = S.revs;
+    if (!v || !Array.isArray(v.order) || !v.order.length || R.length || R.pending()) return 0;
+    const segs = {}, order = [], int = n => Number.isInteger(n) && Math.abs(n) <= 1e7;
+    for (const id of v.order) {
+      const g = v.segs[id];
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || id === DEFAULT_SEG || R.base.segs[id] || segs[id] || !g || !int(g.x) || !int(g.y) || !int(g.w) || !int(g.h) || g.w < 1 || g.h < 1) continue;
+      let bytes;
+      try { bytes = core.b64decode(doc.sources[g.src] || ''); if (core.sourceIdForBlob(bytes) !== g.src) continue; await UI.decodeBlob(bytes); } catch (e) { continue; }
+      cache.putBytes(g.src, bytes);
+      segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; order.push(id);
+    }
+    if (!order.length) return 0;
+    for (const id of order) S.virtual.add(id); S.vEpoch++;
+    R.layFloor(VS.carry(R.base, { segs, order }, S.virtual));
+    stash(); schedule();
+    return order.length;
+  }
   function exportCanvas(fmt) {
     enqueue(async () => {
       needServer();
-      const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`;
-      const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${base}/export?format=${fmt}`)
+      const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`, doc = X.DOC_FORMATS.indexOf(fmt) >= 0;
+      let blob, nv = 0;
+      if (doc && S.revs && S.revs.work.order.some(isV)) {
+        const d = X.decode(await (await fetchFile(`${base}/export?format=skbd`)).text());
+        nv = await addVirtual(d);
+        blob = new Blob([X.encode(d, fmt)], { type: X.MIME[fmt] });
+      } else blob = doc ? await fetchFile(`${base}/export?format=${fmt}`)
         : fmt === 'png' ? await fetchFile(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}`)
           : await encodeImage(await canvasFromImage(await fetchFile(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}`)), fmt);
-      saveFile(`${id}.${fileExt(fmt)}`, blob); toast(_t('exported {0}.{1}{2}', id, fileExt(fmt), pendingNote()));
+      saveFile(`${id}.${fileExt(fmt)}`, blob);
+      toast(_t('exported {0}.{1}{2}', id, fileExt(fmt), pendingNote()) + (nv ? ' · ' + _t('{0} virtual segment(s) included', nv) : ''));
     });
   }
   function exportSegment(seg, fmt) {
@@ -915,11 +964,15 @@
     chooseFile(accept, async file => {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
       if (mime) return prepareAttachment(file.name, mime, bytes);
-      const r = await api('POST', '/api/import', { data: new TextDecoder().decode(bytes) });
+      const text = new TextDecoder().decode(bytes);
+      const r = await api('POST', '/api/import', { data: text });
       if (r.kind !== 'canvas') return toast(_t('imported {0} as snippet "{1}" — segment → from snippet to place it', r.from, r.name));
       toast(_t('imported {0} as canvas {1}', r.from, r.id));
       if (hasPending() && !(await commit(true))) return; // refused: stay here; the new canvas is under canvas → load
       loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(r.id)}`)); S.menu.length = 0;
+      let doc = null; try { doc = X.decode(text); } catch (e) { /* the server read it; nothing more here */ }
+      const nv = await restoreVirtual(doc); // the server keeps no virtual segments: the file's come back on this pad
+      if (nv) toast(_t('imported {0} as canvas {1}', r.from, r.id) + ' · ' + _t('{0} virtual segment(s) included', nv));
     });
   }
   /** Preview raster for an attachment: the image fitted into 60% of the canvas, or a card for a PDF. */
