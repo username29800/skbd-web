@@ -47,6 +47,20 @@ function unit() {
   delete viaXml.format; const plain = Object.assign({}, viaJson); delete plain.format;
   assert.deepStrictEqual(viaXml, plain, 'sbml and skbd decode to the same document');
   assert.deepStrictEqual(viaJson.canvas.base.order, ['a', 'b']);
+  // segment source metadata (common / default / virtual) and the virtual segments, in both encodings
+  const withMeta = Object.assign({}, doc, {
+    segmentSources: { common: { a: 'n0123456789abcdef', b: 'd0123456789abcdef' }, default: { default: 'n0123456789abcdef' }, virtual: { v1: 'nfedcba9876543210' } },
+    virtual: { order: ['v1'], segs: { v1: { src: 'nfedcba9876543210', x: 7, y: -2, w: 3, h: 4 } } },
+    sources: Object.assign({ nfedcba9876543210: 'CCCC' }, doc.sources),
+  });
+  const mJson = X.decode(X.encode(withMeta, 'skbd')), mXml = X.decode(X.encode(withMeta, 'sbml'));
+  delete mJson.format; delete mXml.format;
+  assert.deepStrictEqual(mXml, mJson, 'segment source metadata: sbml and skbd decode to the same document');
+  assert.deepStrictEqual(mXml.segmentSources, withMeta.segmentSources);
+  assert.deepStrictEqual(mXml.virtual, withMeta.virtual);
+  assert.throws(() => X.decode(X.encode(Object.assign({}, withMeta, { segmentSources: { common: { a: 'nmissing' } } }), 'skbd')), /not in the file/);
+  assert.throws(() => X.decode(X.encode(Object.assign({}, withMeta, { segmentSources: { other: {} } }), 'skbd')), /bad segment sources/);
+  assert.throws(() => X.decode(X.encode(Object.assign({}, withMeta, { virtual: { order: ['v1'], segs: { v1: { src: 'nmissing', x: 0, y: 0, w: 1, h: 1 } } } }), 'skbd')), /bad virtual segment/);
   const snip = { format: 'skbd', version: 1, kind: 'snippet', app: 'sboard', exportedAt: 'x', snippet: { name: 'n', store: 'public', comment: 'a\nb & c' }, raster: 'AAAA' };
   assert.deepStrictEqual(X.decode(X.encode(snip, 'sbml')).snippet, snip.snippet);
 
@@ -111,6 +125,33 @@ async function main() {
     assert.strictEqual(r.headers.get('content-type'), 'image/png');
     assert.ok(/filename="pic.png"/.test(r.headers.get('content-disposition')));
 
+    // canvas export: source GC first, then the source of every segment there is now in the segmentSources metadata
+    await commit([L('default', 'NEW', [0, 0, 200, 120, 'b64:' + b64(blob(raster(200, 120, [0, 0, 0, 0])))]), L('m1', 'NEW', [20, 20, 10, 10, 'b64:' + b64(red)]), L('m2', 'NEW', [24, 24, 6, 6, 'b64:' + b64(green)]), L('m1', 'MRG', ['m2'])]);
+    p = (await api('GET', '/api/canvases/ex')).data;
+    const stray = path.join(DATA, 'canvases', 'ex', 'sources', 'nstray0123456789.bin');
+    fs.writeFileSync(stray, blob(raster(2, 2, [9, 9, 9, 255])));
+    {
+      const d = X.decode((await api('GET', '/api/canvases/ex/export?format=sbml')).data.toString());
+      assert.ok(!fs.existsSync(stray), 'the export ran the source GC');
+      assert.deepStrictEqual(Object.keys(d.segmentSources).sort(), ['common', 'default', 'virtual']);
+      assert.deepStrictEqual(d.segmentSources.virtual, {}, 'the server has no virtual segments');
+      assert.ok(d.segmentSources.default.default && !d.segmentSources.common.default, 'the default segment is listed as default');
+      assert.ok(d.segmentSources.common.m1[0] === 'd', 'a merged (derived) source is listed');
+      for (const k of X.SEG_KINDS) for (const id in d.segmentSources[k]) assert.ok(d.sources[d.segmentSources[k][id]], `source of ${id} is in the file`);
+      const all = Object.assign({}, d.segmentSources.common, d.segmentSources.default);
+      assert.ok(Object.keys(all).length >= 5 && all.att2 === all.att1, 'every committed segment: ' + Object.keys(all).join(' '));
+      // a pad export with a virtual segment: imports fine; its source is not written to the new canvas
+      const purple = blob(raster(10, 10, [128, 0, 128, 255])), vsrc = core.sourceIdForBlob(purple);
+      d.sources[vsrc] = b64(purple); d.segmentSources.virtual = { v1: vsrc }; d.virtual = { order: ['v1'], segs: { v1: { src: vsrc, x: 1, y: 1, w: 10, h: 10 } } };
+      r = await api('POST', '/api/import', { data: X.encode(d, 'sbml'), id: 'withv' });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+      const vq = (await api('GET', '/api/canvases/withv')).data;
+      assert.ok(!Object.values(vq.base.segs).some(g => g.src === vsrc), 'virtual segments do not become canvas segments');
+      const used = new Set(fs.readdirSync(path.join(DATA, 'canvases', 'withv', 'sources')).map(f => f.replace(/\.bin$/, '')));
+      assert.ok(!used.has(vsrc), 'the virtual source is not kept on the server');
+      assert.deepStrictEqual(await (await api('GET', '/api/canvases/withv/render.png?max=8192')).data, (await api('GET', '/api/canvases/ex/render.png?max=8192')).data, 'same picture');
+    }
+
     // canvas export in both formats -> import -> identical canvas (history, cursor, rendering, attachments)
     const render = async id => (await api('GET', `/api/canvases/${id}/render.png?max=8192`)).data;
     const want = await render('ex');
@@ -144,6 +185,8 @@ async function main() {
     const bad1 = JSON.parse(JSON.stringify(doc)); bad1.sources[n] = b64(blob(raster(10, 10, [1, 2, 3, 255])));
     assert.match((await api('POST', '/api/import', { data: JSON.stringify(bad1), id: 'bad' })).data.error, /does not match/);
     const bad2 = JSON.parse(JSON.stringify(doc)); delete bad2.sources[n];
+    assert.match((await api('POST', '/api/import', { data: JSON.stringify(bad2), id: 'bad' })).data.error, /lacks source|is not in the file/);
+    delete bad2.segmentSources; // an older file (no metadata): the timeline check still finds the missing source
     assert.match((await api('POST', '/api/import', { data: JSON.stringify(bad2), id: 'bad' })).data.error, /lacks source/);
     const bad3 = JSON.parse(JSON.stringify(doc)); bad3.canvas.history.push('9:9 = zz+DEL:');
     assert.strictEqual((await api('POST', '/api/import', { data: JSON.stringify(bad3), id: 'bad' })).status, 400);
