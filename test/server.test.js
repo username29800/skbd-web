@@ -66,6 +66,17 @@ async function main() {
     assert.ok(m.history[0].includes('src:n'), 'stored line uses src token');
     const disp = (await api('GET', '/api/display')).data;
     assert.strictEqual(disp.canvasId, 't1'); // autoFlip on
+    // display events by long polling (shared/feed.js): a reset with hello first, then a waiting poll woken by a flip
+    let ev = (await api('GET', '/api/events')).data;
+    assert.deepStrictEqual([ev.reset, ev.events, ev.hello.seq, typeof ev.hello.settings.autoFlip], [true, [], disp.seq, 'boolean'], 'first poll: reset + hello');
+    const evWait = api('GET', `/api/events?after=${ev.seq}&epoch=${ev.epoch}&wait=1`), evT0 = Date.now();
+    await new Promise(r => setTimeout(r, 100));
+    assert.strictEqual((await api('POST', '/api/flip', { canvasId: 't1' })).status, 200);
+    const ev2 = (await evWait).data;
+    assert.ok(Date.now() - evT0 < 3000, 'answered on the flip');
+    assert.deepStrictEqual(ev2.events.map(e => e.type), ['flip']);
+    assert.strictEqual(ev2.events[0].data.canvasId, 't1');
+    assert.strictEqual(ev2.seq, ev.seq + 1);
     const seg = disp.state.segs.a;
     assert.deepStrictEqual([seg.x, seg.y, seg.w, seg.h], [0, 0, 15, 15]);
     const img = decode((await api('GET', `/api/canvases/t1/src/${seg.src}`)).data);
@@ -384,15 +395,20 @@ async function main() {
     assert.strictEqual((await call('GET', '/display')).status, 200);
     assert.strictEqual((await call('GET', '/api/info')).data.displayLocked, false);
     // root password: everything without an instance needs the root session, the display included (forced lock)
+    let ev0 = (await call('GET', '/api/events')).data;
+    const lockWait = call('GET', `/api/events?after=${ev0.seq}&epoch=${ev0.epoch}&wait=1`), lockT0 = Date.now();
+    await new Promise(r => setTimeout(r, 100));
     r = await call('POST', '/api/instances/root/password', { body: { password: 'rootpw' } });
-    const cookR = r.cookie; assert.ok(cookR.startsWith('sb_root='));
+    const cookR = r.cookie;
+    assert.strictEqual((await lockWait).status, 200);
+    assert.ok(Date.now() - lockT0 < 3000, 'a root password answers the waiting display polls at once (they ask again and meet the lock)'); assert.ok(cookR.startsWith('sb_root='));
     assert.strictEqual((await call('GET', '/api/canvases')).status, 401);
     assert.strictEqual((await call('GET', '/')).status, 401);
     r = await call('GET', '/display');
     assert.strictEqual(r.status, 401, 'display page locked');
     assert.ok(String(r.data).includes('id="gas2-boot"') && String(r.data).includes('"purpose":"display"'), 'the gas2-mdl logon screen (display purpose) instead of the display');
     assert.strictEqual((await call('GET', '/api/display')).status, 401, 'front buffer locked');
-    assert.strictEqual((await call('GET', '/api/events')).status, 401, 'event stream locked');
+    assert.strictEqual((await call('GET', '/api/events')).status, 401, 'events locked');
     const shownSrc = Object.values((await call('GET', '/api/display', { cookie: cookR })).data.state.segs)[0].src;
     const frontId = (await call('GET', '/api/display', { cookie: cookR })).data.canvasId;
     assert.strictEqual((await call('GET', `/api/canvases/${encodeURIComponent(frontId)}/src/${shownSrc}`)).status, 401, 'sources locked');

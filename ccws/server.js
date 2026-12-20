@@ -35,6 +35,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const C = require('../shared/ccws.js');
+const makeFeed = require('../shared/feed.js');
 
 module.exports = function mountCcws(ctx, wx) {
   const { route, send, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, DATA, ROOT, query, instancePage, instances,
@@ -50,9 +51,9 @@ module.exports = function mountCcws(ctx, wx) {
   const MAX_OBJECT = 48 * 1024 * 1024, MAX_PER_FLOOR = 500, TICKET_MS = 60000;
   const nextCode = (prev, body) => `${(parseInt(prev, 10) || 0) + 1}-${sha(body).slice(0, 6)}`;
 
-  /* ---------------- events (SSE): objects <floor>, notices, map ---------------- */
-  const clients = new Set();
-  function emit(type, data) { const line = `event: ${type}\ndata: ${JSON.stringify(data || {})}\n\n`; for (const r of clients) { try { r.write(line); } catch (e) { clients.delete(r); } } }
+  /* ---------------- events (long polling, shared/feed.js): objects <floor>, notices, map, board, vault ---------------- */
+  const feed = makeFeed();
+  const emit = (type, data) => feed.emit(type, data || {});
 
   /* ---------------- the map: floors and MapObjs ---------------- */
   /** the floors, synced with the workspaces (new ones get the next number; deleted ones leave) */
@@ -544,13 +545,10 @@ module.exports = function mountCcws(ctx, wx) {
     emit('notices', {});
     send(res, 200, { ok: true });
   });
+  /** ?after=<seq>&epoch=<epoch>&wait=1 (&inst=) — see shared/feed.js */
   route('GET', /^\/ccws\/api\/events$/, (req, res) => {
     actorOf(req, null);
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-    res.write('event: hello\ndata: {}\n\n');
-    clients.add(res);
-    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-    req.on('close', () => { clearInterval(ping); clients.delete(res); });
+    return feed.poll(req, res, send);
   });
 
   /* ---------------- mirrors: chat channels entered by invitation ----------------

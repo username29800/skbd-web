@@ -221,9 +221,17 @@ async function main() {
     assert.deepStrictEqual(r.data.floors.map(f => [f.n, f.ws || null]), [[1, null], [3, ws2], [4, ws3]]);
 
     // notices: sys/canvas + sys/destructive
+    // (events by long polling, shared/feed.js: an instance's poll waits and is answered by the notice)
+    let ev = (await O('GET', '/ccws/api/events')).data;
+    assert.deepStrictEqual([ev.reset, ev.events], [true, []], 'the first poll is a reset');
+    const evWait = O('GET', `/ccws/api/events?after=${ev.seq}&epoch=${ev.epoch}&wait=1`), evT0 = Date.now();
+    await sleep(100);
     assert.strictEqual((await O('POST', '/ccws/api/notices', { title: 't', text: 'x' })).status, 403);
     r = await root('POST', '/ccws/api/notices', { title: '성채 개방', text: '환영합니다' });
     assert.strictEqual(r.status, 201);
+    ev = (await evWait).data;
+    assert.ok(Date.now() - evT0 < 3000, 'answered on the notice');
+    assert.deepStrictEqual(ev.events.map(e => e.type), ['notices']);
     assert.strictEqual((await O('GET', '/ccws/api/notices')).data[0].title, '성채 개방');
     assert.strictEqual((await O('DELETE', `/ccws/api/notices/${r.data.id}`)).status, 403);
     assert.strictEqual((await root('DELETE', `/ccws/api/notices/${r.data.id}`)).status, 200);

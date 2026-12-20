@@ -583,6 +583,37 @@
     drawHud();
   }
 
+  /* ---------------- events: long polling (GET /ccws/api/events, shared/feed.js) ---------------- */
+  const redrawShops = () => { for (const k in Boards.wins) if (k.endsWith(':shop') && Boards.wins[k].el.isConnected) Boards.wins[k].redraw(); };
+  const redrawNotices = () => { if (Use.boardWin && Use.boardWin.el.isConnected) Use.boardWin.redraw(); };
+  function onEvent(type, d) {
+    if (type === 'objects') { if (d.thrown) G.thrown(d.thrown); if (d.floor === G.n) G.refresh().then(drawHud); }
+    else if (type === 'map') checkFloor().then(redrawShops);
+    else if (type === 'board') Boards.changed(d.floor, d.board);
+    else if (type === 'vault') { Boards.changed(d.floor, 'vault'); Boards.changed(d.floor, 'shop'); }
+    else if (type === 'notices') redrawNotices();
+  }
+  /** missed events (server restart, fell behind the kept ones): read everything that is shown again */
+  function catchUp() {
+    G.refresh().then(drawHud);
+    checkFloor().then(redrawShops);
+    for (const k in Boards.wins) if (Boards.wins[k].el.isConnected) Boards.wins[k].redraw();
+    redrawNotices();
+  }
+  async function listen() {
+    let seq = null, epoch = '';
+    for (;;) {
+      const t0 = Date.now();
+      let d;
+      try { d = await api('GET', '/ccws/api/events' + (seq === null ? '' : `?after=${seq}&epoch=${epoch}&wait=1`)); }
+      catch (e) { await new Promise(r => setTimeout(r, 2500)); continue; }
+      if (d.reset && seq !== null) catchUp(); // the first answer is a reset too: boot has just read everything
+      for (const ev of d.events) { try { onEvent(ev.type, ev.data || {}); } catch (e) { /* ignore */ } }
+      seq = d.seq; epoch = d.epoch;
+      if (!d.events.length && !d.reset && Date.now() - t0 < 1000) await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+
   /* ---------------- start ---------------- */
   G.boot = async function () {
     const boot = document.getElementById('boot');
@@ -602,13 +633,7 @@
       await Use.recover();
       Use.checkMirrors();
       await G.refresh(); drawHud(); Bag.drawPockets(); initPad();
-      const q = W.INST ? '?inst=' + W.INST : '';
-      const es = new EventSource('/ccws/api/events' + q);
-      es.addEventListener('objects', ev => { try { const d = JSON.parse(ev.data); if (d.thrown) G.thrown(d.thrown); if (d.floor === G.n) G.refresh().then(drawHud); } catch (e) { /* ignore */ } });
-      es.addEventListener('map', () => checkFloor().then(() => { for (const k in Boards.wins) if (k.endsWith(':shop')) Boards.wins[k].redraw(); }));
-      es.addEventListener('board', ev => { try { const d = JSON.parse(ev.data); Boards.changed(d.floor, d.board); } catch (e) { /* ignore */ } });
-      es.addEventListener('vault', ev => { try { const d = JSON.parse(ev.data); Boards.changed(d.floor, 'vault'); Boards.changed(d.floor, 'shop'); } catch (e) { /* ignore */ } });
-      es.addEventListener('notices', () => { if (Use.boardWin && Use.boardWin.el.isConnected) Use.boardWin.redraw(); });
+      listen();
       setInterval(checkFloor, 30000);
       boot.remove();
       cv.focus();
