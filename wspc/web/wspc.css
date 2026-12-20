@@ -629,6 +629,10 @@ table.grid tr:hover td { background: #f3f6fc; }
 .fd-pbtn.pri:hover { color: #fff; filter: brightness(1.08); }
 .fd-hint { margin: 0 4px 6px; color: #6b7280; font-size: 12px; }
 .fd-set .dash-sec { color: #6b7280; }
+.fd-move label { display: grid; gap: 4px; margin: 8px 4px 4px; font-size: 12.5px; }
+.fd-inline { display: flex; align-items: center; gap: 8px; }
+.fd-inline input { flex: 1; min-width: 0; accent-color: var(--dash-acc); }
+.fd-inline b { flex: none; min-width: 48px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* narrow screens: the dock's windows keep their icon (the name is in the title and the aria-label); no tip */
 @media (max-width: 640px) { .fd-tip { visibility: hidden; } .dash-btn.fd-dwin .l { display: none; } .dash-btn.fd-dwin { min-width: 40px; justify-content: center; } .fd-dock { gap: 4px; padding: 0 6px; } }
 @media (prefers-reduced-motion: reduce) { .fd-panel, .fd-scrim { transition: none; } }

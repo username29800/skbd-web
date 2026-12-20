@@ -518,6 +518,16 @@ api.every(1000, () => {
     if (p.pro) hide.disabled = true; else hide.onclick = () => WM.setDashHide(!p.hide);
     el.append(hide);
     el.append($('p', 'fd-hint', esc(p.pro ? _t('프로 모드에서는 항상 켜져 있어요.') : _t('패널이나 다른 곳을 누르거나 입력하면 now 패널과 독이 1/3 높이로 줄고, 창이 그만큼 커져요.'))));
+    // with the floating window manager: how far a press on the title bar of a window that is not maximised may move and
+    // still hide or bring back the panels (prefs.dashboard.hideMove, WM.setDashHideMove; the label follows the slider,
+    // the setting is kept when it is let go)
+    const mv = $('div', 'fd-move', `<label><span class="l">${esc(_t('제목 표시줄 이동 허용 거리'))}</span><span class="fd-inline"><input type="range" min="1" max="100" step="1" value="${p.hideMove}" data-hm><b data-hmv>${p.hideMove} px</b></span></label>`);
+    const hm = mv.querySelector('[data-hm]'), hmv = mv.querySelector('[data-hmv]');
+    hm.setAttribute('aria-label', _t('제목 표시줄 이동 허용 거리'));
+    hm.oninput = () => { hmv.textContent = hm.value + ' px'; };
+    hm.onchange = () => WM.setDashHideMove(+hm.value);
+    el.append(mv);
+    el.append($('p', 'fd-hint', esc(_t('플로팅 창 관리자에서 최대화되지 않은 창의 제목 표시줄은, 누른 곳과 뗀 곳이 이 거리보다 가까울 때만 패널을 줄이거나 펼쳐요. 창을 끌어 옮기면 패널은 그대로예요.'))));
     // the pro mode: a switch, what it adds, and its keys
     sec(_t('프로 모드'));
     const pro = $('button', 'fd-pro' + (p.pro ? ' on' : ''), `<span class="fd-sw" aria-hidden="true"><i></i></span><span class="l">${esc(p.pro ? _t('프로 모드 켜짐') : _t('프로 모드 꺼짐'))}</span>`);

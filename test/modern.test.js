@@ -1119,31 +1119,75 @@ function render(state) {
   WM.fdBarAll(true); tap(strayIn, { clientY: 400 });
   assert.strictEqual(st(), 'ND', 'a .tb outside any window is not a title bar');
   stray.remove();
-  // the floating window manager: a title bar is a trigger only while its window is maximised
+  // the floating window manager: a title bar that is not maximised is a trigger only when the press came up less than
+  // prefs.dashboard.hideMove px (default 10) from where it went down; a drag is no trigger
   const wasPrefs = WM.prefs.dashboard;
   WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { wm: 'float' });
   assert.ok(WM.fdFloat() && !a.max, 'floating, the window not maximised');
+  assert.strictEqual(WM.fdTitleMove(), 10, 'the allowance is 10 px by default');
+  const press = (t, from, to, props) => {
+    dispatch(doc, 'pointerdown', t, Object.assign({ pointerId: 1, clientX: from[0], clientY: from[1] }, props));
+    dispatch(doc, 'pointerup', t, Object.assign({ pointerId: 1, clientX: to[0], clientY: to[1] }, props));
+    dispatch(doc, 'click', t, Object.assign({ clientX: to[0], clientY: to[1] }, props));
+  };
   WM.fdBarAll(false);
-  tap(tbTitle, { clientX: 300, clientY: 70 });
-  assert.strictEqual(st(), 'nd', 'floating: a click on a title bar that is not maximised does not shrink the panels');
+  press(tbTitle, [300, 70], [300, 70]);
+  assert.strictEqual(st(), 'ND', 'floating: a click on a title bar that is not maximised shrinks the panels');
+  press(tbTitle, [300, 70], [306, 74]);
+  assert.strictEqual(st(), 'nd', 'and one that moved a little (7.2 px) brings them back');
+  press(tbTitle, [300, 70], [306, 78]);
+  assert.strictEqual(st(), 'nd', 'a press that came up 10 px away (the allowance) is a drag: the panels stay');
   WM.fdBarAll(true);
-  tap(tbTitle, { clientX: 300, clientY: 70 });
-  assert.strictEqual(st(), 'ND', 'nor does it bring them back');
-  tap(tbMin, { clientX: 600, clientY: 70 });
-  assert.ok(st() === 'ND' && minned === 3, 'its buttons do their job and leave the panels be');
+  press(tbTitle, [300, 70], [420, 160]);
+  assert.strictEqual(st(), 'ND', 'nor does a drag that moved the window bring them back');
+  press(tbTitle, [300, 70], [300, 70], { pointerType: 'touch' });
+  assert.strictEqual(st(), 'nd', 'a tap (touch) that stayed put brings them back');
+  press(tbTitle, [300, 70], [300, 140], { pointerType: 'touch' });
+  assert.strictEqual(st(), 'nd', 'and a touch drag leaves them be');
+  dispatch(doc, 'pointerdown', tbTitle, { pointerId: 2, clientX: 300, clientY: 70 });
+  dispatch(doc, 'pointerup', tbTitle, { pointerId: 3, clientX: 500, clientY: 70 });
+  dispatch(doc, 'click', tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'ND', 'another pointer coming up far away does not count for the press');
+  dispatch(doc, 'click', tbTitle, { clientX: 0, clientY: 0, detail: 0 });
+  assert.strictEqual(st(), 'nd', 'a click from the keyboard (no press) did not move: it is a trigger');
+  dispatch(doc, 'pointerdown', tbTitle, { pointerId: 4, clientX: 300, clientY: 70 });
+  dispatch(doc, 'pointercancel', tbTitle, { pointerId: 4, clientX: 300, clientY: 70 });
+  dispatch(doc, 'pointerup', tbTitle, { pointerId: 4, clientX: 500, clientY: 70 });
+  dispatch(doc, 'click', tbTitle, { clientX: 500, clientY: 70 });
+  assert.strictEqual(st(), 'ND', 'a cancelled press is forgotten');
+  press(tbTitle, [300, 70], [300, 70]);
+  dispatch(doc, 'click', tbTitle, { clientX: 300, clientY: 70, detail: 2 });
+  assert.strictEqual(st(), 'nd', 'floating: the second click of a double-click (it maximises the window) does nothing either way');
+  press(tbTitle, [300, 70], [300, 70]);
+  press(tbTitle, [300, 70], [300, 70], { detail: 2 });
+  assert.strictEqual(st(), 'ND', 'not even after the first click shrank them');
+  WM.setDashHideMove(30);
+  assert.ok(WM.prefs.dashboard.hideMove === 30 && WM.fdTitleMove() === 30, 'the allowance is a setting (prefs.dashboard.hideMove)');
+  press(tbTitle, [300, 70], [320, 70]);
+  assert.strictEqual(st(), 'nd', 'a 20 px press is a trigger with a 30 px allowance');
+  press(tbTitle, [300, 70], [330, 70]);
+  assert.strictEqual(st(), 'nd', 'a 30 px one is not');
+  WM.setDashHideMove(0); assert.strictEqual(WM.fdTitleMove(), 1, 'the allowance is 1 px at least');
+  WM.setDashHideMove(500); assert.strictEqual(WM.fdTitleMove(), 100, 'and 100 px at most');
+  for (const v of ['x', null, -Infinity]) { WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { hideMove: v }); assert.strictEqual(WM.fdTitleMove(), 10, `a saved ${v} is the default`); }
+  WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { hideMove: 2.6 }); assert.strictEqual(WM.fdTitleMove(), 3, 'a saved fraction is rounded');
+  WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { hideMove: 10 });
+  WM.fdBarAll(true);
+  press(tbMin, [600, 70], [600, 70]);
+  assert.ok(st() === 'nd' && minned === 3, 'its buttons do their job and bring the panels back too');
   dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 });
   assert.strictEqual(st(), 'ND', 'a click in the window itself is still a click outside the panels');
-  WM.fdBarAll(false);
-  dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 });
-  assert.strictEqual(st(), 'ND', 'and shrinks them');
   a.max = true;
-  tap(tbTitle, { clientX: 300, clientY: 70 });
+  press(tbTitle, [300, 70], [300, 70]);
   assert.strictEqual(st(), 'nd', 'floating and maximised: a title bar click brings them back');
-  tap(tbTitle, { clientX: 300, clientY: 70 });
-  assert.strictEqual(st(), 'ND', 'and shrinks them');
+  press(tbTitle, [300, 70], [380, 70]);
+  assert.strictEqual(st(), 'ND', 'and shrinks them, however far the press moved (a maximised window does not move)');
   a.tapMaxAt = Date.now(); WM.fdBarAll(false);
-  tap(tbTitle, { clientX: 300, clientY: 70 });
+  press(tbTitle, [300, 70], [300, 70]);
   assert.strictEqual(st(), 'nd', 'not the click that follows the double tap that maximised it');
+  a.max = false;
+  press(tbTitle, [300, 70], [300, 70]);
+  assert.strictEqual(st(), 'nd', 'nor the one that follows the double tap that restored it');
   a.max = false; a.tapMaxAt = 0; WM.prefs.dashboard = wasPrefs;
   assert.ok(!WM.fdFloat(), 'tiling again');
   tb.remove(); WM.fdBarAll(false);
@@ -1171,6 +1215,7 @@ function render(state) {
   assert.ok(WM.fdHideOn() && st() === 'nd', 'turned on again: nothing shrinks until the next click');
   const deskSrc = fs.readFileSync(path.join(WEB, 'desk.js'), 'utf8');
   assert.ok(/if \(p\.pro\) hide\.disabled = true; else hide\.onclick = \(\) => WM\.setDashHide\(!p\.hide\)/.test(deskSrc) && /const hideOn = p\.pro \|\| p\.hide/.test(deskSrc), 'the settings panel: a switch, shown on and fixed in pro mode');
+  assert.ok(/type="range" min="1" max="100" step="1" value="\$\{p\.hideMove\}" data-hm/.test(deskSrc) && /hm\.onchange = \(\) => WM\.setDashHideMove\(\+hm\.value\)/.test(deskSrc), 'and a slider for the title bar allowance (1–100 px), kept when it is let go');
 
   // no window, another hub
   WM.fdBarAll(true);

@@ -31,7 +31,9 @@
     // behind the glass themes (a preset, a colour, or an image: { kind: preset | color | url | entry, value, fit }); pro: the
     // pro mode (fdPro: the command palette, the shortcuts, workspace contexts, recent entries); aero: the glass theme's
     // kind — clear (translucent, Windows 7-like) or opaque (smoky, Vista-like); hide: the now panel and dock shrink to a
-    // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn); suit: the suit theme's fabrics —
+    // third of their height (fdBarMin; on by default, always on in pro mode — fdHideOn); hideMove: with the floating window
+    // manager, how far (CSS px, 1–100, default 10) a press on the title bar of a window that is not maximised may move from
+    // where it went down to where it came up and still hide or bring back the panels (fdTitleTrigger); suit: the suit theme's fabrics —
     // light (a light cloth behind, dark cloth for the UI) or dark (a dark cloth behind, light cloth for the UI);
     // palaceBackdrop: the palace themes' own backdrop (the sky, the view through the windows) — kind 'theme' is their sky
     // wm (both dashboards): the window manager — tile (the hub's own tiling, at most two windows) or float (the web
@@ -40,7 +42,7 @@
     // version of an sboard colour preset (theme: a preset key of shared/ui.js, mode: dark | light | system), still worked
     // with the mouse; pictures and drawn areas show inline as they are (ictui.js, ictui.css; body.ict-ui). While it is
     // on the look rests (dashLook: flat) and comes back when it is off. The web desktop hub does not support it.
-    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, suit: 'light',
+    dashboard: { look: 'flat', split: 'auto', ratio: 0.5, backdrop: { kind: 'preset', value: 'lake', fit: 'cover' }, pro: false, aero: 'clear', hide: true, hideMove: 10, suit: 'light',
       palaceBackdrop: { kind: 'theme', value: '', fit: 'cover' }, wm: 'tile', ictui: { on: false, theme: 'sboard', mode: 'dark' } },
     modern: { theme: 'sboard', mode: 'system', wallpaper: { kind: 'graphic', value: 'aurora', fit: 'cover' }, opacity: 0.6, blur: true, motion: true, companionDash: 'top', companionNow: true, wm: 'tile' },
   };
@@ -95,6 +97,7 @@
       p.ratio = Math.max(0.15, Math.min(0.85, +p.ratio || 0.5));
       p.pro = p.pro === true;
       p.hide = p.hide !== false;
+      p.hideMove = typeof p.hideMove === 'number' && isFinite(p.hideMove) ? Math.round(Math.max(1, Math.min(100, p.hideMove))) : 10;
       if (DASH_AERO.indexOf(p.aero) < 0) p.aero = 'clear';
       if (DASH_SUIT.indexOf(p.suit) < 0) p.suit = 'light';
       if (DASH_WMS.indexOf(p.wm) < 0) p.wm = 'tile';
@@ -161,6 +164,10 @@
     fdHideOn() { const p = this.dashPref(); return this.hub === 'dashboard' && (p.pro || p.hide); },
     /** turn the panels' hiding on or off (off: a shrunk panel comes back at once; pro mode keeps it on whatever this is) */
     setDashHide(on) { this.setPrefs('dashboard', { hide: !!on }); },
+    /** with the floating window manager, the most a press on a title bar that is not maximised may move (CSS px, from
+     *  pointerdown to pointerup) and still be a trigger (prefs.dashboard.hideMove, 1–100, default 10) */
+    fdTitleMove() { return this.dashPref().hideMove; },
+    setDashHideMove(px) { px = Math.round(+px); if (isFinite(px)) this.setPrefs('dashboard', { hideMove: Math.max(1, Math.min(100, px)) }); },
     /** pick the flat dashboard's look: flat or a key of DASH_LOOKS (kept with the other settings) */
     setDashLook(look) { look = DASH_LOOK_ALIAS[look] || look; this.setPrefs('dashboard', { look: DASH_LOOKS[look] ? look : 'flat' }); },
     /** the hubs that show one window at a time in a content area (the flat and the modern dashboard) */
@@ -1176,9 +1183,15 @@
     /** the open window whose title bar (.tb) t is in, or null */
     fdTitleWin(t) { const tb = t && t.closest ? t.closest('.tb') : null; return tb ? this.wins.find(w => w.el && w.el.contains(tb)) || null : null; },
     fdOnTitle(t) { return !!this.fdTitleWin(t); },
-    /** a window's title bar hides and brings back the panels — every window's while tiling; with the floating window
-     *  manager only a maximised one's (not one just maximised by a double tap, whose click follows the tap) */
-    fdTitleTrigger(w) { return !this.fdFloat() || (!!w.max && Date.now() - (w.tapMaxAt || 0) > 600); },
+    /** a window's title bar hides and brings back the panels — every window's while tiling. With the floating window
+     *  manager: a maximised one's always; one that is not maximised only when the press moved less than fdTitleMove()
+     *  px from where it went down to where it came up (moved; a drag that moves the window is no trigger); never the click
+     *  that follows a double tap that maximised or restored the window (tapMaxAt, 600 ms) */
+    fdTitleTrigger(w, moved) {
+      if (!this.fdFloat()) return true;
+      if (Date.now() - (w.tapMaxAt || 0) <= 600) return false;
+      return !!w.max || (+moved || 0) < this.fdTitleMove();
+    },
     /** the triggers (prefs-free, flat dashboard only):
      *  - shrink: a click anywhere on a panel, its buttons included (the button's own click first, then this; a click
      *    from the keyboard too) shrinks that panel; a click or an input anywhere outside the two panels (the windows,
@@ -1186,7 +1199,7 @@
      *    frame) shrinks both. An input: any key but a modifier alone (Shift, Ctrl, Alt, Meta), and the input event
      *    (pasting, typing by IME or the on-screen keyboard).
      *  - bring back: a click on a window's title bar while a panel is shrunk (see fdBarWatch; with the floating window
-     *    manager only a maximised window's title bar is a trigger, fdTitleTrigger), a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
+     *    manager a title bar that is not maximised only when the press did not move fdTitleMove() px or more, fdTitleTrigger), a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
      *    strip and coming back onto it, no window on screen (renderDash; fdShown), or keyboard focus coming into the panel. */
     fdBar(el, which) {
       // a click anywhere in the panel, buttons and keyboard clicks included, shrinks it once the button has done its job;
@@ -1199,12 +1212,13 @@
       if (this.fdBarWatching) return;
       this.fdBarWatching = true;
       this.fdAway = { now: false, dock: false };
-      let swallow = false;
+      let swallow = false, press = null; // press: the last press on a title bar { id, x, y, d } — d: how far it moved, down to up
       const on = () => this.hub === 'dashboard';
       const outside = t => !this.fdOnBar(t);
       document.addEventListener('pointerdown', e => {
         swallow = false;
         if (!on()) return;
+        press = this.fdTitleWin(e.target) ? { id: e.pointerId, x: e.clientX, y: e.clientY, d: null } : null;
         let back = false;
         for (const which of ['now', 'dock']) {
           if (!this.fdMin[which] || !this.fdIn(this.fdBarRect(which), e.clientX, e.clientY) || this.fdOver(e.target)) continue;
@@ -1212,16 +1226,23 @@
         }
         if (back) { swallow = true; e.preventDefault(); e.stopPropagation(); }
       }, true);
+      // where a press on a title bar came up (the window's own drag captures the pointer; its events still pass here)
+      document.addEventListener('pointerup', e => { if (press && press.id === e.pointerId && press.d === null) press.d = Math.hypot(e.clientX - press.x, e.clientY - press.y); }, true);
+      document.addEventListener('pointercancel', e => { if (press && press.id === e.pointerId) press = null; }, true);
       document.addEventListener('click', e => {
+        const moved = press && press.d !== null ? press.d : 0; press = null; // a click with no press (the keyboard) did not move
         if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); return; }
         if (!on()) return;
         // a window's title bar (its icon, name and buttons included): with a panel shrunk, a click there brings both
         // back instead of shrinking them (the button still does its job); the second click of a double-click does nothing.
-        // With the floating window manager the title bar of a window that is not maximised is no trigger: a click there
-        // (a drag, a move) neither shrinks the panels nor brings them back (fdTitleTrigger)
+        // With the floating window manager the title bar of a window that is not maximised is a trigger only when the
+        // press came up less than fdTitleMove() px from where it went down: a drag that moves the window neither shrinks
+        // the panels nor brings them back (fdTitleTrigger); there the second click of a double-click (which maximises or
+        // restores the window) does nothing either way
         const tw = this.fdTitleWin(e.target);
         if (tw) {
-          if (!this.fdTitleTrigger(tw)) return;
+          if (!this.fdTitleTrigger(tw, moved)) return;
+          if (this.fdFloat() && e.detail > 1) return;
           if (this.fdMin.now || this.fdMin.dock) this.fdBarAll(false);
           else if (!(e.detail > 1)) this.fdBarAll(true, e);
           return;
