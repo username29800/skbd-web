@@ -17,6 +17,7 @@ const core = require('./shared/core.js');
 const raster = require('./shared/raster.js');
 const exchange = require('./shared/exchange.js');
 const diffLib = require('./shared/diff.js');
+const makeFeed = require('./shared/feed.js');
 require('./shared/ui.js'); // sboard colour themes: normTheme checks custom presets
 const SBUI = globalThis.SBUI;
 /* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
@@ -374,12 +375,11 @@ function revokeCanvas(id) {
   }
 }
 let front =readJSON(FRONT_FILE, null) || { seq: 0, canvasId: null };
-const sseClients = new Set();
-function closeStreams() { for (const res of sseClients) { try { res.end(); } catch (e) { /* gone */ } } sseClients.clear(); }
-function broadcast(type, data) {
-  const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of sseClients) { try { res.write(msg); } catch (e) { sseClients.delete(res); } }
-}
+/** display events (flip, settings, themes, instances), read by long polling: GET /api/events (shared/feed.js) */
+const displayFeed = makeFeed();
+/** answer the waiting display polls now: they ask again and meet the (new) lock */
+function closeStreams() { displayFeed.release(); }
+function broadcast(type, data) { displayFeed.emit(type, data); }
 
 /* ---------------- canvases ---------------- */
 const canvases = new Map();
@@ -1289,13 +1289,10 @@ route('POST', /^\/api\/flip$/, async (req, res) => {
   send(res, 200, flip(c, b.ui || null, b.previewCursor));
 });
 route('GET', /^\/api\/display$/, (req, res) => { needDisplay(req); send(res, 200, front); });
+/** display events by long polling: ?after=<seq>&epoch=<epoch>&wait=1 (a reset answer carries hello {seq, settings}) */
 route('GET', /^\/api\/events$/, (req, res) => {
   needDisplay(req);
-  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-  res.write(`event: hello\ndata: ${JSON.stringify({ seq: front.seq, settings })}\n\n`);
-  sseClients.add(res);
-  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-  req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
+  return displayFeed.poll(req, res, send, () => ({ seq: front.seq, settings }));
 });
 
 /* ---------------- snippets ----------------

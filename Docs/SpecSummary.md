@@ -134,7 +134,11 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 - **전송 압축**: 커밋과 동기화 데이터는 압축해서 주고받습니다(패드, wspc-web, MCP 공통). 커밋 묶음은 크기와 상관없이 늘 gzip입니다.
   - 요청: 1 KiB(`COMPRESS_MIN`) 이상인 JSON 본문은 클라이언트가 gzip으로 보내고 `Content-Encoding: gzip`을 붙입니다. 브라우저는 `SBUI.jsonBody`(`CompressionStream`, 없으면 평문), MCP는 `zlib.gzipSync`를 씁니다.
   - 서버의 `readBody`는 `gzip`·`deflate`·`br`을 풀고, 크기 제한은 푼 뒤의 크기에 적용합니다(압축 폭탄 방지). 모르는 인코딩은 415 `encoding`, 깨진 본문은 400입니다. CORS 허용 헤더에 `Content-Encoding`을 넣었습니다.
-  - 응답: `Accept-Encoding: gzip`을 보낸 클라이언트(브라우저, fetch)에는 1 KiB 이상인 JSON·텍스트 응답(캔버스 상태·히스토리, 엔트리 본문, 페이지)을 gzip으로 보냅니다(`Vary: Accept-Encoding`). 이미 압축된 래스터 블롭, PNG, 파일 내려받기, 이벤트 스트림은 그대로 보냅니다.
+  - 응답: `Accept-Encoding: gzip`을 보낸 클라이언트(브라우저, fetch)에는 1 KiB 이상인 JSON·텍스트 응답(캔버스 상태·히스토리, 엔트리 본문, 페이지)을 gzip으로 보냅니다(`Vary: Accept-Encoding`). 이미 압축된 래스터 블롭, PNG, 파일 내려받기는 그대로 보냅니다.
+- **이벤트(롱 폴링)**: 출력 화면(`GET /api/events`)과 ccws-web(`GET /ccws/api/events`)은 서버 이벤트를 SSE가 아니라 롱 폴링으로 받습니다(`shared/feed.js`; wspc 채팅과 같은 방식). 그래서 SSE를 넘기지 못하는 프록시·터널 뒤에서도 동작합니다.
+  - 요청: `?after=<seq>&epoch=<epoch>&wait=1`. 응답 `{epoch, seq, events:[{seq, type, data}]}`. 읽을 이벤트가 없으면 다음 이벤트까지, 길어야 25초 붙잡고 있다가(그때는 `events: []`) 답하고, 클라이언트는 받은 `seq`로 바로 다시 묻습니다. 그래서 지연은 SSE 때와 거의 같습니다. 같은 차례에 난 이벤트는 한 응답으로 옵니다.
+  - 커서 없는 첫 요청, 다른 `epoch`(서버가 다시 시작됨), 보관한 최근 256개보다 뒤처진 커서에는 바로 `{epoch, seq, reset: true, events: []}`를 줍니다. 클라이언트는 보이는 것을 다시 읽고 `seq`부터 이어 읽습니다. 출력 화면의 reset에는 `hello {seq, settings}`가 붙습니다.
+  - 클라이언트는 연결 오류면 2.5초 뒤 다시 묻고, 빈 응답이 1초 안에 돌아오면 1초 쉰 뒤 묻습니다. 예전 SSE 스트림(`text/event-stream`)은 없앴습니다.
 - 자동 동기화(`auto sync`)는 커밋 안 한 변경이 없으면 최신 내용을 그대로 불러오고, 있으면 내용을 바꾸지 않고 뒤처졌다는 사실만 기록합니다. 메뉴의 `sync now`는 명시적인 받아오기라 FLIP처럼 다시 적용합니다.
 - 커밋을 먼저 해야 하는 동작(다른 캔버스 불러오기, 새 캔버스, 새 캔버스에서 계속하기, 히스토리 탐색기 진입, 다른 인스턴스로 이동)은 커밋이 거부되면 멈춥니다.
 - 임시 버퍼는 다시 접속했을 때 기준 버전이 같으면 그대로, 달라졌으면 최신 상태 위에 엔트리를 하나씩 다시 적용해 복구합니다(거부된 뒤 창을 닫은 경우).
@@ -159,9 +163,9 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
     - 한 값만 바꾸면 그 역할의 색만 바뀝니다(액센트·포인트; 테스트로 확인). 글자 색은 `fit()`으로 대비(본문 7:1 — 버튼 위 포함, 흐린 글자 3.2:1, 세션 4.5:1, 포인트·액센트 3:1)를 맞추고, 액센트 위 글자(`accentFg`)는 두 그라데이션 색 모두에서 3:1 이상입니다.
   - 효과는 `accent2`(그라데이션 둘째 색: lift 밝게, deep 어둡게, shift 포인트 쪽), `hiLine`, `on`/`onLine`, `glow`(빛번짐)로 나타납니다. `drawMenu`는 켜진 칸을 그라데이션·그림자로 그리고, CSS 변수 `--btn-hi-bg`, `--hi-glow`, `--ring`, `--point`, `--point-soft`가 추가됐습니다. 메뉴 칸에 `swatch`를 주면 색 칩을 그립니다.
   - `palette(name | 정의 객체, mode)`(정의 객체는 미리 보기용), `setTheme`, `themeCss`, `applyThemeCss`. 모르는 키는 sboard로 돌아갑니다.
-  - 사용자 지정 프리셋: 서버 `<data>/themes.json {presets:[{id:'my-…', …, creator, created}]}`(최대 64개). `GET /api/themes` → `{moods, alters, presets}`(누구나), `POST /api/themes`(들어올 수 있는 화면이면 누구나, 201), `DELETE /api/themes/<id>`(만든 인스턴스 또는 루트; 기본 프리셋 403, 없으면 404). 바뀌면 SSE `themes`로 알립니다. 클라이언트는 `setCustomThemes(list)`로 넣고 `localStorage['sboard.themes']`에 캐시합니다.
+  - 사용자 지정 프리셋: 서버 `<data>/themes.json {presets:[{id:'my-…', …, creator, created}]}`(최대 64개). `GET /api/themes` → `{moods, alters, presets}`(누구나), `POST /api/themes`(들어올 수 있는 화면이면 누구나, 201), `DELETE /api/themes/<id>`(만든 인스턴스 또는 루트; 기본 프리셋 403, 없으면 404). 바뀌면 이벤트 `themes`로 알립니다. 클라이언트는 `setCustomThemes(list)`로 넣고 `localStorage['sboard.themes']`에 캐시합니다.
   - 패드: `cfg.theme`(기본 `sboard`), `cfg.themeMode`(기본 `dark`). settings의 `theme ▸`(모드 3칸 + 분위기 그룹 5칸 + `＋ new preset`)와 `light / dark`(한 번에 전환). 그룹 메뉴는 프리셋(색 칩), `＋ new preset`, `✕ delete ▸`(지울 수 있는 것이 있을 때, 확인 한 번). 프리셋 편집기는 그룹·색 3개(견본 24색 또는 hex 입력)·효과·이름을 고르며, 편집기가 메뉴 스택에 있는 동안 초안을 미리 보여 줍니다. 첫 화면을 그리기 전에 적용합니다.
-  - 출력 화면: 분위기별 `<optgroup>` 테마 목록, `T`는 다음 프리셋. 열 때 `/api/themes`를 읽고 SSE `themes`로 갱신합니다.
+  - 출력 화면: 분위기별 `<optgroup>` 테마 목록, `T`는 다음 프리셋. 열 때 `/api/themes`를 읽고 이벤트 `themes`로 갱신합니다.
   - 바뀌는 것은 UI 색뿐입니다. 캔버스 바탕(흰색), 잉크, 선택·기준점 마커 색은 그대로라서 판서 내용과 출력 화면은 테마의 영향을 받지 않습니다. 잉크가 없는 모드의 종이(`paper`)와 펜 궤적(`trail`)은 늘 밝은 종이 위 어두운 궤적입니다.
   - 출력 화면: 단추 Theme(테마 순환, `T`)·◐(모드 순환, `L`), `localStorage['sboard.display.theme']`에 저장, `?theme=<이름>&mode=<모드>`가 우선합니다.
   - 테스트(`test/theme.test.js`): 모든 테마·모드에서 글자 대비 7:1 이상, 강조 위 글자 3:1 이상, 종이 위 궤적 7:1 이상, 기본값은 원래 색(`#16181d`) 유지.
@@ -494,10 +498,10 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
   - 그래서 **권한 제한이 실제로 효과가 있으려면 루트에 비밀번호를 걸어야 합니다.** 그렇지 않으면 누구나 헤더를 빼고 루트로 요청할 수 있습니다.
   - 같은 이유로 새 인스턴스 기본 권한도 함께 낮춰 두는 것이 좋습니다.
 - **디스플레이 잠금**: 루트에 비밀번호가 있으면 자동으로 켜지고, 그동안은 끌 수 없습니다. 비밀번호가 없으면 확인할 것이 없으므로 꺼져 있습니다(`/api/info`의 `displayLocked`).
-  - 잠기는 것: `/display` 페이지(로그인 안 된 브라우저에는 gas2-mdl 로그온 화면을 "출력 화면은 루트 인스턴스의 비밀번호로 잠겨 있어요" 안내와 함께 401로 보냄), 프런트 버퍼 `GET /api/display`, 이벤트 스트림 `GET /api/events`(둘 다 401). `/api/info`는 열려 있지만 `front`는 `null`입니다.
+  - 잠기는 것: `/display` 페이지(로그인 안 된 브라우저에는 gas2-mdl 로그온 화면을 "출력 화면은 루트 인스턴스의 비밀번호로 잠겨 있어요" 안내와 함께 401로 보냄), 프런트 버퍼 `GET /api/display`, 이벤트 `GET /api/events`(둘 다 401). `/api/info`는 열려 있지만 `front`는 `null`입니다.
   - 디스플레이는 루트 패드와 같은 루트 세션 쿠키 `sb_root`를 씁니다. 한 브라우저에서 한 번 로그인하면 둘 다 열립니다.
   - 세그먼트 원본 `GET /api/canvases/<id>/src/<소스>`는 다른 캔버스 API와 같이 `sync/read`와 캔버스 범위를 확인합니다. 디스플레이는 루트로, 패드 인스턴스는 자기 권한으로 읽습니다.
-  - 루트 비밀번호를 설정하거나 바꾸거나 지우면, 서버가 열려 있는 이벤트 스트림을 모두 닫습니다. 다시 연결하는 디스플레이가 401을 받으면(서버 재시작으로 세션이 사라진 경우도 같음) 페이지를 새로 불러와 로그인 페이지로 바뀝니다. 원본을 읽다 401을 받아도 마찬가지입니다.
+  - 루트 비밀번호를 설정하거나 바꾸거나 지우면, 서버가 기다리던 디스플레이 이벤트 요청에 모두 바로 답합니다. 다시 묻는 디스플레이가 401을 받으면(서버 재시작으로 세션이 사라진 경우도 같음) 페이지를 새로 불러와 로그인 페이지로 바뀝니다. 원본을 읽다 401을 받아도 마찬가지입니다.
   - 루트에 비밀번호를 걸면, 디스플레이 페이지의 flip·auto-flip 버튼은 그 브라우저에서 루트로 한 번 로그인(`/` 접속)해야 동작합니다.
 - API:
   - `POST /api/login` `{instance|null, password}`
@@ -599,7 +603,7 @@ skbd-session의 권한 시스템 위의 개인·협업 워크스페이스입니�
   - **워크스페이스 소유자**(`workspace.json`의 `owner`, 만든 인스턴스. 루트 인스턴스는 모든 워크스페이스에서 소유자 권한): `access()`가 소유자를 늘 멤버로 보고(`isMember`), 그 요청의 액터를 `wsOwner: true`, 모든 capability, 범위 `*`로 올립니다(루트도 같이 표시). 그래서 그 워크스페이스 안에서는 역할 범위·권한 모드·블랙리스트·채널 비밀번호·채널 보호 설정·인스턴스 스니펫 저장소 제한에 걸리지 않습니다. 워크스페이스 밖(패드 캔버스 등)에는 영향이 없습니다.
   - session 모드의 권한: 목록·읽기 `sync/read`, approval·커밋 `sync/write`, 엔트리·폴더 만들기·이름·이동 `sys/canvas`, 삭제 `sys/destructive`(삭제한 엔트리는 모든 역할 범위에서 빠짐).
   - 워크스페이스 만들기는 `sys/canvas`이고, 만든 인스턴스가 소유자·첫 멤버가 됩니다.
-  - 워크스페이스 삭제: `DELETE /wspc/api/ws/<ws>` → `{ok, id, name, entries}` (소유자 또는 루트, 그 밖은 403). 쓰기 대기(staged) 본문과 approval 큐를 버리고, 채널을 기다리던 폴링을 깨우며(이후 404), `<data>/wspc/<ws>/`를 지우고, 워크스페이스·폴더·엔트리 id를 모든 역할·프리셋 범위에서 뺍니다(`revokeScope`). ccws-web은 그 층을 맵에서 빼고 SSE `map`을 보냅니다. MCP: `sboard_wspc_workspace` action `delete`.
+  - 워크스페이스 삭제: `DELETE /wspc/api/ws/<ws>` → `{ok, id, name, entries}` (소유자 또는 루트, 그 밖은 403). 쓰기 대기(staged) 본문과 approval 큐를 버리고, 채널을 기다리던 폴링을 깨우며(이후 404), `<data>/wspc/<ws>/`를 지우고, 워크스페이스·폴더·엔트리 id를 모든 역할·프리셋 범위에서 뺍니다(`revokeScope`). ccws-web은 그 층을 맵에서 빼고 이벤트 `map`을 보냅니다. MCP: `sboard_wspc_workspace` action `delete`.
   - 인덱스 관리는 루트, 소유자, 또는 그 인스턴스의 직속 상위인 멤버만 할 수 있습니다.
   - **범위 단위**: 엔트리(`e…`), 폴더(`f…`), 워크스페이스(`w…`) id가 모두 `canvas:<id>` 태그입니다(`tagOf`는 `wspcApi.unitExists`로 확인). `GET /api/roles`에 `kind: 'entry' | 'folder' | 'workspace'`와 `label`(이름 표기: `ws:…`, `fd:…`, `en:…`)로 나옵니다. `canvas:<표기>`로 태그를 고를 수도 있습니다.
     - 엔트리가 범위 안인 경우: 그 엔트리 id, 그 폴더나 조상 폴더(루트 폴더 제외)의 id, 또는 워크스페이스 id가 범위에 있을 때(`unitIn`).
@@ -1114,7 +1118,7 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
   - 권한: 보기는 그 층에 들어갈 수 있으면, 쓰기(추가·진행도 등)는 층의 `sync/write`. 현상금 이슈의 수정·완료·일시정지·중단·재개·삭제는 작성자, `isDirectParent(나, 작성자)`(session 모드에서 정해진 부모), 워크스페이스 소유자, 루트. 메모·이미지 삭제는 층에 들어갈 수 있으면서 `sys/destructive`를 가진 인스턴스, 또는 소유자·루트.
   - 퀘스트 상태: 진행도가 최대여야 `complete`, 최대가 아니어야 `pause`/`stop`(그 뒤 `resume`), `delete`는 completed·paused·stopped일 때만.
 - **상점**(`SHOP`, `shared/ccws.js`): `expand` 300(층마다 한 번), 장식 `plant` 20 · `painting` 40(색) · `statue` 80 · `rug` 25(색) · `candelabra` 30 · `musicbox` 60 · `bell` 35 · `gramophone` 90(산 사람이 서 있는 x·level에 놓임, 층당 120개), 특수 오브젝트 `lantern` 15(색 6 × 모양 round/square/star) · `ball` 10(색) — 새 오브젝트 문서를 응답으로 주고 브라우저가 가방에 넣습니다. 소리는 WebAudio로 합성(파일 없음): 오르골은 짧은 곡, 종은 효과음, 축음기는 그 층에 있는 동안 반복되는 배경 음악.
-- **던지기**: 오브젝트 종류 `ball`(`throwable`). 놓기 요청에 `throw: {x0, y0(0-80), vx(|vx| ≤ 400), vy(-100..400)}`를 주면 서버가 `flight()`로 도착 x를 정해(요청의 x는 무시) 그 자리에 놓고, ack 때 `{id, kind, floor, level, by, formula, x0, y0, vx, vy, g(520), x1, t, color}`를 `<data>/ccws/throws.json`(최근 1시간, 200개)에 기록하고 SSE `objects {thrown}`으로 보냅니다. `GET /floors/<n>`은 15초 안의 던지기(`throws`)와 서버 시각(`now`)을 함께 주고, 클라이언트는 시계 차를 빼서 15초가 안 된 던지기의 비행을 처음부터 그리고(그동안 그 오브젝트는 숨김), 나머지는 떨어진 상태로만 그립니다.
+- **던지기**: 오브젝트 종류 `ball`(`throwable`). 놓기 요청에 `throw: {x0, y0(0-80), vx(|vx| ≤ 400), vy(-100..400)}`를 주면 서버가 `flight()`로 도착 x를 정해(요청의 x는 무시) 그 자리에 놓고, ack 때 `{id, kind, floor, level, by, formula, x0, y0, vx, vy, g(520), x1, t, color}`를 `<data>/ccws/throws.json`(최근 1시간, 200개)에 기록하고 이벤트 `objects {thrown}`으로 보냅니다. `GET /floors/<n>`은 15초 안의 던지기(`throws`)와 서버 시각(`now`)을 함께 주고, 클라이언트는 시계 차를 빼서 15초가 안 된 던지기의 비행을 처음부터 그리고(그동안 그 오브젝트는 숨김), 나머지는 떨어진 상태로만 그립니다.
 
 ### API (`/ccws/api`)
 
@@ -1124,14 +1128,14 @@ wspc-web 위의 클라이언트 사이드 2D 가상 워크스페이스(`ccws/ser
 | `GET /floors/<n>` | `{n, name, write, objects: [{id, kind, name, by, floor, x, code, lit?, note?}]}` (들어갈 수 없으면 403) |
 | `GET /objects/<id>` | `{sbml, code, object, locked}` |
 | `POST /objects/<id>/state {code, sbml}` | 원자적 저장: `code`가 지금 상태 코드가 아니면 409 `behind`, 줍는 중이면 409. 새 상태 코드 `<n>-<sha1 6자리>`를 돌려줌. 히스토리 없음(wspc 엔트리는 버전 0만, 0.snap도 함께 덮어씀) |
-| `POST /place {floor, x, level?, id, kind, size, throw?}` → `POST /place/<t>/data {sbml}` → `POST /place/<t>/ack` | 놓기: 배치 허용(티켓, id 예약) → 데이터 송신·검증(배치 준비) → ACK(201, 서버에 배치, SSE). 클라이언트는 데이터를 보낸 뒤 가방에서 숨기고(`hidden`), 201 뒤에 지웁니다 |
-| `POST /pick {id}` → `GET /pick/<t>` → `POST /pick/<t>/ready` | 줍기(역할 반대): 허용(잠금) → 서버가 데이터 송신(`place` 없이) → 클라이언트가 숨긴 채 저장하고 수령 준비 → ACK(맵에서 제거, SSE) → 클라이언트가 보여 줌 |
-| `GET /events` | SSE: `objects {floor, placed | picked | saved, thrown?}`, `notices`, `map`, `board {floor, board}`, `vault {floor, gold}` (`?inst=`로 인스턴스) |
+| `POST /place {floor, x, level?, id, kind, size, throw?}` → `POST /place/<t>/data {sbml}` → `POST /place/<t>/ack` | 놓기: 배치 허용(티켓, id 예약) → 데이터 송신·검증(배치 준비) → ACK(201, 서버에 배치, 이벤트). 클라이언트는 데이터를 보낸 뒤 가방에서 숨기고(`hidden`), 201 뒤에 지웁니다 |
+| `POST /pick {id}` → `GET /pick/<t>` → `POST /pick/<t>/ready` | 줍기(역할 반대): 허용(잠금) → 서버가 데이터 송신(`place` 없이) → 클라이언트가 숨긴 채 저장하고 수령 준비 → ACK(맵에서 제거, 이벤트) → 클라이언트가 보여 줌 |
+| `GET /events?after=&epoch=&wait=1` | 이벤트 롱 폴링(위 **이벤트(롱 폴링)**): `objects {floor, placed | picked | saved, thrown?}`, `notices`, `map`, `board {floor, board}`, `vault {floor, gold}` (인스턴스는 `X-SB-Instance` 또는 `?inst=`). reset이면 클라이언트가 층·맵·열린 게시판·공지를 다시 읽음 |
 | `GET /floors/<n>/boards/<quest|bounty|memo|image>` | `{floor, board, items, write, moderate, me}` — quest는 중요도 내림차순, 나머지는 최신순; bounty 항목에는 `mine`(관리할 수 있음). 로비는 404 |
 | `POST /floors/<n>/boards/<board> {op, …}` | quest: `add {name, phases, priority}` · `progress {id, done, phases?, name?, priority?}` · `complete` · `pause` · `stop` · `resume` · `delete`. bounty: `add {type, title, body, reward, attach}` · `edit {id, type?, title?, body?, reward?, attach?}`(준 필드만 바뀜, `by`·`t`는 그대로, `editedBy`·`editedAt` 기록; 완료된 이슈의 보상을 바꾸면 409) · `done`(보상 → 금고) · `pause` · `stop` · `resume` · `delete`. memo: `add {text, color}` · `delete`. image: `add {title, mime, data}` · `delete` |
 | `GET /floors/<n>/vault` | `{floor, gold, ledger}`(최근 50) |
-| `POST /floors/<n>/mapobjs/<id>/move {x, level}` | 장식(`MAPOBJS[kind].deco`, 상점에서 산 것) 옮기기: 맵의 `x`·`level`만 바꾸고 SSE `map {moved}`. 층에 `sync/write`, x는 20..폭−20, `level: 1`은 `deck`이 있을 때만. 고정 부분(게시판·금고·상점·사다리 등)은 403. 클라이언트: 장식 앞 Shift+F → 옮기기 대기(`G.relocating`, 아바타 앞에 반투명 미리 보기) → d로 보냄, Esc 취소, 층을 옮기면 취소. 가방과 상관없음 |
-| `POST /floors/<n>/shop {item, x, level, color, shape}` | 금고에서 값을 빼고 `{gold, deck | mapobj | object(.sbml)}`. 장식·확장은 맵을 고치고 SSE `map` |
+| `POST /floors/<n>/mapobjs/<id>/move {x, level}` | 장식(`MAPOBJS[kind].deco`, 상점에서 산 것) 옮기기: 맵의 `x`·`level`만 바꾸고 이벤트 `map {moved}`. 층에 `sync/write`, x는 20..폭−20, `level: 1`은 `deck`이 있을 때만. 고정 부분(게시판·금고·상점·사다리 등)은 403. 클라이언트: 장식 앞 Shift+F → 옮기기 대기(`G.relocating`, 아바타 앞에 반투명 미리 보기) → d로 보냄, Esc 취소, 층을 옮기면 취소. 가방과 상관없음 |
+| `POST /floors/<n>/shop {item, x, level, color, shape}` | 금고에서 값을 빼고 `{gold, deck | mapobj | object(.sbml)}`. 장식·확장은 맵을 고치고 이벤트 `map` |
 | `GET/POST /notices`, `DELETE /notices/<id>` | 공지. 쓰기·지우기는 `sys/canvas` + `sys/destructive`(루트 포함) |
 | `POST /mirrors {name}` → `{id, key}` | 거울이 처음 쓰일 때 채널 열기(늘 새 id; 사라진 채널을 되살리지 않음) |
 | `POST /mirrors/check {ids}` → `{missing}` | 사라진 채널(깨진 거울). 가방은 열 때와 시작할 때 확인해 `data.broken`을 표시 |

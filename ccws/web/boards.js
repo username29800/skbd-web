@@ -22,7 +22,7 @@
     win.redraw();
     return win;
   }
-  /** the server says a board / the vault changed (SSE): redraw the open windows of that floor */
+  /** the server says a board / the vault changed (an event): redraw the open windows of that floor */
   B.changed = (floor, what) => { for (const k in B.wins) if (k.startsWith(`${floor}:${what}`) && B.wins[k].el.isConnected) B.wins[k].redraw(); };
   const P = (f, board) => `/ccws/api/floors/${f.n}/boards/${board}`;
   const op = async (f, board, body) => { const r = await api('POST', P(f, board), body); B.changed(f.n, board); return r; };

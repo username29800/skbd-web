@@ -158,19 +158,35 @@ addEventListener('keydown', e => {
 });
 addEventListener('resize', schedule);
 
-function connect() {
-  const es = new EventSource('/api/events');
-  es.addEventListener('hello', e => { const d = JSON.parse(e.data); settings = d.settings; syncButtons(); load(); });
-  es.addEventListener('flip', load);
-  es.addEventListener('settings', e => { settings = JSON.parse(e.data); syncButtons(); });
-  es.addEventListener('themes', e => gotThemes(JSON.parse(e.data)));
-  es.onerror = async () => {
-    msg.textContent = 'reconnecting…';
-    // an EventSource does not report the status: ask once whether the display got locked meanwhile
-    try { if ((await fetch('/api/display')).status === 401) { es.close(); locked(); } } catch (e) { /* offline: keep retrying */ }
-  };
+/**
+ * Events by long polling (GET /api/events, shared/feed.js): each answer carries the events after our cursor; a reset
+ * answer (first poll, server restart, fell behind) carries hello {settings} and we reload the front buffer.
+ */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function listen() {
+  let seq = null, epoch = '';
+  for (;;) {
+    const t0 = Date.now();
+    let d;
+    try {
+      const r = await fetch('/api/events' + (seq === null ? '' : `?after=${seq}&epoch=${epoch}&wait=1`), { cache: 'no-store' });
+      if (r.status === 401) return locked();
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      d = await r.json();
+    } catch (e) { msg.textContent = 'reconnecting…'; await sleep(2500); continue; }
+    let reload = false;
+    if (d.reset) { if (d.hello) { settings = d.hello.settings; syncButtons(); } reload = true; }
+    for (const ev of d.events) {
+      if (ev.type === 'flip') reload = true;
+      else if (ev.type === 'settings') { settings = ev.data; syncButtons(); }
+      else if (ev.type === 'themes') gotThemes(ev.data);
+    }
+    seq = d.seq; epoch = d.epoch;
+    if (reload) load(); else if (msg.textContent === 'reconnecting…') schedule();
+    if (!d.events.length && !d.reset && Date.now() - t0 < 1000) await sleep(1000); // a poll that came back at once with nothing
+  }
 }
-applyTheme(); syncButtons(); connect(); load();
+applyTheme(); syncButtons(); listen();
 fetch('/api/themes').then(r => r.ok ? r.json() : null).then(l => { if (l) gotThemes(l); }).catch(() => { /* offline */ });
 </script>
 </body>
