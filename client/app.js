@@ -7,7 +7,7 @@
   const drawerBtn = document.getElementById('b-drawer'); // opens / closes the commit · clear · FLIP drawer
   const menuBtn = document.getElementById('b-menu'); // folds the menu (popup modes; side panel on mobile layouts, see index.src.html)
   const POPUP_MODES = ['integrated', 'synced']; // these show the menu as a foldable popup over the stage
-  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the menu (mosaic cells, see UI.layoutMenu), always on
+  const mscr = document.getElementById('mscr'), mctx = mscr.getContext('2d'); // side panel: the menu (square / wide entries, see UI.layoutMenu), always on
 
   /* ---------------- config ---------------- */
   // instance: the last part of the URL (/mango4821); none = the root instance, the only one whose flips reach the display
@@ -1144,7 +1144,21 @@
     if (S.explorer) return;
     S.menu.pop(); schedule();
   }
+  /* Picking an item (spec: a picked item grows to half the menu area in the middle and shows its description; a tap on
+     it chooses the item, a tap anywhere else cancels back to the menu as it was). The 6-key keyboard is exempt: its two
+     taps (range, then letter) already pick a letter. S.pick = { at: the menu it belongs to, index, t0 }. */
+  const PICK_MS = 180; // the grow-and-move
+  const menuKey = () => S.kb ? S.kb : S.explorer ? 'explorer' : S.menu.length ? S.menu[S.menu.length - 1] : 'root';
   function currentMenu() {
+    const m = buildMenu(), p = S.pick, it = p && m.items[p.index];
+    if (p && (p.at !== menuKey() || !it || !it.fn)) S.pick = null; // the menu moved on (or the item is gone)
+    else if (p) {
+      m.pick = { index: p.index, desc: it.desc || '', hint: _t('tap here to choose · tap outside to cancel'), t: Math.min(1, (performance.now() - p.t0) / PICK_MS) };
+      if (m.pick.t < 1) schedule();
+    }
+    return m;
+  }
+  function buildMenu() {
     if (S.kb) return kbMenu();
     if (S.explorer) return explorerMenu();
     if (themeDraft && !S.menu.some(m => m.draft)) { themeDraft = null; applyTheme(); } // left the preset editor: end the preview
@@ -1165,20 +1179,20 @@
 
   const rootMenu = () => ({
     title: _t('menu'), layout: 'square', items: [
-      it(('✎\n' + _t('draw')), () => openMenu(drawMenu)),
-      it(('╱\n' + _t('line')), () => openMenu(lineMenu)),
-      it(('▣\n' + _t('segment')), () => openMenu(segMenu)),
-      it(('∑\n' + _t('calc')), () => openMenu(calcMenu)),
-      it(('△\n' + _t('shape')), () => openMenu(shapeMenu), { active: S.tool === 'shape' }),
-      it(('T\n' + _t('text')), () => setTool('text'), { active: S.tool === 'text' }),
-      it(('↶\n' + _t('undo')), undoLocal),
-      it(('↷\n' + _t('redo')), redoLocal),
-      it(('⟲\n' + _t('history')), enterExplorer),
-      it(('▤\n' + _t('canvas')), () => openMenu(canvasMenu)),
-      it(('⛶\n' + _t('viewport')), () => openMenu(viewportMenu), { active: !!S.viewport }),
-      it(('⇄\n' + _t('exchange')), () => openMenu(exchangeMenu)),
-      dynOn() && it(('◫\n' + _t('dynamics')), () => openMenu(dynamicsMenu)),
-      it(('⚙\n' + _t('settings')), () => openMenu(settingsMenu)),
+      it(('✎\n' + _t('draw')), () => openMenu(drawMenu), { desc: _t('Drawing tools: draw, erase and modify, with the brush and eraser sizes and the colour.') }),
+      it(('╱\n' + _t('line')), () => openMenu(lineMenu), { desc: _t('Straight lines between points: tap source and destination points on the canvas, then draw them.') }),
+      it(('▣\n' + _t('segment')), () => openMenu(segMenu), { desc: _t('Segments of the canvas: select, create, move, resize and remove them.') }),
+      it(('∑\n' + _t('calc')), () => openMenu(calcMenu), { desc: _t('Calculator: evaluate an expression, write the result onto the canvas, and draw graphs.') }),
+      it(('△\n' + _t('shape')), () => openMenu(shapeMenu), { desc: _t('Shapes drawn from the points you tap on the canvas.'), active: S.tool === 'shape' }),
+      it(('T\n' + _t('text')), () => setTool('text'), { desc: _t('Text tool: tap the canvas where the text goes, then type it.'), active: S.tool === 'text' }),
+      it(('↶\n' + _t('undo')), undoLocal, { desc: _t('Undo the last change on this pad.') }),
+      it(('↷\n' + _t('redo')), redoLocal, { desc: _t('Redo the last change you undid.') }),
+      it(('⟲\n' + _t('history')), enterExplorer, { desc: _t('History explorer: step through earlier revisions of the canvas.') }),
+      it(('▤\n' + _t('canvas')), () => openMenu(canvasMenu), { desc: _t('Canvases: save, sync, load, create, rename and resize them.') }),
+      it(('⛶\n' + _t('viewport')), () => openMenu(viewportMenu), { desc: _t('Work on part of the canvas: set, move or turn off the viewport.'), active: !!S.viewport }),
+      it(('⇄\n' + _t('exchange')), () => openMenu(exchangeMenu), { desc: _t('Export and import the canvas, segments and snippets.') }),
+      dynOn() && it(('◫\n' + _t('dynamics')), () => openMenu(dynamicsMenu), { desc: _t('Segment dynamics: the default segment that new ink goes into.') }),
+      it(('⚙\n' + _t('settings')), () => openMenu(settingsMenu), { desc: _t('Pad mode, sync, theme, language and the other settings.') }),
     ].filter(Boolean),
   });
   const drawMenu = () => ({
@@ -2128,9 +2142,14 @@
   function menuTap(menu, rect, p) {
     const lay = UI.layoutMenu(menu, rect), h = UI.hitMenu(lay, p[0], p[1]);
     if (!h) return;
-    if (h.type === 'top') lay.scroll > 0 ? setScroll(lay.scroll - 1) : back();
+    if (h.type === 'cancel') S.pick = null;
+    else if (h.type === 'confirm') { S.pick = null; const item = menu.items[h.index]; if (item && item.fn) quiverRun(menu, item); }
+    else if (h.type === 'top') lay.scroll > 0 ? setScroll(lay.scroll - 1) : back();
     else if (h.type === 'bottom') lay.scroll < lay.maxScroll ? setScroll(lay.scroll + 1) : back();
-    else { const item = menu.items[h.index]; if (item && item.fn) quiverRun(menu, item); }
+    else {
+      const item = menu.items[h.index];
+      if (item && item.fn) { if (S.kb) quiverRun(menu, item); else S.pick = { at: menuKey(), index: h.index, t0: performance.now() }; }
+    }
     schedule();
   }
 
@@ -2302,6 +2321,8 @@
     if (k === 'z' && !e.shiftKey) undoLocal(); else if ((k === 'z' && e.shiftKey) || k === 'y') redoLocal(); else return;
     e.preventDefault(); schedule();
   });
+  // Esc puts a picked menu item back
+  addEventListener('keydown', e => { if (e.key === 'Escape' && S.pick && !S.kb) { S.pick = null; e.preventDefault(); schedule(); } });
   // physical keyboard while the text field is not focused (it normally is, see updateKbInput)
   addEventListener('keydown', e => {
     if (!S.kb || e.target === kbIn) return;
