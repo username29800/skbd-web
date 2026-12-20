@@ -1079,7 +1079,7 @@
       it(('⌫\n' + _t('backspace')), kbBackspace), it(('⏎\n' + _t('enter')), kbEnter), it(('⇧\n' + _t('shift')), () => { k.shift = !k.shift; k.level = 'root'; }, { active: k.shift })];
     else if (k.level === 'sym') items = [it(_t('abc'), lv('root')), it('⌫', kbBackspace), it('⏎', kbEnter), it(_t('esc'), () => { S.kb = null; })].concat(SYMS.map(c => it(c, () => kbType(c))));
     else items = KB_GROUPS[k.level].split('').map(c => it(k.shift ? c.toUpperCase() : c, () => kbType(c)));
-    return { title: `${k.title}: ${k.secret ? '•'.repeat(k.value.length) : k.value}▏`, layout: 'square', grid: true, items, scroll: k.scroll }; // keys keep their grid places
+    return { title: `${k.title}: ${k.secret ? '•'.repeat(k.value.length) : k.value}▏`, layout: 'square', items, scroll: k.scroll };
   }
 
   /* ---------------- menus ---------------- */
