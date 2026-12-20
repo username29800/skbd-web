@@ -2154,23 +2154,33 @@
   }
 
   /* ---------------- quiver (quick function history) ----------------
-   * The last functions used from the menu, newest first: the long button at the top of the canvas runs the last one,
-   * the fold buttons at both of its ends open a scrolling drop-down of the last QUIVER_N tiled. A function is a menu
-   * item that does its work rather than opening another menu (or going back); it is kept as the menu it came from and
-   * the first line of its label, so running it again rebuilds that menu and takes the item's current label and action. */
-  const QUIVER_N = 6;
-  const quiver = { list: [], open: false, replaying: false, sig: '' };
+   * For working across several functions. The long button at the bottom of the canvas shows the function selected last
+   * and switches back to it at once; the fold buttons at both of its ends open the last function used in each area
+   * (drawing; drawing tools: line, shape, text; canvas / segment, dynamics included; viewport; exchange; calc), each a tap
+   * away, with undo and redo always there. The drop-down folds on a pick or a second press of a fold button.
+   * A function is a menu item that does its work rather than opening another menu (or going back); it is kept as the
+   * menu it came from and the first line of its label, so running it again rebuilds that menu and takes the item's
+   * current label and action. Its area is the first-screen item the menu path started from. */
+  const QUIVER_AREAS = [['draw', _t('drawing')], ['tools', _t('drawing tools')], ['canvas', _t('canvas / segment')],
+    ['viewport', _t('viewport')], ['exchange', _t('exchange')], ['calc', _t('calc')]];
+  const AREA_OF_MENU = new Map([[drawMenu, 'draw'], [lineMenu, 'tools'], [shapeMenu, 'tools'], [segMenu, 'canvas'], [canvasMenu, 'canvas'],
+    [dynamicsMenu, 'canvas'], [viewportMenu, 'viewport'], [exchangeMenu, 'exchange'], [calcMenu, 'calc']]);
+  /** the area of a function: from the first menu opened off the first screen, or (a first-screen item itself) its head */
+  const quiverAreaOf = (firstBuild, rootHead) => firstBuild ? AREA_OF_MENU.get(firstBuild) || null : rootHead === 'T' ? 'tools' : null;
+  const QUIVER_N = 6; // areas
+  const quiver = { last: {}, current: null, open: false, replaying: false, sig: '' };
   const qHead = label => String(label || '').split('\n')[0];
   function quiverRun(menu, item) {
     const src = S.kb || S.explorer ? null : S.menu.length ? S.menu[S.menu.length - 1] : null, depth = S.menu.length;
     const build = src ? src.build : menu.root ? rootMenu : null;
+    const area = S.kb || S.explorer ? null : quiverAreaOf(S.menu.length ? S.menu[0].build : null, menu.root ? qHead(item.label) : null);
     item.fn();
-    // a function: the menu did not open a submenu (nor did the item go back), and it came from a real menu
-    if (!build || item.fn === back || S.menu.length > depth || (src && S.menu.length === depth && S.menu[depth - 1] !== src)) return;
-    quiverAdd({ build, head: qHead(item.label), label: item.label, fn: item.fn });
+    // a function: the menu did not open a submenu (nor did the item go back), it came from a real menu, and it has an area
+    if (!build || !area || item.fn === back || S.menu.length > depth || (src && S.menu.length === depth && S.menu[depth - 1] !== src)) return;
+    quiverAdd({ area, build, head: qHead(item.label), label: item.label, fn: item.fn });
   }
   function quiverAdd(e) {
-    quiver.list = [e].concat(quiver.list.filter(q => !(q.build === e.build && q.head === e.head))).slice(0, QUIVER_N);
+    quiver.last[e.area] = e; quiver.current = e;
     schedule();
   }
   /** The entry's item as its menu builds it now (current label, active state and action), else the one recorded. */
@@ -2178,10 +2188,11 @@
     try { const f = e.build().items.find(i => i && qHead(i.label) === e.head); if (f) return f; } catch (err) { /* menu gone */ }
     return { label: e.label, fn: e.fn };
   }
-  function quiverUse(k) {
-    const e = quiver.list[k]; if (!e) return;
-    const item = quiverItem(e);
+  /** Run a recorded function again (the current one, or an area's) and fold the drop-down. */
+  function quiverUse(e) {
     quiver.open = false;
+    if (!e) return;
+    const item = quiverItem(e);
     quiver.replaying = true; // the item's own "back" (a value picker closing itself) must not close the menu open now
     try { item.fn(); } finally { quiver.replaying = false; }
     quiverAdd(Object.assign({}, e, { label: item.label, fn: item.fn }));
@@ -2189,33 +2200,43 @@
   const qSide = document.getElementById('side'), qEl = document.getElementById('quiver'), qMain = document.getElementById('q-main'), qDrop = document.getElementById('qdrop');
   const qText = label => String(label).replace(/\n/g, ' ');
   function renderQuiver() {
-    const show = quiver.list.length && !S.explorer && !S.kb;
+    const show = !S.explorer && !S.kb;
     qEl.hidden = !show;
     if (!show) return;
-    // the popup menu sits over the top-left of the stage: the bar moves to its right while they would overlap
-    const pw = qEl.parentElement.getBoundingClientRect(), sd = qSide.getBoundingClientRect();
-    const avoid = document.body.classList.contains('menu-popup') && sd.width && sd.top < pw.top + 60 && sd.bottom > pw.top && sd.left < pw.left + pw.width / 2
+    // the popup menu can reach down over the bottom-left of the stage: the bar moves to its right while they would overlap
+    const pw = qEl.parentElement.getBoundingClientRect(), sd = qSide.getBoundingClientRect(), qr = qEl.getBoundingClientRect();
+    const avoid = document.body.classList.contains('menu-popup') && sd.width && sd.bottom > qr.top && sd.top < qr.bottom && sd.left < pw.left + pw.width / 2
       ? Math.max(0, Math.round(sd.right - pw.left + 8)) : 0;
-    const pos = avoid ? [avoid + 'px', 'none', `min(520px, calc(100% - ${avoid + 12}px))`] : ['', '', ''];
+    const pos = avoid ? [avoid + 'px', 'none', `min(560px, calc(100% - ${avoid + 12}px))`] : ['', '', ''];
     if (qEl.style.left !== pos[0]) Object.assign(qEl.style, { left: pos[0], transform: pos[1], width: pos[2] });
-    const items = quiver.list.map(quiverItem);
-    const sig = JSON.stringify([quiver.open, items.map(i => [i.label, !!i.active])]);
+    const cur = quiver.current && quiverItem(quiver.current);
+    const tiles = QUIVER_AREAS.map(([a, name]) => { const e = quiver.last[a]; return { key: a, name, item: e && quiverItem(e) }; })
+      .concat([{ key: 'undo', name: _t('undo'), item: { label: '↶\n' + _t('undo') } }, { key: 'redo', name: _t('redo'), item: { label: '↷\n' + _t('redo') } }]);
+    const sig = JSON.stringify([quiver.open, cur ? [cur.label, !!cur.active] : toolLabel(), tiles.map(t => t.item ? [t.item.label, !!t.item.active] : 0)]);
     if (sig === quiver.sig) return;
     quiver.sig = sig;
     qEl.classList.toggle('open', quiver.open);
-    qMain.textContent = qText(items[0].label); qMain.classList.toggle('on', !!items[0].active);
+    qMain.textContent = cur ? qText(cur.label) : toolLabel(); // nothing used yet: the tool in hand
+    qMain.classList.toggle('on', !!(cur && cur.active));
     for (const b of qEl.querySelectorAll('.qx')) b.setAttribute('aria-expanded', String(quiver.open));
     qDrop.hidden = !quiver.open;
-    qDrop.replaceChildren(...items.map((i, k) => {
-      const b = document.createElement('button'), [h, ...rest] = String(i.label).split('\n');
-      b.className = 'qt' + (i.active ? ' on' : ''); b.dataset.k = k;
-      b.append(h); if (rest.length) { const s = document.createElement('small'); s.textContent = rest.join(' '); b.append(s); }
+    qDrop.replaceChildren(...tiles.map(t => {
+      const b = document.createElement('button'), [h, ...rest] = String(t.item ? t.item.label : '—').split('\n');
+      b.className = 'qt' + (t.item && t.item.active ? ' on' : ''); b.dataset.k = t.key; b.disabled = !t.item;
+      const area = document.createElement('i'); area.textContent = t.name;
+      b.append(area, h); if (rest.length) { const sm = document.createElement('small'); sm.textContent = rest.join(' '); b.append(sm); }
       return b;
     }));
   }
-  qMain.addEventListener('click', () => { quiverUse(0); schedule(); });
+  qMain.addEventListener('click', () => { if (quiver.current) quiverUse(quiver.current); else quiver.open = !quiver.open; schedule(); });
   for (const b of qEl.querySelectorAll('.qx')) b.addEventListener('click', () => { quiver.open = !quiver.open; schedule(); });
-  qDrop.addEventListener('click', e => { const b = e.target.closest('.qt'); if (b) { quiverUse(+b.dataset.k); schedule(); } });
+  qDrop.addEventListener('click', e => {
+    const b = e.target.closest('.qt'); if (!b || b.disabled) return;
+    const k = b.dataset.k;
+    if (k === 'undo' || k === 'redo') { quiver.open = false; (k === 'undo' ? undoLocal : redoLocal)(); }
+    else quiverUse(quiver.last[k]);
+    schedule();
+  });
   mscr.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (S.instGone) { location.href = '/'; return; }

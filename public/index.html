@@ -47,27 +47,31 @@
   #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: 86%; padding: 6px 12px; border-radius: 8px;
     background: var(--toast); color: var(--fg); font-size: 13px; pointer-events: none; border-left: 3px solid var(--point, var(--warn)); }
   #toast:empty { display: none; }
-  /* quiver: the last function used, a long button at the top of the canvas; the fold buttons at its ends open the last six */
-  #quiver { position: absolute; z-index: 2; left: 50%; top: 10px; transform: translateX(-50%); width: min(520px, calc(100% - 24px));
+  /* quiver: the function selected last, a long button at the bottom of the canvas (over the drawer while it is open);
+     the fold buttons at its ends open, above it, the last function of each area plus undo and redo */
+  #quiver { position: absolute; z-index: 2; left: 50%; bottom: 102px; transform: translateX(-50%); width: min(560px, calc(100% - 24px));
     display: grid; grid-template-columns: 38px 1fr 38px; gap: 0; border-radius: 12px; background: var(--panel); border: 1px solid var(--btn-line);
-    box-shadow: 0 6px 18px var(--shadow); }
+    box-shadow: 0 6px 18px var(--shadow); transition: bottom .18s ease; }
+  body.drawer-closed #quiver { bottom: 12px; }
   #quiver[hidden] { display: none; }
   #quiver button { height: 36px; border: 0; background: none; color: var(--fg); font: 600 13px system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
-  #quiver .qx { color: var(--mute); font-size: 15px; transition: transform .15s; }
+  #quiver .qx { color: var(--mute); font-size: 15px; transition: transform .15s; transform: rotate(180deg); }
   #quiver .qx:hover, #quiver.open .qx { color: var(--fg); }
-  #quiver.open .qx { transform: rotate(180deg); }
-  #q-main { min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line) !important;
+  #quiver.open .qx { transform: none; }
+  #q-main { grid-row: 2; grid-column: 2; min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line) !important;
     border-right: 1px solid var(--line) !important; }
+  #q-l { grid-row: 2; grid-column: 1; } #q-r { grid-row: 2; grid-column: 3; }
   #q-main:hover { background: var(--btn); }
   #q-main.on { color: var(--point, var(--warn)); }
-  #qdrop { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; border-top: 1px solid var(--line);
-    max-height: min(32vh, 148px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  #qdrop { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 6px; border-bottom: 1px solid var(--line);
+    max-height: min(40vh, 160px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
   #qdrop[hidden] { display: none; }
-  #qdrop .qt { height: 62px !important; padding: 4px 6px; border-radius: 10px; background: var(--btn); border: 1px solid var(--btn-line);
+  #qdrop .qt { height: 66px !important; padding: 4px 6px; border-radius: 10px; background: var(--btn); border: 1px solid var(--btn-line);
     font-size: 13px; line-height: 1.25; overflow: hidden; touch-action: pan-y; }
+  #qdrop .qt i { display: block; font: 500 9.5px system-ui, sans-serif; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 1px; }
   #qdrop .qt small { display: block; font-weight: 500; font-size: 10.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #qdrop .qt.on { background: var(--on); border-color: var(--on-line); }
-  #quiver:not([hidden]) ~ #toast { top: 56px; }
+  #qdrop .qt:disabled { opacity: .45; cursor: default; }
   #b-drawer { flex: none; align-self: center; width: 84px; height: 26px; border: 0; border-radius: 8px; background: none; color: var(--mute);
     font: 700 18px system-ui, sans-serif; cursor: pointer; touch-action: none; line-height: 1; }
   #b-drawer:hover { color: var(--fg); }
@@ -92,6 +96,7 @@
     #drawer button small { font-size: 8.5px; }
     #b-flip { min-width: 64px; height: 44px; padding: 0 6px; }
     #rev { font-size: 11px; white-space: normal; }
+    #quiver { bottom: 80px; } body.drawer-closed #quiver { bottom: 8px; }
   }
   /* integrated / synced: the menu is a popup over the stage that folds to its header on every layout;
      local-cached / dedicated keep it on the side panel as a separate small screen (see applyPanels) */
@@ -206,11 +211,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
 ### quiver — 최근 기능 바로 쓰기
 
-메뉴에서 기능을 쓰면 캔버스 위쪽 가운데에 긴 버튼이 생기고, 마지막으로 쓴 기능 이름이 보입니다.
+캔버스 아래쪽 가운데(드로어가 열려 있으면 그 위)의 긴 버튼에 지금 선택한 기능 이름이 보입니다.
 
 - 긴 버튼: 그 기능으로 바로 전환 (도구, 켜기/끄기, 값, 동작).
-- 양 끝 `▾`: 최근 기능 6개를 타일로 펼침 (세로로 스크롤). 타일을 고르거나 `▾`를 다시 누르면 접힘.
-- 하위 메뉴를 여는 칸과 `◀ back`은 들어가지 않습니다. 같은 기능은 한 번만, 최근 것이 맨 앞.
+- 양 끝 `▴`: 영역별 마지막 기능을 버튼 위에 타일로 펼침 — 그림, 그림 도구(선·도형·텍스트), 캔버스 / 세그먼트(dynamics 포함), 뷰포트, 교환, 계산. undo·redo는 늘 있음. 타일을 고르거나 `▴`를 다시 누르면 접힘.
+- 하위 메뉴를 여는 칸, `◀ back`, 설정은 들어가지 않습니다.
 
 ## drawer — commit · clear · FLIP
 
@@ -662,6 +667,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "Segment dynamics: the default segment that new ink goes into.": ["세그먼트 다이내믹스: 새 잉크가 들어갈 기본 세그먼트를 다룹니다.", "セグメントダイナミクス: 新しいインクが入る既定のセグメントを扱います。", "Dinámica de segmentos: el segmento predeterminado donde va la tinta nueva.", "Dynamique des segments : le segment par défaut qui reçoit la nouvelle encre.", "Segmentdynamik: das Standardsegment, in das neue Tinte kommt.", "Dinâmica de segmentos: o segmento padrão onde entra a tinta nova."],
     "Pad mode, sync, theme, language and the other settings.": ["패드 모드, 동기화, 테마, 언어와 그 밖의 설정입니다.", "パッドモード・同期・テーマ・言語とその他の設定です。", "Modo del pad, sincronización, tema, idioma y los demás ajustes.", "Mode du pad, synchronisation, thème, langue et les autres réglages.", "Pad-Modus, Synchronisierung, Design, Sprache und die übrigen Einstellungen.", "Modo do pad, sincronização, tema, idioma e as outras configurações."],
     "tap here to choose \u00b7 tap outside to cancel": ["여기를 누르면 선택 · 바깥을 누르면 취소", "ここをタップで決定 · 外をタップで取り消し", "toca aquí para elegir · toca fuera para cancelar", "touchez ici pour choisir · ailleurs pour annuler", "hier tippen zum Wählen · außerhalb zum Abbrechen", "toque aqui para escolher · fora para cancelar"],
+    "drawing": ["그림", "描画", "dibujo", "dessin", "Zeichnen", "desenho"],
+    "drawing tools": ["그림 도구", "描画ツール", "herramientas de dibujo", "outils de dessin", "Zeichenwerkzeuge", "ferramentas de desenho"],
+    "canvas / segment": ["캔버스 / 세그먼트", "キャンバス / セグメント", "lienzo / segmento", "canevas / segment", "Leinwand / Segment", "tela / segmento"],
     "recent functions": ["최근 기능", "最近の機能", "funciones recientes", "fonctions récentes", "zuletzt genutzte Funktionen", "funções recentes"],
     "run the last function again": ["마지막 기능 다시 실행", "最後の機能をもう一度実行", "volver a ejecutar la última función", "relancer la dernière fonction", "letzte Funktion erneut ausführen", "executar a última função de novo"],
     "virtual": ["가상", "仮想", "virtual", "virtuel", "virtuell", "virtual"],
@@ -6003,23 +6011,33 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
 
   /* ---------------- quiver (quick function history) ----------------
-   * The last functions used from the menu, newest first: the long button at the top of the canvas runs the last one,
-   * the fold buttons at both of its ends open a scrolling drop-down of the last QUIVER_N tiled. A function is a menu
-   * item that does its work rather than opening another menu (or going back); it is kept as the menu it came from and
-   * the first line of its label, so running it again rebuilds that menu and takes the item's current label and action. */
-  const QUIVER_N = 6;
-  const quiver = { list: [], open: false, replaying: false, sig: '' };
+   * For working across several functions. The long button at the bottom of the canvas shows the function selected last
+   * and switches back to it at once; the fold buttons at both of its ends open the last function used in each area
+   * (drawing; drawing tools: line, shape, text; canvas / segment, dynamics included; viewport; exchange; calc), each a tap
+   * away, with undo and redo always there. The drop-down folds on a pick or a second press of a fold button.
+   * A function is a menu item that does its work rather than opening another menu (or going back); it is kept as the
+   * menu it came from and the first line of its label, so running it again rebuilds that menu and takes the item's
+   * current label and action. Its area is the first-screen item the menu path started from. */
+  const QUIVER_AREAS = [['draw', _t('drawing')], ['tools', _t('drawing tools')], ['canvas', _t('canvas / segment')],
+    ['viewport', _t('viewport')], ['exchange', _t('exchange')], ['calc', _t('calc')]];
+  const AREA_OF_MENU = new Map([[drawMenu, 'draw'], [lineMenu, 'tools'], [shapeMenu, 'tools'], [segMenu, 'canvas'], [canvasMenu, 'canvas'],
+    [dynamicsMenu, 'canvas'], [viewportMenu, 'viewport'], [exchangeMenu, 'exchange'], [calcMenu, 'calc']]);
+  /** the area of a function: from the first menu opened off the first screen, or (a first-screen item itself) its head */
+  const quiverAreaOf = (firstBuild, rootHead) => firstBuild ? AREA_OF_MENU.get(firstBuild) || null : rootHead === 'T' ? 'tools' : null;
+  const QUIVER_N = 6; // areas
+  const quiver = { last: {}, current: null, open: false, replaying: false, sig: '' };
   const qHead = label => String(label || '').split('\n')[0];
   function quiverRun(menu, item) {
     const src = S.kb || S.explorer ? null : S.menu.length ? S.menu[S.menu.length - 1] : null, depth = S.menu.length;
     const build = src ? src.build : menu.root ? rootMenu : null;
+    const area = S.kb || S.explorer ? null : quiverAreaOf(S.menu.length ? S.menu[0].build : null, menu.root ? qHead(item.label) : null);
     item.fn();
-    // a function: the menu did not open a submenu (nor did the item go back), and it came from a real menu
-    if (!build || item.fn === back || S.menu.length > depth || (src && S.menu.length === depth && S.menu[depth - 1] !== src)) return;
-    quiverAdd({ build, head: qHead(item.label), label: item.label, fn: item.fn });
+    // a function: the menu did not open a submenu (nor did the item go back), it came from a real menu, and it has an area
+    if (!build || !area || item.fn === back || S.menu.length > depth || (src && S.menu.length === depth && S.menu[depth - 1] !== src)) return;
+    quiverAdd({ area, build, head: qHead(item.label), label: item.label, fn: item.fn });
   }
   function quiverAdd(e) {
-    quiver.list = [e].concat(quiver.list.filter(q => !(q.build === e.build && q.head === e.head))).slice(0, QUIVER_N);
+    quiver.last[e.area] = e; quiver.current = e;
     schedule();
   }
   /** The entry's item as its menu builds it now (current label, active state and action), else the one recorded. */
@@ -6027,10 +6045,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     try { const f = e.build().items.find(i => i && qHead(i.label) === e.head); if (f) return f; } catch (err) { /* menu gone */ }
     return { label: e.label, fn: e.fn };
   }
-  function quiverUse(k) {
-    const e = quiver.list[k]; if (!e) return;
-    const item = quiverItem(e);
+  /** Run a recorded function again (the current one, or an area's) and fold the drop-down. */
+  function quiverUse(e) {
     quiver.open = false;
+    if (!e) return;
+    const item = quiverItem(e);
     quiver.replaying = true; // the item's own "back" (a value picker closing itself) must not close the menu open now
     try { item.fn(); } finally { quiver.replaying = false; }
     quiverAdd(Object.assign({}, e, { label: item.label, fn: item.fn }));
@@ -6038,33 +6057,43 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const qSide = document.getElementById('side'), qEl = document.getElementById('quiver'), qMain = document.getElementById('q-main'), qDrop = document.getElementById('qdrop');
   const qText = label => String(label).replace(/\n/g, ' ');
   function renderQuiver() {
-    const show = quiver.list.length && !S.explorer && !S.kb;
+    const show = !S.explorer && !S.kb;
     qEl.hidden = !show;
     if (!show) return;
-    // the popup menu sits over the top-left of the stage: the bar moves to its right while they would overlap
-    const pw = qEl.parentElement.getBoundingClientRect(), sd = qSide.getBoundingClientRect();
-    const avoid = document.body.classList.contains('menu-popup') && sd.width && sd.top < pw.top + 60 && sd.bottom > pw.top && sd.left < pw.left + pw.width / 2
+    // the popup menu can reach down over the bottom-left of the stage: the bar moves to its right while they would overlap
+    const pw = qEl.parentElement.getBoundingClientRect(), sd = qSide.getBoundingClientRect(), qr = qEl.getBoundingClientRect();
+    const avoid = document.body.classList.contains('menu-popup') && sd.width && sd.bottom > qr.top && sd.top < qr.bottom && sd.left < pw.left + pw.width / 2
       ? Math.max(0, Math.round(sd.right - pw.left + 8)) : 0;
-    const pos = avoid ? [avoid + 'px', 'none', `min(520px, calc(100% - ${avoid + 12}px))`] : ['', '', ''];
+    const pos = avoid ? [avoid + 'px', 'none', `min(560px, calc(100% - ${avoid + 12}px))`] : ['', '', ''];
     if (qEl.style.left !== pos[0]) Object.assign(qEl.style, { left: pos[0], transform: pos[1], width: pos[2] });
-    const items = quiver.list.map(quiverItem);
-    const sig = JSON.stringify([quiver.open, items.map(i => [i.label, !!i.active])]);
+    const cur = quiver.current && quiverItem(quiver.current);
+    const tiles = QUIVER_AREAS.map(([a, name]) => { const e = quiver.last[a]; return { key: a, name, item: e && quiverItem(e) }; })
+      .concat([{ key: 'undo', name: _t('undo'), item: { label: '↶\n' + _t('undo') } }, { key: 'redo', name: _t('redo'), item: { label: '↷\n' + _t('redo') } }]);
+    const sig = JSON.stringify([quiver.open, cur ? [cur.label, !!cur.active] : toolLabel(), tiles.map(t => t.item ? [t.item.label, !!t.item.active] : 0)]);
     if (sig === quiver.sig) return;
     quiver.sig = sig;
     qEl.classList.toggle('open', quiver.open);
-    qMain.textContent = qText(items[0].label); qMain.classList.toggle('on', !!items[0].active);
+    qMain.textContent = cur ? qText(cur.label) : toolLabel(); // nothing used yet: the tool in hand
+    qMain.classList.toggle('on', !!(cur && cur.active));
     for (const b of qEl.querySelectorAll('.qx')) b.setAttribute('aria-expanded', String(quiver.open));
     qDrop.hidden = !quiver.open;
-    qDrop.replaceChildren(...items.map((i, k) => {
-      const b = document.createElement('button'), [h, ...rest] = String(i.label).split('\n');
-      b.className = 'qt' + (i.active ? ' on' : ''); b.dataset.k = k;
-      b.append(h); if (rest.length) { const s = document.createElement('small'); s.textContent = rest.join(' '); b.append(s); }
+    qDrop.replaceChildren(...tiles.map(t => {
+      const b = document.createElement('button'), [h, ...rest] = String(t.item ? t.item.label : '—').split('\n');
+      b.className = 'qt' + (t.item && t.item.active ? ' on' : ''); b.dataset.k = t.key; b.disabled = !t.item;
+      const area = document.createElement('i'); area.textContent = t.name;
+      b.append(area, h); if (rest.length) { const sm = document.createElement('small'); sm.textContent = rest.join(' '); b.append(sm); }
       return b;
     }));
   }
-  qMain.addEventListener('click', () => { quiverUse(0); schedule(); });
+  qMain.addEventListener('click', () => { if (quiver.current) quiverUse(quiver.current); else quiver.open = !quiver.open; schedule(); });
   for (const b of qEl.querySelectorAll('.qx')) b.addEventListener('click', () => { quiver.open = !quiver.open; schedule(); });
-  qDrop.addEventListener('click', e => { const b = e.target.closest('.qt'); if (b) { quiverUse(+b.dataset.k); schedule(); } });
+  qDrop.addEventListener('click', e => {
+    const b = e.target.closest('.qt'); if (!b || b.disabled) return;
+    const k = b.dataset.k;
+    if (k === 'undo' || k === 'redo') { quiver.open = false; (k === 'undo' ? undoLocal : redoLocal)(); }
+    else quiverUse(quiver.last[k]);
+    schedule();
+  });
   mscr.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (S.instGone) { location.href = '/'; return; }
