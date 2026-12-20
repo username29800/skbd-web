@@ -425,12 +425,128 @@
   const MARGIN = 0.12;
   const SLANT = 0.25;  // slit tiles: horizontal-shift of the top edge, as a fraction of the tile height
   const ASPECT = 1.25; // grid tiles: width / height
+  /* mosaic: a square menu is laid out as a geometric composition (the user's reference drawing, 2026-12-20): a square cut by
+     straight lines into irregular cells — a band along the top and the bottom with a small square in the top-right and the
+     bottom-left corner, a thin sliver down each side, a long diagonal from lower left to upper right with a small filled
+     wedge at each of its ends, and two slanted lines that split the middle. It is point-symmetric (turned 180° it is the
+     same). Coordinates are in the unit square; a tile is the composition scaled into a box (stretched to fill it). */
+  const MOSAIC_CELLS = [ // the cells that hold menu items, in reading order
+    [[0, 0], [0.43, 0], [0.35, 0.18], [0.0417, 0.18]],           // top band, left
+    [[0.43, 0], [0.81, 0], [0.81, 0.18], [0.35, 0.18]],          // top band, middle
+    [[0.81, 0], [1, 0], [1, 0.18], [0.81, 0.18]],                // top-right square
+    [[0.0417, 0.18], [0.35, 0.18], [0.24, 0.63], [0.146, 0.63]], // left wedge
+    [[0.35, 0.18], [0.81, 0.18], [0.374, 0.63], [0.24, 0.63]],   // upper diagonal cell
+    [[0.65, 0.82], [0.19, 0.82], [0.626, 0.37], [0.76, 0.37]],   // lower diagonal cell
+    [[0.9583, 0.82], [0.65, 0.82], [0.76, 0.37], [0.854, 0.37]], // right wedge
+    [[0, 0.82], [0.19, 0.82], [0.19, 1], [0, 1]],                // bottom-left square
+    [[0.57, 1], [0.19, 1], [0.19, 0.82], [0.65, 0.82]],          // bottom band, middle
+    [[1, 1], [0.57, 1], [0.65, 0.82], [0.9583, 0.82]],           // bottom band, right
+  ];
+  const MOSAIC_SLIVERS = [[[0, 0], [0.19, 0.82], [0, 0.82]], [[0.81, 0.18], [1, 0.18], [1, 1]]]; // too thin for a label: always empty
+  const MOSAIC_WEDGES = [[[0.146, 0.63], [0.374, 0.63], [0.19, 0.82]], [[0.81, 0.18], [0.626, 0.37], [0.854, 0.37]]]; // filled with the ink
+  const MOSAIC_N = MOSAIC_CELLS.length;
+  /** reading order of a mirrored tile: the bands right to left (as they now read left to right); in the middle the two
+      upper cells (diagonal cell, then the wedge now on the right), then the two lower ones (the wedge now on the left, then
+      the diagonal cell) */
+  const MOSAIC_READ_MIRRORED = [2, 1, 0, 4, 3, 6, 5, 9, 8, 7];
+  const area = poly => Math.abs(poly.reduce((a, p, i) => { const q = poly[(i + 1) % poly.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  /** the order a tile with fewer items fills its cells in: largest first (the two diagonal cells, the two side wedges,
+      the bands, the corner squares last) — area ratios do not change when a tile is stretched */
+  const MOSAIC_RANK = MOSAIC_CELLS.map((p, k) => k).sort((a, b) => area(MOSAIC_CELLS[b]) - area(MOSAIC_CELLS[a]) || a - b);
+  /** [left, right] of a convex polygon's horizontal chord at height y */
+  function chord(poly, y) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
+      if (y < Math.min(y1, y2) || y > Math.max(y1, y2)) continue;
+      const x = y1 === y2 ? [x1, x2] : [x1 + (x2 - x1) * (y - y1) / (y2 - y1)];
+      lo = Math.min(lo, ...x); hi = Math.max(hi, ...x);
+    }
+    return [lo, hi];
+  }
+  /** The label box of a convex cell: the roomiest upright rectangle inside it (tall narrow ones count less, labels run
+      across), inset from the edges. For a convex polygon the chords between two heights all hold the overlap of theirs. */
+  function labelBox(poly, inset) {
+    const ys = poly.map(p => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys), N = 20;
+    let best = null;
+    for (let i = 0; i < N; i++) for (let j = i + 1; j <= N; j++) {
+      const ya = y0 + (y1 - y0) * i / N, yb = y0 + (y1 - y0) * j / N, a = chord(poly, ya), b = chord(poly, yb);
+      const l = Math.max(a[0], b[0]) + inset, w = Math.min(a[1], b[1]) - inset - l, h = yb - ya - 2 * inset;
+      if (w <= 0 || h <= 0) continue;
+      const score = w * h * Math.min(1, w / h / 0.7);
+      if (!best || score > best.score) best = { x: l, y: ya + inset, w, h, score };
+    }
+    return best || { x: poly[0][0], y: poly[0][1], w: 0, h: 0, score: 0 };
+  }
+  function inPoly(poly, x, y) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  const bounds = poly => {
+    const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  };
+  const tileCache = new Map();
+  /** One composition scaled into the box (x, y, w, h), mirrored left-right when asked (every other tile, for variety).
+      Its cells come with their label boxes, the fill order (MOSAIC_RANK) and a reading rank (top to bottom, left to right). */
+  function mosaicTile(x, y, w, h, mirror) {
+    const key = [x, y, w, h].map(v => v.toFixed(2)).join() + (mirror ? 'm' : '');
+    if (tileCache.has(key)) return tileCache.get(key);
+    const map = ([u, v]) => [x + (mirror ? 1 - u : u) * w, y + v * h];
+    const lw = Math.max(1.5, Math.min(w, h) * 0.009), inset = lw / 2 + Math.min(w, h) * 0.014;
+    const cells = MOSAIC_CELLS.map((p, k) => {
+      const poly = p.map(map), box = labelBox(poly, inset), b = bounds(poly);
+      return { k, poly, box, b, read: mirror ? MOSAIC_READ_MIRRORED.indexOf(k) : k };
+    });
+    const bySize = MOSAIC_RANK.map(k => cells[k]);
+    const t = { x, y, w, h, lw, mirror, cells, bySize, slivers: MOSAIC_SLIVERS.map(p => p.map(map)), wedges: MOSAIC_WEDGES.map(p => p.map(map)) };
+    if (tileCache.size > 64) tileCache.clear();
+    tileCache.set(key, t);
+    return t;
+  }
+  const readOrder = (a, b) => a.read - b.read;
+  /** Square menus as mosaic tiles: one tile, or two or three along the long side of a tall (or wide) area — one more than
+      the area's shape asks for when the items would not fit otherwise, while a tile stays at least 0.55 times as long as it is
+      wide. Up to MOSAIC_N items per tile; a tile with fewer uses its largest cells (the rest stay empty). Items that fit on
+      one screen are spread evenly over the tiles; more than that pages a whole tile at a time (scroll counts tiles). */
+  function layoutMosaic(menu, A) {
+    const n = menu.items.length, vert = A.h >= A.w, along = vert ? A.h : A.w, across = vert ? A.w : A.h;
+    let k = Math.max(1, Math.min(3, Math.round(along / Math.max(1, across))));
+    while (k < 3 && n > k * MOSAIC_N && along / (k + 1) >= across * 0.55) k++;
+    let groups = [], maxScroll = 0, scroll = 0;
+    if (n <= k * MOSAIC_N) {
+      const kv = Math.max(1, Math.min(k, n));
+      for (let i = 0, from = 0; i < kv; i++) { const count = Math.floor(n / kv) + (i < n % kv ? 1 : 0); groups.push({ t: i, from, count }); from += count; }
+    } else {
+      const T = Math.ceil(n / MOSAIC_N);
+      maxScroll = T - k;
+      scroll = Math.max(0, Math.min(menu.scroll || 0, maxScroll));
+      for (let i = 0; i < k; i++) { const t = scroll + i, from = t * MOSAIC_N; groups.push({ t, from, count: Math.min(MOSAIC_N, n - from) }); }
+    }
+    const kv = groups.length, size = Math.min(along / kv, across * 1.5); // a tile is at most 1.5 times as long as it is wide
+    const off = vert ? 0 : (along - kv * size) / 2; // tall: from the top; wide: centred
+    const cells = [], tiles = [];
+    groups.forEach((g, i) => {
+      const p = off + i * size;
+      const tile = vert ? mosaicTile(A.x, A.y + p, A.w, size, g.t % 2 === 1) : mosaicTile(A.x + p, A.y, size, A.h, g.t % 2 === 1);
+      const used = tile.bySize.slice(0, g.count).sort(readOrder);
+      used.forEach((c, j) => cells.push(Object.assign({ index: g.from + j, poly: c.poly, box: c.box }, c.b)));
+      tiles.push({ tile, empty: tile.cells.filter(c => !used.includes(c)).map(c => c.poly) });
+    });
+    return { cells, tiles, scroll, maxScroll };
+  }
   /**
-   * menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll, root? }
-   * Every entry is a slit: a parallelogram whose top and bottom edges are horizontal and whose sides lean right.
-   * A cell is { x, y, w, h, sl }: bottom-left (x, y+h), top-left (x+sl, y); its width along each horizontal is w.
+   * menu: { title, layout:'square'|'wide', items:[{label, info, active}], scroll, root?, grid? }
+   *   square -> mosaic tiles (above); a cell is { index, poly, box, x, y, w, h } (box = label box, x..h = bounds of poly).
+   *   square with grid: true (the 6-key keyboard, whose keys keep their places) -> grid of slits;
+   *   wide -> one slit per row. root = the top-level menu (no "back").
+   * A slit is a parallelogram whose top and bottom edges are horizontal and whose sides lean right.
+   * A slit cell is { x, y, w, h, sl }: bottom-left (x, y+h), top-left (x+sl, y); its width along each horizontal is w.
    * Cells of one row tessellate (the next one starts at x+w), so a row of n cells spans n*w + sl.
-   *   square -> grid of slits; wide -> one slit per row. root = the top-level menu (no "back").
    */
   function layoutMenu(menu, rect) {
     const mh = rect.h * MARGIN;
@@ -438,6 +554,7 @@
     const bottom = { x: rect.x, y: rect.y + rect.h - mh, w: rect.w, h: mh };
     const A = { x: rect.x + rect.w * 0.02, y: rect.y + mh, w: rect.w * 0.96, h: rect.h - 2 * mh };
     const n = menu.items.length;
+    if (menu.layout !== 'wide' && !menu.grid) return Object.assign({ top, bottom, mosaic: true }, layoutMosaic(menu, A));
     const cells = [];
     let maxScroll = 0, scroll = 0;
     if (menu.layout === 'wide') {
@@ -478,6 +595,7 @@
     if (inR(lay.top)) return { type: 'top' };
     if (inR(lay.bottom)) return { type: 'bottom' };
     for (const c of lay.cells) {
+      if (c.poly) { if (inPoly(c.poly, x, y)) return { type: 'item', index: c.index }; continue; }
       if (y < c.y || y >= c.y + c.h) continue;
       const left = c.x + c.sl * (1 - (y - c.y) / c.h); // the leaning left side at this height
       if (x >= left && x < left + c.w) return { type: 'item', index: c.index };
@@ -522,16 +640,28 @@
     }
     ctx.textAlign = 'center';
     if (lay.scroll < lay.maxScroll || !menu.root) ctx.fillText(lay.scroll < lay.maxScroll ? '▼ scroll' : '◀ back', lay.bottom.x + lay.bottom.w / 2, lay.bottom.y + lay.bottom.h / 2);
+    // mosaic: the composition's empty cells and side slivers (dim), and its two wedges in the ink
+    const ink = rgba(P.fg, 0.88), poly = pl => { ctx.beginPath(); ctx.moveTo(pl[0][0], pl[0][1]); for (const p of pl.slice(1)) ctx.lineTo(p[0], p[1]); ctx.closePath(); };
+    for (const { tile, empty } of lay.tiles || []) {
+      ctx.fillStyle = rgba(P.btn, 0.35);
+      for (const pl of empty.concat(tile.slivers)) { poly(pl); ctx.fill(); }
+      ctx.fillStyle = ink;
+      for (const pl of tile.wedges) { poly(pl); ctx.fill(); }
+    }
     for (const c of lay.cells) {
       const it = menu.items[c.index];
-      // the slit, inset for the gap between neighbours (same lean, so the gaps stay even)
-      const pad = Math.min(c.w, c.h) * 0.05, t0 = pad / c.h, t1 = 1 - t0;
-      const lx = t => c.x + c.sl * (1 - t) + pad;
-      ctx.beginPath();
-      ctx.moveTo(lx(t0), c.y + pad); ctx.lineTo(lx(t0) + c.w - 2 * pad, c.y + pad);
-      ctx.lineTo(lx(t1) + c.w - 2 * pad, c.y + c.h - pad); ctx.lineTo(lx(t1), c.y + c.h - pad);
-      ctx.closePath();
-      const x = c.x + c.sl / 2 + pad, y = c.y + pad, w = c.w - 2 * pad, h = c.h - 2 * pad; // label box (slit centre line)
+      let x, y, w, h; // label box
+      if (c.poly) { poly(c.poly); ({ x, y, w, h } = c.box); } // mosaic cell: drawn whole, the ink lines go over its edges
+      else {
+        // the slit, inset for the gap between neighbours (same lean, so the gaps stay even)
+        const pad = Math.min(c.w, c.h) * 0.05, t0 = pad / c.h, t1 = 1 - t0;
+        const lx = t => c.x + c.sl * (1 - t) + pad;
+        ctx.beginPath();
+        ctx.moveTo(lx(t0), c.y + pad); ctx.lineTo(lx(t0) + c.w - 2 * pad, c.y + pad);
+        ctx.lineTo(lx(t1) + c.w - 2 * pad, c.y + c.h - pad); ctx.lineTo(lx(t1), c.y + c.h - pad);
+        ctx.closePath();
+        x = c.x + c.sl / 2 + pad; y = c.y + pad; w = c.w - 2 * pad; h = c.h - 2 * pad; // label box (slit centre line)
+      }
       if (it.active && !it.info) { // the accent with its alteration effect: gradient (lift / deep / shift), halo (glow)
         if (P.accent2 !== P.accent) {
           const gr = P.alter === 'shift' ? ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h) : ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
@@ -547,7 +677,10 @@
         ctx.fillStyle = it.swatch; roundRect(ctx, x + w / 2 - sw, y + h - sw * 0.9, sw * 2, sw * 0.6, sw * 0.2); ctx.fill();
         ctx.strokeStyle = P.btnLine2; ctx.lineWidth = 1; ctx.stroke();
       }
-      if (it.info) { ctx.setLineDash([6, 6]); ctx.strokeStyle = P.tileInfoLine; ctx.stroke(); ctx.setLineDash([]); }
+      if (it.info) {
+        if (c.poly) roundRect(ctx, x, y, w, h, Math.min(w, h) * 0.12); // the cell's own edges are under the ink lines
+        ctx.setLineDash([6, 6]); ctx.strokeStyle = P.tileInfoLine; ctx.stroke(); ctx.setLineDash([]);
+      }
       ctx.fillStyle = it.info ? P.infoText : it.active ? P.accentFg : P.fg;
       const lines = String(it.label).split('\n');
       const base = menu.layout === 'wide' ? h * 0.38 : Math.min(w, h) * (lines[0].length <= 2 ? 0.42 : 0.2);
@@ -556,6 +689,12 @@
         const sz = fitText(ctx, ln, w * 0.9, k ? lh * 0.75 : lh, k ? 500 : 650);
         ctx.fillText(ln, x + w / 2, y + h / 2 + (k - (lines.length - 1) / 2) * sz * 1.25);
       });
+    }
+    // mosaic: the lines of the composition over the cells, and its frame
+    for (const { tile } of lay.tiles || []) {
+      ctx.strokeStyle = ink; ctx.lineJoin = 'miter'; ctx.lineWidth = tile.lw;
+      for (const pl of tile.cells.map(c => c.poly).concat(tile.slivers)) { poly(pl); ctx.stroke(); }
+      ctx.lineWidth = tile.lw * 1.4; ctx.strokeRect(tile.x, tile.y, tile.w, tile.h);
     }
     ctx.restore();
     return lay;
