@@ -62,4 +62,16 @@ for (const [w, h] of [[300, 300], [300, 700], [640, 1100], [1100, 560], [220, 38
     assert.strictEqual(texts.filter(s => s === 'i4').length, 1, 'the picked entry is drawn once (grown, not in its place)');
   }
 }
+// which items take the pick step (client/app.js): moving to a menu or calling a function does; changing a parameter value
+// (pv items: values, toggles, choices) and the 6-key keyboard's keys act at once
+{
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'client', 'app.js'), 'utf8');
+  assert.ok(/const pv = \(label, fn, x\) => it\(label, fn, Object\.assign\(\{ param: true \}, x \|\| \{\}\)\);/.test(app), 'pv marks parameter items');
+  assert.ok(/if \(S\.kb \|\| item\.param\) quiverRun\(menu, item\); else S\.pick = /.test(app), 'parameter items and keys skip the pick step');
+  assert.ok(/values\.map\(v => pv\(/.test(app), 'value pickers are parameter items');
+  for (const re of [/pv\(_t\('auto clear/, /const kind = k => pv\(/, /pv\(_t\('pad mode/, /pv\(_t\('auto sync/, /pv\(_t\('light \/ dark/, /l => pv\(l\.name/, /return pv\(`\$\{t\.label\}/])
+    assert.ok(re.test(app), 'parameter item: ' + re);
+  for (const re of [/it\(\('✎\\n' \+ _t\('draw'\)\), \(\) => openMenu\(drawMenu\)/, /it\(\('↶\\n' \+ _t\('undo'\)\), undoLocal/, /it\(\('🗑\\n' \+ _t\('remove'\)\)/])
+    assert.ok(re.test(app), 'menu / function item keeps the pick step: ' + re);
+}
 console.log('menu.test: ok');
