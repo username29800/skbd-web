@@ -1137,6 +1137,8 @@
 
   /* ---------------- menus ---------------- */
   const it = (label, fn, x) => Object.assign({ label, fn }, x || {});
+  /** an item that changes a parameter value (a value, a toggle, a choice): it skips the pick step and acts at once */
+  const pv = (label, fn, x) => it(label, fn, Object.assign({ param: true }, x || {}));
   function openMenu(build, x) { S.menu.push(Object.assign({ build, scroll: 0 }, x || {})); schedule(); }
   function back() {
     if (quiver.replaying) return;
@@ -1145,8 +1147,10 @@
     S.menu.pop(); schedule();
   }
   /* Picking an item (spec: a picked item grows to half the menu area in the middle and shows its description; a tap on
-     it chooses the item, a tap anywhere else cancels back to the menu as it was). The 6-key keyboard is exempt: its two
-     taps (range, then letter) already pick a letter. S.pick = { at: the menu it belongs to, index, t0 }. */
+     it chooses the item, a tap anywhere else cancels back to the menu as it was). It applies to the items that move to
+     another menu or call a function; items that change a parameter value (pv: a value, a toggle, a choice) act at once,
+     and so do the 6-key keyboard's keys (its two taps, range then letter, already pick a letter).
+     S.pick = { at: the menu it belongs to, index, t0 }. */
   const PICK_MS = 180; // the grow-and-move
   const menuKey = () => S.kb ? S.kb : S.explorer ? 'explorer' : S.menu.length ? S.menu[S.menu.length - 1] : 'root';
   function currentMenu() {
@@ -1172,7 +1176,7 @@
   const toolItem = (label, t) => it(label, () => setTool(t), { active: S.tool === t });
   const pick = (title, values, get, set, f) => () => ({
     title, layout: 'square',
-    items: [it('◀', back)].concat(values.map(v => it((f || String)(v), () => { set(v); saveCfg(); back(); }, { active: get() === v }))),
+    items: [it('◀', back)].concat(values.map(v => pv((f || String)(v), () => { set(v); saveCfg(); back(); }, { active: get() === v }))),
   });
   const COLORS = [['#111111', 'black'], ['#d6336c', 'red'], ['#1c7ed6', 'blue'], ['#2b8a3e', 'green'], ['#f08c00', 'orange'], ['#7048e8', 'violet'], ['#ffffff', 'white']];
   const RADII = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
@@ -1214,7 +1218,7 @@
       toolItem(('○\n' + _t('src point')), 'src'), toolItem(('×\n' + _t('dst point')), 'dst'),
       it(('╱\n' + _t('draw {0}×{1}', S.points.src.length, S.points.dst.length)), () => { drawLines(); S.menu.length = 0; }),
       it(('∅\n' + _t('clear buf')), () => { S.points.src = []; S.points.dst = []; toast(_t('line buffers cleared')); }),
-      it(_t('auto clear\n{0}', cfg.autoClearLines ? _t('on') : _t('off')), () => { cfg.autoClearLines = !cfg.autoClearLines; saveCfg(); }, { active: cfg.autoClearLines }),
+      pv(_t('auto clear\n{0}', cfg.autoClearLines ? _t('on') : _t('off')), () => { cfg.autoClearLines = !cfg.autoClearLines; saveCfg(); }, { active: cfg.autoClearLines }),
       toolItem(('⌇\n' + _t('continuous')), 'cont'),
       it(('✔\n' + _t('finish cont.')), () => { finishCont(); S.menu.length = 0; }),
       it(_t('line\nr {0}', cfg.lineR), () => openMenu(pick(_t('line radius'), RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
@@ -1223,7 +1227,7 @@
   /** Shape tool: pick a shape (selects the tool), then tap its points; the angle tool takes its angle from here. */
   const shapeMenu = () => {
     const sh = cfg.shape, n = S.points.pick.length;
-    const kind = k => it(`${Shapes.KINDS[k].icon}\n${_t(Shapes.KINDS[k].label)}`, () => { sh.kind = k; saveCfg(); setTool('shape'); },
+    const kind = k => pv(`${Shapes.KINDS[k].icon}\n${_t(Shapes.KINDS[k].label)}`, () => { sh.kind = k; saveCfg(); setTool('shape'); },
       { active: S.tool === 'shape' && sh.kind === k });
     return {
       title: _t('shape · {0}{1}', Shapes.KINDS[sh.kind].label, S.tool === 'shape' && n ? (' · ' + (n === 1 ? _t('{0} point', n) : _t('{0} points', n))) : ''), layout: 'square', items: [
@@ -1236,7 +1240,7 @@
             sh.angle = a; saveCfg();
           } catch (e) { toast(e.message); }
         })),
-        it(_t('unit\n{0}', sh.unit === 'rad' ? _t('radian') : _t('degree')), () => { sh.unit = sh.unit === 'rad' ? 'deg' : 'rad'; saveCfg(); }),
+        pv(_t('unit\n{0}', sh.unit === 'rad' ? _t('radian') : _t('degree')), () => { sh.unit = sh.unit === 'rad' ? 'deg' : 'rad'; saveCfg(); }),
         it(('∅\n' + _t('clear points')), () => { S.points.pick = []; toast(_t('shape points cleared')); }),
         it(_t('line\nr {0}', cfg.lineR), () => openMenu(pick(_t('line radius'), RADII, () => cfg.lineR, v => { cfg.lineR = v; }))),
       ]),
@@ -1254,9 +1258,9 @@
       toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
       it(('⊕\n' + _t('merge')), () => segOp('MRG')), it(('⊖\n' + _t('subtract')), () => segOp('SUB')),
       it(('→✂\n' + _t('to snippet')), saveSnippet), it(('✂→\n' + _t('from snippet')), () => enqueue(snippetMenu)),
-      it(_t('ink\n{0}', cfg.inkTarget === 'auto' ? _t('into selected') : _t('always new')), () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
+      pv(_t('ink\n{0}', cfg.inkTarget === 'auto' ? _t('into selected') : _t('always new')), () => { cfg.inkTarget = cfg.inkTarget === 'auto' ? 'free' : 'auto'; saveCfg(); }),
       dynOn() && it(('◫\n' + _t('dynamics') + ' ▸'), () => openMenu(dynamicsMenu)),
-      it(dynOn() ? ('◫✕\n' + _t('disable dynamics')) : ('◫\n' + _t('enable dynamics')), () => {
+      pv(dynOn() ? ('◫✕\n' + _t('disable dynamics')) : ('◫\n' + _t('enable dynamics')), () => {
         cfg.dynamics = !dynOn(); saveCfg();
         toast(dynOn() ? _t('segment dynamics on') : _t('segment dynamics off: nothing is selected automatically'));
       }, { active: dynOn() }),
@@ -1331,13 +1335,13 @@
       title: _t('segment dynamics'), layout: 'wide', items: [
         it(('◀  ' + _t('back')), back),
         it(_t('default segment: {0} · {1}{2}', d ? `${d.w}×${d.h}` : _t('not created yet'), autoDefault() ? (sel.length ? _t('not in use (something is selected)') : _t('selected automatically')) : _t('off'), preMergeLive().length ? (' · ' + _t('{0} waiting to merge at commit', preMergeLive().length)) : ''), null, { info: true }),
-        it(_t('default segment:  {0}', cfg.defaultSeg !== false ? _t('enabled') : _t('disabled')), () => { cfg.defaultSeg = cfg.defaultSeg === false; saveCfg(); }, { active: cfg.defaultSeg !== false }),
+        pv(_t('default segment:  {0}', cfg.defaultSeg !== false ? _t('enabled') : _t('disabled')), () => { cfg.defaultSeg = cfg.defaultSeg === false; saveCfg(); }, { active: cfg.defaultSeg !== false }),
         it(_t('clear default segment  (delete + recreate)'), () => enqueue(clearDefault)),
         it(_t('detach default segment  (keep it as a common segment, start a new default)'), () => enqueue(detachDefault)),
         it(_t('merge all into default segment'), () => enqueue(() => mergeIntoDefault(false))),
         it(_t('merge small segments into default  (≤ {0}px)', cfg.smallSeg), () => enqueue(() => mergeIntoDefault(true))),
         it((_t('small segment size:  ≤ {0}px  (longest side)', cfg.smallSeg) + ' ▸'), () => openMenu(() => ({
-          title: _t('small segment: longest side up to'), layout: 'square', items: [it('◀', back)].concat([8, 16, 32, 64, 96, 128, 192, 256, 512].map(v => it(_t('{0}px', v), () => { cfg.smallSeg = v; saveCfg(); back(); }, { active: cfg.smallSeg === v })),
+          title: _t('small segment: longest side up to'), layout: 'square', items: [it('◀', back)].concat([8, 16, 32, 64, 96, 128, 192, 256, 512].map(v => pv(_t('{0}px', v), () => { cfg.smallSeg = v; saveCfg(); back(); }, { active: cfg.smallSeg === v })),
             [it(('✎\n' + _t('other') + '…'), () => openKeyboard(_t('small segment size (px)'), String(cfg.smallSeg), v => {
               const n = Math.round(Number(v));
               if (!(n >= 1)) return toast(_t('enter a whole number'));
@@ -1408,7 +1412,7 @@
       it(('◀  ' + _t('back')), back),
       it(_t('expr:  {0}', S.calc.expr || '…'), () => openKeyboard(_t('expr'), S.calc.expr, v => { S.calc.expr = v; calcEval(); })),
       it(`=  ${S.calc.result || ('(' + _t('tap to evaluate') + ')')}`, calcEval),
-      it(_t('angle:  {0}', S.calc.angle.toUpperCase()), () => { S.calc.angle = S.calc.angle === 'rad' ? 'deg' : 'rad'; if (S.calc.expr) calcEval(); }),
+      pv(_t('angle:  {0}', S.calc.angle.toUpperCase()), () => { S.calc.angle = S.calc.angle === 'rad' ? 'deg' : 'rad'; if (S.calc.expr) calcEval(); }),
       it(_t('result → text (tap position)'), () => { if (!S.calc.result) return toast(_t('no result yet')); S.textPreset = S.calc.result; setTool('text'); }),
       it(_t('expression → text (tap position)'), () => { S.textPreset = `${S.calc.expr} = ${S.calc.result}`; setTool('text'); }),
       it((_t('graph') + ' ▸'), () => openMenu(graphMenu)),
@@ -1433,11 +1437,11 @@
         it(`f(x) =  ${c.fx}`, () => openKeyboard('f(x)', c.fx, v => { try { Calc.parse(v); c.fx = v; } catch (e) { toast(e.message); } })),
         it((_t('presets') + ' ▸'), () => openMenu(() => ({
           title: _t('graph presets'), layout: 'square',
-          items: [it('◀', back)].concat(Calc.PRESETS.map(([n, e]) => it(`${n}\n${e}`, () => { c.fx = e; back(); }, { active: c.fx === e }))),
+          items: [it('◀', back)].concat(Calc.PRESETS.map(([n, e]) => pv(`${n}\n${e}`, () => { c.fx = e; back(); }, { active: c.fx === e }))),
         }))),
         it(_t('x range:  [{0}]', c.xr.map(Calc.fmt).join(', ')), pairInput(_t('x range a,b'), c.xr, v => { c.xr = v; })),
         it(_t('y range:  {0}', c.yr ? '[' + c.yr.map(Calc.fmt).join(', ') + ']' : _t('auto')), pairInput(_t('y range a,b (empty = auto)'), c.yr, v => { c.yr = v; }, true)),
-        it(_t('integrate (shade area):  {0}', c.integ ? _t('on') : _t('off')), () => { c.integ = !c.integ; }, { active: c.integ }),
+        pv(_t('integrate (shade area):  {0}', c.integ ? _t('on') : _t('off')), () => { c.integ = !c.integ; }, { active: c.integ }),
         it(('∫ ' + _t('from {0} to {1}{2}', Calc.fmt(c.ab[0]), Calc.fmt(c.ab[1]), c.integ ? `   =  ${integ}` : '')), pairInput(_t('integration bounds a,b'), c.ab, v => { c.ab = v; })),
         it(_t('place graph on canvas (tap 2 corners)'), () => setTool('graph')),
       ],
@@ -1458,7 +1462,7 @@
           const n = core.cleanCanvasName(v); if (!n) return toast(_t('enter a canvas name'));
           d.mode = 'set'; d.name = n;
         }), { active: d.mode === 'set' }),
-        it(('🎲\n' + _t('random name')), () => { d.mode = 'random'; d.name = core.randomCanvasName(); }, { active: d.mode === 'random' }),
+        pv(('🎲\n' + _t('random name')), () => { d.mode = 'random'; d.name = core.randomCanvasName(); }, { active: d.mode === 'random' }),
         it(('▭\n' + _t('canvas size') + ' ▸'), () => openMenu(sizeEditor({
           title: _t('new canvas · {0}', d.name), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
           done: (w, h) => enqueue(async () => {
@@ -1513,12 +1517,12 @@
     return () => ({
       title: `${o.title}  ·  ${ed.w} × ${ed.h}`, layout: 'square', items: [
         it('◀', back),
-        it(`W\n${ed.w}`, typeIn('w', _t('width'))), it(`W\n− ${ed.step}`, bump('w', -ed.step)), it(`W\n+ ${ed.step}`, bump('w', ed.step)),
-        it(_t('step\n{0}', ed.step), () => { ed.step = SIZE_STEPS[(SIZE_STEPS.indexOf(ed.step) + 1) % SIZE_STEPS.length]; }),
-        it(`H\n${ed.h}`, typeIn('h', _t('height'))), it(`H\n− ${ed.step}`, bump('h', -ed.step)), it(`H\n+ ${ed.step}`, bump('h', ed.step)),
+        it(`W\n${ed.w}`, typeIn('w', _t('width'))), pv(`W\n− ${ed.step}`, bump('w', -ed.step)), pv(`W\n+ ${ed.step}`, bump('w', ed.step)),
+        pv(_t('step\n{0}', ed.step), () => { ed.step = SIZE_STEPS[(SIZE_STEPS.indexOf(ed.step) + 1) % SIZE_STEPS.length]; }),
+        it(`H\n${ed.h}`, typeIn('h', _t('height'))), pv(`H\n− ${ed.step}`, bump('h', -ed.step)), pv(`H\n+ ${ed.step}`, bump('h', ed.step)),
       ].concat(o.presets ? [it((_t('presets') + ' ▸'), () => openMenu(() => ({
         title: _t('canvas size presets'), layout: 'square', items: [it('◀', back)].concat([[1600, 1000], [1920, 1080], [2400, 1600], [1000, 1400], [1200, 1200]].map(([w, h]) =>
-          it(`${w}\n× ${h}`, () => { ed.w = w; ed.h = h; back(); }, { active: ed.w === w && ed.h === h }))),
+          pv(`${w}\n× ${h}`, () => { ed.w = w; ed.h = h; back(); }, { active: ed.w === w && ed.h === h }))),
       })))] : []).concat([it(o.apply, () => o.done(ed.w, ed.h))]),
     });
   }
@@ -1615,16 +1619,16 @@
     return {
       title: `${_t('auto viewport')}  ·  ${anchorLabel(c.anchor)}  ·  ${frac}`, layout: 'square', items: [
         it('◀', back),
-        it(`W\n1/${c.kx}`, cycle(A.SCALES, 'kx')), it(`H\n1/${c.ky}`, cycle(A.SCALES, 'ky')),
+        pv(`W\n1/${c.kx}`, cycle(A.SCALES, 'kx')), pv(`H\n1/${c.ky}`, cycle(A.SCALES, 'ky')),
         it(`⌖\n${_t('anchor')}\n${anchorLabel(c.anchor)}`, () => openMenu(() => ({
           title: _t('set anchor point'), layout: 'square', items: [it('◀', back)].concat(A.ANCHORS.map(a =>
-            it(`${{ 'top-left': '◤', 'top-right': '◥', 'bottom-left': '◣', 'bottom-right': '◢' }[a]}\n${_t(a)}`, () => { c.anchor = a; saveCfg(); back(); }, { active: c.anchor === a }))),
+            pv(`${{ 'top-left': '◤', 'top-right': '◥', 'bottom-left': '◣', 'bottom-right': '◢' }[a]}\n${_t(a)}`, () => { c.anchor = a; saveCfg(); back(); }, { active: c.anchor === a }))),
         }))),
         it(`⛶\n${_t('create viewport')}\n${_t('{0} of canvas', frac)}`, () => setAutoVp(UI.vpCreate(sz, c.kx, c.ky, c.anchor))),
       ].concat(v ? [
         it(`⤡\n${_t('resize viewport')}\n${_t('{0} of canvas', frac)}`, () => setAutoVp(UI.vpResize(v, sz, c.kx, c.ky, c.anchor))),
         it(`⤢\n${_t('modify viewport geometry')}\n${_t('{0} of viewport', frac)}`, () => setAutoVp(UI.vpScale(v, sz, c.kx, c.ky, c.anchor))),
-        it(`⇋\n${_t('overlap 1/{0}', c.k)}`, cycle(A.OVERLAPS, 'k')),
+        pv(`⇋\n${_t('overlap 1/{0}', c.k)}`, cycle(A.OVERLAPS, 'k')),
         scroll('←', 'left'), scroll('→', 'right'), scroll('↑', 'up'), scroll('↓', 'down'),
         it(`✕\n${_t('viewport off')}`, () => { S.viewport = null; S.vpPick = null; schedule(); toast(_t('viewport off')); }),
       ] : []),
@@ -1704,13 +1708,13 @@
   const settingsMenu = () => ({
     title: _t('settings'), layout: 'wide', items: [
       it(('◀  ' + _t('back')), back),
-      it(_t('pad mode:  {0}', cfg.mode), () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); applyModeLayout(); }),
-      it(_t('auto sync:  {0}', cfg.syncSec ? _t('every {0} s', cfg.syncSec) : _t('off (manual)')), () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
-      it(_t('output auto-flip after commit:  {0}', S.serverAutoFlip ? _t('on') : _t('off')), () => enqueue(async () => {
+      pv(_t('pad mode:  {0}', cfg.mode), () => { cfg.mode = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length]; saveCfg(); applyModeLayout(); }),
+      pv(_t('auto sync:  {0}', cfg.syncSec ? _t('every {0} s', cfg.syncSec) : _t('off (manual)')), () => { cfg.syncSec = SYNCS[(SYNCS.indexOf(cfg.syncSec) + 1) % SYNCS.length]; saveCfg(); }),
+      pv(_t('output auto-flip after commit:  {0}', S.serverAutoFlip ? _t('on') : _t('off')), () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
       CCWS ? it(_t('theme:  ccws sketchboard · {0}', UI.pal.mode), null, { info: true }) : it((_t('theme:  {0} · {1}', UI.pal.label, themeModeLabel()) + '   ▸'), () => openMenu(themeMenu)),
-      it(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
+      pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
       it(_t('text size:  {0}px', cfg.textSize), () => openMenu(pick(_t('text size'), [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
@@ -1727,9 +1731,9 @@
     title: _t('display language'), layout: 'wide', items: [
       it(('◀  ' + _t('back')), back),
       it(_t('Full translation'), null, { info: true }),
-    ].concat(I18N.LANGS.filter(l => l.primary).map(l => it(l.name, () => { I18N.set(l.id); back(); }, { active: I18N.lang === l.id })),
+    ].concat(I18N.LANGS.filter(l => l.primary).map(l => pv(l.name, () => { I18N.set(l.id); back(); }, { active: I18N.lang === l.id })),
       [it(_t('Partial: menus, buttons, messages'), null, { info: true })],
-      I18N.LANGS.filter(l => !l.primary).map(l => it(`${l.name} — ${I18N.PARTIAL[l.id]}`, () => { I18N.set(l.id); back(); }, { active: I18N.lang === l.id }))),
+      I18N.LANGS.filter(l => !l.primary).map(l => pv(`${l.name} — ${I18N.PARTIAL[l.id]}`, () => { I18N.set(l.id); back(); }, { active: I18N.lang === l.id }))),
   });
   I18N.onChange(() => { I18N.apply(); schedule(); });
   const themeModeLabel = () => cfg.themeMode === 'system' ? `system (${UI.pal.dark ? 'dark' : 'light'})` : UI.pal.mode;
@@ -1741,9 +1745,9 @@
   const themeMenu = () => ({
     title: _t('theme · {0} · {1}', UI.pal.label, themeModeLabel()), layout: 'square', items: [
       it('◀', back),
-      it(('◐\n' + _t('dark')), () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
-      it(('☀\n' + _t('light')), () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
-      it(('⚙\n' + _t('system')), () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
+      pv(('◐\n' + _t('dark')), () => { cfg.themeMode = 'dark'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'dark' }),
+      pv(('☀\n' + _t('light')), () => { cfg.themeMode = 'light'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'light' }),
+      pv(('⚙\n' + _t('system')), () => { cfg.themeMode = 'system'; saveCfg(); applyTheme(); }, { active: cfg.themeMode === 'system' }),
     ].concat(UI.themeGroups().map(g => it((_t('{0}\n{1} presets', _t(g.label), g.themes.length) + ' ▸'), () => openMenu(moodMenu(g.id)), { active: g.themes.includes(UI.pal.name) })),
       [it(('＋\n' + _t('new preset')), () => startThemeDraft(UI.pal.mood))]),
   });
@@ -1751,7 +1755,7 @@
   const moodMenu = id => () => {
     const g = UI.themeGroups().find(x => x.id === id), mine = g.themes.filter(mayDeleteTheme);
     return { title: _t('theme · {0}', _t(g.label)), layout: 'square', items: [it('◀', back)].concat(
-      g.themes.map(k => { const t = UI.THEMES[k]; return it(`${t.label}${t.custom ? ' ✎' : ''}\n${t.alter}`, () => useTheme(k), { active: UI.pal.name === k, swatch: t.accent }); }),
+      g.themes.map(k => { const t = UI.THEMES[k]; return pv(`${t.label}${t.custom ? ' ✎' : ''}\n${t.alter}`, () => useTheme(k), { active: UI.pal.name === k, swatch: t.accent }); }),
       [it(('＋\n' + _t('new preset')), () => startThemeDraft(id))],
       mine.length ? [it(('✕\n' + _t('delete') + ' ▸'), () => openMenu(deleteThemeMenu(id)))] : []) };
   };
@@ -1781,7 +1785,7 @@
     title: `${what} · ${themeDraft ? themeDraft[k] : ''}`, layout: 'square', items: [it('◀', back),
       it(('#\n' + _t('hex') + '…'), () => openKeyboard(_t('{0} (#rrggbb)', what), themeDraft[k], v => {
         try { setDraft(k, UI.normTheme(Object.assign({}, themeDraft, { label: 'x', [k]: v }))[k]); back(); } catch (e) { toast(_t('a colour like #3d6df2')); }
-      }))].concat(THEME_SWATCHES.map(c => it(c, () => { setDraft(k, c); back(); }, { active: themeDraft && themeDraft[k] === c, swatch: c }))),
+      }))].concat(THEME_SWATCHES.map(c => pv(c, () => { setDraft(k, c); back(); }, { active: themeDraft && themeDraft[k] === c, swatch: c }))),
   });
   function themeDraftMenu() {
     const d = themeDraft || {}, m = moodOf(d.mood);
@@ -1789,10 +1793,10 @@
       it(('◀  ' + _t('cancel')), back),
       it(_t('the pad shows the preset as you change it'), null, { info: true }),
       it((_t('mood group:  {0}', _t(m.label)) + '   ▸'), () => openMenu(() => ({ title: _t('mood group'), layout: 'square', items: [it('◀', back)].concat(
-        UI.MOODS.map(x => it(_t(x.label), () => { setDraft('mood', x.id); back(); }, { active: themeDraft && themeDraft.mood === x.id }))) }))),
+        UI.MOODS.map(x => pv(_t(x.label), () => { setDraft('mood', x.id); back(); }, { active: themeDraft && themeDraft.mood === x.id }))) }))),
       it((_t('accent colour:  {0}', d.accent) + '   ▸'), () => openMenu(themeColorMenu('accent', _t('accent colour'))), { swatch: d.accent }),
       it((_t('accent effect:  {0}', d.alter) + '   ▸'), () => openMenu(() => ({ title: _t('accent effect'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
-        Object.keys(UI.ALTERS).map(a => it(_t(UI.ALTERS[a]), () => { setDraft('alter', a); back(); }, { active: themeDraft && themeDraft.alter === a }))) }))),
+        Object.keys(UI.ALTERS).map(a => pv(_t(UI.ALTERS[a]), () => { setDraft('alter', a); back(); }, { active: themeDraft && themeDraft.alter === a }))) }))),
       it((_t('secondary colour:  {0}', d.secondary) + '   ▸'), () => openMenu(themeColorMenu('secondary', _t('secondary colour'))), { swatch: d.secondary }),
       it((_t('point colour:  {0}', d.point) + '   ▸'), () => openMenu(themeColorMenu('point', _t('point colour'))), { swatch: d.point }),
       it((_t('name:  {0}', d.label || ('(' + _t('tap to name it') + ')')) + '   ▸'), () => openKeyboard(_t('preset name'), d.label, v => { if (v != null) setDraft('label', v.trim().slice(0, 24)); })),
@@ -1994,8 +1998,8 @@
       const mark = (kind, v) => rb.add[kind].indexOf(v) >= 0 ? '+ ' : rb.rm[kind].indexOf(v) >= 0 ? '− ' : '   ';
       const overrideMenu = () => ({
         title: _t('override: tap = add (+) → remove (−) → none'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)]
-          .concat(S.me.allCaps.map(c => it(mark('caps', c) + c, () => cycle('caps', c))))
-          .concat(rb.tags.filter(t => t.kind === 'canvas').map(t => it(_t('{0}canvas {1}', mark('scope', t.scope[0]), t.scope[0] === '*' ? ('* (' + _t('all') + ')') : t.scope[0]), () => cycle('scope', t.scope[0])))),
+          .concat(S.me.allCaps.map(c => pv(mark('caps', c) + c, () => cycle('caps', c))))
+          .concat(rb.tags.filter(t => t.kind === 'canvas').map(t => pv(_t('{0}canvas {1}', mark('scope', t.scope[0]), t.scope[0] === '*' ? ('* (' + _t('all') + ')') : t.scope[0]), () => cycle('scope', t.scope[0])))),
       });
       const tagMenu = () => ({
         title: _t('pick one source role tag'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(rb.tags.map(t => it(
@@ -2148,7 +2152,7 @@
     else if (h.type === 'bottom') lay.scroll < lay.maxScroll ? setScroll(lay.scroll + 1) : back();
     else {
       const item = menu.items[h.index];
-      if (item && item.fn) { if (S.kb) quiverRun(menu, item); else S.pick = { at: menuKey(), index: h.index, t0: performance.now() }; }
+      if (item && item.fn) { if (S.kb || item.param) quiverRun(menu, item); else S.pick = { at: menuKey(), index: h.index, t0: performance.now() }; }
     }
     schedule();
   }
