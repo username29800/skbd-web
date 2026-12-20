@@ -407,6 +407,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 | `.pdf` | 그림 한 장을 한 페이지에 | 첨부로만 |
 
 - **내보내기**: `export canvas` / `export segment`(먼저 선택) / `export snippet`. 커밋된 내용만 나가므로 먼저 커밋하세요.
+  - 캔버스를 `.skbd`·`.sbml`로 내보내면 먼저 참조 없는 원본을 정리하고, 지금 있는 모든 세그먼트(일반·기본·가상)의 원본을 파일에 넣습니다. 가상 세그먼트는 커밋하지 않아도 지금 모습 그대로 들어가고, 그 파일을 가져오면 이 패드에 가상 세그먼트로 다시 놓입니다.
 - **가져오기** (`import file…`): 캔버스 파일은 새 캔버스가 되고, 스니펫·세그먼트 파일은 스니펫이 됩니다.
 - **첨부** (`attach file…`): png, jpeg, webp, pdf를 고른 뒤 왼쪽 위가 될 곳을 탭합니다. 첨부를 선택하면 `open original`로 원본을 받을 수 있습니다.
 
@@ -752,6 +753,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "this browser cannot write {0} images": ["이 브라우저는 {0} 이미지를 만들 수 없습니다", "このブラウザーは {0} 画像を書き出せません", "este navegador no puede escribir imágenes {0}", "ce navigateur ne peut pas écrire d'images {0}", "dieser Browser kann keine {0}-Bilder schreiben", "este navegador não consegue gravar imagens {0}"],
     "uncommitted changes not included": ["커밋하지 않은 변경은 빠짐", "未コミットの変更は含まれません", "sin incluir los cambios sin confirmar", "modifications non validées non incluses", "nicht committete Änderungen nicht enthalten", "alterações não confirmadas não incluídas"],
     "exported {0}.{1}{2}": ["{0}.{1} 내보냄{2}", "{0}.{1} をエクスポートしました{2}", "{0}.{1} exportado{2}", "{0}.{1} exporté{2}", "{0}.{1} exportiert{2}", "{0}.{1} exportado{2}"],
+    "{0} virtual segment(s) included": ["가상 세그먼트 {0}개 포함", "仮想セグメント {0} 個を含む", "{0} segmento(s) virtual(es) incluido(s)", "{0} segment(s) virtuel(s) inclus", "{0} virtuelle(s) Segment(e) enthalten", "{0} segmento(s) virtual(is) incluído(s)"],
     "{0} is not an attachment": ["{0}은(는) 첨부 파일이 아닙니다", "{0} は添付ファイルではありません", "{0} no es un adjunto", "{0} n'est pas une pièce jointe", "{0} ist kein Anhang", "{0} não é um anexo"],
     "saved {0}": ["{0} 저장함", "{0} を保存しました", "{0} guardado", "{0} enregistré", "{0} gespeichert", "{0} salvo"],
     "exported {0}{1}": ["{0} 내보냄{1}", "{0} をエクスポートしました{1}", "{0} exportado{1}", "{0} exporté{1}", "{0} exportiert{1}", "{0} exportado{1}"],
@@ -3059,6 +3061,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
  *                                                                    when no history entry can recompute them)
  *                   attachments: { sourceId: { name, mime, size, data: base64 } }
+ *                   segmentSources: { common: { segId: sourceId }, default: { segId: sourceId }, virtual: { segId: sourceId } }
+ *                                   metadata: the source of every segment there is now, by kind (common = 일반, default
+ *                                   = 기본, virtual = 가상). Written after a source GC; every source it names is in
+ *                                   sources (derived ones too). The server fills common / default from the committed
+ *                                   state; the pad adds virtual (its own, never committed) and with it
+ *                   virtual: { order: [id..], segs: { id: {src,x,y,w,h} } }   the virtual segments (pad export only)
  *   kind 'segment'  segment: { id, canvas, x, y, w, h, src }   raster: base64 blob   attachments (its own, if any)
  *   kind 'snippet'  snippet: { name, store, comment, by }       raster: base64 blob
  *   kind 'client'   client: { instance, items: { key: JSON value } }  a pad's own data that the server does not keep
@@ -3083,6 +3091,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
   const ATTACH_MIMES = Object.keys(EXT);
+  const SEG_KINDS = ['common', 'default', 'virtual']; // segmentSources: 일반 / 기본 / 가상
   const NUM_ATTRS = new Set(['version', 'width', 'height', 'compressCount', 'cursor', 'created', 'x', 'y', 'w', 'h', 'size']);
 
   const fail = msg => { const e = new Error(msg); e.code = 'invalid'; return e; };
@@ -3182,6 +3191,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (doc.segment) parts.push('  ' + el('segment', doc.segment));
     if (doc.snippet) parts.push('  ' + el('snippet', doc.snippet));
     if (doc.raster != null) parts.push('  ' + el('raster', { encoding: 'base64' }, doc.raster));
+    if (doc.segmentSources) {
+      const ss = doc.segmentSources, rows = [];
+      for (const k of SEG_KINDS) for (const id in ss[k] || {}) rows.push('    ' + el('seg', { kind: k, id, src: ss[k][id] }));
+      parts.push(rows.length ? `  <segmentSources>${nl}${rows.join(nl)}${nl}  </segmentSources>` : '  <segmentSources/>');
+    }
+    if (doc.virtual) {
+      const v = doc.virtual;
+      parts.push(v.order.length ? `  <virtual>${nl}${v.order.map(id => '    ' + el('seg', Object.assign({ id }, v.segs[id]))).join(nl)}${nl}  </virtual>` : '  <virtual/>');
+    }
     if (doc.sources) parts.push(`  <sources>${nl}` + Object.keys(doc.sources).map(id => '    ' + el('source', { id, encoding: 'base64' }, doc.sources[id])).join(nl) + `${nl}  </sources>`);
     if (doc.attachments && Object.keys(doc.attachments).length) {
       parts.push(`  <attachments>${nl}` + Object.keys(doc.attachments).map(src => {
@@ -3218,6 +3236,24 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const sg = kid(r, 'segment'); if (sg) doc.segment = attrObj(sg);
     const sn = kid(r, 'snippet'); if (sn) doc.snippet = attrObj(sn);
     const ra = kid(r, 'raster'); if (ra) doc.raster = b64text(ra);
+    const sx = kid(r, 'segmentSources');
+    if (sx) {
+      doc.segmentSources = { common: {}, default: {}, virtual: {} };
+      for (const s of kids(sx, 'seg')) {
+        const k = s.attrs.kind;
+        if (SEG_KINDS.indexOf(k) < 0) throw fail('bad segment kind: ' + k);
+        doc.segmentSources[k][s.attrs.id] = s.attrs.src;
+      }
+    }
+    const vx = kid(r, 'virtual');
+    if (vx) {
+      doc.virtual = { order: [], segs: {} };
+      for (const s of kids(vx, 'seg')) {
+        const o = attrObj(s), id = o.id; delete o.id;
+        if (doc.virtual.segs[id]) throw fail('duplicate virtual segment: ' + id);
+        doc.virtual.order.push(id); doc.virtual.segs[id] = o;
+      }
+    }
     const so = kid(r, 'sources');
     if (so) { doc.sources = {}; for (const s of kids(so, 'source')) doc.sources[s.attrs.id] = b64text(s); }
     const at = kid(r, 'attachments');
@@ -3251,6 +3287,22 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       if (!isObj(c) || !isObj(c.base) || !Array.isArray(c.base.order) || !isObj(c.base.segs) || !Array.isArray(c.backup) || !Array.isArray(c.history)) throw fail('canvas document is incomplete');
       if (!isObj(doc.sources)) throw fail('canvas document has no sources');
       for (const id in doc.sources) if (!isB64(doc.sources[id])) throw fail('bad source data: ' + id);
+      if (doc.segmentSources != null) {
+        const ss = doc.segmentSources;
+        if (!isObj(ss)) throw fail('bad segment sources');
+        for (const k in ss) {
+          if (SEG_KINDS.indexOf(k) < 0 || !isObj(ss[k])) throw fail('bad segment sources: ' + k);
+          for (const id in ss[k]) if (typeof ss[k][id] !== 'string' || !Object.prototype.hasOwnProperty.call(doc.sources, ss[k][id])) throw fail(`segment source of ${id} is not in the file`);
+        }
+      }
+      if (doc.virtual != null) {
+        const v = doc.virtual;
+        if (!isObj(v) || !Array.isArray(v.order) || !isObj(v.segs) || v.order.length !== Object.keys(v.segs).length) throw fail('bad virtual segments');
+        for (const id of v.order) {
+          const g = v.segs[id];
+          if (!isObj(g) || typeof g.src !== 'string' || !Object.prototype.hasOwnProperty.call(doc.sources, g.src)) throw fail('bad virtual segment: ' + id);
+        }
+      }
     } else if (doc.kind === 'client') {
       if (!isObj(doc.client) || !isObj(doc.client.items)) throw fail('client document is incomplete');
     } else {
@@ -3294,7 +3346,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   function latin1(s) { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
 
-  return { VERSION, KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, sniff, encode, decode, parseXML, pdfFromRGB };
+  return { VERSION, KINDS, SEG_KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, sniff, encode, decode, parseXML, pdfFromRGB };
 });
 
 </script>
@@ -4619,7 +4671,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /* ---------------- exchange: export / import ----------------
    * Export (canvas, segment, snippet): .skbd / .sbml come from the server; png / jpeg / webp / pdf are rendered here
    * from the same committed data (canvas: the server's render.png; segment / snippet: its raster). Uncommitted
-   * changes are not included. Import takes .skbd / .sbml only (canvas file -> new canvas, segment or snippet file ->
+   * changes are not included, except the virtual segments (never committed) in a canvas .skbd / .sbml. Import takes .skbd / .sbml only (canvas file -> new canvas, segment or snippet file ->
    * snippet); png / jpeg / webp / pdf come in only as an attachment segment: a preview raster (the image, or a card for
    * a PDF) placed like a snippet, with the original kept on the server (see server.js "exchange").
    */
@@ -4667,14 +4719,63 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
   const rasterImage = async (b64, fmt) => encodeImage(UI.canvasFromRaster(await UI.decodeBlob(core.b64decode(b64))), fmt);
   const pendingNote = () => hasPending() ? ' (' + _t('uncommitted changes not included') + ')' : '';
+  /**
+   * .skbd / .sbml of the canvas: the server runs the source GC and puts the sources of the committed state's common and
+   * default segments into the file's segmentSources metadata; this pad adds its virtual segments (never committed, so
+   * only here) as they are now, with their sources. A virtual segment's derived raster goes in by its content (an n…
+   * source id): the canvas it is imported into has no recipe for it.
+   */
+  async function addVirtual(doc) {
+    const w = S.revs && S.revs.work, ids = w ? w.order.filter(isV) : [];
+    if (!ids.length) return 0;
+    const ss = doc.segmentSources = Object.assign({ common: {}, default: {} }, doc.segmentSources, { virtual: {} });
+    const virtual = { order: [], segs: {} }, as = new Map();
+    for (const id of ids) {
+      const g = w.segs[id];
+      if (!as.has(g.src)) {
+        const own = g.src[0] === 'n' && (S.pendingBlobs.get(g.src) || cache.bytes.get(g.src));
+        const bytes = own || await UI.encodeRaster(await cache.raster(g.src)), sid = core.sourceIdForBlob(bytes);
+        as.set(g.src, sid); doc.sources[sid] = core.b64encode(bytes);
+      }
+      const sid = as.get(g.src);
+      virtual.order.push(id); virtual.segs[id] = { src: sid, x: g.x, y: g.y, w: g.w, h: g.h }; ss.virtual[id] = sid;
+    }
+    doc.virtual = virtual;
+    return ids.length;
+  }
+  /** A canvas file's virtual segments, laid on the floor of the stack of the canvas it was just imported into. */
+  async function restoreVirtual(doc) {
+    const v = doc && doc.virtual, R = S.revs;
+    if (!v || !Array.isArray(v.order) || !v.order.length || R.length || R.pending()) return 0;
+    const segs = {}, order = [], int = n => Number.isInteger(n) && Math.abs(n) <= 1e7;
+    for (const id of v.order) {
+      const g = v.segs[id];
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || id === DEFAULT_SEG || R.base.segs[id] || segs[id] || !g || !int(g.x) || !int(g.y) || !int(g.w) || !int(g.h) || g.w < 1 || g.h < 1) continue;
+      let bytes;
+      try { bytes = core.b64decode(doc.sources[g.src] || ''); if (core.sourceIdForBlob(bytes) !== g.src) continue; await UI.decodeBlob(bytes); } catch (e) { continue; }
+      cache.putBytes(g.src, bytes);
+      segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; order.push(id);
+    }
+    if (!order.length) return 0;
+    for (const id of order) S.virtual.add(id); S.vEpoch++;
+    R.layFloor(VS.carry(R.base, { segs, order }, S.virtual));
+    stash(); schedule();
+    return order.length;
+  }
   function exportCanvas(fmt) {
     enqueue(async () => {
       needServer();
-      const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`;
-      const blob = X.DOC_FORMATS.indexOf(fmt) >= 0 ? await fetchFile(`${base}/export?format=${fmt}`)
+      const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`, doc = X.DOC_FORMATS.indexOf(fmt) >= 0;
+      let blob, nv = 0;
+      if (doc && S.revs && S.revs.work.order.some(isV)) {
+        const d = X.decode(await (await fetchFile(`${base}/export?format=skbd`)).text());
+        nv = await addVirtual(d);
+        blob = new Blob([X.encode(d, fmt)], { type: X.MIME[fmt] });
+      } else blob = doc ? await fetchFile(`${base}/export?format=${fmt}`)
         : fmt === 'png' ? await fetchFile(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}`)
           : await encodeImage(await canvasFromImage(await fetchFile(`${base}/render.png?max=${core.LIMITS.RENDER_MAX}`)), fmt);
-      saveFile(`${id}.${fileExt(fmt)}`, blob); toast(_t('exported {0}.{1}{2}', id, fileExt(fmt), pendingNote()));
+      saveFile(`${id}.${fileExt(fmt)}`, blob);
+      toast(_t('exported {0}.{1}{2}', id, fileExt(fmt), pendingNote()) + (nv ? ' · ' + _t('{0} virtual segment(s) included', nv) : ''));
     });
   }
   function exportSegment(seg, fmt) {
@@ -4712,11 +4813,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     chooseFile(accept, async file => {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
       if (mime) return prepareAttachment(file.name, mime, bytes);
-      const r = await api('POST', '/api/import', { data: new TextDecoder().decode(bytes) });
+      const text = new TextDecoder().decode(bytes);
+      const r = await api('POST', '/api/import', { data: text });
       if (r.kind !== 'canvas') return toast(_t('imported {0} as snippet "{1}" — segment → from snippet to place it', r.from, r.name));
       toast(_t('imported {0} as canvas {1}', r.from, r.id));
       if (hasPending() && !(await commit(true))) return; // refused: stay here; the new canvas is under canvas → load
       loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(r.id)}`)); S.menu.length = 0;
+      let doc = null; try { doc = X.decode(text); } catch (e) { /* the server read it; nothing more here */ }
+      const nv = await restoreVirtual(doc); // the server keeps no virtual segments: the file's come back on this pad
+      if (nv) toast(_t('imported {0} as canvas {1}', r.from, r.id) + ' · ' + _t('{0} virtual segment(s) included', nv));
     });
   }
   /** Preview raster for an attachment: the image fitted into 60% of the canvas, or a card for a PDF. */

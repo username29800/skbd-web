@@ -12,6 +12,12 @@
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
  *                                                                    when no history entry can recompute them)
  *                   attachments: { sourceId: { name, mime, size, data: base64 } }
+ *                   segmentSources: { common: { segId: sourceId }, default: { segId: sourceId }, virtual: { segId: sourceId } }
+ *                                   metadata: the source of every segment there is now, by kind (common = 일반, default
+ *                                   = 기본, virtual = 가상). Written after a source GC; every source it names is in
+ *                                   sources (derived ones too). The server fills common / default from the committed
+ *                                   state; the pad adds virtual (its own, never committed) and with it
+ *                   virtual: { order: [id..], segs: { id: {src,x,y,w,h} } }   the virtual segments (pad export only)
  *   kind 'segment'  segment: { id, canvas, x, y, w, h, src }   raster: base64 blob   attachments (its own, if any)
  *   kind 'snippet'  snippet: { name, store, comment, by }       raster: base64 blob
  *   kind 'client'   client: { instance, items: { key: JSON value } }  a pad's own data that the server does not keep
@@ -36,6 +42,7 @@
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
   const ATTACH_MIMES = Object.keys(EXT);
+  const SEG_KINDS = ['common', 'default', 'virtual']; // segmentSources: 일반 / 기본 / 가상
   const NUM_ATTRS = new Set(['version', 'width', 'height', 'compressCount', 'cursor', 'created', 'x', 'y', 'w', 'h', 'size']);
 
   const fail = msg => { const e = new Error(msg); e.code = 'invalid'; return e; };
@@ -135,6 +142,15 @@
     if (doc.segment) parts.push('  ' + el('segment', doc.segment));
     if (doc.snippet) parts.push('  ' + el('snippet', doc.snippet));
     if (doc.raster != null) parts.push('  ' + el('raster', { encoding: 'base64' }, doc.raster));
+    if (doc.segmentSources) {
+      const ss = doc.segmentSources, rows = [];
+      for (const k of SEG_KINDS) for (const id in ss[k] || {}) rows.push('    ' + el('seg', { kind: k, id, src: ss[k][id] }));
+      parts.push(rows.length ? `  <segmentSources>${nl}${rows.join(nl)}${nl}  </segmentSources>` : '  <segmentSources/>');
+    }
+    if (doc.virtual) {
+      const v = doc.virtual;
+      parts.push(v.order.length ? `  <virtual>${nl}${v.order.map(id => '    ' + el('seg', Object.assign({ id }, v.segs[id]))).join(nl)}${nl}  </virtual>` : '  <virtual/>');
+    }
     if (doc.sources) parts.push(`  <sources>${nl}` + Object.keys(doc.sources).map(id => '    ' + el('source', { id, encoding: 'base64' }, doc.sources[id])).join(nl) + `${nl}  </sources>`);
     if (doc.attachments && Object.keys(doc.attachments).length) {
       parts.push(`  <attachments>${nl}` + Object.keys(doc.attachments).map(src => {
@@ -171,6 +187,24 @@
     const sg = kid(r, 'segment'); if (sg) doc.segment = attrObj(sg);
     const sn = kid(r, 'snippet'); if (sn) doc.snippet = attrObj(sn);
     const ra = kid(r, 'raster'); if (ra) doc.raster = b64text(ra);
+    const sx = kid(r, 'segmentSources');
+    if (sx) {
+      doc.segmentSources = { common: {}, default: {}, virtual: {} };
+      for (const s of kids(sx, 'seg')) {
+        const k = s.attrs.kind;
+        if (SEG_KINDS.indexOf(k) < 0) throw fail('bad segment kind: ' + k);
+        doc.segmentSources[k][s.attrs.id] = s.attrs.src;
+      }
+    }
+    const vx = kid(r, 'virtual');
+    if (vx) {
+      doc.virtual = { order: [], segs: {} };
+      for (const s of kids(vx, 'seg')) {
+        const o = attrObj(s), id = o.id; delete o.id;
+        if (doc.virtual.segs[id]) throw fail('duplicate virtual segment: ' + id);
+        doc.virtual.order.push(id); doc.virtual.segs[id] = o;
+      }
+    }
     const so = kid(r, 'sources');
     if (so) { doc.sources = {}; for (const s of kids(so, 'source')) doc.sources[s.attrs.id] = b64text(s); }
     const at = kid(r, 'attachments');
@@ -204,6 +238,22 @@
       if (!isObj(c) || !isObj(c.base) || !Array.isArray(c.base.order) || !isObj(c.base.segs) || !Array.isArray(c.backup) || !Array.isArray(c.history)) throw fail('canvas document is incomplete');
       if (!isObj(doc.sources)) throw fail('canvas document has no sources');
       for (const id in doc.sources) if (!isB64(doc.sources[id])) throw fail('bad source data: ' + id);
+      if (doc.segmentSources != null) {
+        const ss = doc.segmentSources;
+        if (!isObj(ss)) throw fail('bad segment sources');
+        for (const k in ss) {
+          if (SEG_KINDS.indexOf(k) < 0 || !isObj(ss[k])) throw fail('bad segment sources: ' + k);
+          for (const id in ss[k]) if (typeof ss[k][id] !== 'string' || !Object.prototype.hasOwnProperty.call(doc.sources, ss[k][id])) throw fail(`segment source of ${id} is not in the file`);
+        }
+      }
+      if (doc.virtual != null) {
+        const v = doc.virtual;
+        if (!isObj(v) || !Array.isArray(v.order) || !isObj(v.segs) || v.order.length !== Object.keys(v.segs).length) throw fail('bad virtual segments');
+        for (const id of v.order) {
+          const g = v.segs[id];
+          if (!isObj(g) || typeof g.src !== 'string' || !Object.prototype.hasOwnProperty.call(doc.sources, g.src)) throw fail('bad virtual segment: ' + id);
+        }
+      }
     } else if (doc.kind === 'client') {
       if (!isObj(doc.client) || !isObj(doc.client.items)) throw fail('client document is incomplete');
     } else {
@@ -247,5 +297,5 @@
   }
   function latin1(s) { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
 
-  return { VERSION, KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, sniff, encode, decode, parseXML, pdfFromRGB };
+  return { VERSION, KINDS, SEG_KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, sniff, encode, decode, parseXML, pdfFromRGB };
 });

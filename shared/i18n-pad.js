@@ -109,6 +109,7 @@
     "this browser cannot write {0} images": ["이 브라우저는 {0} 이미지를 만들 수 없습니다", "このブラウザーは {0} 画像を書き出せません", "este navegador no puede escribir imágenes {0}", "ce navigateur ne peut pas écrire d'images {0}", "dieser Browser kann keine {0}-Bilder schreiben", "este navegador não consegue gravar imagens {0}"],
     "uncommitted changes not included": ["커밋하지 않은 변경은 빠짐", "未コミットの変更は含まれません", "sin incluir los cambios sin confirmar", "modifications non validées non incluses", "nicht committete Änderungen nicht enthalten", "alterações não confirmadas não incluídas"],
     "exported {0}.{1}{2}": ["{0}.{1} 내보냄{2}", "{0}.{1} をエクスポートしました{2}", "{0}.{1} exportado{2}", "{0}.{1} exporté{2}", "{0}.{1} exportiert{2}", "{0}.{1} exportado{2}"],
+    "{0} virtual segment(s) included": ["가상 세그먼트 {0}개 포함", "仮想セグメント {0} 個を含む", "{0} segmento(s) virtual(es) incluido(s)", "{0} segment(s) virtuel(s) inclus", "{0} virtuelle(s) Segment(e) enthalten", "{0} segmento(s) virtual(is) incluído(s)"],
     "{0} is not an attachment": ["{0}은(는) 첨부 파일이 아닙니다", "{0} は添付ファイルではありません", "{0} no es un adjunto", "{0} n'est pas une pièce jointe", "{0} ist kein Anhang", "{0} não é um anexo"],
     "saved {0}": ["{0} 저장함", "{0} を保存しました", "{0} guardado", "{0} enregistré", "{0} gespeichert", "{0} salvo"],
     "exported {0}{1}": ["{0} 내보냄{1}", "{0} をエクスポートしました{1}", "{0} exportado{1}", "{0} exporté{1}", "{0} exportiert{1}", "{0} exportado{1}"],

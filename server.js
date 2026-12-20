@@ -1409,15 +1409,31 @@ function attachmentOf(c, src) {
   return meta && fs.existsSync(c.attFile(src)) ? { name: meta.name, mime: meta.mime, size: meta.size, data: b64file(c.attFile(src)) } : null;
 }
 
+/**
+ * A canvas export (.skbd / .sbml). First the canvas's source GC (the unreferenced-source clean up), then the sources:
+ * those the timeline needs, and the source of every segment there is now (the committed state's common segments and its
+ * default segment, derived ones materialised too), indexed by kind in the segmentSources metadata. Virtual segments
+ * live only on the pad, which adds them to its own export (client/app.js exportCanvas).
+ */
 function canvasDoc(c) {
+  c.gc();
   const m = c.model, sources = {}, attachments = {};
+  const put = sid => {
+    if (sources[sid]) return;
+    if (!c.hasSource(sid)) throw new SBError('source missing on disk: ' + sid);
+    sources[sid] = b64file(c.srcFile(sid));
+  };
   for (const sid of m.allSources()) {
     // derived sources are recomputed from the history on import, unless nothing in it can (base snapshot)
-    if (sid[0] === 'n' || !m.recipes.has(sid)) {
-      if (!c.hasSource(sid)) throw new SBError('source missing on disk: ' + sid);
-      sources[sid] = b64file(c.srcFile(sid));
-    }
+    if (sid[0] === 'n' || !m.recipes.has(sid)) put(sid);
     const att = attachmentOf(c, sid); if (att) attachments[sid] = att;
+  }
+  const st = m.current(), segmentSources = { common: {}, default: {}, virtual: {} };
+  c.materializeState(st);
+  for (const id of st.order) {
+    const sid = st.segs[id].src;
+    put(sid);
+    segmentSources[id === 'default' ? 'default' : 'common'][id] = sid;
   }
   const j = m.toJSON();
   return Object.assign(docHead('canvas'), {
@@ -1425,7 +1441,7 @@ function canvasDoc(c) {
       created: c.meta.created, migratedFrom: c.meta.migratedFrom || undefined,
       base: { size: m.base.size, order: m.base.order.slice(), segs: m.base.segs }, backup: j.backup, history: j.history,
       commits: Array.isArray(c.meta.commits) ? c.meta.commits.map(s => s.join('-')).join(' ') : undefined }, // the history commit buffer's spans
-    sources, attachments,
+    segmentSources, sources, attachments,
   });
 }
 /** The canvas *state* (no history) as a canvas document: how wspc canvas entries keep a canvas. */
@@ -1505,6 +1521,10 @@ function importCanvas(doc, a, wantId) {
     if (Object.keys(base.segs).length !== seen.size) throw new SBError('base segments and their order do not match');
     for (const sid of model.allSources()) if (!blobs.has(sid) && !model.recipes.has(sid)) throw new SBError('the file lacks source ' + sid);
   } catch (e) { throw e instanceof SBError ? e : new SBError('bad canvas data: ' + e.message); }
+  // only what the timeline needs is kept: the other segment sources of the file's metadata (a derived one the history
+  // recomputes, a virtual segment's) are not written; a GC would remove them anyway
+  const need = model.allSources();
+  for (const sid of [...blobs.keys()]) if (!need.has(sid) || (sid[0] !== 'n' && model.recipes.has(sid))) blobs.delete(sid);
   const c = new Canvas(freeCanvasId(wantId || d.id));
   fs.mkdirSync(c.srcDir, { recursive: true });
   try {
