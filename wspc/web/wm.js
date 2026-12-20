@@ -1173,15 +1173,20 @@
      *  now panel and dock always stay open, as there is nothing for them to make room for */
     fdShown() { const w = this.dashCur; return !!w && !w.min && !w.fdStash && this.wins.includes(w); },
     fdBarAll(min, e) { this.fdBarMin('now', min, e); this.fdBarMin('dock', min, e); },
-    /** t is in an open window's title bar (.tb) */
-    fdOnTitle(t) { const tb = t && t.closest ? t.closest('.tb') : null; return !!tb && this.wins.some(w => w.el && w.el.contains(tb)); },
+    /** the open window whose title bar (.tb) t is in, or null */
+    fdTitleWin(t) { const tb = t && t.closest ? t.closest('.tb') : null; return tb ? this.wins.find(w => w.el && w.el.contains(tb)) || null : null; },
+    fdOnTitle(t) { return !!this.fdTitleWin(t); },
+    /** a window's title bar hides and brings back the panels — every window's while tiling; with the floating window
+     *  manager only a maximised one's (not one just maximised by a double tap, whose click follows the tap) */
+    fdTitleTrigger(w) { return !this.fdFloat() || (!!w.max && Date.now() - (w.tapMaxAt || 0) > 600); },
     /** the triggers (prefs-free, flat dashboard only):
      *  - shrink: a click anywhere on a panel, its buttons included (the button's own click first, then this; a click
      *    from the keyboard too) shrinks that panel; a click or an input anywhere outside the two panels (the windows,
      *    the home page, the side panels, the palette, a menu; a press in an app page, which takes the focus into its
      *    frame) shrinks both. An input: any key but a modifier alone (Shift, Ctrl, Alt, Meta), and the input event
      *    (pasting, typing by IME or the on-screen keyboard).
-     *  - bring back: a click on a window's title bar while a panel is shrunk (see fdBarWatch), a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
+     *  - bring back: a click on a window's title bar while a panel is shrunk (see fdBarWatch; with the floating window
+     *    manager only a maximised window's title bar is a trigger, fdTitleTrigger), a press on a shrunk strip (that press and its click then do nothing else), the mouse leaving the
      *    strip and coming back onto it, no window on screen (renderDash; fdShown), or keyboard focus coming into the panel. */
     fdBar(el, which) {
       // a click anywhere in the panel, buttons and keyboard clicks included, shrinks it once the button has done its job;
@@ -1211,8 +1216,12 @@
         if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); return; }
         if (!on()) return;
         // a window's title bar (its icon, name and buttons included): with a panel shrunk, a click there brings both
-        // back instead of shrinking them (the button still does its job); the second click of a double-click does nothing
-        if (this.fdOnTitle(e.target)) {
+        // back instead of shrinking them (the button still does its job); the second click of a double-click does nothing.
+        // With the floating window manager the title bar of a window that is not maximised is no trigger: a click there
+        // (a drag, a move) neither shrinks the panels nor brings them back (fdTitleTrigger)
+        const tw = this.fdTitleWin(e.target);
+        if (tw) {
+          if (!this.fdTitleTrigger(tw)) return;
           if (this.fdMin.now || this.fdMin.dock) this.fdBarAll(false);
           else if (!(e.detail > 1)) this.fdBarAll(true, e);
           return;

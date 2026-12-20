@@ -1118,7 +1118,35 @@ function render(state) {
   const stray = new El('div'); stray.classList.add('tb'); const strayIn = new El('span'); stray.append(strayIn); body.append(stray);
   WM.fdBarAll(true); tap(strayIn, { clientY: 400 });
   assert.strictEqual(st(), 'ND', 'a .tb outside any window is not a title bar');
-  stray.remove(); tb.remove(); WM.fdBarAll(false);
+  stray.remove();
+  // the floating window manager: a title bar is a trigger only while its window is maximised
+  const wasPrefs = WM.prefs.dashboard;
+  WM.prefs.dashboard = Object.assign({}, WM.prefs.dashboard, { wm: 'float' });
+  assert.ok(WM.fdFloat() && !a.max, 'floating, the window not maximised');
+  WM.fdBarAll(false);
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'nd', 'floating: a click on a title bar that is not maximised does not shrink the panels');
+  WM.fdBarAll(true);
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'ND', 'nor does it bring them back');
+  tap(tbMin, { clientX: 600, clientY: 70 });
+  assert.ok(st() === 'ND' && minned === 3, 'its buttons do their job and leave the panels be');
+  dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 });
+  assert.strictEqual(st(), 'ND', 'a click in the window itself is still a click outside the panels');
+  WM.fdBarAll(false);
+  dispatch(doc, 'click', a.el, { clientX: 300, clientY: 400 });
+  assert.strictEqual(st(), 'ND', 'and shrinks them');
+  a.max = true;
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'nd', 'floating and maximised: a title bar click brings them back');
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'ND', 'and shrinks them');
+  a.tapMaxAt = Date.now(); WM.fdBarAll(false);
+  tap(tbTitle, { clientX: 300, clientY: 70 });
+  assert.strictEqual(st(), 'nd', 'not the click that follows the double tap that maximised it');
+  a.max = false; a.tapMaxAt = 0; WM.prefs.dashboard = wasPrefs;
+  assert.ok(!WM.fdFloat(), 'tiling again');
+  tb.remove(); WM.fdBarAll(false);
 
   // the hiding can be turned off (prefs.dashboard.hide, on by default); pro mode keeps it on
   assert.ok(WM.dashPref().hide === true && WM.fdHideOn(), 'hiding is on by default');
