@@ -333,6 +333,48 @@
     if (zb && (!za || za.w !== zb.w || za.h !== zb.h)) out.size = { w: zb.w, h: zb.h };
     return Object.keys(set).length || del.length || out.order || out.size ? out : null;
   }
+  /** the raster of the temporary 1x1 segment a canvas resize is recorded on: [1][1][zlib-deflate of 4 zero bytes] */
+  const BLANK_1x1 = () => blobPack(1, 1, Uint8Array.from([120, 156, 99, 96, 96, 96, 0, 0, 0, 4, 0, 1]));
+  /**
+   * History log entries that take state a to state b (a state diff written as operation lines, for a commit whose
+   * revisions cannot be replayed as they were: work undone past the last commit, a whole state set at once, ...):
+   * the canvas size (a temporary 1x1 segment: NEW + CSZ + DEL), deleted segments (DEL), new ones (NEW with src:<id>),
+   * ones whose raster or size changed (DEL + NEW under the same id), moved ones (POS), then the z-order (ORD top for
+   * every segment from the first place it differs). -> [entry]
+   */
+  function stateLines(a, b) {
+    const out = [], st = cloneState(a), E = (seg, op, params) => { const e = makeEntry(seg, op, params); applyEntry(st, e, { recipes: new Map() }); out.push(e); };
+    const za = a.size, zb = b.size;
+    if (zb && (!za || za.w !== zb.w || za.h !== zb.h)) {
+      let tmp = 'csz'; for (let k = 1; st.segs[tmp] || b.segs[tmp]; k++) tmp = 'csz' + k;
+      E(tmp, 'NEW', [0, 0, 1, 1, 'b64:' + b64encode(BLANK_1x1())]);
+      out[out.length - 1].params[4] = 'b64:' + b64encode(BLANK_1x1()); // applyEntry wrote src:<id> into it
+      E(tmp, 'CSZ', [zb.w, zb.h]); E(tmp, 'DEL', []);
+    }
+    for (const id of a.order) if (!b.segs[id]) E(id, 'DEL', []);
+    for (const id of b.order) {
+      const x = st.segs[id], y = b.segs[id];
+      if (x && (x.src !== y.src || x.w !== y.w || x.h !== y.h)) E(id, 'DEL', []);
+      if (!st.segs[id]) E(id, 'NEW', [y.x, y.y, y.w, y.h, 'src:' + y.src]);
+      else if (x.x !== y.x || x.y !== y.y) E(id, 'POS', [y.x, y.y]);
+    }
+    let k = 0; while (k < b.order.length && st.order[k] === b.order[k]) k++;
+    if (st.order.length !== b.order.length || k < b.order.length) for (const id of b.order.slice(k)) E(id, 'ORD', ['top']);
+    return out;
+  }
+  /**
+   * The entries a commit sends from the committed state base to target: the entries of the revisions since the last
+   * commit (oldest first), without those that name a segment skip(id) holds (the pad's virtual segments), when replayed
+   * on base they lead to target; otherwise (no revisions to replay, entries missing, work undone past the last commit)
+   * the state diff written as entries (stateLines). -> { entries, replayed }
+   */
+  function commitEntries(base, revEntries, target, skip) {
+    if (revEntries) {
+      const es = revEntries.filter(e => !(skip && [e.seg].concat(e.params).some(skip))).map(e => parseEntry(formatEntry(e)));
+      try { if (!stateDiff(validateEntries(base, es, { recipes: new Map() }), target)) return { entries: es, replayed: true }; } catch (x) { /* written from the diff */ }
+    }
+    return { entries: stateLines(base, target), replayed: false };
+  }
   /** Applies a patch to a state (mutates it). loose: onto a state that moved on (a rebase): a missing segment to delete
    *  is skipped and a given order keeps the segments it does not name, on top. */
   function applyPatch(S, pt, loose) {
@@ -807,6 +849,6 @@
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
     CanvasModel, randomId, randomCanvasName, cleanCanvasName, NAME_PLACES, NAME_TIMES, NAME_MAX,
-    recipeKey, recipeId, PATCH_PART, stateDiff, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions, commitBefore,
+    recipeKey, recipeId, cleanRecipe, PATCH_PART, stateDiff, stateLines, commitEntries, applyPatch, patchSources, encodePatch, decodePatch, describePatch, splitPatch, joinPatches, Revisions, commitBefore,
   };
 });
