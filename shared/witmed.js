@@ -2,15 +2,19 @@
  * An upgraded line editor with a full text-mode interface (a grid of character cells, a status line), syntax highlighting
  * (shared/syntax.js: built-in rules, extended by rule files in XML or JSON) and colour themes. It is the default editor of
  * sboard's text segObjs; the files it opens and saves, the snippets and the settings come from its host (opts.host), so
- * the model does not know where they are kept. Moved out of wspc-web when wspc-web was removed; its window (drawing and
- * keys in a page) is rebuilt with the segObj editor.
+ * the model does not know where they are kept. Moved out of wspc-web when wspc-web was removed; the pad draws it
+ * (client/witmed.js) with its own files until text segObjs exist.
  *
  * Modal editing:
  *   navigation mode   hjkl / arrows, 0 (first character) and - (last character); w windowed mode, d delete mode,
  *                     m duplicate mode; e line wrapping on / off (display only), r the last navigation again a number
  *                     of times (asked on the status line), u undo, U redo (a diff stack without branches), O open a file
  *                     (its path), N a new file (a scratch buffer), Q quit; t / T colour theme / dark-light, ? keys
- *   windowed mode     a window at the cursor (its top-left corner, or another corner when the screen edge is near), active at once,
+ *   windowed mode     an inline window under the cursor's line, active at once: the rows below it move down to make room;
+ *                     it starts as two rows (one row of text and its status row) and grows by a row with each line break
+ *                     (never shrinks; at most the h of the settings, then it scrolls); its last row is always its status row
+ *                     (lines, characters, row:column), and a prompt it needs takes that status row while it is asked;
+ *                     its left edge is the cursor's column (moved left when the window would not fit), its width the w
  *     active          free input; Ctrl+p/n/f/b/a/e move (previous / next row, forward / back a column, line start / end);
  *                     the escape pattern alone on a line + Enter removes that line and lets the window out to standby;
  *                     completion from the keyword history buffer (words typed in this session + the words within 1 kB
@@ -26,8 +30,8 @@
  *                     w a window (only with a marker) whose i / a put its text at every marker and whose r / b delete
  *                     at every marker (nothing kept in the window; inside the range only, when there is one); the cursor
  *                     only places markers; closing the window comes back here, q goes to navigation mode
- *   A prompt the window needs (K, a snippet name, the settings, the file name, the path) takes the window's top row while
- *   it is asked and gives it back afterwards; in navigation mode a prompt takes the status line.
+ *   A prompt the window needs (K, a snippet name, the settings, the file name, the path) takes the window's status row
+ *   while it is asked and gives it back afterwards; in navigation mode a prompt takes the editor's status line.
  * The key button bar, always shown (top of the window, or bottom / right / left; scrolls; at its two ends a page scroll
  * button and a position button) shows the keys of the state: navigation w e r d m u U hjkl0-, delete x d q Enter hjkl0-,
  * duplicate r s d w q hjkl0-, standby i a f r b d s p e c l q n o and a one-shot Shift, the chained search f Shift+F
@@ -64,17 +68,9 @@
   }
   const fmtSettings = s => `${s.w}x${s.h} ${s.esc}`;
 
-  /**
-   * Where a window of W×H cells goes for the cursor cell (row, col) on a screen of rows×cols cells: its top-left corner
-   * on the cursor, or — when there is no room below or to the right — the bottom and/or right corner on it (the side with
-   * more room wins when neither fits); clamped to the screen. -> { top, left, corner: 'tl' | 'tr' | 'bl' | 'br' }
-   */
-  function place(row, col, Wd, Ht, rows, cols) {
-    let top = row, left = col, v = 't', h = 'l';
-    if (row + Ht > rows && (row - Ht + 1 >= 0 || row > rows - 1 - row)) { top = row - Ht + 1; v = 'b'; }
-    if (col + Wd > cols && (col - Wd + 1 >= 0 || col > cols - 1 - col)) { left = col - Wd + 1; h = 'r'; }
-    return { top: clamp(top, 0, Math.max(0, rows - Ht)), left: clamp(left, 0, Math.max(0, cols - Wd)), corner: v + h };
-  }
+  /** the left edge (a screen column) of an inline window Wd cells wide opened at screen column col: the cursor's column,
+   *  moved left when the window would run past the right edge of a screen of cols columns (never into the gutter G) */
+  const inlineLeft = (col, Wd, G, cols) => Math.max(G, Math.min(col, cols - Wd));
 
   /* ---------- words: a word is a run of the characters that make up words — letters of any script (ASCII A–Z a–z,
      Hangul, kana, CJK, Cyrillic, …) with their combining marks, digits and _ ; everything else (spaces, punctuation,
@@ -236,41 +232,57 @@
     rowsOf(l) { return this.wrapStarts(l).length; }
     /** which screen row of its line the cursor is on -> { k, start } */
     curSub() { const st = this.wrapStarts(this.cur.l); let k = st.length - 1; while (k > 0 && st[k] > this.cur.c) k--; return { k, start: st[k] }; }
+    /* the inline window sits under its line (win.at): the screen rows of that line's block are the line's own rows,
+       then the window's rows (its text rows and its status row) */
+    /** whether the window is on the screen under line l */
+    winUnder(l) { const w = this.win; return !!w && !w.hidden && clamp(w.at, 0, this.lines.length - 1) === l; }
+    /** the screen rows of line l with the window under it */
+    blockRows(l) { return this.rowsOf(l) + (this.winUnder(l) ? this.winRows() : 0); }
+    /** what has to be on the screen: the open window (its line and all its rows) while it takes input or shows a prompt
+     *  or a menu, else the cursor's row -> { l, k } (k: the row of line l's block) */
+    focus() {
+      const w = this.win;
+      if (w && !w.hidden && (w.state === 'active' || this.prompt || this.menu)) { const l = clamp(w.at, 0, this.lines.length - 1); return { l, k: this.blockRows(l) - 1 }; }
+      return { l: this.cur.l, k: this.curSub().k };
+    }
     scroll() {
-      const R = this.docRows(), C = this.textCols(), x = this.curCell();
-      if (this.wrap) {
-        this.left = 0;
-        if (this.cur.l < this.top) { this.top = this.cur.l; return; }
-        if (this.cur.l - this.top >= R) this.top = this.cur.l - R + 1; // each line takes a row at least
-        let need = this.curSub().k + 1;
-        for (let l = this.top; l < this.cur.l; l++) need += this.rowsOf(l);
-        while (need > R && this.top < this.cur.l) { need -= this.rowsOf(this.top); this.top++; }
-        return;
-      }
-      if (this.cur.l < this.top) this.top = this.cur.l; else if (this.cur.l >= this.top + R) this.top = this.cur.l - R + 1;
-      if (x < this.left) this.left = Math.max(0, x - 4); else if (x >= this.left + C) this.left = x - C + 1 + Math.min(8, C >> 2);
+      const R = this.docRows(), C = this.textCols(), x = this.curCell(), t = this.focus();
+      if (this.wrap) this.left = 0;
+      else if (x < this.left) this.left = Math.max(0, x - 4); else if (x >= this.left + C) this.left = x - C + 1 + Math.min(8, C >> 2);
+      if (t.l < this.top) { this.top = t.l; return; }
+      if (t.l - this.top >= R) this.top = t.l - R + 1; // each line takes a row at least
+      let need = t.k + 1;
+      for (let l = this.top; l < t.l; l++) need += this.blockRows(l);
+      while (need > R && this.top < t.l) { need -= this.blockRows(this.top); this.top++; }
     }
     /** the cursor's cell on the screen (after scrolling it into view) */
     cursorScreen() {
-      this.scroll();
-      if (!this.wrap) return { row: this.cur.l - this.top, col: this.view.gutter + this.curCell() - this.left };
-      const sub = this.curSub(); let row = sub.k;
-      for (let l = this.top; l < this.cur.l; l++) row += this.rowsOf(l);
-      return { row, col: this.view.gutter + cells(this.lines[this.cur.l].slice(sub.start, this.cur.c)) };
+      const vr = this.visualRows(), sub = this.curSub();
+      let row = vr.findIndex(v => v.win == null && v.l === this.cur.l && v.sub === sub.k);
+      if (row < 0) row = 0; // not on the screen (the window took the room)
+      return { row, col: this.view.gutter + (this.wrap ? cells(this.lines[this.cur.l].slice(sub.start, this.cur.c)) : this.curCell() - this.left) };
     }
-    /** the document rows on the screen, top to bottom -> [{ l, sub, start, end }] (UTF-16 range of line l) */
+    /** the rows on the screen, top to bottom -> [{ l, sub, start, end } (UTF-16 range of line l) | { l, win: i } (the
+     *  window's text row i under line l) | { l, win: 'status' }] */
     visualRows() {
       this.scroll();
       const R = this.docRows(), out = [];
       for (let l = this.top; l < this.lines.length && out.length < R; l++) {
         const st = this.wrapStarts(l), n = this.lines[l].length;
         for (let k = 0; k < st.length && out.length < R; k++) out.push({ l, sub: k, start: st[k], end: k + 1 < st.length ? st[k + 1] : n });
+        if (this.winUnder(l)) {
+          const tr = this.winRows() - 1;
+          for (let i = 0; i < tr && out.length < R; i++) out.push({ l, win: i });
+          if (out.length < R) out.push({ l, win: 'status' });
+        }
       }
       return out;
     }
-    /** the document position at screen row row, screen column x (the gutter included) -> { l, c } | null */
+    /** the screen row of the window's first row -> row | -1 (not on the screen) */
+    winTop() { return this.visualRows().findIndex(v => v.win === 0 || v.win === 'status'); }
+    /** the document position at screen row row, screen column x (the gutter included) -> { l, c } | null (no line there, or the window) */
     posAt(row, x) {
-      const vr = this.visualRows()[row]; if (!vr) return null;
+      const vr = this.visualRows()[row]; if (!vr || vr.win != null) return null;
       const s = this.lines[vr.l], cx = Math.max(0, x - this.view.gutter + (this.wrap ? 0 : this.left));
       let c = vr.start + indexAtCell(s.slice(vr.start, vr.end), cx);
       if (vr.end < s.length && c >= vr.end) c = prevIdx(s, vr.end); // past a wrapped row: its last character
@@ -309,24 +321,41 @@
     setWinText(t) { const w = this.win; w.lines = String(t).split('\n'); w.r = w.lines.length - 1; w.c = w.lines[w.r].length; }
     /** open a window at the cursor in state 'active' or 'standby', holding text */
     openWindow(state, text) {
-      const p = this.cursorScreen();
-      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, anchor: p, w: 0, h: 0, pos: null };
+      this.win = { state, lines: [''], r: 0, c: 0, scroll: 0, hs: 0, at: 0, col: 0, grow: 1, w: 0, h: 0, left: 0, hidden: false };
+      this.anchorWindow();
       if (text != null) this.setWinText(text);
-      this.mode = 'window'; this.mark = null; this.chain = null; this.win.hidden = false;
+      this.mode = 'window'; this.mark = null; this.chain = null;
+    }
+    /** the window under the cursor's line, its left edge at the cursor's column (opened, or shown again after f) */
+    anchorWindow() {
+      const w = this.win; w.hidden = true; // the cursor's own cell, the window not counted
+      const p = this.cursorScreen();
+      w.hidden = false; w.at = this.cur.l; w.col = p.col;
       this.shape();
     }
-    /** size and place the window from the settings and its anchor (the cursor cell it was opened at) */
+    /** its size from the settings (the width w, at most h rows of text) and its left edge */
     shape() {
-      const w = this.win, s = this.settings, R = this.docRows(), C = this.view.cols;
-      const Wd = Math.min(s.w + 2, C), Ht = Math.min(s.h + 2, R); // a one-cell frame around the content
-      w.w = Math.max(1, Wd - 2); w.h = Math.max(1, Ht - 2); w.esc = s.esc;
-      w.pos = place(w.anchor.row, w.anchor.col, Wd, Ht, R, C);
+      const w = this.win, s = this.settings, G = this.view.gutter, C = this.view.cols;
+      w.w = clamp(s.w, 1, Math.max(1, C - G)); w.h = clamp(s.h, 1, Math.max(1, this.docRows() - 2)); w.esc = s.esc;
+      w.left = inlineLeft(w.col, w.w, G, C);
     }
+    /** the window's text rows on the screen: as many as its lines have been (it grows, never shrinks), at most h; the
+     *  snippet menu takes all h */
+    textRows() {
+      const w = this.win;
+      w.grow = Math.max(w.grow || 1, Math.min(w.lines.length, w.h));
+      return this.menu ? w.h : Math.min(w.grow, w.h);
+    }
+    /** the window's rows on the screen: its text rows and its status row */
+    winRows() { return this.textRows() + 1; }
+    /** what the window's status row tells: its lines, its characters (line breaks not counted), the window cursor's row and column */
+    winStatus() { const w = this.win; return { lines: w.lines.length, chars: w.lines.reduce((n, x) => n + Array.from(x).length, 0), row: w.r + 1, col: Array.from(w.lines[w.r].slice(0, w.c)).length + 1 }; }
     closeWindow() { this.win = null; this.mode = this.dup ? 'dup' : 'nav'; this.menu = null; this.mark = null; this.chain = null; } // a window of duplicate mode goes back to it
     /** keep the window's cursor in its view */
     winScroll() {
       const w = this.win; if (!w) return;
-      if (w.r < w.scroll) w.scroll = w.r; else if (w.r >= w.scroll + w.h) w.scroll = w.r - w.h + 1;
+      const H = this.textRows();
+      if (w.r < w.scroll) w.scroll = w.r; else if (w.r >= w.scroll + H) w.scroll = w.r - H + 1;
       const x = cells(w.lines[w.r].slice(0, w.c));
       if (x < w.hs) w.hs = Math.max(0, x - 2); else if (x >= w.hs + w.w) w.hs = x - w.w + 1;
     }
@@ -583,9 +612,11 @@
       this.scroll();
       const G = this.view.gutter, s = this.lines[l]; if (s == null) return null;
       c = Math.min(c, s.length);
-      if (!this.wrap) { const row = l - this.top, col = G + cells(s.slice(0, c)) - this.left; return row >= 0 && row < this.docRows() && col >= G && col < this.view.cols ? { row, col } : null; }
-      const vr = this.visualRows(), i = vr.findIndex((v, j) => v.l === l && (c < v.end || !vr[j + 1] || vr[j + 1].l !== l));
-      return i < 0 ? null : { row: i, col: G + cells(s.slice(vr[i].start, c)) };
+      const vr = this.visualRows(), i = vr.findIndex((v, j) => v.win == null && v.l === l && (c < v.end || !vr[j + 1] || vr[j + 1].l !== l || vr[j + 1].win != null));
+      if (i < 0) return null;
+      if (this.wrap) return { row: i, col: G + cells(s.slice(vr[i].start, c)) };
+      const col = G + cells(s.slice(0, c)) - this.left;
+      return col >= G && col < this.view.cols ? { row: i, col } : null;
     }
     /** r: the last navigation move (hjkl, arrows, 0, -, Home, End, PageUp/Down) again, n times (n asked on the status line) */
     async repeatAsk() {
@@ -693,7 +724,7 @@
       if (this.moveKey(k, !!this.win.hidden)) return true; // hidden: hjkl too
       if (this.win.hidden) { // the chained search hides the window: f goes on, Esc or Shift+F shows it again
         if (k === 'f') { this.findChain(); return true; }
-        if (k === 'Escape' || k === 'F') { const w = this.win; w.hidden = false; this.chain = null; w.anchor = this.cursorScreen(); this.shape(); return true; } // shown again at the cursor as it is now
+        if (k === 'Escape' || k === 'F') { this.chain = null; this.anchorWindow(); return true; } // shown again under the cursor as it is now
         this.msg = _t('검색 중 (창 숨김): f 다음 · hjkl 0 - 이동 · Esc 또는 Shift+F 창 다시 보기');
         return true;
       }
@@ -884,7 +915,7 @@
   const BAR_POS = ['top', 'bottom', 'right', 'left'];
   const nextBarPos = pos => BAR_POS[(BAR_POS.indexOf(pos) + 1) % BAR_POS.length]; // an unknown position: top
 
-  const Witmed = { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, findWord, isWordAt, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
+  const Witmed = { Model, inlineLeft, parseSettings, fmtSettings, cells, indexAtCell, nextToken, findWord, isWordAt, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath, BAR_POS, nextBarPos, DEFAULTS, TEXTUAL };
 
   root.SBWitmed = Witmed;
   if (typeof module === 'object' && module.exports) module.exports = Witmed;

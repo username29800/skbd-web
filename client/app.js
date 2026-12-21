@@ -15,10 +15,11 @@
   const isRoot = !INST;
   const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
   const QS = new URLSearchParams(location.search);
-  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash');
-  /* client data storage model (client/store.js): the settings (cfg) and the temp buffer (stash) live in the browser's
-     data (cache-oriented) or in an .sbml file whose location the browser keeps (file-oriented); per instance */
-  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY },
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash'), WITMED_KEY = instKey('sboard.witmed');
+  /* client data storage model (client/store.js): the settings (cfg), the temp buffer (stash) and witmed's files and
+     snippets (witmed) live in the browser's data (cache-oriented) or in an .sbml file whose location the browser keeps
+     (file-oriented); per instance */
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY, witmed: WITMED_KEY },
     onLoad: items => storeLoaded(items), onState: () => schedule() });
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
@@ -1255,6 +1256,7 @@
       it(('∑\n' + _t('calc')), () => openMenu(calcMenu), { desc: _t('Calculator: evaluate an expression, write the result onto the canvas, and draw graphs.') }),
       it(('△\n' + _t('shape')), () => openMenu(shapeMenu), { desc: _t('Shapes drawn from the points you tap on the canvas.'), active: S.tool === 'shape' }),
       it(('T\n' + _t('text')), () => setTool('text'), { desc: _t('Text tool: tap the canvas where the text goes, then type it.'), active: S.tool === 'text' }),
+      self.SBWitmedUI && it(('⌨\n' + _t('witmed')), openWitmed, { desc: _t('witmed: the text mode editor, with its inline window, for the pad\'s text files.') }),
       it(('↶\n' + _t('undo')), undoLocal, { desc: _t('Undo the last change on this pad.') }),
       it(('↷\n' + _t('redo')), redoLocal, { desc: _t('Redo the last change you undid.') }),
       it(('⟲\n' + _t('history')), enterExplorer, { desc: _t('History explorer: step through earlier revisions of the canvas.') }),
@@ -2445,6 +2447,21 @@
     toast(ok ? _t('committed and ended') : _t('ended — uncommitted changes kept locally'));
   }));
 
+  /* ---------------- witmed: the text mode editor on a screen over the pad (client/witmed.js) ----------------
+     its files, snippets and settings are kept with the pad's own (STORE item witmed); F1 / ? opens its guide section */
+  let witmedEd = null;
+  function openWitmed() {
+    S.menu.length = 0; schedule();
+    if (witmedEd && !witmedEd.closed) return;
+    witmedEd = self.SBWitmedUI.open({
+      el: document.getElementById('witmed'),
+      load: () => STORE.get('witmed'), save: d => STORE.set('witmed', d),
+      padTheme: () => ({ name: cfg.theme, dark: !!UI.pal.dark }),
+      help: () => openDocs('witmed'),
+      onClose: () => { witmedEd = null; schedule(); },
+    });
+  }
+
   /* ---------------- docs: the pad guide ----------------
      client/docs.md, put in the page by build.js as <script type="text/markdown" id="docs-md">; every "## id — title"
      section is a foldable <details>. `? docs` / F1 opens it with the section of the menu (or tool) in use unfolded. */
@@ -2468,6 +2485,7 @@
   const TOOL_AREAS = { draw: 'draw', erase: 'draw', modify: 'draw', src: 'line', dst: 'line', cont: 'line', shape: 'shape', text: 'text',
     select: 'segment', selectAdd: 'segment', create: 'segment', resize: 'segment', position: 'segment', duplicate: 'segment' };
   function docsArea() {
+    if (witmedEd && !witmedEd.closed) return 'witmed';
     if (S.kb) return 'keyboard';
     if (S.explorer) return 'history';
     for (let k = S.menu.length - 1; k >= 0; k--) {
@@ -2524,7 +2542,7 @@
   }, 1000);
 
   // test hook
-  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, undoVirtual, redoVirtual, makeCommon, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
+  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, undoVirtual, redoVirtual, makeCommon, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, openWitmed, get witmed() { return witmedEd; }, get cache() { return cache; } };
   applyModeLayout();
   localModel();
   enqueue(async () => {

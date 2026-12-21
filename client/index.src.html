@@ -161,6 +161,63 @@
   #docbody a { color: var(--sess); }
   #docbody .none { color: var(--mute); padding: 12px 4px; }
   @media (orientation: portrait) { #docs { inset: 8px; } #docs header b { display: none; } #docs header input { flex: 1 1 auto; } }
+  /* witmed (client/witmed.js): a screen over the pad; a text-mode screen of character cells (--cw x --lh); the inline window in the theme's inverse colours */
+  #witmed { position: fixed; z-index: 5; inset: 0; }
+  #witmed[hidden] { display: none; }
+  .witmed { position: relative; height: 100%; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "D2Coding", monospace; overflow: hidden; background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); outline: none; cursor: text; }
+  .witmed .wm-screen { position: absolute; inset: 2px; font-size: 14px; line-height: 18px; white-space: pre; }
+  .witmed .wm-row { height: var(--lh); overflow: hidden; }
+  .witmed .wm-row.cur { background: var(--ed-cur, transparent); }
+  .witmed .wm-gut { color: var(--ed-gut-fg, #888); background: var(--ed-gut-bg, transparent); }
+  .witmed .wm-c { display: inline-block; overflow: hidden; vertical-align: top; text-align: center; }
+  .witmed .wm-mark { background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); }
+  .witmed .wm-status { background: var(--ed-fg, #ddd); color: var(--ed-bg, #111); }
+  .witmed .wm-mode { font-weight: bold; }
+  .witmed .wm-mode.wm-active, .witmed .wm-mode.wm-standby { text-decoration: underline; }
+  .witmed .wm-msg { opacity: .85; }
+  /* witmed delete mode: the marked lines struck through; duplicate mode: the src-dst range tinted, cursor markers framed, s / d in the gutter */
+  .witmed .wm-row.wm-del { text-decoration: line-through; color: var(--ed-gut-fg, #888); background: color-mix(in srgb, #e33 22%, transparent); }
+  .witmed .wm-row.wm-rng { background: color-mix(in srgb, var(--ed-caret, #fc0) 14%, transparent); }
+  .witmed .wm-row.wm-rng.cur { background: color-mix(in srgb, var(--ed-caret, #fc0) 24%, var(--ed-cur, transparent)); }
+  .witmed .wm-mk { position: absolute; height: var(--lh); box-sizing: border-box; border: 2px solid var(--ed-caret, #fc0); border-radius: 2px; pointer-events: none; }
+  .witmed .wm-mk.rng { border-style: dashed; border-left-width: 3px; }
+  .witmed .wm-sd { position: absolute; width: var(--cw); height: var(--lh); background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); font-weight: bold; text-align: center; pointer-events: none; }
+  .witmed .wm-mode.wm-del, .witmed .wm-mode.wm-dup { text-decoration: underline wavy; }
+  .witmed .wm-ac { position: absolute; z-index: 3; background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); box-shadow: 0 0 0 1px var(--ed-caret, #fc0), calc(var(--cw) / 2) calc(var(--lh) / 3) 0 rgba(0, 0, 0, .45); }
+  .witmed .wm-caret { position: absolute; width: 2px; height: var(--lh); background: #fff; mix-blend-mode: difference; animation: wm-blink 1s steps(1) infinite; pointer-events: none; }
+  .witmed .wm-caret.block { animation: wm-blink 1s steps(1) infinite; }
+  @keyframes wm-blink { 50% { opacity: .35; } }
+  .witmed .wm-ime { position: absolute; width: 2em; height: var(--lh); padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; font: inherit; font-size: 14px; z-index: 5; opacity: 0; }
+  .witmed .wm-ime.composing { opacity: 1; color: var(--ed-fg, #ddd); background: var(--ed-bg, #111); width: auto; min-width: 2em; box-shadow: 0 0 0 1px var(--ed-caret, #fc0); }
+  /* witmed: the key button bar (always shown; its keys scroll between the two ends), the text field mode (a field under the bar) */
+  .witmed .wm-screen { top: calc(var(--top, 0px) + 2px); bottom: calc(var(--bot, 0px) + 2px); left: calc(var(--left, 0px) + 2px); right: calc(var(--right, 0px) + 2px); }
+  .witmed .wm-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 6; display: flex; gap: 4px; padding: 4px; overflow: hidden; white-space: nowrap; background: var(--ed-gut-bg, rgba(127, 127, 127, .15)); border-bottom: 1px solid var(--ed-gut-fg, #888); cursor: default; }
+  .witmed .wm-keys { flex: 1; min-width: 0; min-height: 0; display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+  .witmed .wm-end { flex: none; display: flex; gap: 4px; }
+  .witmed .wm-bar[data-pos="bottom"] { top: auto; bottom: 0; border-bottom: 0; border-top: 1px solid var(--ed-gut-fg, #888); }
+  .witmed .wm-bar[data-pos="left"], .witmed .wm-bar[data-pos="right"] { bottom: 0; width: 64px; flex-direction: column; border-bottom: 0; }
+  .witmed .wm-bar[data-pos="left"] .wm-keys, .witmed .wm-bar[data-pos="right"] .wm-keys, .witmed .wm-bar[data-pos="left"] .wm-end, .witmed .wm-bar[data-pos="right"] .wm-end { flex-direction: column; }
+  .witmed .wm-bar[data-pos="left"] .wm-keys, .witmed .wm-bar[data-pos="right"] .wm-keys { overflow-x: hidden; overflow-y: auto; }
+  .witmed .wm-bar[data-pos="right"] { left: auto; border-left: 1px solid var(--ed-gut-fg, #888); }
+  .witmed .wm-bar[data-pos="left"] { right: auto; border-right: 1px solid var(--ed-gut-fg, #888); }
+  .witmed .wm-bar[data-pos="left"] .wm-b, .witmed .wm-bar[data-pos="right"] .wm-b { width: 100%; min-width: 0; height: auto; min-height: 28px; padding: 2px; font-size: 12px; white-space: normal; }
+  /* the bar's two ends: the position buttons and the page scroll buttons */
+  .witmed .wm-b.wm-pos, .witmed .wm-b.wm-pg { font-size: 12px; color: var(--ed-bg, #111); background: var(--ed-gut-fg, #888); }
+  .witmed .wm-b { flex: none; min-width: 2.6em; height: 26px; padding: 0 .6em; font: inherit; font-size: 14px; color: var(--ed-fg, #ddd); background: var(--ed-bg, #111); border: 1px solid var(--ed-gut-fg, #888); border-radius: 4px; cursor: pointer; touch-action: manipulation; }
+  .witmed .wm-b.on { background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); border-color: var(--ed-caret, #fc0); }
+  .witmed .wm-ime.wm-field { left: var(--left, 0px); right: var(--right, 0px); top: var(--ftop, 0px); width: auto; height: 34px; padding: 6px 8px; box-sizing: border-box; opacity: 1; color: var(--ed-fg, #ddd); background: var(--ed-bg, #111); caret-color: var(--ed-caret, #fc0); font-size: 16px; line-height: 20px; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--ed-caret, #fc0); cursor: text; }
+  .witmed .wm-ime.wm-field::placeholder { color: var(--ed-gut-fg, #888); }
+  @media (pointer: coarse) { .witmed .wm-ime { font-size: 16px; } } /* iOS zooms into a field under 16px */
+
+  /* the inline window: its rows under the line it was opened at, its last row the status row */
+  .witmed .wm-w { display: inline-block; vertical-align: top; height: var(--lh); overflow: hidden; background: var(--ed-fg, #ddd); color: var(--ed-bg, #111); }
+  .witmed .wm-w.wm-standby { opacity: .82; }
+  .witmed .wm-w.sel { background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); }
+  .witmed .wm-w.wm-wstat { font-weight: bold; box-shadow: inset 0 -2px 0 var(--ed-caret, #fc0); }
+  .witmed .wm-w.wm-prompt { background: var(--ed-bg, #111); color: var(--ed-fg, #ddd); box-shadow: inset 0 0 0 1px var(--ed-caret, #fc0); }
+  .witmed .wm-arow { height: var(--lh); overflow: hidden; }
+  .witmed .wm-ac .wm-arow.sel { background: var(--ed-caret, #fc0); color: var(--ed-bg, #111); }
+  .witmed .wm-b.wm-quit { font-size: 12px; }
 </style>
 </head>
 <body>
@@ -182,6 +239,7 @@
   </div>
   <button id="b-drawer" title="commit · clear · FLIP"></button>
 </main>
+<section id="witmed" hidden aria-label="witmed text editor" data-i18n-aria="witmed text editor"></section>
 <section id="docs" hidden aria-label="sboard pad docs" data-i18n-aria="sboard pad docs">
   <header><b>sboard docs</b><input id="docfind" type="search" placeholder="find…" data-i18n-ph="find…" autocomplete="off" spellcheck="false">
     <button id="doc-all" title="unfold all sections" data-i18n-title="unfold all sections" data-i18n="unfold all">unfold all</button><button id="doc-none" title="fold all sections" data-i18n-title="fold all sections" data-i18n="fold all">fold all</button><button id="doc-close" title="close (Esc)" data-i18n-title="close (Esc)">✕</button></header>
@@ -191,6 +249,7 @@
 <div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
 <script src="../shared/i18n.js"></script>
 <script src="../shared/i18n-pad.js"></script>
+<script src="../shared/i18n-witmed.js"></script>
 <script>I18N.apply();</script>
 <script src="../shared/core.js"></script>
 <script src="../shared/premerge.js"></script>
@@ -201,6 +260,9 @@
 <script src="../shared/markdown.js"></script>
 <script src="calc.js"></script>
 <script src="store.js"></script>
+<script src="../shared/syntax.js"></script>
+<script src="../shared/witmed.js"></script>
+<script src="witmed.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

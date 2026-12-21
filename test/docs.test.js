@@ -25,7 +25,7 @@ test('docs.md has an intro and unique section ids', () => {
 test('every section the pad can open exists', () => {
   const app = fs.readFileSync(path.join(ROOT, 'client', 'app.js'), 'utf8');
   const areas = app.slice(app.indexOf('const DOC_AREAS'), app.indexOf('function docsArea'));
-  const wanted = new Set([...areas.matchAll(/'([a-z]+)'\]|: '([a-z]+)'/g)].map(m => m[1] || m[2]).concat(['keyboard', 'history', 'start']));
+  const wanted = new Set([...areas.matchAll(/'([a-z]+)'\]|: '([a-z]+)'/g)].map(m => m[1] || m[2]).concat(['keyboard', 'history', 'start', 'witmed']));
   assert.ok(wanted.size >= 12, [...wanted].join());
   for (const id of wanted) assert.ok(ids.includes(id), 'no docs section "' + id + '"');
 });
