@@ -61,7 +61,7 @@ function used(file) {
   for (const m of src.matchAll(/data-i18n(?:-title|-ph|-aria)?="([^"]*)"/g)) out.push(m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
   return out;
 }
-const files = ['client/app.js', 'client/index.src.html', 'gas2/web/greeter.html', 'shared/witmed.js', 'shared/syntax.js']
+const files = ['client/app.js', 'client/index.src.html', 'client/witmed.js', 'gas2/web/greeter.html', 'shared/witmed.js', 'shared/syntax.js']
   .concat(fs.readdirSync(path.join(ROOT, 'gas2/web')).filter(f => f.endsWith('.js')).map(f => 'gas2/web/' + f));
 let count = 0;
 for (const f of files) for (const k of used(f)) { count++; assert.ok(all.has(k), `${f}: "${k}" is in a catalog`); }

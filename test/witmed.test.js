@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const win = {};
 vm.runInNewContext(read('shared/witmed.js'), Object.assign({ window: win }, I18NENV.ctx()));
-const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath } = win.SBWitmed;
+const { Model, inlineLeft, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath } = win.SBWitmed;
 const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
 
 let n = 0;
@@ -87,25 +87,40 @@ test('navigation mode: hjkl, arrows, 0 and -', () => {
   assert.ok(!m.dirty());
 });
 
-test('window placement: top-left at the cursor, another corner near the edges', () => {
-  eq(place(2, 3, 10, 5, 20, 60), { top: 2, left: 3, corner: 'tl' });
-  eq(place(18, 3, 10, 5, 20, 60), { top: 14, left: 3, corner: 'bl' }, 'near the bottom: the bottom-left corner on the cursor');
-  eq(place(2, 55, 10, 5, 20, 60), { top: 2, left: 46, corner: 'tr' }, 'near the right: the top-right corner');
-  eq(place(18, 55, 10, 5, 20, 60), { top: 14, left: 46, corner: 'br' });
-  eq(place(1, 1, 10, 30, 20, 60), { top: 0, left: 1, corner: 'tl' }, 'taller than the screen: clamped');
-  // a model: the window's frame (settings + 2) at the cursor cell, the gutter counted
+test('the inline window: under the cursor\'s line, two rows that grow with each line break, the rows below moved down', () => {
+  eq([inlineLeft(10, 8, 4, 60), inlineLeft(56, 8, 4, 60), inlineLeft(2, 80, 4, 60)], [10, 52, 4], 'the cursor\'s column; moved left at the right edge; never into the gutter');
   const { m } = mk(Array.from({ length: 30 }, (_, i) => 'line ' + i).join('\n'), { settings: { w: 10, h: 3, esc: '.' } });
-  m.openWindow('active');
-  eq(m.win.pos, { top: 0, left: 4, corner: 'tl' }); eq([m.win.w, m.win.h], [10, 3]);
-  m.closeWindow();
+  m.key('j', {}); m.key('-', {}); m.key('w', {});
+  const rows = () => m.visualRows().map(v => v.win != null ? 'w' + v.win : String(v.l));
+  eq([m.win.at, m.win.left, m.win.w, m.win.h], [1, 10, 10, 3], 'under line 1, at the cursor\'s column (gutter 4 + 6 cells)');
+  eq(rows().slice(0, 5), ['0', '1', 'w0', 'wstatus', '2'], 'two rows: one of text and its status row; line 2 moved down');
+  eq(m.visualRows().length, 19, 'the screen keeps its rows (the last lines go out of view)');
+  m.type('a\nb'); eq(rows().slice(0, 6), ['0', '1', 'w0', 'w1', 'wstatus', '2'], 'a line break: one row more');
+  eq(m.winStatus(), { lines: 2, chars: 2, row: 2, col: 2 }, 'the status row: lines, characters, row and column');
+  m.key('Backspace', {}); m.key('Backspace', {}); eq(m.win.lines, ['a']); eq(rows().slice(0, 6), ['0', '1', 'w0', 'w1', 'wstatus', '2'], 'it never shrinks');
+  m.type('\nb\nc\nd'); m.winScroll(); eq([m.textRows(), m.win.scroll], [3, 1], 'at most h rows of text, then it scrolls');
+  eq(m.posAt(2, 12), null, 'the window\'s rows are not the document'); eq(m.posAt(6, 4), { l: 2, c: 0 }, 'the row under the window: line 2');
+  eq(m.cursorScreen(), { row: 1, col: 10 }, 'the document cursor stays on its line');
+  m.type('\n.'); m.key('Enter', {}); eq([m.win.state, m.win.lines.length, m.textRows()], ['standby', 4, 3]);
+  const p = m.key('b', {}); assert.ok(m.prompt, 'a prompt'); assert.strictEqual(m.winRows(), 4, 'it takes the status row: no row more'); m.key('Escape', {}); return p;
+});
+
+test('the inline window: kept on the screen while it takes input; near the bottom the screen scrolls', () => {
+  const { m } = mk(Array.from({ length: 40 }, (_, i) => 'line ' + i).join('\n'), { settings: { w: 10, h: 5, esc: '.' } });
   for (let i = 0; i < 18; i++) m.key('j', {});
-  m.key('-', {});
-  m.openWindow('active');
-  eq(m.win.pos, { top: 14, left: 11, corner: 'bl' }, 'the bottom row of the screen: the window grows upward');
-  m.closeWindow();
-  m.lines[18] = 'x'.repeat(58); m.key('-', {});
-  m.openWindow('active');
-  eq(m.win.pos, { top: 14, left: 40, corner: 'br' }, 'and the right edge: the bottom-right corner (scrolled: cursor cell 51)');
+  eq(m.cursorScreen().row, 18, 'the last document row of 19');
+  m.key('w', {});
+  const vr = m.visualRows(), top = m.winTop();
+  eq([vr[vr.length - 1].win, m.top], ['status', 2], 'scrolled two rows: the window\'s status row is the last row');
+  eq(vr[top - 1].l, 18, 'under line 18');
+  m.type('a\nb\nc'); const v2 = m.visualRows();
+  eq([v2[v2.length - 1].win, m.top, m.textRows()], ['status', 4, 3], 'it grows: the screen scrolls on with it');
+  m.type('\n.'); m.key('Enter', {}); // standby: the cursor is what has to show
+  for (let i = 0; i < 5; i++) m.key('ArrowUp', {});
+  m.visualRows(); eq([m.cur.l, m.top], [13, 4], 'standby: the arrows move the document cursor, the window stays under its line');
+  for (let i = 0; i < 12; i++) m.key('ArrowUp', {});
+  { const wt = m.winTop(); eq([m.cur.l, m.top, wt], [1, 1, 18], 'scrolled up: the window, still under line 18, at the bottom'); }
+  m.key('f', {}); m.key('Escape', {}); { const wt = m.winTop(); eq([m.win.at, wt], [1, 1], 'f then Esc: shown again under the cursor\'s line as it is now'); }
 });
 
 test('w: a window at the cursor, active at once; c sets its size and escape pattern', async () => {
@@ -196,7 +211,7 @@ test('standby f: chained keyword search', async () => {
   assert.ok(m.win.hidden && !m.prompt, 'still hidden, no prompt');
   m.key('l', {}); m.key('l', {}); m.key('j', {});
   m.key('Escape', {}); m.key('j', {}); eq(m.cur.l, 1, 'shown again: j is not a move');
-  eq(m.win.anchor, m.cursorScreen(), 'shown again at the cursor as it is now');
+  eq([m.win.at, m.win.col], [m.cur.l, m.view.gutter + m.curCell()], 'shown again under the cursor as it is now');
   // the end of the text: no wrapping round to the start
   const { m: e } = mk('x y x'); e.cur = { l: 0, c: 1 }; await windowWith(e, 'x');
   e.key('f', {}); eq(e.mark.from, 4); e.key('f', {}); eq(e.mark.from, 4, 'the last one stays shown'); assert.ok(e.msg);
@@ -572,6 +587,21 @@ test('duplicate mode: the range\'s markers at its line starts, placed again as t
   m.key('d', {}); m.key('j', {}); m.key('l', {}); m.key('r', {}); // a cursor marker outside the range, on c3
   await windowWith(m, '*'); m.key('i', {});
   eq(m.lines, ['*a1-', '*b2-', 'c*3', 'd4', 'e5'], 'cursor markers and the range\'s markers together');
+});
+
+test('the pad draws witmed (client/witmed.js): its script, its menu item, its data kept with the pad\'s', () => {
+  const html = read('client/index.src.html'), app = read('client/app.js'), ui = read('client/witmed.js');
+  const order = ['../shared/i18n-witmed.js', '../shared/syntax.js', '../shared/witmed.js', 'witmed.js', 'app.js'].map(f => html.indexOf(`<script src="${f}"></script>`));
+  assert.ok(order.every(i => i > 0) && order.every((x, i) => !i || order[i - 1] < x), 'the scripts, in order: ' + order);
+  assert.ok(/<section id="witmed" hidden/.test(html), 'its screen over the pad');
+  assert.ok(/witmed: WITMED_KEY/.test(app) && /it\(\('⌨\\n' \+ _t\('witmed'\)\), openWitmed/.test(app), 'a STORE item and a root menu item');
+  assert.ok(/stopPropagation/.test(ui) && /help: \(\) => openDocs\('witmed'\)/.test(app), 'keys stay in the editor; ? opens its guide');
+  // the data: only well-formed files and snippets are kept
+  const w2 = { SBWitmed: win.SBWitmed };
+  vm.runInNewContext(ui, Object.assign({ window: w2 }, I18NENV.ctx()));
+  const d = w2.SBWitmedUI.cleanData({ prefs: { w: 20 }, files: { 'a//b.md': { text: 'x', v: 3 }, '/bad': { text: 1 } }, snippets: [{ name: 's', text: 't' }, { name: 2 }] });
+  eq(d, { prefs: { w: 20 }, files: { '/a/b.md': { text: 'x', v: 3, at: null } }, snippets: [{ name: 's', text: 't' }] });
+  eq(w2.SBWitmedUI.cleanData(null), { prefs: {}, files: {}, snippets: [] });
 });
 
 (async () => {
