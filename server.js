@@ -141,6 +141,27 @@ function checkPassword(who, pw) {
   const a = Buffer.from(hashPw(pw, c.salt), 'hex'), b = Buffer.from(c.hash, 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+/* gas2-mdl login limit (gas2/limit.js): per instance and client address, windows of SB_LOGIN_SPAN ms (default 10 s)
+ * counted from the first attempt, two password checks per window; each attempt over that is refused and disables one
+ * more following window. A refusal is 429 (code "rate") with retryAfter (ms) and a Retry-After header; a wrong password
+ * is 401 with left (attempts left in this window) and, when none are left, retryAfter (ms to the next window). */
+const loginLimit = require('./gas2/limit.js').createLimiter({ span: Math.max(100, +process.env.SB_LOGIN_SPAN || 10000), per: 2 });
+const clientOf = req => String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+const rateError = ms => Object.assign(new SBError(`too many password attempts: try again in ${Math.ceil(ms / 1000)} s`, 'rate'), { extra: { retryAfter: ms } });
+/** checks a password under the limit: true, or the wrong-password error (401) to throw; a refusal throws 429 */
+async function passwordTry(req, who, pw, msg) {
+  if (!hasPassword(who)) return true;
+  const key = who + '|' + clientOf(req), g = loginLimit.attempt(key);
+  if (!g.ok) throw rateError(g.retryAfter);
+  if (checkPassword(who, pw)) { loginLimit.success(key); return true; }
+  await new Promise(r => setTimeout(r, 400));
+  const wait = g.left ? '' : ` (no tries left: try again in ${Math.ceil(g.nextIn / 1000)} s)`;
+  return Object.assign(new SBError((msg || 'wrong password') + wait, 'auth'), { extra: g.left ? { left: g.left } : { left: 0, retryAfter: g.nextIn } });
+}
+/* gas2-mdl: the root instance must have a password. Until it has one, gas2 asks for it (the setup screen) and nothing
+ * else answers (403, code "setup"). SB_REQUIRE_ROOT_PW=0 turns this off (tests, a private dev server). */
+const rootPwRequired = process.env.SB_REQUIRE_ROOT_PW !== '0';
+const setupPending = () => rootPwRequired && !hasPassword('root');
 const sessions = new Map(); // token -> instance ("root" or a code)
 function dropSessions(who) { for (const [t, w] of sessions) if (w === who) sessions.delete(t); }
 function cookies(req) {
@@ -911,14 +932,14 @@ route('GET', /^\/term\/?$/, (req, res) => html(res, 400, instancePage('the root 
 route('POST', /^\/api\/login$/, async (req, res) => {
   const b = await readJSONBody(req), code = b.instance || null;
   if (code && !instances[code]) throw new SBError('no such instance: ' + code, 'gone');
-  const who = code || 'root';
-  if (!checkPassword(who, b.password)) { await new Promise(r => setTimeout(r, 400)); throw new SBError('wrong password', 'auth'); }
+  const who = code || 'root', ok = await passwordTry(req, who, b.password);
+  if (ok !== true) throw ok;
   if (hasPassword(who)) issueSession(res, who);
   send(res, 200, { ok: true, instance: code });
 });
 route('GET', /^\/api\/whoami$/, (req, res) => {
   const a = actorOf(req, null);
-  send(res, 200, Object.assign({ allCaps: CAPS, instanceCaps: settings.instanceCaps, rootProtected: hasPassword('root') },
+  send(res, 200, Object.assign({ allCaps: CAPS, instanceCaps: settings.instanceCaps, rootProtected: hasPassword('root'), rootPasswordRequired: rootPwRequired },
     a.inst ? instInfo(a.inst) : { code: null, protected: hasPassword('root'), parent: null, role: null },
     { caps: a.caps.slice(), scope: a.scope.slice(), sessionMode: sessionOn(), children: sessionOn() ? childrenOf(a.inst) : [] }));
 });
@@ -972,7 +993,10 @@ route('POST', /^\/api\/instances\/([a-z]+\d{4})\/caps$/, async (req, res, m) => 
 /** password: set (string) or clear (null / ""). For an instance: itself or root; "root": root only. */
 route('POST', /^\/api\/instances\/([a-z]+\d{4}|root)\/password$/, async (req, res, m) => {
   const who = m[1], b = await readJSONBody(req), a = actorOf(req, null);
-  if (who === 'root') needRoot(a, 'set the root password');
+  if (who === 'root') {
+    needRoot(a, 'set the root password');
+    if (rootPwRequired && (b.password == null || b.password === '')) throw new SBError('the root password can be changed but not removed', 'forbidden');
+  }
   else {
     if (!instances[who]) throw new SBError('no such instance: ' + who, 'gone');
     if (a.inst && a.inst !== who) throw new SBError('an instance can only set its own password', 'forbidden');
@@ -994,12 +1018,17 @@ route('POST', /^\/api\/instances\/([a-z]+\d{4})\/term$/, async (req, res, m) => 
     endInstance(code);
     return send(res, 200, { ok: true, ended: code });
   }
-  let ok = !hasPassword(code) || (typeof b.password === 'string' && checkPassword(code, b.password));
+  let tried = null;
+  if (hasPassword(code) && typeof b.password === 'string') tried = await passwordTry(req, code, b.password, 'wrong password (forcing it needs sys/destructive)');
+  let ok = !hasPassword(code) || tried === true;
   if (!ok && b.force === true) { // force: only for a caller holding sys/destructive (the term page never forces)
     let a = null; try { a = actorOf(req, null); } catch (e) { /* not a usable caller */ }
     ok = !!a && a.caps.indexOf('sys/destructive') >= 0;
   }
-  if (!ok) { await new Promise(r => setTimeout(r, 400)); throw new SBError('wrong password (forcing it needs sys/destructive)', 'auth'); }
+  if (!ok) {
+    if (tried) throw tried; // the wrong-password error (the limit has already waited)
+    await new Promise(r => setTimeout(r, 400)); throw new SBError('wrong password (forcing it needs sys/destructive)', 'auth');
+  }
   endInstance(code);
   send(res, 200, { ok: true, ended: code });
 });
@@ -1632,7 +1661,7 @@ const themeDef = k => {
   return c ? Object.assign({ custom: true }, c) : null;
 };
 gas2Api = require('./gas2/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
-  hasPassword, mayEnter, themeDef, themes: () => customThemes });
+  hasPassword, mayEnter, themeDef, themes: () => customThemes, setupPending, setRootPassword: (res, pw) => { setPassword('root', pw); issueSession(res, 'root'); } });
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1640,15 +1669,18 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Content-Encoding, X-SB-Instance');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const pathname = decodeURI(new URL(req.url, 'http://x').pathname);
+  if (setupPending() && gas2Api.setupGate(req, res, pathname)) return; // no root password yet: only gas2 answers
   for (const r of routes) {
     if (r.method !== req.method) continue;
     const m = r.re.exec(pathname);
     if (!m) continue;
     try { await r.fn(req, res, m); }
     catch (e) {
-      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' || e.code === 'asleep' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'too-large' ? 413 : e.code === 'encoding' ? 415 : e instanceof SBError ? 400 : 500;
+      const code = e.code === 'not-found' ? 404 : e.code === 'conflict' || e.code === 'behind' || e.code === 'approval' || e.code === 'asleep' ? 409 : e.code === 'gone' ? 410 : e.code === 'forbidden' ? 403 : e.code === 'auth' ? 401 : e.code === 'rate' ? 429 : e.code === 'too-large' ? 413 : e.code === 'encoding' ? 415 : e instanceof SBError ? 400 : 500;
       if (code === 500) console.error(e);
-      if (!res.headersSent) send(res, code, { error: e.message, code: e.code || 'error' });
+      if (res.headersSent) return;
+      if (e.extra && e.extra.retryAfter > 0) res.setHeader('Retry-After', String(Math.ceil(e.extra.retryAfter / 1000)));
+      send(res, code, Object.assign({ error: e.message, code: e.code || 'error' }, e.extra || {}));
     }
     return;
   }

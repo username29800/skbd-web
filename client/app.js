@@ -1960,7 +1960,8 @@
           enqueue(async () => { await api('POST', `/api/instances/${who}/password`, { password: v }); setFlag(true); toast(_t('password set for {0}', label)); });
         }, true);
       }, true)),
-      isSet() && it(_t('remove password'), () => enqueue(async () => {
+      // the root password can only be changed while the server requires one (gas2 root password setup)
+      isSet() && !(who === 'root' && S.me && S.me.rootPasswordRequired) && it(_t('remove password'), () => enqueue(async () => {
         await api('POST', `/api/instances/${who}/password`, { password: null }); setFlag(false); toast(_t('password removed from {0}', label));
       })),
     ].filter(Boolean),

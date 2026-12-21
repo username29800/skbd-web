@@ -31,7 +31,7 @@ function readPNG(buf) {
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_APPLY_MS: '0' }), stdio: ['ignore', 'pipe', 'inherit'],
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_REQUIRE_ROOT_PW: '0', SB_APPLY_MS: '0' }), stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise(r => setTimeout(r, 600));
   const mcp = spawn(process.execPath, [path.join(__dirname, '..', 'mcp', 'server.js')], {

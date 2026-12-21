@@ -96,7 +96,7 @@ async function commitLines(version, keep, lines, sources) {
 }
 (async () => {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_APPLY_MS: '0' }), stdio: ['ignore', 'ignore', 'inherit'] });
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_REQUIRE_ROOT_PW: '0', SB_APPLY_MS: '0' }), stdio: ['ignore', 'ignore', 'inherit'] });
   for (let k = 0; k < 60; k++) { try { if ((await fetch(BASE + '/api/info')).ok) break; } catch (e) { /* starting */ } await sleep(150); }
   try {
     await api('POST', '/api/canvases', { id: 'o', width: 200, height: 100 });

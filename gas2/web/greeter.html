@@ -48,7 +48,20 @@
         <button id="go" type="submit" data-i18n-aria="들어가기" data-i18n-title="들어가기" aria-label="들어가기" title="들어가기"><span aria-hidden="true">→</span></button>
       </div>
     </form>
+    <form id="setup" hidden>
+      <input id="suser" type="text" name="username" autocomplete="username" value="root" hidden>
+      <label for="np" class="sr" data-i18n="새 비밀번호">새 비밀번호</label>
+      <div class="pwrow">
+        <input id="np" class="pwin" type="password" name="new-password" autocomplete="new-password" data-i18n-ph="새 비밀번호" placeholder="새 비밀번호" maxlength="200" required>
+      </div>
+      <label for="np2" class="sr" data-i18n="비밀번호 확인">비밀번호 확인</label>
+      <div class="pwrow">
+        <input id="np2" class="pwin" type="password" name="confirm-password" autocomplete="new-password" data-i18n-ph="비밀번호 확인" placeholder="비밀번호 확인" maxlength="200" required>
+        <button id="sgo" type="submit" data-i18n-aria="비밀번호 정하기" data-i18n-title="비밀번호 정하기" aria-label="비밀번호 정하기" title="비밀번호 정하기"><span aria-hidden="true">→</span></button>
+      </div>
+    </form>
     <button id="start" type="button" hidden data-i18n="시작하기">시작하기</button>
+    <p id="wait" role="status" hidden></p>
     <p id="err" role="alert"></p>
   </section>
 

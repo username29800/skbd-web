@@ -18,6 +18,15 @@
  *   GET  /gas2/api/settings       the caller's greeter settings (X-SB-Instance, as every API)
  *   POST /gas2/api/settings       a change of the caller's own greeter: { mode, palette, message, tips } (any of them)
  *   GET  /gas2/web/<f>.js|css     the greeter's script and style (public)
+ *   POST /gas2/api/setup          { password } the first root password, only while the root instance has none: sets it
+ *                                 and logs this browser in as root (4 to 200 characters; 409 once a password exists)
+ *
+ * Root password first: while the root instance has no password (and SB_REQUIRE_ROOT_PW is not 0), setupGate() answers
+ * every request before the routes do. Page loads get the greeter's setup form (403); the greeter's files, the shared
+ * scripts it loads, /about and POST /gas2/api/setup go on to their routes; everything else is 403 with code "setup".
+ *
+ * Password attempts (POST /api/login, here from the password form) are limited in server.js (gas2/limit.js): two per
+ * 10-second window. The greeter tells the person how long to wait and keeps the form off until then.
  *
  * Settings (<data>/gas2/<root|code>.json, dropped when the instance ends): the greeter's defaults for every browser —
  *   mode     'system' (default) | 'light' | 'dark' — the colour mode
@@ -34,6 +43,14 @@ const path = require('path');
 const MODES = ['system', 'light', 'dark'];
 const DEFAULTS = { mode: 'system', palette: 'sboard', message: '', tips: true };
 const MSG_MAX = 120;
+const PW_MIN = 4, PW_MAX = 200; // the first root password (setup)
+/** what may answer while the root password is still to be set: the greeter's own files and setup, the about pages */
+const SETUP_OPEN = [
+  ['GET', /^\/gas2\/web\/[a-z-]+\.(js|css)$/],
+  ['GET', /^\/shared\/(i18n|i18n-gas2|ui)\.js$/],
+  ['GET', /^\/about(\/.*)?$/],
+  ['POST', /^\/gas2\/api\/setup$/],
+];
 
 /** the stored settings with only the fields there are now (older files may still hold look and skin) */
 function known(cur) {
@@ -61,7 +78,7 @@ function applySettings(cur, b, themeExists) {
 
 module.exports = function mountGas2(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
-    hasPassword, mayEnter, themeDef, themes } = ctx;
+    hasPassword, mayEnter, themeDef, themes, setupPending, setRootPassword } = ctx;
   const DIR = path.join(DATA, 'gas2');
   fs.mkdirSync(DIR, { recursive: true });
   const WEB = path.join(ROOT, 'gas2', 'web');
@@ -89,7 +106,7 @@ module.exports = function mountGas2(ctx) {
     return {
       who: w, code: code || null, name: inst ? (inst.name || '') : '',
       locked: hasPassword(w), entered: !!opts.entered, purpose: opts.purpose || null, note: opts.note || null,
-      direct: !!opts.direct, next: opts.direct ? here || '/' : null,
+      direct: !!opts.direct, next: opts.next || (opts.direct ? here || '/' : null), pwMin: PW_MIN, pwMax: PW_MAX,
       settings: s, theme: def && def.custom ? def : null,
       themes: themes ? themes() : [],
     };
@@ -110,6 +127,26 @@ module.exports = function mountGas2(ctx) {
     }
     return true;
   }
+
+  /** no root password yet: true when this request was answered here (the setup form or a "setup" refusal) */
+  function setupGate(req, res, pathname) {
+    if (SETUP_OPEN.some(([m, re]) => (req.method === m || (m === 'GET' && req.method === 'HEAD')) && re.test(pathname))) return false;
+    res.setHeader('Cache-Control', 'no-store');
+    const isPage = (req.method === 'GET' || req.method === 'HEAD') && !/^\/(api|gas2\/api|shared|gas2\/web)\//.test(pathname);
+    if (isPage) {
+      // after the setup the greeter goes on to the page that was asked for (the pad for /gas2); one leading slash only
+      const next = '/' + pathname.replace(/\/gas2\/?$/, '').replace(/^\/+/, '');
+      html(res, 403, page(null, { purpose: 'setup', next }));
+    } else send(res, 403, { error: 'set the root password first: open /gas2 in a browser', code: 'setup' });
+    return true;
+  }
+  route('POST', /^\/gas2\/api\/setup$/, async (req, res) => {
+    const b = await readJSONBody(req);
+    if (!setupPending || !setupPending()) throw new SBError('the root password is already set: log in instead', 'conflict');
+    if (typeof b.password !== 'string' || b.password.length < PW_MIN || b.password.length > PW_MAX) throw new SBError(`the root password is ${PW_MIN} to ${PW_MAX} characters`);
+    setRootPassword(res, b.password);
+    send(res, 200, { ok: true, instance: null });
+  });
 
   /* the greeter on request */
   const direct = (req, res, code) => {
@@ -150,7 +187,7 @@ module.exports = function mountGas2(ctx) {
   });
 
   return {
-    gate, page,
+    gate, page, setupGate,
     /** an instance ended: its greeter settings go with it */
     drop: code => unlinkQuiet(file(code)),
   };

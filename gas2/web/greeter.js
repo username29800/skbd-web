@@ -8,6 +8,11 @@
  *   form   locked and not entered: the password goes to POST /api/login, then the page loads again (the app this time);
  *          otherwise a start button: POST /gas2/api/start (passwordless: the start cookie), then the same.
  *          The greeter asked for on its own (/gas2, /<code>/gas2) goes on to the instance's pad.
+ *   setup  purpose 'setup' (the root instance has no password yet, and nothing else works until it has one): a new
+ *          password and its repeat go to POST /gas2/api/setup, which also logs this browser in; then the page asked for.
+ *   wait   password attempts are limited (two per 10-second window, gas2/limit.js). When the server says to wait
+ *          (429, or a wrong password with no attempt left in this window), the form stays off and a countdown says when
+ *          the next try can go.
  */
 (function (root) {
   'use strict';
@@ -120,8 +125,9 @@
   $('icode').textContent = B.code || 'root';
   $('avatar').textContent = (isRoot ? 'S' : String(name).trim().charAt(0) || 'S').toUpperCase();
   const lockPill = $('lockPill');
-  lockPill.textContent = B.locked ? '🔒 ' + _t('비밀번호로 보호됨') : _t('비밀번호 없음');
-  lockPill.classList.toggle('locked', !!B.locked);
+  const isSetup = B.purpose === 'setup';
+  lockPill.textContent = isSetup ? '🔑 ' + _t('비밀번호를 정해야 해요') : B.locked ? '🔒 ' + _t('비밀번호로 보호됨') : _t('비밀번호 없음');
+  lockPill.classList.toggle('locked', !!B.locked || isSetup);
   doc.title = `${name} · sboard`;
 
   function greeting() {
@@ -133,6 +139,7 @@
   const NOTES = {
     display: () => _t('출력 화면은 루트 인스턴스의 비밀번호로 잠겨 있어요.'),
     create: () => _t('세션 모드에서는 여기서 인스턴스를 만들려면 루트 인스턴스의 비밀번호가 필요해요.'),
+    setup: () => _t('먼저 루트 인스턴스의 비밀번호를 정해 주세요. 정하기 전에는 sboard의 다른 기능을 쓸 수 없어요.'),
   };
   const note = B.purpose && NOTES[B.purpose] ? NOTES[B.purpose]() : B.note || '';
   $('note').textContent = note;
@@ -174,11 +181,12 @@
   }
   if (S.tips !== false) { $('tip').hidden = false; showTip(0); $('tipBtn').onclick = () => showTip(1); }
 
-  /* ---------------- enter: password or start ---------------- */
-  const form = $('form'), start = $('start'), err = $('err'), card = $('card');
-  const needPw = !!B.locked && !B.entered;
+  /* ---------------- enter: password, start or setup ---------------- */
+  const form = $('form'), start = $('start'), err = $('err'), card = $('card'), setup = $('setup');
+  const needPw = !isSetup && !!B.locked && !B.entered;
   form.hidden = !needPw;
-  start.hidden = needPw;
+  start.hidden = needPw || isSetup;
+  setup.hidden = !isSetup;
   $('user').value = B.code || 'root'; // lets a password manager tell the instances apart
   const go = () => { if (B.next) root.location.assign(B.next); else root.location.replace(root.location.href); };
   const fail = msg => {
@@ -191,17 +199,64 @@
     let j = {}; try { j = await r.json(); } catch (e) { /* no body */ }
     return { ok: r.ok, status: r.status, data: j };
   }
+  /* the login limit: keep the form off until the server takes attempts again, with a countdown */
+  const waitEl = $('wait');
+  let waitUntil = 0, waitTimer = 0, waitMany = false;
+  function waitFor(ms, tooMany) {
+    waitUntil = Math.max(waitUntil, Date.now() + Math.max(0, ms));
+    waitMany = !!tooMany;
+    $('pw').disabled = true; $('go').disabled = true; card.classList.add('waiting');
+    clearTimeout(waitTimer);
+    (function step() {
+      const left = waitUntil - Date.now();
+      if (left <= 0) {
+        waitEl.hidden = true; waitEl.textContent = ''; card.classList.remove('waiting');
+        $('pw').disabled = false; $('go').disabled = false; err.textContent = ''; $('pw').focus();
+        return;
+      }
+      waitEl.hidden = false;
+      const secs = Math.ceil(left / 1000);
+      waitEl.textContent = waitMany ? _t('로그인 시도가 너무 많아요. {0}초 뒤에 다시 해 볼 수 있어요.', secs) : _t('{0}초 뒤에 다시 해 볼 수 있어요.', secs);
+      waitTimer = setTimeout(step, Math.min(250, left));
+    })();
+  }
+  const waiting = () => Date.now() < waitUntil;
   form.onsubmit = async ev => {
     ev.preventDefault();
-    if (busy) return;
+    if (busy || waiting()) return;
     const pw = $('pw');
     if (!pw.value) { fail(_t('비밀번호를 입력해 주세요.')); pw.focus(); return; }
     busy = true; err.textContent = ''; card.classList.add('busy');
+    let pause = 0, tooMany = false;
     try {
       const r = await post('/api/login', { instance: B.code || null, password: pw.value });
       if (r.ok) { card.classList.add('ok'); return go(); }
-      fail(r.status === 401 ? _t('비밀번호가 맞지 않아요.') : r.status === 410 ? _t('이 인스턴스는 끝났어요.') : (r.data.error || _t('들어가지 못했어요. 다시 해 주세요.')));
-      pw.value = ''; pw.focus();
+      if (r.status === 429) { tooMany = true; pause = +r.data.retryAfter || 10000; err.textContent = ''; }
+      else {
+        if (r.status === 401 && r.data.left === 0 && r.data.retryAfter > 0) pause = +r.data.retryAfter;
+        fail(r.status === 401 ? _t('비밀번호가 맞지 않아요.') : r.status === 410 ? _t('이 인스턴스는 끝났어요.') : (r.data.error || _t('들어가지 못했어요. 다시 해 주세요.')));
+      }
+      pw.value = '';
+      if (!pause) pw.focus();
+    } catch (e) { fail(_t('서버에 연결하지 못했어요.')); }
+    finally {
+      busy = false; card.classList.remove('busy');
+      if (pause) waitFor(pause, tooMany);
+    }
+  };
+  /* the first root password */
+  setup.onsubmit = async ev => {
+    ev.preventDefault();
+    if (busy) return;
+    const a = $('np'), b = $('np2'), min = B.pwMin || 4;
+    if (a.value.length < min) { fail(_t('비밀번호는 {0}자 이상이어야 해요.', min)); a.focus(); return; }
+    if (a.value !== b.value) { fail(_t('두 비밀번호가 서로 달라요.')); b.value = ''; b.focus(); return; }
+    busy = true; err.textContent = ''; card.classList.add('busy');
+    try {
+      const r = await post('/gas2/api/setup', { password: a.value });
+      if (r.ok) { card.classList.add('ok'); return go(); }
+      if (r.status === 409) return root.location.reload(); // set meanwhile (another browser): the login form this time
+      fail(r.data.error || _t('들어가지 못했어요. 다시 해 주세요.'));
     } catch (e) { fail(_t('서버에 연결하지 못했어요.')); }
     finally { busy = false; card.classList.remove('busy'); }
   };
@@ -216,7 +271,7 @@
     } catch (e) { fail(_t('서버에 연결하지 못했어요.')); }
     finally { busy = false; card.classList.remove('busy'); }
   };
-  (needPw ? $('pw') : start).focus();
+  (isSetup ? $('np') : needPw ? $('pw') : start).focus();
 
-  root.GAS2 = { boot: B, get dark() { return dark(); }, get palette() { return palette; }, openMenu, closeMenu };
+  root.GAS2 = { boot: B, get dark() { return dark(); }, get palette() { return palette; }, openMenu, closeMenu, waitFor };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -21,7 +21,7 @@ const blob = (w, h, rgba) => { const r = core.blankRaster(w, h); for (let i = 0;
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_APPLY_MS: String(QUIET) }), stdio: ['ignore', 'ignore', 'inherit'] });
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_REQUIRE_ROOT_PW: '0', SB_APPLY_MS: String(QUIET) }), stdio: ['ignore', 'ignore', 'inherit'] });
   for (let k = 0; k < 50; k++) { try { if ((await fetch(BASE + '/api/info')).ok) break; } catch (e) { /* starting */ } await sleep(150); }
   try {
     /* ---------- canvases ---------- */
