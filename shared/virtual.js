@@ -65,7 +65,11 @@
       if (this.lines > this.max) this.fold();
       return step;
     }
-    replay() { let st = clone(this.snap); for (let k = 0; k < this.cursor; k++) st = this.validate(st, this.steps[k].entries); return clone(st); }
+    replay() { return this.stateAt(this.cursor); }
+    /** the layer's state after its first c steps (0 = the overlay snapshot) */
+    stateAt(c) { let st = clone(this.snap); for (let k = 0; k < Math.min(c, this.steps.length); k++) st = this.validate(st, this.steps[k].entries); return clone(st); }
+    /** the cursor straight to step c (the history explorer's "set here" on the layer's log); keeps the steps after it */
+    moveTo(c) { c = Math.max(0, Math.min(this.steps.length, c | 0)); if (c === this.cursor) return; this.cursor = c; this.state = this.replay(); this.rev++; }
     undo() { if (!this.canUndo()) return null; this.cursor--; this.state = this.replay(); this.rev++; return this.steps[this.cursor]; }
     redo() { if (!this.canRedo()) return null; const step = this.steps[this.cursor]; this.state = clone(this.validate(this.state, step.entries)); this.cursor++; this.rev++; return step; }
     /** the log up to the cursor into the overlay snapshot (the undone steps go) */

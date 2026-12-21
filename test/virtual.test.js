@@ -78,6 +78,20 @@ t('the layer: its own log, undo and redo, folded into its overlay snapshot', () 
   assert.deepStrictEqual(Object.keys(R.summed().set), ['c2']); assert.ok(!('floor' in R) && typeof R.rebaseFloor === 'undefined', 'no floor in the stack');
 });
 
+t('the history explorer reads the layer\'s log: its states by step, set here moves the cursor', () => {
+  const validate = (st, es) => core.validateEntries(st, es, { recipes: new Map() });
+  const L = new VS.Layer(validate), N = (id, x) => E(id, 'NEW', [x, 0, 4, 4, 'src:n' + '0'.repeat(15) + x]);
+  const push = es => L.push(validate(L.state, es), es);
+  push([N('v1', 1)]); push([E('v1', 'POS', [9, 9])]); push([N('v2', 2)]);
+  assert.deepStrictEqual(L.stateAt(0).order, [], 'step 0: the overlay snapshot');
+  assert.strictEqual(L.stateAt(1).segs.v1.x, 1); assert.strictEqual(L.stateAt(2).segs.v1.x, 9); assert.ok(L.stateAt(3).segs.v2);
+  assert.ok(L.state.segs.v2 && L.cursor === 3, 'reading leaves the layer as it is');
+  const rev = L.rev; L.moveTo(1);
+  assert.ok(L.cursor === 1 && L.state.segs.v1.x === 1 && !L.has('v2') && L.rev > rev, 'set here: the cursor and the state');
+  assert.ok(L.canRedo() && L.steps.length === 3, 'the steps after it stay (redo)');
+  L.moveTo(99); assert.strictEqual(L.cursor, 3, 'clamped to the log');
+});
+
 t('pad wiring', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const app = read('client/app.js'), src = read('client/index.src.html');
@@ -88,6 +102,8 @@ t('pad wiring', () => {
   assert.ok(/function undoVirtual\(\)/.test(app) && /e\.altKey \? \[undoVirtual, redoVirtual\]/.test(app), 'its own undo: menu and Ctrl+Alt+Z');
   assert.ok(/id && !isV\(id\) && virtualSel\(\)/.test(app), 'a virtual segment selected: no common one can be selected');
   assert.ok(/VS\.sameKind\(PM\.plan\(pmLive\(\)\), S\.vl\)/.test(app), 'never auto-merged into the default segment');
+  assert.ok(/function layerExplorerMenu\(\)/.test(app) && /explorerLog\('local'\)/.test(app) && /L\.stateAt\(E\.vcursor\)/.test(app) && /L\.moveTo\(c\)/.test(app), 'the history explorer: the main log or the layer\'s log');
+  assert.ok(/body\.previewCursor = S\.explorer\.cursor/.test(app) && /S\.explorer\.log !== 'local'/.test(app), 'a preview flip only for the main log');
   assert.ok(/function makeCommon\(\)/.test(app) && /toolItem\(\('◌\\n' \+ _t\('virtual'\)\), 'vcreate'\)/.test(app), 'menu: virtual segment, make common');
   if (fs.existsSync(path.join(__dirname, '..', 'public', 'index.html'))) assert.ok(read('public/index.html').includes('/* ../shared/virtual.js */'), 'the built pad has the module (run npm run build)');
 });

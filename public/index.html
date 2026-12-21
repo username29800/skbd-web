@@ -887,6 +887,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "open original   {0}  ({1})": ["원본 열기   {0}  ({1})", "元のファイルを開く   {0}  ({1})", "abrir original   {0}  ({1})", "ouvrir l'original   {0}  ({1})", "Original öffnen   {0}  ({1})", "abrir original   {0}  ({1})"],
     "base snapshot": ["기준 스냅숏", "ベーススナップショット", "instantánea base", "instantané de base", "Basis-Schnappschuss", "instantâneo base"],
     "history explorer · {0} / {1}": ["기록 탐색기 · {0} / {1}", "履歴エクスプローラー · {0} / {1}", "explorador de historial · {0} / {1}", "explorateur d'historique · {0} / {1}", "Verlaufs-Explorer · {0} / {1}", "explorador de histórico · {0} / {1}"],
+    "history explorer · virtual layer · {0} / {1}": ["기록 탐색기 · 가상 레이어 · {0} / {1}", "履歴エクスプローラー · 仮想レイヤー · {0} / {1}", "explorador de historial · capa virtual · {0} / {1}", "explorateur d'historique · calque virtuel · {0} / {1}", "Verlaufs-Explorer · virtuelle Ebene · {0} / {1}", "explorador de histórico · camada virtual · {0} / {1}"],
+    "overlay snapshot": ["오버레이 스냅샷", "オーバーレイのスナップショット", "instantánea de la superposición", "instantané du calque", "Overlay-Schnappschuss", "instantâneo da sobreposição"],
+    "[undone]": ["[되돌림]", "[元に戻した]", "[deshecho]", "[annulé]", "[rückgängig]", "[desfeito]"],
+    "virtual layer: cursor set to {0}": ["가상 레이어: 커서를 {0}(으)로 옮겼습니다", "仮想レイヤー: カーソルを {0} に設定しました", "capa virtual: cursor en {0}", "calque virtuel : curseur placé à {0}", "virtuelle Ebene: Cursor auf {0} gesetzt", "camada virtual: cursor em {0}"],
+    "show the virtual layer log": ["가상 레이어 기록 보기", "仮想レイヤーの履歴を見る", "ver el historial de la capa virtual", "voir l'historique du calque virtuel", "Verlauf der virtuellen Ebene zeigen", "ver o histórico da camada virtual"],
+    "show the main canvas log": ["메인 캔버스 기록 보기", "メインキャンバスの履歴を見る", "ver el historial del lienzo principal", "voir l'historique du canevas principal", "Verlauf der Hauptleinwand zeigen", "ver o histórico da tela principal"],
     "[backup]": ["[백업]", "[バックアップ]", "[copia]", "[sauvegarde]", "[Sicherung]", "[backup]"],
     "undo (previous)": ["실행 취소 (이전)", "元に戻す (前へ)", "deshacer (anterior)", "annuler (précédent)", "rückgängig (vorher)", "desfazer (anterior)"],
     "redo (next)": ["다시 실행 (다음)", "やり直す (次へ)", "rehacer (siguiente)", "rétablir (suivant)", "wiederholen (weiter)", "refazer (próximo)"],
@@ -2438,7 +2444,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       if (this.lines > this.max) this.fold();
       return step;
     }
-    replay() { let st = clone(this.snap); for (let k = 0; k < this.cursor; k++) st = this.validate(st, this.steps[k].entries); return clone(st); }
+    replay() { return this.stateAt(this.cursor); }
+    /** the layer's state after its first c steps (0 = the overlay snapshot) */
+    stateAt(c) { let st = clone(this.snap); for (let k = 0; k < Math.min(c, this.steps.length); k++) st = this.validate(st, this.steps[k].entries); return clone(st); }
+    /** the cursor straight to step c (the history explorer's "set here" on the layer's log); keeps the steps after it */
+    moveTo(c) { c = Math.max(0, Math.min(this.steps.length, c | 0)); if (c === this.cursor) return; this.cursor = c; this.state = this.replay(); this.rev++; }
     undo() { if (!this.canUndo()) return null; this.cursor--; this.state = this.replay(); this.rev++; return this.steps[this.cursor]; }
     redo() { if (!this.canRedo()) return null; const step = this.steps[this.cursor]; this.state = clone(this.validate(this.state, step.entries)); this.cursor++; this.rev++; return step; }
     /** the log up to the cursor into the overlay snapshot (the undone steps go) */
@@ -6307,9 +6317,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (!isRoot) { toast(_t('flipped (this instance only — the display follows the root instance)')); return; }
     if (!S.online || S.canvasId === 'local') { toast(_t('flip needs the output server')); return; }
     const body = { canvasId: S.canvasId, ui: Object.assign(uiSnapshot(), extraUi || {}) };
-    if (S.explorer) body.previewCursor = S.explorer.cursor;
+    const preview = S.explorer && S.explorer.log !== 'local'; // the layer's log is never sent: its flip is the canvas as it is
+    if (preview) body.previewCursor = S.explorer.cursor;
     await api('POST', '/api/flip', body);
-    toast(S.explorer ? _t('flipped preview {0}/{1}', S.explorer.cursor, S.model.length) : _t('flipped'));
+    toast(preview ? _t('flipped preview {0}/{1}', S.explorer.cursor, S.model.length) : _t('flipped'));
   }
   /** the temp buffer (local storage): the work since the last commit — its revisions' entries, or its diffs — with
    *  rasters inline, and the virtual layer (its overlay snapshot, its log and the rasters they use) */
@@ -6360,7 +6371,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   }
 
   /* ---------------- helpers ---------------- */
-  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : work();
+  const curState = () => S.explorer ? explorerState() : work();
   function pruneSel() { if (!S.model) return; const s = curState(); S.sel = S.sel.filter(id => s.segs[id]); }
   /* segment dynamics: with nothing selected, the default segment (a blank, canvas-sized segment) counts as selected */
   const DEFAULT_SEG = 'default';
@@ -6883,12 +6894,34 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   };
 
   /* ---------------- history explorer ---------------- */
+  /** The explorer reads one of two logs (spec: the explorer chooses the buffer): 'main' the canvas's history (the
+   *  commit buffer's stops), or 'local' the virtual layer's own log (its steps, from its overlay snapshot). It starts
+   *  on the layer's log when a virtual segment is selected; the ⇄ item switches. "set here" on the layer's log moves the
+   *  layer's cursor (nothing is committed: the layer is never sent). */
   function enterExplorer() {
     S.menu.length = 0;
+    const local = hasLayerLog() && virtualSel();
     enqueue(async () => {
       if (hasPending() && S.online && S.canvasId !== 'local' && !(await commit(true))) return; // refused: stay put
-      S.explorer = { cursor: S.model.cursor, orig: S.model.cursor };
+      S.explorer = { log: 'main', cursor: S.model.cursor, orig: S.model.cursor };
+      if (local) explorerLog('local');
     });
+  }
+  const hasLayerLog = () => !!(S.vl && !S.vl.empty);
+  function explorerLog(log) {
+    const E = S.explorer; if (!E) return;
+    if (log === 'local' && hasLayerLog()) { E.log = 'local'; if (E.vcursor == null) E.vcursor = S.vl.cursor; } // back again: where it was
+    else E.log = 'main';
+    pruneSel(); schedule();
+  }
+  /** the state the explorer shows: the main log's state at its cursor, or the working canvas with the layer at its cursor */
+  let exMemo = null;
+  function explorerState() {
+    const E = S.explorer, L = S.vl;
+    if (E.log !== 'local' || !L) return S.model.stateAt(E.cursor);
+    const R = S.revs;
+    if (!exMemo || exMemo.L !== L || exMemo.rev !== L.rev || exMemo.c !== E.vcursor || exMemo.w !== R.work) exMemo = { L, rev: L.rev, c: E.vcursor, w: R.work, st: VS.overlay(R.work, L.stateAt(E.vcursor)) };
+    return exMemo.st;
   }
   /** the history commit buffer: the timeline positions between commits (the explorer's stops), oldest first; a timeline
    *  from before commits were recorded stops at every history entry */
@@ -6898,13 +6931,35 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     else for (let t = 1; t < n; t++) set.add(t);
     return [...set].sort((x, y) => x - y);
   }
+  /** the label of a stop: the first entry that made it (+ how many more), or what it starts from */
+  const stopLabel = (es, base) => !es.length ? base : `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}${es.length > 1 ? '  ' + _t('+ {0} more', es.length - 1) : ''}`;
+  /** the ⇄ item: the other log (only while there is a virtual layer) */
+  const switchLogItem = () => hasLayerLog() && (S.explorer.log === 'local'
+    ? { label: ('⇄  ' + _t('show the main canvas log')), fn: () => explorerLog('main') }
+    : { label: ('⇄  ' + _t('show the virtual layer log')), fn: () => explorerLog('local') });
+  function layerExplorerMenu() {
+    const E = S.explorer, L = S.vl, n = L.steps.length, c = Math.max(0, Math.min(n, E.vcursor));
+    const go = i => () => { E.vcursor = Math.max(0, Math.min(n, i)); pruneSel(); };
+    return {
+      title: _t('history explorer · virtual layer · {0} / {1}', c, n), layout: 'wide', items: [
+        { label: stopLabel(c > 0 ? L.steps[c - 1].entries : [], _t('overlay snapshot')) + (c > L.cursor ? ('  ' + _t('[undone]')) : ''), info: true },
+        { label: ('◀  ' + _t('undo (previous)')), fn: go(c - 1) },
+        { label: ('▶  ' + _t('redo (next)')), fn: go(c + 1) },
+        { label: ('⏮  ' + _t('oldest')), fn: go(0) },
+        { label: ('⏭  ' + _t('latest')), fn: go(n) },
+        { label: ('✔  ' + _t('set here')), fn: () => { S.explorer = null; L.moveTo(c); pruneSel(); schedule(); toast(_t('virtual layer: cursor set to {0}', c)); } }, // the layer's cursor only; nothing is committed
+        { label: ('✕  ' + _t('leave unchanged')), fn: () => { S.explorer = null; pruneSel(); } },
+        switchLogItem(),
+      ].filter(Boolean),
+    };
+  }
   function explorerMenu() {
+    if (S.explorer.log === 'local' && hasLayerLog()) return layerExplorerMenu();
     const E = S.explorer, m = S.model, n = m.length, stops = commitStops(m, E.orig), k = stops.indexOf(E.cursor);
     // the commit that ends here: its history entries
     const from = k > 0 ? stops[k - 1] : 0, es = []; for (let t = from; t < E.cursor; t++) es.push(m.entryAt(t));
     const go = i => () => { E.cursor = stops[Math.max(0, Math.min(stops.length - 1, i))]; pruneSel(); };
-    const label = !es.length ? _t('base snapshot') : es.length === 1 ? `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}`
-      : `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}  ${_t('+ {0} more', es.length - 1)}`;
+    const label = stopLabel(es, _t('base snapshot'));
     return {
       title: _t('history explorer · {0} / {1}', k, stops.length - 1), layout: 'wide', items: [
         { label: label + (E.cursor <= m.backup.length && E.cursor > 0 ? ('  ' + _t('[backup]')) : ''), info: true },
@@ -6914,7 +6969,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         { label: ('⏭  ' + _t('latest')), fn: go(stops.length - 1) },
         { label: ('✔  ' + _t('set here')), fn: () => { const c = E.cursor; S.explorer = null; setWork(m.stateAt(c)); if (S.online && S.canvasId !== 'local') enqueue(() => commit(true)); toast(_t('cursor set to {0}', c)); } }, // that state, as one new revision
         { label: ('✕  ' + _t('leave unchanged')), fn: () => { S.explorer = null; pruneSel(); } },
-      ],
+        switchLogItem(),
+      ].filter(Boolean),
     };
   }
 
@@ -7888,7 +7944,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     return {
       tool: S.tool, toolLabel: toolLabel(), sel: shownSel(),
       points: { src: S.points.src, dst: S.points.dst, cont: S.points.cont, pick: S.points.pick },
-      explorer: S.explorer ? { cursor: S.explorer.cursor, length: S.model.length } : null,
+      explorer: !S.explorer ? null : S.explorer.log === 'local' && S.vl ? { cursor: S.explorer.vcursor, length: S.vl.steps.length, label: 'virtual layer' }
+        : { cursor: S.explorer.cursor, length: S.model.length },
       viewport: activeViewport(),
       hint: pendingCount() ? `${pendingCount()} uncommitted` : '',
     };
