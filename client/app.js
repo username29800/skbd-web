@@ -391,9 +391,9 @@
    * Every commit attempt:
    *   1. verify with the server that this pad's canvas is the latest (POST .../approval: an approval id when it is);
    *   2. if it is not, refuse the commit until the changes are fetched with FLIP (pending work stays on the pad);
-   *   3. if it is, send the history log entries since the last commit (commitLines) with the approval id, split into
-   *      parts of UI.COMMIT_BATCH (24) lines in a wait - compress - send loop;
-   *   4-5 happen on the server (validSyncHead, the parts joined into one entry, the final apply after 2 s).
+   *   3. if it is, send the history log entries since the last commit (commitLines) with the approval id, compressed,
+   *      in one request;
+   *   4-5 happen on the server (validSyncHead, the final apply after 2 s).
    */
   async function commit(quiet) {
     if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
@@ -402,22 +402,15 @@
     const m = S.model, sum = commitSum(); // virtual segments are not committed
     if (!sum) { if (S.revs.pending()) { S.revs.committed(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
     const revCount = pendingCount();
-    const { lines: all, sources } = commitLines();
-    const lines = []; for (let k = 0; k < all.length; k += UI.COMMIT_BATCH) lines.push(all.slice(k, k + UI.COMMIT_BATCH));
+    const { lines, sources } = commitLines();
     for (let attempt = 0; ; attempt++) {
       try {
         const approval = await requestApproval(); // 1
         if (!approval) { refuseBehind(); return false; } // 2
-        // 3: one part (UI.COMMIT_BATCH = 24 lines) at a time — wait for the previous part's answer,
-        // compress, send — and the last part commits them all at once (4 happens on the server)
-        const url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = lines.length - 1;
-        for (let k = 0; k < parts; k++) {
-          await api('POST', url + '/part', { approval, part: k, entries: lines[k] }, true);
-          if (parts > 3) toast((_t('sending {0}/{1} changes', k + 1, parts + 1) + '…'));
-        }
-        const p = await api('POST', url, {
-          version: m.version, keep: m.cursor, entries: lines[parts], ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
-          staged: parts, ...(sources ? { sources } : {}),
+        // 3: the new changes and the approval id, compressed, in one request (4 happens on the server)
+        const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, {
+          version: m.version, keep: m.cursor, entries: lines, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
+          ...(sources ? { sources } : {}),
         }, true);
         const moved = p.id !== S.canvasId;
         loadPayload(p, true); STORE.set('stash', null);

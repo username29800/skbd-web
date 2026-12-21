@@ -1175,7 +1175,9 @@ route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
  * Approvals are bound to the version they were issued for and to the instance that asked; after a commit the
  * remaining ones are stale (their clients are behind now) and are dropped when validSyncHead is next evaluated.
  *
- * Batched transfer: a client sends a commit's entries COMMIT_BATCH (24) at a time, in a wait - compress - send loop.
+ * The pad and the MCP server send a commit's entries in one request (step 3: compressed together with the approval id).
+ * Batched transfer, kept for pads from before (they sent COMMIT_BATCH (24) entries at a time, in a wait - compress -
+ * send loop):
  *  3a. Every batch but the last: POST .../commit/part { approval, part: n (0, 1, ...), entries (1-24 lines) }, gzipped.
  *      The server stages the lines on the approval (which must be validSyncHead and this instance's) and answers
  *      { received, staged }; the client waits for that answer before compressing and sending the next batch. Each part
@@ -1183,7 +1185,7 @@ route('DELETE', /^\/api\/canvases\/([^/]+)$/, (req, res, m) => {
  *  3b. The last batch goes to POST .../commit with staged: <number of parts sent>; the staged lines and the last batch
  *      are applied as ONE commit (one version, one history step, all or nothing). A refused or timed-out approval drops
  *      what was staged on it: the client starts over with a new approval.
- * A commit without "staged" still carries all its entries in one request (older clients, MCP one-offs).
+ * A commit without "staged" carries all its entries in one request (the pad and the MCP server now).
  */
 const COMMIT_BATCH = 24, MAX_PARTS = 4096;
 const APPROVAL_MS = +process.env.SB_APPROVAL_MS || 60000;
