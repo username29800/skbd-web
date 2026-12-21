@@ -1,5 +1,5 @@
 /*
- * Small markdown renderer shared by the pad's docs panel (client/docs.md); the same subset as wspc-web's editor preview.
+ * Small markdown renderer for the pad's docs panel (client/docs.md).
  * Blocks: ``` fenced code, # headings, --- / *** / ___ rules, > quotes (grouped, nested), | tables | (header row +
  * |---|:-:| alignment row), - / * / + and 1. lists (- [ ] / - [x] tasks), paragraphs (lines joined).
  * Inline: `code` (kept as it is), **bold** / __bold__, *italic*, ~~strike~~, [text](http… link).

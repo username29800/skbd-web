@@ -16,17 +16,10 @@ const crypto = require('crypto');
 const core = require('./shared/core.js');
 const raster = require('./shared/raster.js');
 const exchange = require('./shared/exchange.js');
-const diffLib = require('./shared/diff.js');
 const makeFeed = require('./shared/feed.js');
 require('./shared/ui.js'); // sboard colour themes: normTheme checks custom presets
 const SBUI = globalThis.SBUI;
-/* wspc-web (workspace-core): chosen at start (--wspc or SB_WSPC=1); switching it needs a restart */
-const WSPC = process.argv.includes('--wspc') || /^(1|true|on|yes)$/i.test(process.env.SB_WSPC || '');
-let iiixApi = null; // IIIX (iiix/server.js), mounted below: { drop }
 let gas2Api = null; // gas2-mdl, the greeter / authenticator screen (gas2/server.js), mounted below: { gate, page, drop }
-let wspcApi = null; // set when wspc is mounted: { unitExists, units, within } (entries, folders and workspaces are scope units)
-/** is a scope unit covered by a scope — literally, or (wspc) through the folder or workspace that contains it? */
-const covers = (scope, id) => inScope(scope, id) || !!(wspcApi && wspcApi.within(scope, id));
 const { SBError, STATUS, COMPACT_STEPS } = core;
 
 const ROOT = __dirname;
@@ -257,14 +250,12 @@ fs.mkdirSync(PRESET_DIR, { recursive: true });
 const ALL = '*';
 const sessionOn = () => settings.sessionMode === true;
 const canvasKey = id => String(id).replace(/~\d+$/, '');
-/** wspc name notation (ws:<name>, fd:<name>++<ws>…, en:<name.ext>++<ws>+<folders>) -> unit id; other ids unchanged */
-const unitKey = s => { if (typeof s === 'string' && /^(ws|fd|en|ob):/.test(s)) { if (!wspcApi) return null; try { return wspcApi.resolve(s); } catch (e) { return null; } } return s; };
 const emptyRole = () => ({ caps: [], scope: [] });
 const ROOT_ROLE = Object.freeze({ caps: CAPS, scope: [ALL] });
 function normRole(r) {
   r = r || {};
   const caps = CAPS.filter(c => Array.isArray(r.caps) && r.caps.indexOf(c) >= 0);
-  const sc = (Array.isArray(r.scope) ? r.scope : []).map(unitKey).filter(s => s === ALL || (typeof s === 'string' && ID_RE.test(s))).map(canvasKey);
+  const sc = (Array.isArray(r.scope) ? r.scope : []).filter(s => s === ALL || (typeof s === 'string' && ID_RE.test(s))).map(canvasKey);
   return { caps, scope: sc.indexOf(ALL) >= 0 ? [ALL] : [...new Set(sc)].sort() };
 }
 const mergeRole = (a, b) => normRole({ caps: a.caps.concat(b.caps), scope: a.scope.concat(b.scope) });
@@ -274,7 +265,7 @@ function maskRole(r, by) {
   let scope;
   if (by.scope.indexOf(ALL) >= 0) scope = r.scope.slice();
   else if (r.scope.indexOf(ALL) >= 0) scope = by.scope.slice();
-  else scope = r.scope.filter(s => covers(by.scope, s)); // a wspc folder or workspace covers what it contains
+  else scope = r.scope.filter(s => inScope(by.scope, s));
   return { caps, scope };
 }
 const inScope = (scope, id) => scope.indexOf(ALL) >= 0 || scope.indexOf(canvasKey(id)) >= 0;
@@ -293,9 +284,8 @@ function tagOf(id) {
   if (typeof id !== 'string') return null;
   if (id.startsWith('cap:')) return CAPS.indexOf(id.slice(4)) >= 0 ? { caps: [id.slice(4)], scope: [] } : null;
   if (id.startsWith('canvas:')) {
-    const k = unitKey(id.slice(7)); // canvas:<id> or canvas:<wspc notation>
-    if (!k) return null;
-    return k === ALL || (ID_RE.test(k) && (fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json')) || (wspcApi && wspcApi.unitExists(k)))) ? { caps: [], scope: [k] } : null;
+    const k = id.slice(7); // canvas:<id>
+    return k === ALL || (ID_RE.test(k) && fs.existsSync(path.join(CANVAS_DIR, k, 'meta.json'))) ? { caps: [], scope: [k] } : null;
   }
   const p = readPreset(id);
   return p && normRole(p);
@@ -309,7 +299,6 @@ function sourceTags(a) {
     const k = canvasKey(c.id);
     if (!seen.has(k) && inScope(a.scope, k)) { seen.add(k); tags.push({ id: 'canvas:' + k, kind: 'canvas', caps: [], scope: [k] }); }
   }
-  if (wspcApi) for (const u of wspcApi.units()) if (!seen.has(u.id) && covers(a.scope, u.id)) { seen.add(u.id); tags.push({ id: 'canvas:' + u.id, kind: u.kind, label: u.label || undefined, caps: [], scope: [u.id] }); }
   for (const p of listPresets()) tags.push(Object.assign({ id: p.id, kind: 'preset', creator: p.creator }, normRole(p)));
   return tags;
 }
@@ -328,7 +317,7 @@ function buildRole(a, body) {
   }
   const o = body.override || {}, rm = o.remove || {};
   r = mergeRole(r, normRole(o.add));
-  const rmCaps = Array.isArray(rm.caps) ? rm.caps : [], rmScope = (Array.isArray(rm.scope) ? rm.scope : []).map(unitKey).filter(Boolean).map(canvasKey);
+  const rmCaps = Array.isArray(rm.caps) ? rm.caps : [], rmScope = (Array.isArray(rm.scope) ? rm.scope : []).filter(s => typeof s === 'string').map(canvasKey);
   const draft = { caps: r.caps.filter(c => rmCaps.indexOf(c) < 0), scope: r.scope.filter(s => rmScope.indexOf(s) < 0) };
   const role = maskRole(draft, roleOf(a.inst));
   return { draft, role, dropped: { caps: draft.caps.filter(c => role.caps.indexOf(c) < 0), scope: draft.scope.filter(s => role.scope.indexOf(s) < 0) } };
@@ -771,7 +760,7 @@ function flip(c, ui, previewCursor) {
 
 /* ---------------- http ----------------
  * Compression: commits and syncs travel compressed. Request bodies may come with Content-Encoding gzip / deflate / br
- * (the pad, wspc-web and the MCP server gzip JSON bodies of COMPRESS_MIN bytes or more); JSON and text responses of that
+ * (the pad and the MCP server gzip JSON bodies of COMPRESS_MIN bytes or more); JSON and text responses of that
  * size are gzipped for clients that send Accept-Encoding: gzip (browsers, fetch). Binary bodies (rasters, PNG, files) are
  * already compressed or streamed and stay as they are.
  */
@@ -856,7 +845,6 @@ function endInstance(code) {
   setPassword(code, null); // drops the cred file and its sessions
   unlinkQuiet(roleFile(code)); // role space is released with the instance
   fs.rmSync(path.join(SNIP_DIR, code), { recursive: true, force: true }); // so is its snippet store
-  if (iiixApi) iiixApi.drop(code); // and its IIIX state (what it has seen and been asked)
   if (gas2Api) gas2Api.drop(code); // and its greeter settings
   broadcast('instances', { ended: code });
 }
@@ -1048,9 +1036,9 @@ route('GET', /^\/about\/(sboard-theme\.(css|js)|img\/[a-z0-9-]+\.(webp))$/, (req
 });
 route('GET', /^\/display\/?$/, (req, res) => mayEnter(req, null) ? serveFile(res, path.join(ROOT, 'display', 'display.html'), 'text/html; charset=utf-8')
   : html(res, 401, gas2Api.page(null, { purpose: 'display' })));
-route('GET', /^\/shared\/(core|ui|raster|diff|exchange|shapes|ccws|desktop|odcs|iiix|i18n|i18n-pad|i18n-wspc|i18n-wspc-en|i18n-ccws|i18n-odcs|i18n-iiix|i18n-gas2)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
+route('GET', /^\/shared\/(core|ui|raster|exchange|shapes|witmed|syntax|i18n|i18n-pad|i18n-witmed|i18n-gas2)\.js$/, (req, res, m) => serveFile(res, path.join(ROOT, 'shared', m[1] + '.js'), 'text/javascript; charset=utf-8'));
 
-route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(), wspc: WSPC,
+route('GET', /^\/api\/info$/, (req, res) => send(res, 200, { name: 'sboard', limits: LIM, settings, displayLocked: displayLocked(),
   front: mayEnter(req, null) ? { seq: front.seq, canvasId: front.canvasId } : null }));
 route('GET', /^\/api\/settings$/, (req, res) => send(res, 200, settings));
 route('POST', /^\/api\/settings$/, async (req, res) => {
@@ -1445,29 +1433,6 @@ function canvasDoc(c) {
     segmentSources, sources, attachments,
   });
 }
-/** The canvas *state* (no history) as a canvas document: how wspc canvas entries keep a canvas. */
-function canvasStateDoc(c) {
-  const m = c.model, st = m.current(), sources = {}, attachments = {};
-  c.materializeState(st);
-  for (const sid of core.stateSources(st)) {
-    sources[sid] = b64file(c.srcFile(sid));
-    const att = attachmentOf(c, sid); if (att) attachments[sid] = att;
-  }
-  const segs = {}; for (const id of st.order) segs[id] = Object.assign({}, st.segs[id]);
-  return Object.assign(docHead('canvas'), {
-    canvas: { id: c.id, name: c.meta.name || undefined, width: st.size.w, height: st.size.h, compressCount: 0, version: 0, cursor: 0, created: c.meta.created,
-      base: { size: st.size, order: st.order.slice(), segs }, backup: [], history: [] },
-    sources, attachments,
-  });
-}
-/** A pad canvas holding a wspc canvas entry's state: reused while it exists, replaced when fresh. */
-function padCopy(body, a, id, fresh) {
-  if (fs.existsSync(path.join(CANVAS_DIR, id, 'meta.json'))) {
-    if (!fresh) return id;
-    canvases.delete(id); fs.rmSync(path.join(CANVAS_DIR, id), { recursive: true, force: true });
-  }
-  return importCanvas(exchange.decode(body), a, id).id;
-}
 function segmentDoc(c, segId) {
   const g = c.model.current().segs[segId];
   if (!g) throw new SBError(`segment ${segId} is not in the committed state of ${c.id} (commit first)`, 'not-found');
@@ -1621,25 +1586,14 @@ route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) =
   sendFile(res, meta.name, fs.readFileSync(c.attFile(src)), meta.mime);
 });
 
-/* gas2-mdl: the greeter / authenticator screen, the entry point of every instance (wspc-web or not) */
+/* gas2-mdl: the greeter / authenticator screen, the entry point of every instance */
 const themeDef = k => {
   if (SBUI.THEMES[k] && SBUI.THEMES[k].builtin) return { id: k, builtin: true };
   const c = customThemes.find(t => t.id === k);
   return c ? Object.assign({ custom: true }, c) : null;
 };
 gas2Api = require('./gas2/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
-  hasPassword, mayEnter, themeDef, themes: () => customThemes, WSPC });
-
-/* IIIX: the introductions and tutorials of the solution and its components, on every page (wspc-web or not) */
-iiixApi = require('./iiix/server.js')({ route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, sessionOn, DATA, ROOT, WSPC });
-
-if (WSPC) {
-  wspcApi = require('./wspc/server.js')({
-    route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, need, inScope, sessionOn,
-    grantScope: grantCanvas, revokeScope: revokeCanvas, isDirectParent, instances, DATA, ROOT, query, mayEnter, instancePage, gate: gas2Api.gate,
-    exchange, diff: diffLib, canvasStateDoc, padCopy, getCanvas, segmentDoc, APPROVAL_MS,
-  });
-}
+  hasPassword, mayEnter, themeDef, themes: () => customThemes });
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -1667,12 +1621,10 @@ if (require.main === module) {
     console.log(`sboard output end on http://localhost:${PORT}`);
     console.log(`  input pad : http://localhost:${PORT}/        display : http://localhost:${PORT}/display`);
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
-    console.log(WSPC ? `  wspc-web  : http://localhost:${PORT}/wspc   (instances: /<code>/wspc)` : '  wspc-web  : off (start with --wspc or SB_WSPC=1 to enable; needs a restart)');
-    if (WSPC) console.log(`  ccws-web  : http://localhost:${PORT}/ccws   (or /space; instances: /<code>/ccws)`);
   });
   // Ctrl+C / stop: commits still in their quiet period get their final apply first (step 5)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
-    settleAll(); if (wspcApi && wspcApi.flush) wspcApi.flush();
+    settleAll();
     process.exit(0);
   });
 }

@@ -8,7 +8,6 @@
 <title>sboard</title>
 <!-- gas2-mdl: the greeter / authenticator screen of an instance (gas2/server.js). the boot JSON below is filled in by the server. -->
 <link rel="stylesheet" href="/gas2/web/greeter.css">
-<link rel="stylesheet" href="/gas2/web/skins.css">
 <script src="/shared/i18n.js"></script>
 <script src="/shared/i18n-gas2.js"></script>
 <script src="/shared/ui.js"></script>
@@ -20,8 +19,6 @@
 <header id="bar">
   <div class="brand"><span class="mark" aria-hidden="true"></span><span class="nm">sboard</span><span class="sub">spaceboard</span></div>
   <div class="tools">
-    <button id="introBtn" class="nb" type="button" aria-expanded="false" aria-controls="intro"><span class="ic" aria-hidden="true">ⓘ</span><span class="lbl" data-i18n="소개">소개</span></button>
-    <button id="lookBtn" class="nb" type="button"><span class="ic" aria-hidden="true">◧</span><span class="lbl" id="lookLbl"></span></button>
     <button id="themeBtn" class="nb" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="themeMenu"><span class="ic" aria-hidden="true">🎨</span><span class="lbl" id="themeLbl"></span></button>
     <button id="darkBtn" class="nb" type="button" aria-pressed="false"><span class="ic" id="darkIc" aria-hidden="true">☾</span><span class="lbl" data-i18n="다크 모드">다크 모드</span></button>
   </div>
@@ -59,30 +56,6 @@
     <button id="tipBtn" type="button" data-i18n-title="다음 팁" title="다음 팁"><span class="ic" aria-hidden="true">💡</span><span id="tipText" aria-live="polite"></span></button>
   </section>
 </main>
-
-<div id="scrim" hidden></div>
-<aside id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle" hidden>
-  <div class="ihead">
-    <h2 id="introTitle">sboard <span class="muted">(spaceboard)</span></h2>
-    <button id="introClose" class="nb sm" type="button" data-i18n-aria="소개 닫기" data-i18n-title="소개 닫기" aria-label="소개 닫기" title="소개 닫기"><span aria-hidden="true">×</span></button>
-  </div>
-  <div class="ibody">
-    <p class="lead" data-i18n="이 솔루션의 이름은 sboard, 풀어 쓰면 spaceboard예요.">이 솔루션의 이름은 sboard, 풀어 쓰면 spaceboard예요.</p>
-    <p data-i18n="spaceboard는 중소규모 팀이 함께 일하도록 만든 협동 컴퓨팅 작업 환경이에요.">spaceboard는 중소규모 팀이 함께 일하도록 만든 협동 컴퓨팅 작업 환경이에요.</p>
-    <p data-i18n="쉽게 말해 여럿이 함께 쓰는 공용 가상 컴퓨터이고, 정확히는 이렇게 정의해요.">쉽게 말해 여럿이 함께 쓰는 공용 가상 컴퓨터이고, 정확히는 이렇게 정의해요.</p>
-    <p class="def">multiparadigm on-premises cloud workspace platform</p>
-    <p data-i18n="쓰임새에 맞게 고를 수 있는 작업 환경이 여러 가지지만, 어느 환경에서든 쓰는 앱은 거의 같아요. 그래서 원하는 환경을 자유롭게 오가며 편하게 일할 수 있어요.">쓰임새에 맞게 고를 수 있는 작업 환경이 여러 가지지만, 어느 환경에서든 쓰는 앱은 거의 같아요. 그래서 원하는 환경을 자유롭게 오가며 편하게 일할 수 있어요.</p>
-    <h3 data-i18n="이런 환경이 준비되어 있어요">이런 환경이 준비되어 있어요</h3>
-    <ul class="envs">
-      <li><span class="ei" aria-hidden="true">🖥</span><div><b data-i18n="웹 데스크탑">웹 데스크탑</b><span data-i18n="예전 데스크탑 환경을 본떠 만든, 자유도가 높은 작업 환경이에요.">예전 데스크탑 환경을 본떠 만든, 자유도가 높은 작업 환경이에요.</span></div></li>
-      <li><span class="ei" aria-hidden="true">▤</span><div><b data-i18n="플랫 대시보드">플랫 대시보드</b><span data-i18n="생산성에 초점을 맞춘 데스크탑 같은 작업 환경이에요. 여러 테마로 원하는 대로 꾸밀 수 있어요.">생산성에 초점을 맞춘 데스크탑 같은 작업 환경이에요. 여러 테마로 원하는 대로 꾸밀 수 있어요.</span></div></li>
-      <li><span class="ei" aria-hidden="true">◐</span><div><b data-i18n="모던 대시보드">모던 대시보드</b><span data-i18n="보기 좋고 쓰기 편한 데 초점을 맞춘 개인용 데스크탑 같은 작업 환경이에요. 여러 색 테마로 꾸밀 수 있어요.">보기 좋고 쓰기 편한 데 초점을 맞춘 개인용 데스크탑 같은 작업 환경이에요. 여러 색 테마로 꾸밀 수 있어요.</span></div></li>
-      <li><span class="ei" aria-hidden="true">🏰</span><div><b data-i18n="게임형 작업공간">게임형 작업공간</b><span data-i18n="2D 횡스크롤 게임 같은 화면에서 작업 환경과 앱을 쓰는 공간이에요. 평소 업무보다는 사람들과 어울리고 교류하는 자리에 잘 맞도록 설계했어요.">2D 횡스크롤 게임 같은 화면에서 작업 환경과 앱을 쓰는 공간이에요. 평소 업무보다는 사람들과 어울리고 교류하는 자리에 잘 맞도록 설계했어요.</span></div></li>
-      <li class="core"><span class="ei" aria-hidden="true">✎</span><div><b data-i18n="화이트보드">화이트보드</b><span data-i18n="이 솔루션의 정수인 sboard예요. 여러 사람이 함께 쓰는 화이트보드로, ‘손으로 직접 그리기는 번거로운 멋진 것들’을 위한 강력한 기능을 갖췄어요. 조작법이 독특하지만, 익숙해지면 빠르고 정확한 동작으로 더 높은 생산성과 더 좋은 결과물을 낼 수 있도록 설계했어요.">이 솔루션의 정수인 sboard예요. 여러 사람이 함께 쓰는 화이트보드로, ‘손으로 직접 그리기는 번거로운 멋진 것들’을 위한 강력한 기능을 갖췄어요. 조작법이 독특하지만, 익숙해지면 빠르고 정확한 동작으로 더 높은 생산성과 더 좋은 결과물을 낼 수 있도록 설계했어요.</span></div></li>
-    </ul>
-    <p class="more"><a href="/about" target="_blank" rel="noopener" data-i18n="sboard 소개 페이지 열기">sboard 소개 페이지 열기</a></p>
-  </div>
-</aside>
 
 <script src="/gas2/web/greeter.js"></script>
 </body>

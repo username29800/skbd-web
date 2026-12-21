@@ -2,16 +2,16 @@
 /*
  * Single-executable builder: node tools/build-exe.js [options]   (npm run build:exe)
  *
- * Builds ONE executable holding skbd-web (pad, display), skbd-session, wspc-web and ccws-web — plus the MCP server as
+ * Builds ONE executable holding skbd-web (pad, display, the greeter) and skbd-session — plus the MCP server as
  * "<exe> mcp" — from the resources of this repository, at build time. No artifact ships with the repository: users
  * build and distribute their own. Uses Node's single executable applications (SEA):
  *   1. node build.js                  the pad as one html file (public/index.html)
- *   2. bundle                         server.js, wspc/server.js (which mounts ccws/server.js), mcp/server.js and every
+ *   2. bundle                         server.js, mcp/server.js and every
  *                                     local module they require,
  *                                     in one script with a small module loader (an SEA script may only require
  *                                     Node's built-in modules), plus the launcher (see LAUNCHER below)
  *   3. assets                         the files the server serves (pad, display, shared/*.js, about pages and their
- *                                     images, wspc/web/* and its app icons, ccws/web/*, client/calc.js), found by scanning the repository
+ *                                     images, gas2/web/*), found by scanning the repository
  *   4. node --experimental-sea-config the SEA blob (bundle + assets)
  *   5. copy of the Node binary + blob Windows: injected here (tools/sea-pe.js, no external tools);
  *                                     macOS / Linux: with postject through npx, only with --postject
@@ -44,16 +44,9 @@ function assetFiles() {
   return [
     'public/index.html',
     'display/display.html',
-    'client/calc.js',
     ...list('shared', /\.js$/),
     ...list('about', /\.(html|css|js)$/).filter(f => !/make-shots\.js$/.test(f)),
     ...list('about/img', /\.webp$/),
-    ...list('wspc/web', /\.(js|css|html)$/),
-    ...list('wspc/web/icons', /\.png$/),
-    ...list('ccws/web', /\.(js|css|html)$/),
-    ...list('odcs/web', /\.(js|css|html)$/),
-    ...list('odcs/web/img', /\.webp$/),
-    ...list('iiix/web', /\.(js|css|html)$/),
     ...list('gas2/web', /\.(js|css|html)$/),
   ].filter(f => fs.existsSync(path.join(ROOT, f)));
 }
@@ -77,7 +70,7 @@ function moduleGraph() {
 /* ---------------- the bundle ---------------- */
 /*
  * LAUNCHER: runs in the executable.
- *   <exe> [--port N] [--data DIR] [--no-wspc] [server options]   the output server; wspc-web is on unless --no-wspc
+ *   <exe> [--port N] [--data DIR] [server options]                the output server
  *   <exe> mcp                                                     the MCP server (stdio), for AI clients (SB_URL)
  *   <exe> --help | --version
  * Data lives next to the executable (./data) unless --data / SB_DATA says otherwise. Reads of the embedded files go
@@ -134,12 +127,11 @@ const __sb = (() => {
   const usage = () => console.log([
     'sboard __SB_VERSION__ (single executable, built __SB_BUILT__)',
     '',
-    'usage: ' + require('path').basename(process.execPath) + ' [options]        the sboard server: pad /, display /display, wspc-web /wspc',
+    'usage: ' + require('path').basename(process.execPath) + ' [options]        the sboard server: pad /, display /display',
     '       ' + require('path').basename(process.execPath) + ' mcp              the MCP server (stdio) for AI clients; SB_URL=http://host:port',
     '',
     '  --port N       listen on port N (default 8080, or PORT)',
     '  --data DIR     data directory (default: ./data next to this executable, or SB_DATA)',
-    '  --no-wspc      start without wspc-web (it is on by default here)',
     '  --version      print the version',
   ].join('\n'));
   if (argv.includes('--help') || argv.includes('-h')) return usage();
@@ -151,8 +143,7 @@ const __sb = (() => {
     else if (argv[i] === '--data') process.env.SB_DATA = require('path').resolve(argv[++i]);
     else rest.push(argv[i]);
   }
-  if (!rest.includes('--no-wspc') && !process.env.SB_WSPC) rest.push('--wspc');
-  process.argv = [process.argv[0], 'server.js'].concat(rest.filter(a => a !== '--no-wspc'));
+  process.argv = [process.argv[0], 'server.js'].concat(rest);
   __sb.load('server.js');
 })();
 `;

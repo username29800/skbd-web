@@ -1,21 +1,21 @@
 /*
- * Display language for the browser side of sboard (pad), wspc-web and ccws-web: message catalogs, the chosen language
+ * Display language for the browser side of sboard (the pad, the greeter, witmed): message catalogs, the chosen language
  * and the language picker. No dependencies; loads before every other script of a page (it defines the global _t).
  *
  *   _t(text, ...args)   the UI text `text` (written in the catalog's source language) in the display language.
  *                       {0}, {1}, ... in the text are replaced by args (only when args are given; {{ and }} are braces).
  *   I18N.tc(ctx, text, ...args)  the same for a text whose meaning depends on where it is shown (key ctx\u0004text).
  *   I18N.add(spec, rows) adds a catalog: spec = { src, cols }; rows = { text: [translation per col, ...] }.
- *                       src: the language the keys are written in (wspc and ccws: 'ko', the pad: 'en').
+ *                       src: the language the keys are written in (the greeter and witmed: 'ko', the pad: 'en').
  *                       A row with a translation for every col is feature text (menus, buttons, commands, dialogs,
  *                       errors): the secondary languages have it too. A shorter row (primary languages only) is the
  *                       rest (explanations, tips, help); the secondary languages show it in their fallback language.
  *
  * Languages: primary (ko, ja, en, es) translate all UI text; secondary (fr, de, pt) translate feature text and fall back
  * to English (FALLBACK) for the rest. Text that is in no catalog shows as written (the source language).
- * The choice is kept per browser (localStorage 'sboard.lang', shared by the three apps on one server); until one is
+ * The choice is kept per browser (localStorage 'sboard.lang', shared by the pages of one server); until one is
  * made, the browser's language picks (navigator.languages, else English). ?lang=xx in the address overrides it for that
- * page only. Pages apply a change by reloading (wspc, ccws) or re-rendering (pad); other open pages of the same server
+ * page only. Pages apply a change by reloading (the greeter) or re-rendering (pad); other open pages of the same server
  * follow through the storage event (onChange).
  */
 (function (root) {

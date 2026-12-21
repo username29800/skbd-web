@@ -100,8 +100,6 @@
   }
   /* integrated / synced: the menu is a popup over the stage that folds to its header on every layout;
      local-cached / dedicated keep it on the side panel as a separate small screen (see applyPanels) */
-  /* in a wspc-web window whose dock icon hid the app's ribbon: no menu panel at all (the stage takes the room) */
-  body.ribbon-off #side { display: none !important; }
   body.menu-popup { display: block; }
   body.menu-popup #stage { position: absolute; inset: 10px; }
   body.menu-popup #side { position: absolute; z-index: 4; left: 22px; top: 22px; bottom: 120px; width: clamp(220px, 26vw, 330px);
@@ -204,9 +202,5 @@
 <script src="calc.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
-<script src="../shared/i18n-iiix.js"></script>
-<script src="../shared/iiix.js"></script>
-<script src="../iiix/web/host.js"></script>
-<script>IIIX.boot({ host: 'pad' });</script>
 </body>
 </html>

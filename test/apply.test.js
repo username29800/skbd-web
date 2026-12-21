@@ -21,7 +21,7 @@ const blob = (w, h, rgba) => { const r = core.blankRaster(w, h); for (let i = 0;
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_WSPC: '1', SB_APPLY_MS: String(QUIET) }), stdio: ['ignore', 'ignore', 'inherit'] });
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_APPLY_MS: String(QUIET) }), stdio: ['ignore', 'ignore', 'inherit'] });
   for (let k = 0; k < 50; k++) { try { if ((await fetch(BASE + '/api/info')).ok) break; } catch (e) { /* starting */ } await sleep(150); }
   try {
     /* ---------- canvases ---------- */
@@ -81,43 +81,6 @@ async function main() {
     await sleep(QUIET + 300);
     assert.strictEqual((await api('GET', '/api/display')).data.seq, seq2, 'instance commits never flip the display');
 
-    /* ---------- wspc-web entries ---------- */
-    await fetch(BASE + '/wspc');
-    let list = (await api('GET', '/wspc/api/ws')).data;
-    if (!list.length) list = [(await api('POST', '/wspc/api/ws', { name: 'w' })).data];
-    const W = `/wspc/api/ws/${list[0].id}`;
-    const e = (await api('POST', `${W}/entries`, { type: 'text', name: 'note', ext: 'txt', body: 'one\n' })).data;
-    const file = path.join(DATA, 'wspc'), find = () => {
-      const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(x => x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]);
-      return walk(file).find(f => f.includes(e.id) && path.basename(f) === 'content.txt');
-    };
-    const wcommit = async (stamp, next, held) => {
-      const ap = held || (await api('POST', `${W}/entries/${e.id}/approval`, { stamp })).data.approval;
-      return api('POST', `${W}/entries/${e.id}/commit`, { approval: ap, stamp, replace: next });
-    };
-    r = await wcommit(0, 'two\n');
-    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-    assert.strictEqual(r.data.version, 1);
-    assert.strictEqual(fs.readFileSync(find(), 'utf8'), 'one\n', 'content.<ext> waits for step 5');
-    assert.strictEqual((await api('GET', `${W}/entries/${e.id}`)).data.body, 'two\n', 'reads see the commit at once');
-    assert.strictEqual((await api('GET', `${W}/entries/${e.id}/raw`)).data.toString(), 'two\n');
-    assert.strictEqual((await api('GET', `${W}/entries/${e.id}`)).data.meta.size, 4, 'with its size');
-    r = await wcommit(1, 'three\n');
-    assert.strictEqual(r.data.version, 2);
-    await sleep(QUIET * 0.6);
-    const wheld = (await api('POST', `${W}/entries/${e.id}/approval`, { stamp: 2 })).data.approval; // restarts the quiet period
-    await sleep(QUIET * 0.6);
-    assert.strictEqual(fs.readFileSync(find(), 'utf8'), 'one\n', 'still waiting: a commit request came in');
-    await sleep(QUIET * 0.8);
-    assert.strictEqual(fs.readFileSync(find(), 'utf8'), 'three\n', 'step 5 wrote the last body once');
-    assert.strictEqual((await api('GET', `${W}/entries/${e.id}/raw?version=1`)).data.toString(), 'two\n', 'history is intact');
-    // moving an entry writes its staged body first
-    r = await wcommit(2, 'four\n', wheld);
-    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-    const fd = (await api('POST', `${W}/folders`, { name: 'moved' })).data;
-    assert.strictEqual((await api('POST', `${W}/entries/${e.id}`, { folder: fd.id })).status, 200);
-    assert.ok(find().includes(fd.id) && fs.readFileSync(find(), 'utf8') === 'four\n', 'written before the move');
-    assert.strictEqual((await api('GET', `${W}/entries/${e.id}`)).data.body, 'four\n');
     console.log('commit apply: ok');
   } finally { srv.kill(); await sleep(300); fs.rmSync(DATA, { recursive: true, force: true }); }
 }

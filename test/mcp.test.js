@@ -31,7 +31,7 @@ function readPNG(buf) {
 
 async function main() {
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_WSPC: '1', SB_APPLY_MS: '0' }), stdio: ['ignore', 'pipe', 'inherit'],
+    env: Object.assign({}, process.env, { PORT, SB_DATA: DATA, SB_APPLY_MS: '0' }), stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise(r => setTimeout(r, 600));
   const mcp = spawn(process.execPath, [path.join(__dirname, '..', 'mcp', 'server.js')], {
@@ -61,7 +61,8 @@ async function main() {
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await rpc('tools/list', {});
     const names = list.result.tools.map(t => t.name);
-    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_wspc_chat', 'sboard_canvas', 'sboard_snippet', 'sboard_settings', 'sboard_ccws_floor', 'sboard_ccws_object', 'sboard_ccws_board', 'sboard_ccws_shop']) assert.ok(names.includes(n), n);
+    for (const n of ['sboard_render', 'sboard_draw', 'sboard_erase', 'sboard_segment', 'sboard_undo', 'sboard_session', 'sboard_instance', 'sboard_role', 'sboard_canvas', 'sboard_snippet', 'sboard_settings']) assert.ok(names.includes(n), n);
+    assert.ok(!names.some(n => /^sboard_(wspc|ccws)_/.test(n)), 'no workspace or castle tools');
     for (const t of list.result.tools) assert.strictEqual(t.inputSchema.type, 'object');
     assert.strictEqual((await rpc('nope', {})).error.code, -32601);
 
@@ -337,191 +338,6 @@ async function main() {
     assert.strictEqual((await fetch(`${BASE}/${pwCode}`)).status, 401, 'the instance now asks for its password');
     assert.match(await ok('sboard_instance', { action: 'password', code: pwCode, password: null }), /removed/);
     assert.match(await ok('sboard_canvas', { canvas: 'mx~1', action: 'delete' }), /deleted canvas mx~1/);
-
-    // ---- wspc-web ----
-    const wtmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sboard-mcpw-'));
-    try {
-      assert.match(await ok('sboard_wspc_workspace', { action: 'list' }), /no workspaces yet/);
-      r = await call('sboard_wspc_entry', { action: 'read', entry: 'x' });
-      assert.ok(r.isError && /no workspace yet/.test(txt(r)));
-      assert.match(await ok('sboard_wspc_workspace', { action: 'create', name: 'Docs' }), /created workspace w[0-9a-f]+ "Docs"/);
-      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_create', name: 'notes' }), /created folder \/notes/);
-      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_create', name: 'old', folder: 'notes' }), /created folder notes\/old/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'markdown', name: 'plan', folder: 'notes', body: '# Plan\n- one\n- two' }), /created markdown entry e[0-9a-f]+: notes\/plan.md/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'notes/plan.md' }), /version 0 of 0[\s\S]*----\n# Plan\n- one\n- two$/);
-      assert.match(await ok('sboard_wspc_commit', { action: 'edit', entry: 'plan', edits: [{ find: '- two', replace: '- two\n- three' }], message: 'add three' }), /version 1 \(\+1 −0 lines\)/);
-      r = await call('sboard_wspc_commit', { action: 'edit', entry: 'plan', edits: [{ find: '- t', replace: '- T' }] });
-      assert.ok(r.isError && /occurs 2 times/.test(txt(r)), 'ambiguous edits are refused');
-      r = await call('sboard_wspc_commit', { action: 'edit', entry: 'plan', edits: [{ find: 'zzz', replace: 'x' }] });
-      assert.ok(r.isError && /not in the text/.test(txt(r)));
-      assert.match(await ok('sboard_wspc_commit', { action: 'write', entry: 'notes/plan', text: '# Plan v2' }), /version 2/);
-      let h = await ok('sboard_wspc_commit', { action: 'history', entry: 'plan' });
-      assert.match(h, /head 2, latest 2/); assert.match(h, /v1 .* \+1 −0  add three/);
-      assert.match(await ok('sboard_wspc_commit', { action: 'diff', entry: 'plan', version: 1 }), /v0 → v1\n@@ line 4\n\+ - three/);
-      assert.match(await ok('sboard_wspc_commit', { action: 'undo', entry: 'plan' }), /head 2 → 1/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'plan' }), /- three$/);
-      assert.match(await ok('sboard_wspc_commit', { action: 'redo', entry: 'plan' }), /head 1 → 2/);
-      assert.match(await ok('sboard_wspc_commit', { action: 'goto', entry: 'plan', version: 0 }), /head 2 → 0/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'plan', version: 2 }), /version 2 \(head is 0\)[\s\S]*# Plan v2/);
-      // other entry types, from fields or local files
-      const pngFile = path.join(wtmp, 'dot.png');
-      fs.writeFileSync(pngFile, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(24)]));
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'image', path: pngFile, folder: 'notes' }), /created image entry .*notes\/dot.png/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'dot.png', save_to: path.join(wtmp, 'out', 'dot.png') }), /binary image\/png[\s\S]*saved to/);
-      assert.deepStrictEqual(fs.readFileSync(path.join(wtmp, 'out', 'dot.png')), fs.readFileSync(pngFile));
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'entryref', name: 'see plan', target: 'notes/plan.md', title: 'the plan' }), /entryref/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'folderref', name: 'to notes', target: 'notes' }), /folderref entry .*: \/to notes.sbml/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'to notes' }), /kind="folder-ref"[\s\S]*folder="f[0-9a-f]+"/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'link', name: 'site', url: 'https://example.com', title: 'Example' }), /link/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'comment', name: 'note', text: 'one line' }), /comment/);
-      r = await call('sboard_wspc_entry', { action: 'create', type: 'pdf', name: 'x' });
-      assert.ok(r.isError && /local file/.test(txt(r)));
-      // a canvas entry, drawn on through its pad copy and committed back as a state version
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'canvas', name: 'board', width: 300, height: 200 }), /canvas entry/);
-      const padText = await ok('sboard_wspc_commit', { action: 'pad', entry: 'board' });
-      const padId = /pad canvas (w_e[0-9a-f]+)/.exec(padText)[1];
-      await ok('sboard_shape', { canvas: padId, kind: 'circle', points: [[150, 100], [190, 100]] });
-      assert.match(await ok('sboard_wspc_commit', { action: 'from_pad', entry: 'board' }), /version 1 from pad canvas/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'board.sbml' }), /<seg id="s[a-z0-9]+"/);
-      // snippets, tree, rename / move / delete
-      assert.match(await ok('sboard_wspc_snippet', { action: 'save', name: 'sig', text: 'Best,\n${1:name}' }), /saved text snippet "sig" in the public store/);
-      assert.match(await ok('sboard_wspc_snippet', { action: 'list' }), /sig  \(text\)/);
-      assert.strictEqual(await ok('sboard_wspc_snippet', { action: 'get', name: 'sig' }), 'Best,\n${1:name}');
-      assert.match(await ok('sboard_wspc_snippet', { action: 'delete', name: 'sig' }), /deleted/);
-      // local files: the entry type from the file; no entry type fits -> a cloud object (download only); the cloud size range asks for a choice
-      assert.match(await ok('sboard_settings', { cloud_min: 2000, cloud_max: 100000 }), /cloud objects 2000-100000 bytes/);
-      const bigFile = path.join(wtmp, 'data.bin'); fs.writeFileSync(bigFile, Buffer.alloc(3000, 7));
-      r = await call('sboard_wspc_entry', { action: 'create', type: 'text', path: bigFile, folder: 'notes' });
-      assert.ok(r.isError && /no entry type fits/.test(txt(r)), 'binary bytes are not a text entry');
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', path: bigFile, folder: 'notes' }), /created cloud object e[0-9a-f]+: notes\/data\.bin \(3000 bytes, sha256 [0-9a-f]{64}\)/);
-      const midFile = path.join(wtmp, 'mid.txt'); fs.writeFileSync(midFile, 'text line\n'.repeat(300));
-      r = await call('sboard_wspc_entry', { action: 'create', path: midFile, folder: 'notes' });
-      assert.ok(r.isError && /give type \(a regular entry\) or type cloudobj/.test(txt(r)), 'the cloud size range asks for a choice');
-      assert.match(await ok('sboard_wspc_entry', { action: 'create', type: 'text', path: midFile, folder: 'notes' }), /created text entry e[0-9a-f]+: notes\/mid\.txt \(3000 bytes, version 0\)/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'delete', entry: 'mid.txt' }), /deleted/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'data.bin' }), /cloud object, 3000 bytes[\s\S]*give save_to/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'data.bin', save_to: path.join(wtmp, 'out', 'data.bin') }), /downloaded the cloud object data\.bin \(3000 bytes\)/);
-      assert.deepStrictEqual(fs.readFileSync(path.join(wtmp, 'out', 'data.bin')), fs.readFileSync(bigFile));
-      r = await call('sboard_wspc_commit', { action: 'write', entry: 'data.bin', text: 'x' });
-      assert.ok(r.isError && /cloud object/.test(txt(r)), 'cloud objects are not committed');
-      assert.match(await ok('sboard_wspc_entry', { action: 'delete', entry: 'data.bin' }), /deleted/);
-      assert.match(await ok('sboard_settings', { cloud_min: 8388608, cloud_max: 4294967296 }), /cloud objects 8388608-4294967296 bytes/);
-      // name notation and permission modes
-      assert.match(await ok('sboard_wspc_workspace', { action: 'resolve', notation: 'fd:notes++Docs' }), /= folder f[0-9a-f]+/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'read', entry: 'en:plan.md++Docs+notes' }), /# Plan/, 'entries by notation');
-      assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'wspc-alwlist', list: ['mango1234'] }), /mode wspc-alwlist \(effective wspc-alwlist\) opens sync\/read, sync\/write \[mango1234\]/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan' }), /en:plan\.md\+\+Docs\+notes: mode wspc-alwlist/);
-      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_perm', folder: 'fd:old++Docs', perm: 'wspc-public', caps: ['sync/read'] }), /notes\/old: mode wspc-public \(effective wspc-public\) opens sync\/read/);
-      await ok('sboard_wspc_entry', { action: 'perm', entry: 'plan', perm: 'inherit' });
-      // workspace chat: channels as entries, messages as commits
-      assert.match(await ok('sboard_wspc_chat', { action: 'channels' }), /no channels yet/);
-      assert.match(await ok('sboard_wspc_chat', { action: 'create', name: 'team' }), /opened #team  e[0-9a-f]+  en:team\.sbml\+\+Docs\+chat  mode inherit→wspc-public/);
-      let j = await ok('sboard_wspc_chat', { action: 'join', nick: 'helper' });
-      const ctx1 = /\[helper-root:([0-9a-f]{6})\]/.exec(j)[1];
-      fs.writeFileSync(path.join(wtmp, 'memo.md'), '# memo\nhello');
-      let sent = await ok('sboard_wspc_chat', { action: 'send', text: '**hi** all', format: 'markdown', files: [path.join(wtmp, 'memo.md')], entries: ['dot.png'] });
-      assert.match(sent, new RegExp(`sent #\\d+ to #team as \\[helper-root:${ctx1}\\] \\(committed to channel entry e[0-9a-f]+\\) with memo.md \\(markdown, entry e[0-9a-f]+\\), dot.png \\(image, entry e[0-9a-f]+\\)`));
-      let rd = await ok('sboard_wspc_chat', { action: 'read', after: 0 });
-      assert.match(rd, new RegExp(`\\[helper-root:${ctx1}\\] joined[\\s\\S]*\\[helper-root:${ctx1}\\] \\(markdown\\): \\*\\*hi\\*\\* all`));
-      assert.match(rd, /online: \[helper-root:/);
-      assert.match(rd, /dot\.png \(image, \d+ B, entry e[0-9a-f]+, reference e[0-9a-f]+\)/, 'an entry from outside the channel folder gets a reference there');
-      assert.match(await ok('sboard_wspc_chat', { action: 'read' }), /no new messages/, 'read continues from the last read');
-      const mdId = /memo\.md \(markdown, \d+ B, entry (e[0-9a-f]+)\)/.exec(rd)[1], imgId = /dot\.png \(image, \d+ B, entry (e[0-9a-f]+)/.exec(rd)[1];
-      assert.match(await ok('sboard_wspc_chat', { action: 'file', file: mdId }), /----\n# memo\nhello$/);
-      r = await call('sboard_wspc_chat', { action: 'file', file: imgId, save_to: path.join(wtmp, 'out', 'chat.png') });
-      assert.strictEqual(r.content[0].type, 'image'); assert.ok(fs.existsSync(path.join(wtmp, 'out', 'chat.png')));
-      assert.match(await ok('sboard_wspc_commit', { action: 'history', entry: 'en:team.sbml++Docs+chat' }), /message/, 'the channel entry has a version per message');
-      r = await call('sboard_wspc_chat', { action: 'send', text: 'x', files: [pngFile.replace(/png$/, 'exe')] });
-      assert.ok(r.isError, 'unreadable / unsupported files are refused');
-      assert.match(await ok('sboard_wspc_chat', { action: 'leave' }), new RegExp(`context ${ctx1} ended`));
-      sent = await ok('sboard_wspc_chat', { action: 'send', text: 'back' });
-      assert.ok(!sent.includes(ctx1), 'sending after leaving joins again with a new context id');
-      assert.match(await ok('sboard_wspc_chat', { action: 'create', name: 'side', folder: 'notes', password: 'pw' }), /🔒side  e[0-9a-f]+  en:side\.sbml\+\+Docs\+notes/);
-      assert.match(await ok('sboard_wspc_chat', { action: 'protect', channel: 'side', perm: 'wspc-blklist', list: ['mango1234'], password: '' }), /mode wspc-blklist .*\[mango1234\], password removed/);
-      assert.match(await ok('sboard_wspc_chat', { action: 'hide', channel: 'side' }), /hidden now/, 'the only participant is a majority');
-      assert.match(await ok('sboard_wspc_chat', { action: 'unhide', channel: 'side' }), /listed again/);
-      assert.match(await ok('sboard_wspc_chat', { action: 'delete', channel: 'side' }), /deleted #side for good/);
-      let tree = await ok('sboard_wspc_workspace', { action: 'show' });
-      assert.match(tree, /notes\/[\s\S]*old\/[\s\S]*plan\.md  markdown · v0\/2/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'move', entry: 'plan', folder: 'notes/old' }), /into notes\/old/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'rename', entry: 'notes/old/plan.md', name: 'roadmap' }), /roadmap.md/);
-      assert.match(await ok('sboard_wspc_entry', { action: 'delete', entry: 'roadmap' }), /deleted roadmap.md/);
-      assert.match(await ok('sboard_wspc_workspace', { action: 'folder_delete', folder: 'notes/old' }), /deleted folder/);
-      const code = /created ([a-z]+\d{4})/.exec(await ok('sboard_instance', { action: 'create' }))[1];
-      assert.match(await ok('sboard_wspc_workspace', { action: 'member_add', code }), new RegExp(`members: root, ${code}`));
-      assert.match(await ok('sboard_wspc_workspace', { action: 'create', name: 'Second' }), /Second/);
-      r = await call('sboard_wspc_workspace', { action: 'show' });
-      assert.ok(r.isError && /several workspaces/.test(txt(r)), 'several workspaces: name one');
-      assert.match(await ok('sboard_wspc_workspace', { action: 'show', workspace: 'Second' }), /"Second" \(ws:Second\)[\s\S]*chat\/  \(f[0-9a-f]+ · wspc-public\) fd:chat\+\+Second/, 'a new workspace has only its public chat/ folder');
-      assert.match(await ok('sboard_wspc_workspace', { action: 'delete', workspace: 'Second' }), /deleted workspace w[0-9a-f]+ "Second"/, 'the root (MCP) deletes a workspace');
-      assert.doesNotMatch(await ok('sboard_wspc_workspace', { action: 'list' }), /Second/);
-    } finally { fs.rmSync(wtmp, { recursive: true, force: true }); }
-
-    // ccws-web without an avatar: floors, objects and their content, boards, the vault and the shop (as the root)
-    {
-      assert.match(await ok('sboard_ccws_floor', { action: 'list' }), /^1층 · 로비 — lobby/);
-      const made = await ok('sboard_ccws_floor', { action: 'create', name: '공방' });
-      const FN = /created floor (\d+) "공방"/.exec(made)[1];
-      let s = await ok('sboard_ccws_floor', { action: 'show', floor: '공방' });
-      assert.match(s, /quest \(퀘스트 게시판\)[\s\S]*shop \(상점\)/);
-      assert.match(s, /vault: 0 gold/);
-      r = await call('sboard_ccws_floor', { action: 'show', floor: '없는 층' });
-      assert.ok(r.isError && /no such floor/.test(txt(r)));
-      // boards
-      let q = await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'add', name: '지도 그리기', phases: 2, priority: 4 });
-      const qid = /quest (q[0-9a-f]+)/.exec(q)[1];
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'progress', id: qid, done: 2 }), /2\/2 · active/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'complete', id: qid }), /completed/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'list' }), /★★★★ 지도 그리기 — 2\/2 · completed/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'quest', action: 'delete', id: qid }), /deleted quest item/);
-      const b = await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'add', type: 'milestone', title: '공방 열기', body: '**첫** 목표', reward: 600 });
-      const bid = /issue (b[0-9a-f]+)/.exec(b)[1];
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'edit', id: bid, title: '공방 열기 (1단계)' }), /"공방 열기 \(1단계\)"/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'complete', id: bid }), /done · reward 600 \(paid into the floor \d+ vault\)/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'bounty', action: 'list' }), /\[마일스톤\] 공방 열기 \(1단계\) — by root · done · reward 600 · edited by root\n    \*\*첫\*\* 목표/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'memo', action: 'add', text: '익명 메모', color: 'pink' }), /add: memo item m/);
-      const R = require('../shared/raster.js'), png = Buffer.from(R.encodePNG(R.blank(2, 2), zlib.deflateSync)).toString('base64');
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'image', action: 'add', title: '점', data: png, mime: 'image/png' }), /add: image item i/);
-      assert.match(await ok('sboard_ccws_board', { floor: FN, board: 'image', action: 'list' }), /"점" image\/png/);
-      r = await call('sboard_ccws_board', { floor: 1, board: 'memo', action: 'list' });
-      assert.ok(r.isError && /lobby is not a workspace/.test(txt(r)));
-      // the shop and the vault
-      assert.match(await ok('sboard_ccws_shop', { action: 'catalog' }), /expand  층 확장 — 300 gold/);
-      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'buy', item: 'expand' }), /extended: an upper deck and a ladder · vault 300 gold/);
-      const deco = await ok('sboard_ccws_shop', { floor: FN, action: 'buy', item: 'plant', x: 600, level: 1 });
-      const did = /decoration (d[0-9a-f]+) at x=600 \(upper deck\)/.exec(deco)[1];
-      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'move', id: did, x: 720 }), /moved plant d[0-9a-f]+ to x=720 \(upper deck\)$/);
-      r = await call('sboard_ccws_shop', { floor: FN, action: 'move', id: `m${FN}-1`, x: 700 });
-      assert.ok(r.isError && /fixed part/.test(txt(r)), 'the elevator does not move');
-      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'buy', item: 'lantern', x: 900, color: 'blue', shape: 'star' }), /bought 푸른 별 장식 랜턴: object o[0-9a-f]+ placed at x=900/);
-      assert.match(await ok('sboard_ccws_shop', { floor: FN, action: 'vault' }), /vault of floor \d+: 265 gold\n  -15  구입: 장식 랜턴/);
-      // objects and their content
-      const tp = /(o[0-9a-f]{10})/.exec(await ok('sboard_ccws_object', { action: 'create', floor: FN, x: 500, kind: 'textpad', name: '노트', text: '# 노트\n' }))[1];
-      await ok('sboard_ccws_object', { action: 'write', id: tp, text: '- 둘째 줄\n', append: true });
-      assert.strictEqual(await ok('sboard_ccws_object', { action: 'read', id: tp }), '# 노트\n- 둘째 줄\n');
-      assert.match(await ok('sboard_ccws_object', { action: 'get', id: tp }), /textpad "노트"[\s\S]*text: 12 characters \(\.md\)/);
-      const mi = /(o[0-9a-f]{10})/.exec(await ok('sboard_ccws_object', { action: 'create', floor: FN, x: 560, kind: 'mirror', name: '공방 거울' }))[1];
-      assert.match(await ok('sboard_ccws_object', { action: 'write', id: mi, text: '안녕하세요', nick: '도우미' }), /posted message \d+ to #공방 거울 as 도우미/);
-      assert.match(await ok('sboard_ccws_object', { action: 'read', id: mi, nick: '도우미' }), /1 messages[\s\S]*\[도우미-root\] 안녕하세요/);
-      const sk = /(o[0-9a-f]{10})/.exec(await ok('sboard_ccws_object', { action: 'create', floor: FN, x: 620, level: 1, kind: 'sketch', name: '스케치' }))[1];
-      assert.match(await ok('sboard_ccws_object', { action: 'read', id: sk }), /no canvases yet/);
-      const saved = await ok('sboard_ccws_object', { action: 'write', id: sk, new_canvas: '첫 장' });
-      const pad = /-> pad canvas (ob_o[0-9a-f]{10}_1)/.exec(saved)[1];
-      await ok('sboard_draw', { canvas: pad, strokes: [[[10, 10], [200, 120]]], radius: 4 });
-      assert.match(await ok('sboard_ccws_object', { action: 'write', id: sk }), /saved 1 canvas\(es\)/);
-      assert.match(await ok('sboard_ccws_object', { action: 'get', id: sk }), /canvases: 1 "첫 장"/);
-      assert.match(await ok('sboard_ccws_object', { action: 'read', id: sk }), new RegExp(`canvas 1 "첫 장" -> ${pad}`));
-      assert.match(await ok('sboard_ccws_object', { action: 'discard', id: tp }), /discarded textpad "노트"/);
-      r = await call('sboard_ccws_object', { action: 'get', id: tp });
-      assert.ok(r.isError && /no such object/.test(txt(r)), 'gone from the map');
-      r = await call('sboard_ccws_object', { action: 'create', floor: FN, x: 500, kind: 'note', name: '<bad>' });
-      assert.ok(r.isError && /object name/.test(txt(r)));
-      assert.match(await ok('sboard_ccws_floor', { action: 'show', floor: FN }), /upper deck[\s\S]*plant \(화분\) x=720 upper deck \[decoration: movable\][\s\S]*placed objects \(3\)/);
-      assert.match(await ok('sboard_ccws_floor', { action: 'delete', floor: '공방' }), /deleted floor \d+ "공방" and its workspace/);
-      assert.doesNotMatch(await ok('sboard_ccws_floor', { action: 'list' }), /공방/);
-      r = await call('sboard_ccws_floor', { action: 'delete', floor: 1 });
-      assert.ok(r.isError && /lobby/.test(txt(r)));
-    }
 
     console.log('all mcp tests passed');
   } finally {

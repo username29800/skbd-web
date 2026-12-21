@@ -1,55 +1,53 @@
 /*
- * gas2-mdl (greeter / authenticator screen service) — server side. Mounted by server.js on every server (wspc-web or
- * not): the user's entry point to a session of the sboard solution and the authentication interface of the instances
+ * gas2-mdl (greeter / authenticator screen service) — server side. Mounted by server.js on every server: the user's entry point to a session of the sboard solution and the authentication interface of the instances
  * protected by a password. Always on, for every instance (the root one included); it replaces the old plain login page.
  *
- *   gate(req, res, code)  the entry check of an app page (pad /, /<code>; wspc-web /wspc, /<code>/wspc; ccws-web; odcs-web).
+ *   gate(req, res, code)  the entry check of an app page (the pad /, /<code>; the display).
  *                         true = serve the page; false = the greeter was sent instead:
  *                           - the instance has a password and this browser is not logged in: the greeter with the
  *                             password form (401), as the old login page did, for every client;
  *                           - no password: the start screen (the greeter with a "start" button, 200), once per browser
  *                             session, only to a top-level page load of a browser (Sec-Fetch-Dest: document) — frames
- *                             (a pad inside wspc-web), scripts and other clients go straight to the page.
+ *                             (a pad in a frame), scripts and other clients go straight to the page.
  *   page(code, opts)      the greeter's HTML for an instance (null = root). opts: { purpose: 'display' | 'create', note,
  *                         entered (no password needed any more: a start button instead of the form), direct }
  *   GET  /gas2, /<code>/gas2      the greeter on request (a lock / start screen with a link to share); after the start or
- *                                 the login it goes to the instance's workspace (wspc-web on) or pad
+ *                                 the login it goes to the instance's pad
  *   POST /gas2/api/start          { instance } "start" on a passwordless instance: sets the session cookie sb_go_<who>
  *                                 (no secret — it only says the start screen was passed); 401 when it has a password
  *   GET  /gas2/api/settings       the caller's greeter settings (X-SB-Instance, as every API)
- *   POST /gas2/api/settings       a change of the caller's own greeter: { look, mode, palette, message, tips } (any of them)
+ *   POST /gas2/api/settings       a change of the caller's own greeter: { mode, palette, message, tips } (any of them)
  *   GET  /gas2/web/<f>.js|css     the greeter's script and style (public)
  *
  * Settings (<data>/gas2/<root|code>.json, dropped when the instance ends): the greeter's defaults for every browser —
- *   look     'modern' (neumorphism, like the modern dashboard; default) | 'flat' (the flat dashboard's look)
- *   mode     'system' (default) | 'light' | 'dark' — the modern look's colour mode
- *   palette  an sboard colour theme preset (built-in or custom; default 'sboard') — the modern look's colours
+ *   mode     'system' (default) | 'light' | 'dark' — the colour mode
+ *   palette  an sboard colour theme preset (built-in or custom; default 'sboard') — the colours (the sboard style)
  *   message  a greeting line (at most 120 characters; empty = the greeting by time of day)
  *   tips     show the one-line tips (default true)
- * The person at the greeter can switch the look and the dark mode with its buttons; that choice is kept in the browser
+ * The person at the greeter can switch the colour theme and the dark mode with its buttons; that choice is kept in the browser
  * (localStorage 'sboard.gas2@<who>') and wins over the defaults.
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
-const LOOKS = ['modern', 'flat'];
 const MODES = ['system', 'light', 'dark'];
-const DEFAULTS = { look: 'modern', mode: 'system', palette: 'sboard', skin: 'flat', message: '', tips: true };
+const DEFAULTS = { mode: 'system', palette: 'sboard', message: '', tips: true };
 const MSG_MAX = 120;
 
+/** the stored settings with only the fields there are now (older files may still hold look and skin) */
+function known(cur) {
+  const out = Object.assign({}, DEFAULTS);
+  for (const k of Object.keys(DEFAULTS)) if (cur && cur[k] != null) out[k] = cur[k];
+  return out;
+}
 /** a settings change checked against the current settings; throws Error with the reason */
-function applySettings(cur, b, themeExists, skinExists) {
-  const out = Object.assign({}, DEFAULTS, cur || {});
-  if (b.look != null) { if (!LOOKS.includes(b.look)) throw new Error('look is modern or flat'); out.look = b.look; }
+function applySettings(cur, b, themeExists) {
+  const out = known(cur);
   if (b.mode != null) { if (!MODES.includes(b.mode)) throw new Error('mode is system, light or dark'); out.mode = b.mode; }
   if (b.palette != null) {
     if (typeof b.palette !== 'string' || !themeExists(b.palette)) throw new Error('no such sboard colour theme: ' + b.palette);
     out.palette = b.palette;
-  }
-  if (b.skin != null) {
-    if (typeof b.skin !== 'string' || !(b.skin === 'flat' || (skinExists && skinExists(b.skin)))) throw new Error('no such flat dashboard theme: ' + b.skin);
-    out.skin = b.skin;
   }
   if (b.message != null) {
     if (typeof b.message !== 'string') throw new Error('message is a string');
@@ -63,14 +61,13 @@ function applySettings(cur, b, themeExists, skinExists) {
 
 module.exports = function mountGas2(ctx) {
   const { route, send, html, readJSONBody, readJSON, writeAtomic, unlinkQuiet, SBError, actorOf, DATA, ROOT, instances,
-    hasPassword, mayEnter, themeDef, themes, WSPC } = ctx;
+    hasPassword, mayEnter, themeDef, themes } = ctx;
   const DIR = path.join(DATA, 'gas2');
   fs.mkdirSync(DIR, { recursive: true });
   const WEB = path.join(ROOT, 'gas2', 'web');
   const file = w => path.join(DIR, w + '.json');
-  const load = w => Object.assign({}, DEFAULTS, readJSON(file(w), {}) || {});
+  const load = w => known(readJSON(file(w), {}));
   const who = code => code || 'root';
-  const SK = skins(ROOT);
 
   function cookies(req) {
     const out = {};
@@ -92,9 +89,9 @@ module.exports = function mountGas2(ctx) {
     return {
       who: w, code: code || null, name: inst ? (inst.name || '') : '',
       locked: hasPassword(w), entered: !!opts.entered, purpose: opts.purpose || null, note: opts.note || null,
-      direct: !!opts.direct, next: opts.direct ? (WSPC ? here + '/wspc' : here || '/') : null,
-      wspc: !!WSPC, settings: s, theme: def && def.custom ? def : null,
-      themes: themes ? themes() : [], skins: SK.groups,
+      direct: !!opts.direct, next: opts.direct ? here || '/' : null,
+      settings: s, theme: def && def.custom ? def : null,
+      themes: themes ? themes() : [],
     };
   }
   /** the greeter page (null = the root instance) */
@@ -141,14 +138,13 @@ module.exports = function mountGas2(ctx) {
   route('POST', /^\/gas2\/api\/settings$/, async (req, res) => {
     const b = await readJSONBody(req), a = actorOf(req, b), w = who(a.inst);
     let next;
-    try { next = applySettings(load(w), b, k => !!(themeDef && themeDef(k)), k => !!SK.labels[k]); } catch (e) { throw new SBError(e.message); }
+    try { next = applySettings(load(w), b, k => !!(themeDef && themeDef(k))); } catch (e) { throw new SBError(e.message); }
     writeAtomic(file(w), JSON.stringify(next));
     send(res, 200, next);
   });
 
   /* the greeter's static files (public: they hold nothing of any instance) */
   const TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
-  route('GET', /^\/gas2\/web\/skins\.css$/, (req, res) => send(res, 200, SK.css, TYPES.css));
   route('GET', /^\/gas2\/web\/([a-z-]+)\.(js|css)$/, (req, res, m) => {
     fs.readFile(path.join(WEB, `${m[1]}.${m[2]}`), 'utf8', (err, data) => err ? send(res, 404, 'not found') : send(res, 200, data, TYPES[m[2]]));
   });
@@ -160,36 +156,5 @@ module.exports = function mountGas2(ctx) {
   };
 };
 
-/**
- * The flat dashboard's skeuomorphic themes, reused from wspc-web as they are: their names and categories from
- * wspc/web/wm.js (DASH_LOOKS, DASH_GROUPS), their colours and materials from wspc/web/wspc.css (the --sk-* variables of
- * .hub-dash.dash-skeuo and of each .hub-dash.dash-look-<k> rule, served as /gas2/web/skins.css on body.skeuo.skin-<k>). Read once; a theme missing from
- * either file is left out. Live backgrounds, lights and table food stay in the dashboard.
- */
-function skins(ROOT) {
-  const read = f => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (e) { return ''; } };
-  const wm = read('wspc/web/wm.js'), css = read('wspc/web/wspc.css');
-  const labels = {}, blocks = [];
-  const base = /^\.hub-dash\.dash-skeuo \{([^{}]*)\}/m.exec(css);
-  if (base) blocks.push(`body.look-flat.skeuo {${base[1]}}`);
-  const looks = /const DASH_LOOKS = \{([\s\S]*?)\};/.exec(wm);
-  const named = {};
-  if (looks) for (const m of looks[1].matchAll(/([a-z]+): _t\('([^']+)'\)/g)) named[m[1]] = m[2];
-  for (const m of css.matchAll(/^\.hub-dash\.dash-look-([a-z]+) \{([^{}]*)\}/gm)) {
-    if (!named[m[1]] || labels[m[1]]) continue;
-    const body = m[2].replace(/url\((['"]?)(?![a-z]+:|\/|#)([^'")]+)\1\)/g, (x, q, u) => `url(${q}/wspc/web/${u}${q})`);
-    labels[m[1]] = named[m[1]];
-    blocks.push(`body.look-flat.skin-${m[1]} {${body}}`);
-  }
-  const groups = [];
-  const gm = /const DASH_GROUPS = \[([\s\S]*?)\];/.exec(wm);
-  if (gm) for (const m of gm[1].matchAll(/key: '([a-z]+)', tag: _t\('([^']+)'\), looks: \[([^\]]*)\]/g)) {
-    const ks = [...m[3].matchAll(/'([a-z]+)'/g)].map(x => x[1]).filter(k => k === 'flat' || labels[k]);
-    if (ks.length) groups.push({ key: m[1], tag: m[2], looks: ks.map(k => ({ key: k, label: k === 'flat' ? '플랫' : labels[k] })) });
-  }
-  if (!groups.some(g => g.looks.some(l => l.key === 'flat'))) groups.unshift({ key: 'flat', tag: '', looks: [{ key: 'flat', label: '플랫' }] });
-  return { labels, groups, css: '/* the flat dashboard\'s skeuomorphic themes, from wspc/web/wspc.css (gas2-mdl) */\n' + blocks.join('\n') + '\n' };
-}
-module.exports.skins = skins;
 module.exports.applySettings = applySettings;
 module.exports.DEFAULTS = DEFAULTS;

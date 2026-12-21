@@ -100,8 +100,6 @@
   }
   /* integrated / synced: the menu is a popup over the stage that folds to its header on every layout;
      local-cached / dedicated keep it on the side panel as a separate small screen (see applyPanels) */
-  /* in a wspc-web window whose dock icon hid the app's ribbon: no menu panel at all (the stage takes the room) */
-  body.ribbon-off #side { display: none !important; }
   body.menu-popup { display: block; }
   body.menu-popup #stage { position: absolute; inset: 10px; }
   body.menu-popup #side { position: absolute; z-index: 4; left: 22px; top: 22px; bottom: 120px; width: clamp(220px, 26vw, 330px);
@@ -471,23 +469,23 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 <div id="kbbar" hidden><span id="kblabel"></span><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></div>
 <script>/* ../shared/i18n.js */
 /*
- * Display language for the browser side of sboard (pad), wspc-web and ccws-web: message catalogs, the chosen language
+ * Display language for the browser side of sboard (the pad, the greeter, witmed): message catalogs, the chosen language
  * and the language picker. No dependencies; loads before every other script of a page (it defines the global _t).
  *
  *   _t(text, ...args)   the UI text `text` (written in the catalog's source language) in the display language.
  *                       {0}, {1}, ... in the text are replaced by args (only when args are given; {{ and }} are braces).
  *   I18N.tc(ctx, text, ...args)  the same for a text whose meaning depends on where it is shown (key ctx\u0004text).
  *   I18N.add(spec, rows) adds a catalog: spec = { src, cols }; rows = { text: [translation per col, ...] }.
- *                       src: the language the keys are written in (wspc and ccws: 'ko', the pad: 'en').
+ *                       src: the language the keys are written in (the greeter and witmed: 'ko', the pad: 'en').
  *                       A row with a translation for every col is feature text (menus, buttons, commands, dialogs,
  *                       errors): the secondary languages have it too. A shorter row (primary languages only) is the
  *                       rest (explanations, tips, help); the secondary languages show it in their fallback language.
  *
  * Languages: primary (ko, ja, en, es) translate all UI text; secondary (fr, de, pt) translate feature text and fall back
  * to English (FALLBACK) for the rest. Text that is in no catalog shows as written (the source language).
- * The choice is kept per browser (localStorage 'sboard.lang', shared by the three apps on one server); until one is
+ * The choice is kept per browser (localStorage 'sboard.lang', shared by the pages of one server); until one is
  * made, the browser's language picks (navigator.languages, else English). ?lang=xx in the address overrides it for that
- * page only. Pages apply a change by reloading (wspc, ccws) or re-rendering (pad); other open pages of the same server
+ * page only. Pages apply a change by reloading (the greeter) or re-rendering (pad); other open pages of the same server
  * follow through the storage event (onChange).
  */
 (function (root) {
@@ -715,7 +713,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "this instance lacks sync/read": ["이 인스턴스에 sync/read 권한이 없습니다", "このインスタンスには sync/read 権限がありません", "esta instancia no tiene sync/read", "cette instance n'a pas sync/read", "dieser Instanz fehlt sync/read", "esta instância não tem sync/read"],
     "no canvas in this instance's role scope": ["이 인스턴스의 역할 범위에 캔버스가 없습니다", "このインスタンスのロール範囲にキャンバスがありません", "no hay lienzo en el ámbito del rol de esta instancia", "aucun canevas dans la portée du rôle de cette instance", "keine Leinwand im Rollenbereich dieser Instanz", "nenhuma tela no escopo do papel desta instância"],
     "no canvas, and this instance lacks sys/canvas": ["캔버스가 없고, 이 인스턴스에 sys/canvas 권한도 없습니다", "キャンバスがなく、このインスタンスには sys/canvas 権限もありません", "no hay lienzo y esta instancia no tiene sys/canvas", "aucun canevas, et cette instance n'a pas sys/canvas", "keine Leinwand, und dieser Instanz fehlt sys/canvas", "nenhuma tela, e esta instância não tem sys/canvas"],
-    "the sketchboard canvas is not on the server": ["스케치보드 캔버스가 서버에 없습니다", "スケッチボードのキャンバスがサーバーにありません", "el lienzo de la pizarra no está en el servidor", "le canevas du tableau n'est pas sur le serveur", "die Leinwand der Skizzentafel ist nicht auf dem Server", "a tela do quadro não está no servidor"],
     "offline changes could not be applied to {0}": ["오프라인 변경을 {0}에 적용하지 못했습니다", "オフラインの変更を {0} に適用できませんでした", "no se pudieron aplicar los cambios sin conexión a {0}", "les modifications hors ligne n'ont pas pu être appliquées à {0}", "Offline-Änderungen konnten nicht auf {0} angewendet werden", "não foi possível aplicar as alterações offline em {0}"],
     "connected · {0}": ["연결됨 · {0}", "接続済み · {0}", "conectado · {0}", "connecté · {0}", "verbunden · {0}", "conectado · {0}"],
     "offline ({0}) — working locally": ["오프라인 ({0}) — 로컬에서 작업 중", "オフライン ({0}) — ローカルで作業中", "sin conexión ({0}): trabajando en local", "hors ligne ({0}) — travail en local", "offline ({0}) — lokale Arbeit", "offline ({0}) — trabalhando localmente"],
@@ -1018,7 +1015,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "off (manual)": ["끔 (수동)", "オフ (手動)", "no (manual)", "désactivé (manuel)", "aus (manuell)", "desligado (manual)"],
     "auto sync:  {0}": ["자동 동기화:  {0}", "自動同期:  {0}", "sincronización auto:  {0}", "synchro auto :  {0}", "Auto-Sync:  {0}", "sincronização auto:  {0}"],
     "output auto-flip after commit:  {0}": ["커밋 후 출력 자동 플립:  {0}", "コミット後に出力を自動フリップ:  {0}", "volteo auto de la salida tras confirmar:  {0}", "bascule auto de la sortie après validation :  {0}", "Ausgabe nach Commit automatisch flippen:  {0}", "virar saída automaticamente após confirmar:  {0}"],
-    "theme:  ccws sketchboard · {0}": ["테마:  ccws 스케치보드 · {0}", "テーマ:  ccws スケッチボード · {0}", "tema:  pizarra de ccws · {0}", "thème :  tableau ccws · {0}", "Design:  ccws-Skizzentafel · {0}", "tema:  quadro do ccws · {0}"],
     "theme:  {0} · {1}": ["테마:  {0} · {1}", "テーマ:  {0} · {1}", "tema:  {0} · {1}", "thème :  {0} · {1}", "Design:  {0} · {1}", "tema:  {0} · {1}"],
     "dark → light": ["어두움 → 밝음", "ダーク → ライト", "oscuro → claro", "sombre → clair", "dunkel → hell", "escuro → claro"],
     "light → dark": ["밝음 → 어두움", "ライト → ダーク", "claro → oscuro", "clair → sombre", "hell → dunkel", "claro → escuro"],
@@ -1070,7 +1066,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "role:  {0}": ["역할:  {0}", "ロール:  {0}", "rol:  {0}", "rôle :  {0}", "Rolle:  {0}", "papel:  {0}"],
     "none (root only)": ["없음 (루트만)", "なし (ルートのみ)", "ninguno (solo raíz)", "aucun (racine seulement)", "keine (nur Root)", "nenhum (só raiz)"],
     "effective parent:  {0}": ["실제 상위:  {0}", "実効的な親:  {0}", "padre efectivo:  {0}", "parent effectif :  {0}", "effektives Elternteil:  {0}", "pai efetivo:  {0}"],
-    "session mode:  {0} — fixed in the ccws sketchboard": ["세션 모드:  {0} — ccws 스케치보드에서는 고정", "セッションモード:  {0} — ccws スケッチボードでは固定", "modo sesión:  {0} (fijo en la pizarra de ccws)", "mode session :  {0} — fixé dans le tableau ccws", "Sitzungsmodus:  {0} — in der ccws-Skizzentafel fest", "modo sessão:  {0} — fixo no quadro do ccws"],
     "on — roles, hierarchy, per-instance snippets": ["켬 — 역할, 계층, 인스턴스별 스니펫", "オン — ロール、階層、インスタンスごとのスニペット", "sí: roles, jerarquía, fragmentos por instancia", "activé — rôles, hiérarchie, extraits par instance", "an — Rollen, Hierarchie, Snippets je Instanz", "ligado — papéis, hierarquia, trechos por instância"],
     "session mode:  {0}": ["세션 모드:  {0}", "セッションモード:  {0}", "modo sesión:  {0}", "mode session :  {0}", "Sitzungsmodus:  {0}", "modo sessão:  {0}"],
     "session mode {0}": ["세션 모드 {0}", "セッションモード {0}", "modo sesión {0}", "mode session {0}", "Sitzungsmodus {0}", "modo sessão {0}"],
@@ -2271,7 +2266,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const core = root.SBCore;
 
   /* ---------------- sboard colour themes (pad, display) ----------------
-     sboard's own theme system, separate from wspc-web's desktop themes and editor schemes. A theme preset is four choices:
+     sboard's own theme system, separate from the witmed editor's own schemes. A theme preset is four choices:
        accent     the main theme colour: active menu tiles, hot buttons, the open menu button, focus rings
        alter      the accent alteration effect: how the accent changes on raised / pressed / active surfaces (ALTERS)
        secondary  the background colour and the supporting theme colour: page, menu screen, panels, then buttons, idle
@@ -2321,9 +2316,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     graphite: preset('graphite', 'clean', '#4b5563', 'deep', '#6b7280', '#2563eb'),
     mono: preset('mono', 'clean', '#808080', 'flat', '#808080', '#a0a0a0'),
   };
-  /** presets of other hosts — kept out of THEMES, so the pad's mood menus never offer them: ccws-web's sketchboard
-      (brass accent, oak secondary, crimson point; one preset, shown light or dark) */
-  const HOST_THEMES = { ccws: preset('ccws', 'warm', '#b07a2c', 'deep', '#7a5a38', '#a8322a') };
   /** every preset by key: the built-in ones, then the custom ones (custom: true) */
   const THEMES = {};
   for (const k of Object.keys(BUILTIN)) THEMES[k] = Object.assign({ builtin: true }, BUILTIN[k]);
@@ -2442,11 +2434,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /** The full palette of a preset (its key, or a definition object for a preview) in a mode (dark | light | system). */
   function palette(name, mode) {
     let key, t;
-    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] || HOST_THEMES[name] ? name : 'sboard'; t = THEMES[key] || HOST_THEMES[key]; }
+    if (name && typeof name === 'object') { t = normTheme(name); key = name.key || 'preview'; } else { key = THEMES[name] ? name : 'sboard'; t = THEMES[key]; }
     const dark = mode === 'light' ? false : mode === 'system' ? systemDark() : true;
     return Object.assign({ name: key, label: t.label, mood: t.mood, alter: t.alter, mode: MODES.includes(mode) ? mode : 'dark', dark }, derive(t, dark));
   }
-  /* ---------------- sboard themes in the wspc-web text editor (opt-in) ----------------
+  /* ---------------- sboard themes in the witmed text editor (opt-in) ----------------
      The editor keeps its own schemes by default; an sboard preset can be picked there instead. Same roles as on the pad:
        secondary  the editor background (the menu-screen step), the gutter (the page step), quiet tokens (comment, meta,
                   punctuation, operator)
@@ -2955,7 +2947,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     AUTO_VP, vpFit, vpCreate, vpResize, vpScale, vpScroll,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
-    THEMES, HOST_THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
+    THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
     palette, setTheme, themeCss, applyThemeCss, onSystemTheme, get pal() { return P; } };
 })(typeof self !== 'undefined' ? self : globalThis);
 
@@ -3354,7 +3346,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 </script>
 <script>/* ../shared/markdown.js */
 /*
- * Small markdown renderer shared by the pad's docs panel (client/docs.md); the same subset as wspc-web's editor preview.
+ * Small markdown renderer for the pad's docs panel (client/docs.md).
  * Blocks: ``` fenced code, # headings, --- / *** / ___ rules, > quotes (grouped, nested), | tables | (header row +
  * |---|:-:| alignment row), - / * / + and 1. lists (- [ ] / - [x] tasks), paragraphs (lines joined).
  * Inline: `code` (kept as it is), **bold** / __bold__, *italic*, ~~strike~~, [text](http… link).
@@ -3746,7 +3738,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const P = o.prefix ? (k => `${k}@${o.prefix}`) : (k => k);
     const MODEL_KEY = P('sboard.storage'), HANDLE_KEY = P('sboard.datafile');
     const keys = o.keys; // item -> localStorage key (cache-oriented)
-    const supported = !o.cacheOnly && !!(root.showSaveFilePicker && root.showOpenFilePicker && root.indexedDB); // cacheOnly: the ccws sketchboard
+    const supported = !o.cacheOnly && !!(root.showSaveFilePicker && root.showOpenFilePicker && root.indexedDB); // cacheOnly: cache-oriented only
     let model = lsGet(MODEL_KEY) === 'file' && supported ? 'file' : 'cache';
     let handle = null, state = model === 'file' ? 'loading' : 'ready', error = '';
     const mem = {}, dirty = new Set();
@@ -3865,28 +3857,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const INST = (/^\/([a-z]+\d{4})\/?$/.exec(location.pathname) || [])[1] || null;
   const isRoot = !INST;
   const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
-  /* ccws-web sketchboard (?ccws=light|dark&only=<prefix>&canvas=<id>) — ccws mode: the original pad with session mode
-     fixed (its switch is not offered), the ccws theme (shared/ui.js HOST_THEMES.ccws; light / dark are the two choices),
-     only the canvases bound to the sketchboard object (ids starting with <prefix>; new canvases come from the
-     sketchboard), and its settings kept in the object instead of the browser: they come from the sketchboard window
-     (parent.CCWSPadSeed[<prefix>]) and every change goes back to it ({ ccws: 'cfg', cfg }) */
   const QS = new URLSearchParams(location.search);
-  const CCWS = /^(light|dark)$/.test(QS.get('ccws') || '') ? QS.get('ccws') : null;
-  const ONLY = CCWS ? (QS.get('only') || '') : '';
-  const mine = c => !ONLY || c.id.startsWith(ONLY);
-  // the sketchboard keeps its own pad settings and temp buffer: the ordinary pad must not reopen an object's canvas
-  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey(CCWS ? 'sboard.stash.ccws' : 'sboard.stash');
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash');
   /* client data storage model (client/store.js): the settings (cfg) and the temp buffer (stash) live in the browser's
      data (cache-oriented) or in an .sbml file whose location the browser keeps (file-oriented); per instance */
-  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', cacheOnly: !!CCWS, keys: { cfg: CFG_KEY, stash: STASH_KEY },
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY },
     onLoad: items => storeLoaded(items), onState: () => schedule() });
-  const ccwsSeed = () => { try { const s = parent !== window && parent.CCWSPadSeed && parent.CCWSPadSeed[ONLY]; return s && typeof s === 'object' ? JSON.parse(JSON.stringify(s)) : {}; } catch (e) { return {}; } };
-  let ccwsMode = CCWS;
-  // the sketchboard saves what the server holds: it first asks the pad to commit what is still pending here
-  if (CCWS) addEventListener('message', e => {
-    if (e.origin !== location.origin || !e.data || e.data.ccws !== 'flush') return;
-    enqueue(async () => { let ok = false; try { ok = await commit(true); } finally { e.source.postMessage({ ccws: 'flushed', ok, canvas: S.canvasId }, location.origin); } });
-  });
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
@@ -3899,16 +3875,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
-  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : STORE.get('cfg') || {});
-  if (CCWS) cfg.themeMode = CCWS;
+  const cfg = Object.assign({}, DEFAULT_CFG, STORE.get('cfg') || {});
   cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
-  const saveCfg = () => {
-    if (!CCWS) return STORE.set('cfg', cfg);
-    try { parent.postMessage({ ccws: 'cfg', cfg: JSON.parse(JSON.stringify(cfg)) }, location.origin); } catch (e) { /* opened on its own: kept for this visit only */ }
-    return true;
-  };
+  const saveCfg = () => STORE.set('cfg', cfg);
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
   document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
@@ -3920,7 +3891,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   UI.setCustomThemes(lsGet(THEMES_KEY) || []);
   /** the data file was read (file-oriented): its settings take over, and its temp buffer comes back on this canvas */
   function storeLoaded(items) {
-    if (!CCWS && items.cfg) {
+    if (items.cfg) {
       for (const k of Object.keys(cfg)) delete cfg[k];
       Object.assign(cfg, DEFAULT_CFG, items.cfg); cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
       if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
@@ -3931,7 +3902,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (items.stash && S.model && S.canvasId && !hasWork()) enqueue(async () => restoreStash());
     toast(_t('client data read from {0}', STORE.info().file)); schedule();
   }
-  function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  function applyTheme() { UI.applyThemeCss(UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
   /** the server's custom presets (GET /api/themes), kept for the next start */
   async function loadThemes() {
@@ -3956,15 +3927,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
-  // in a wspc-web window (the sboard pad app): the window's dock icon hides or shows the app's ribbon, which here is the
-  // menu panel; the state comes from the window ({ wspc: 'ribbon', show }) and is not kept in the pad's settings
-  if (parent !== window) {
-    addEventListener('message', e => {
-      if (e.origin !== location.origin || e.source !== parent || !e.data || e.data.wspc !== 'ribbon') return;
-      S.ribbonOff = !e.data.show; schedule();
-    });
-    try { parent.postMessage({ wspc: 'ribbon?' }, location.origin); } catch (e) { /* not a page of this server */ }
-  }
   let cache = null;
   function newCache(canvasId) {
     cache = new UI.SourceCache({
@@ -4068,7 +4030,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function instanceGone() {
     if (S.instGone) return;
     S.instGone = true; S.menu.length = 0; S.kb = null;
-    if (!CCWS) STORE.set('cfg', null); // the sketchboard's settings are its object's
+    STORE.set('cfg', null);
     STORE.set('stash', null);
     schedule();
   }
@@ -4082,11 +4044,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       if (!can('sync/read')) throw new Error(_t('this instance lacks sync/read'));
       const list = await api('GET', '/api/canvases');
       S.online = true;
-      const live = list.filter(c => !c.migratedTo && mine(c));
+      const live = list.filter(c => !c.migratedTo);
       if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? _t('no canvas in this instance\'s role scope') : _t('no canvas, and this instance lacks sys/canvas'));
-      const asked = new URLSearchParams(location.search).get('canvas'); // e.g. a wspc canvas entry opened in the pad
+      const asked = QS.get('canvas'); // ?canvas=<id>: open that canvas
       let id = asked && live.find(c => c.id === asked) ? asked : live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
-      if (CCWS && !id) throw new Error(_t('the sketchboard canvas is not on the server'));
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
       // offline work: replay its revisions onto the server canvas as pending changes (rasters inlined before the cache switches)
       const local = S.canvasId === 'local' && S.revs ? (S.revs.chain() || []).map(r => r.entries.map(wireLine)) : [];
@@ -5492,7 +5453,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       it(_t('save  (commit to output)'), () => enqueue(() => commit())),
       it(_t('sync now'), () => enqueue(() => sync(true))),
       it((_t('load') + ' ▸'), () => enqueue(async () => {
-        const list = (await api('GET', '/api/canvases')).filter(mine);
+        const list = await api('GET', '/api/canvases');
         openMenu(() => ({ title: _t('load canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(
           `${canvasLabel(c.name, c.id)}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
@@ -5500,8 +5461,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
-      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(newCanvasMenu())),
-      !CCWS && it(_t('rename canvas ▸   ({0})', S.canvasName || S.canvasId), () => openMenu(renameMenu)),
+      it((_t('new canvas') + ' ▸'), () => openMenu(newCanvasMenu())),
+      it(_t('rename canvas ▸   ({0})', S.canvasName || S.canvasId), () => openMenu(renameMenu)),
       it(_t('resize canvas ▸   ({0}×{1})', wsize().w, wsize().h), () => {
         if (S.explorer) return toast(_t('history explorer is read-only'));
         openMenu(sizeEditor({
@@ -5510,7 +5471,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         }));
       }),
       it((_t('delete') + ' ▸'), () => enqueue(async () => {
-        const list = (await api('GET', '/api/canvases')).filter(mine);
+        const list = await api('GET', '/api/canvases');
         openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${canvasLabel(c.name, c.id)}   v${c.version}`, () => openMenu(() => ({
           title: _t('delete {0}? this cannot be undone', canvasLabel(c.name, c.id)), layout: 'square', items: [
             it(('✕\n' + _t('keep')), back),
@@ -5523,7 +5484,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         }))))) }));
       })),
       it(_t('canvas → snippet  (all segments merged)'), canvasToSnippet),
-      !CCWS && it(_t('continue on a new canvas (snapshot)'), () => enqueue(async () => {
+      it(_t('continue on a new canvas (snapshot)'), () => enqueue(async () => {
         if (hasPending() && !(await commit(true))) return;
         loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast(_t('continued on {0}', S.canvasId));
       })),
@@ -5564,19 +5525,18 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       pv(_t('output auto-flip after commit:  {0}', S.serverAutoFlip ? _t('on') : _t('off')), () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
-      CCWS ? it(_t('theme:  ccws sketchboard · {0}', UI.pal.mode), null, { info: true }) : it((_t('theme:  {0} · {1}', UI.pal.label, themeModeLabel()) + '   ▸'), () => openMenu(themeMenu)),
-      pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
+      it((_t('theme:  {0} · {1}', UI.pal.label, themeModeLabel()) + '   ▸'), () => openMenu(themeMenu)),
+      pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(_t('text size:  {0}px', cfg.textSize), () => openMenu(pick(_t('text size'), [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
-      !CCWS && it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
+      it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
       it(_t('instance ▸   ({0})', instLabel()), () => openMenu(instanceMenu)),
-      window.IIIX && it(_t('IIIX 안내') + '   ▸', () => window.IIIX.menu()), // intros, presentations and tutorials (iiix/web/host.js)
     ],
   });
-  /* Display language (shared/i18n.js): the choice is kept per browser and shared with wspc-web and ccws-web on this
-     server; the pad re-renders in place, so nothing in progress is lost. */
+  /* Display language (shared/i18n.js): the choice is kept per browser and shared with the other pages of this server;
+     the pad re-renders in place, so nothing in progress is lost. */
   const langName = id => { const l = I18N.LANGS.find(x => x.id === id); return l ? l.name : id; };
   const languageMenu = () => ({
     title: _t('display language'), layout: 'wide', items: [
@@ -5672,8 +5632,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       !isRoot && S.me && !sess() && it(_t('capabilities:  {0}', capsLabel(S.me.caps)), null, { info: true }),
       !isRoot && sess() && it(_t('role:  {0}', roleLabel(S.me.role)), null, { info: true }),
       !isRoot && sess() && it(_t('effective parent:  {0}', S.me.parent || _t('none (root only)')), null, { info: true }),
-      CCWS && it(_t('session mode:  {0} — fixed in the ccws sketchboard', sess() ? _t('on') : _t('off')), null, { info: true }),
-      isRoot && !CCWS && S.me && it(_t('session mode:  {0}', sess() ? _t('on — roles, hierarchy, per-instance snippets') : _t('off')), () => enqueue(async () => {
+      isRoot && S.me && it(_t('session mode:  {0}', sess() ? _t('on — roles, hierarchy, per-instance snippets') : _t('off')), () => enqueue(async () => {
         await api('POST', '/api/settings', { sessionMode: !sess() });
         S.me = await api('GET', '/api/whoami'); toast(_t('session mode {0}', sess() ? _t('on') : _t('off')));
       }), { active: sess() }),
@@ -6136,7 +6095,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     // a folded menu still opens while the 6-key keyboard or the history explorer needs it
     const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;
     document.body.classList.toggle('menu-closed', !menuShown);
-    document.body.classList.toggle('ribbon-off', !!S.ribbonOff && !S.kb && !S.explorer); // the wspc window hid the ribbon
     menuBtn.classList.toggle('on', menuShown);
     menuBtn.textContent = '☰ ' + (menuShown ? (cfg.menuOpen ? _t('fold') : _t('keep open')) : _t('menu'));
   }
@@ -6324,1011 +6282,5 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 })();
 
 </script>
-<script>/* ../shared/i18n-iiix.js */
-/* shared/i18n-iiix.js — IIIX (Interactive Immersive Introduction eXperience) catalog
- * Loaded after shared/i18n.js on every page that runs IIIX (pad, wspc-web, ccws-web, odcs-web) and on the IIIX stage.
- * Source language: Korean (the key is the Korean text of shared/iiix.js, iiix/web/host.js and iiix/web/stage.js).
- * Columns: ja, en, es, fr, de, pt. The first table is feature text (buttons, questions, settings, names: all six);
- * the second is the narration of the intros, presentations, tutorials and the collaboration guide (primary languages).
- */
-'use strict';
-(function (I18N) {
-  if (!I18N) return;
-  I18N.add({ name: 'i18n-iiix', src: 'ko', cols: ['ja', 'en', 'es', 'fr', 'de', 'pt'] }, {
-    // paradigms and productions
-    '인트로': ['イントロ', 'Intro', 'Intro', 'Intro', 'Intro', 'Intro'],
-    '프레젠테이션': ['プレゼンテーション', 'Presentation', 'Presentación', 'Présentation', 'Präsentation', 'Apresentação'],
-    '튜토리얼': ['チュートリアル', 'Tutorial', 'Tutorial', 'Tutoriel', 'Tutorial', 'Tutorial'],
-    'sboard 솔루션': ['sboard ソリューション', 'The sboard solution', 'La solución sboard', 'La solution sboard', 'Die sboard-Lösung', 'A solução sboard'],
-    'skbd-web (판서)': ['skbd-web（板書）', 'skbd-web (board writing)', 'skbd-web (pizarra)', 'skbd-web (tableau)', 'skbd-web (Tafelbild)', 'skbd-web (quadro)'],
-    'skbd-session (역할)': ['skbd-session（ロール）', 'skbd-session (roles)', 'skbd-session (roles)', 'skbd-session (rôles)', 'skbd-session (Rollen)', 'skbd-session (funções)'],
-    'wspc-web (워크스페이스)': ['wspc-web（ワークスペース）', 'wspc-web (workspace)', 'wspc-web (espacio de trabajo)', 'wspc-web (espace de travail)', 'wspc-web (Arbeitsbereich)', 'wspc-web (espaço de trabalho)'],
-    'ccws-web (성채)': ['ccws-web（城）', 'ccws-web (castle)', 'ccws-web (castillo)', 'ccws-web (château)', 'ccws-web (Burg)', 'ccws-web (castelo)'],
-    'odcs-web (컴패니언)': ['odcs-web（コンパニオン）', 'odcs-web (companion)', 'odcs-web (compañero)', 'odcs-web (compagnon)', 'odcs-web (Begleiter)', 'odcs-web (companheiro)'],
-    // capabilities (the collaboration guide)
-    '캔버스 읽기': ['キャンバスの閲覧', 'read canvases', 'leer lienzos', 'lire les canevas', 'Leinwände lesen', 'ler telas'],
-    '커밋': ['コミット', 'Commit', 'Confirmar', 'Valider', 'Übernehmen', 'Confirmar'],
-    '그림 조각 편집': ['図の断片の編集', 'edit segments', 'editar fragmentos', 'modifier les fragments', 'Segmente bearbeiten', 'editar fragmentos'],
-    '캔버스 만들기': ['キャンバスの作成', 'create canvases', 'crear lienzos', 'créer des canevas', 'Leinwände anlegen', 'criar telas'],
-    '삭제와 인스턴스 종료': ['削除とインスタンスの終了', 'delete and end instances', 'borrar y terminar instancias', 'supprimer et terminer des instances', 'Löschen und Instanzen beenden', 'excluir e encerrar instâncias'],
-    '보기만': ['閲覧のみ', 'view only', 'solo ver', 'lecture seule', 'nur ansehen', 'só visualizar'],
-    // the stage's diagrams
-    '판서': ['板書', 'Board', 'Pizarra', 'Tableau', 'Tafel', 'Quadro'],
-    '역할': ['ロール', 'Roles', 'Roles', 'Rôles', 'Rollen', 'Funções'],
-    '워크스페이스': ['ワークスペース', 'Workspace', 'Espacio de trabajo', 'Espace de travail', 'Arbeitsbereich', 'Espaço de trabalho'],
-    '성채': ['城', 'Castle', 'Castillo', 'Château', 'Burg', 'Castelo'],
-    '컴패니언': ['コンパニオン', 'Companion', 'Compañero', 'Compagnon', 'Begleiter', 'Companheiro'],
-    '진행자': ['進行役', 'Host', 'Anfitrión', 'Animateur', 'Moderation', 'Mediador'],
-    '루트 인스턴스': ['ルートインスタンス', 'Root instance', 'Instancia raíz', 'Instance racine', 'Root-Instanz', 'Instância raiz'],
-    '조장': ['班長', 'Group lead', 'Líder de grupo', 'Chef de groupe', 'Gruppenleitung', 'Líder de grupo'],
-    '조원': ['班員', 'Member', 'Miembro', 'Membre', 'Mitglied', 'Membro'],
-    '다음: 직접 해 보기': ['次: 実際にやってみる', 'Next: try it yourself', 'Siguiente: pruébalo tú', 'Ensuite : à vous d’essayer', 'Als Nächstes: selbst ausprobieren', 'Próximo: experimente você'],
-    // the host: stage, questions, tutorials, list
-    '건너뛰기 (Esc)': ['スキップ (Esc)', 'Skip (Esc)', 'Saltar (Esc)', 'Passer (Échap)', 'Überspringen (Esc)', 'Pular (Esc)'],
-    '건너뛰기': ['スキップ', 'Skip', 'Saltar', 'Passer', 'Überspringen', 'Pular'],
-    '볼게요': ['見る', 'Watch', 'Ver', 'Regarder', 'Ansehen', 'Assistir'],
-    '튜토리얼만': ['チュートリアルだけ', 'Tutorial only', 'Solo el tutorial', 'Tutoriel seulement', 'Nur das Tutorial', 'Só o tutorial'],
-    '처음 쓰는 기능이에요: {0}': ['初めて使う機能です: {0}', 'A feature you have not used yet: {0}', 'Una función que aún no has usado: {0}', 'Une fonction que vous n’avez pas encore utilisée : {0}', 'Eine Funktion, die Sie noch nicht benutzt haben: {0}', 'Um recurso que você ainda não usou: {0}'],
-    '인트로와 프레젠테이션을 볼까요?': ['イントロとプレゼンテーションを見ますか?', 'Watch its intro and presentation?', '¿Ver su intro y su presentación?', 'Regarder son intro et sa présentation ?', 'Intro und Präsentation ansehen?', 'Assistir à intro e à apresentação?'],
-    '튜토리얼로 직접 해 볼까요?': ['チュートリアルで実際にやってみますか?', 'Try it yourself in the tutorial?', '¿Lo pruebas tú mismo en el tutorial?', 'L’essayer vous-même dans le tutoriel ?', 'Im Tutorial selbst ausprobieren?', 'Experimentar você mesmo no tutorial?'],
-    '튜토리얼 시작': ['チュートリアルを始める', 'Start the tutorial', 'Empezar el tutorial', 'Commencer le tutoriel', 'Tutorial starten', 'Iniciar o tutorial'],
-    '나중에': ['後で', 'Later', 'Más tarde', 'Plus tard', 'Später', 'Depois'],
-    '튜토리얼 끝내기': ['チュートリアルを終える', 'End the tutorial', 'Terminar el tutorial', 'Quitter le tutoriel', 'Tutorial beenden', 'Encerrar o tutorial'],
-    '다음': ['次へ', 'Next', 'Siguiente', 'Suivant', 'Weiter', 'Próximo'],
-    '닫기': ['閉じる', 'Close', 'Cerrar', 'Fermer', 'Schließen', 'Fechar'],
-    '튜토리얼 완료': ['チュートリアル完了', 'Tutorial complete', 'Tutorial completado', 'Tutoriel terminé', 'Tutorial abgeschlossen', 'Tutorial concluído'],
-    'sboard 협업 환경에 오신 것을 환영해요': ['sboard のコラボレーション環境へようこそ', 'Welcome to the sboard collaboration environment', 'Te damos la bienvenida al entorno colaborativo de sboard', 'Bienvenue dans l’environnement collaboratif sboard', 'Willkommen in der sboard-Zusammenarbeitsumgebung', 'Boas-vindas ao ambiente colaborativo do sboard'],
-    'sboard 전체 소개(인트로와 프레젠테이션)를 볼까요?': ['sboard 全体の紹介（イントロとプレゼンテーション）を見ますか?', 'Watch the introduction to all of sboard (intro and presentation)?', '¿Ver la presentación de todo sboard (intro y presentación)?', 'Regarder la présentation de tout sboard (intro et présentation) ?', 'Die Einführung in ganz sboard ansehen (Intro und Präsentation)?', 'Assistir à introdução de todo o sboard (intro e apresentação)?'],
-    '이 화면은 인스턴스 {0}입니다.': ['この画面はインスタンス {0} です。', 'This screen is instance {0}.', 'Esta pantalla es la instancia {0}.', 'Cet écran est l’instance {0}.', 'Dieser Bildschirm ist die Instanz {0}.', 'Esta tela é a instância {0}.'],
-    '여기서 할 수 있는 일: {0}': ['ここでできること: {0}', 'What you can do here: {0}', 'Lo que puedes hacer aquí: {0}', 'Ce que vous pouvez faire ici : {0}', 'Was Sie hier tun können: {0}', 'O que você pode fazer aqui: {0}'],
-    '내 역할: {0}': ['自分のロール: {0}', 'Your role: {0}', 'Tu rol: {0}', 'Votre rôle : {0}', 'Ihre Rolle: {0}', 'Sua função: {0}'],
-    '상위 인스턴스: {0}': ['上位インスタンス: {0}', 'Parent instance: {0}', 'Instancia superior: {0}', 'Instance parente : {0}', 'Übergeordnete Instanz: {0}', 'Instância superior: {0}'],
-    'IIIX 안내': ['IIIX ガイド', 'IIIX guide', 'Guía IIIX', 'Guide IIIX', 'IIIX-Einführung', 'Guia IIIX'],
-    '협업 환경 안내 다시 보기': ['コラボレーション環境の案内をもう一度見る', 'Show the collaboration guide again', 'Ver de nuevo la guía de colaboración', 'Revoir le guide de collaboration', 'Den Leitfaden zur Zusammenarbeit erneut zeigen', 'Ver de novo o guia de colaboração'],
-    '이 인스턴스에서 IIIX 안내 쓰기': ['このインスタンスで IIIX ガイドを使う', 'Use the IIIX guide on this instance', 'Usar la guía IIIX en esta instancia', 'Utiliser le guide IIIX sur cette instance', 'IIIX-Einführung auf dieser Instanz verwenden', 'Usar o guia IIIX nesta instância'],
-    'IIIX 안내 목록 열기': ['IIIX ガイドの一覧を開く', 'Open the IIIX list', 'Abrir la lista IIIX', 'Ouvrir la liste IIIX', 'IIIX-Liste öffnen', 'Abrir a lista IIIX'],
-    'IIIX 기록 지우기': ['IIIX の記録を消す', 'Clear the IIIX history', 'Borrar el historial IIIX', 'Effacer l’historique IIIX', 'IIIX-Verlauf löschen', 'Apagar o histórico IIIX'],
-    'IIIX 안내를 켰습니다': ['IIIX ガイドをオンにしました', 'IIIX guide turned on', 'Guía IIIX activada', 'Guide IIIX activé', 'IIIX-Einführung eingeschaltet', 'Guia IIIX ativado'],
-    'IIIX 안내를 껐습니다': ['IIIX ガイドをオフにしました', 'IIIX guide turned off', 'Guía IIIX desactivada', 'Guide IIIX désactivé', 'IIIX-Einführung ausgeschaltet', 'Guia IIIX desativado'],
-    'IIIX 기록을 지웠습니다. 다음 접속부터 처음처럼 안내합니다.': ['IIIX の記録を消しました。次の接続から初回と同じように案内します。', 'IIIX history cleared. From the next visit, IIIX guides you as on a first visit.', 'Historial IIIX borrado. Desde la próxima visita, IIIX te guía como la primera vez.', 'Historique IIIX effacé. À la prochaine visite, IIIX vous guide comme à la première.', 'IIIX-Verlauf gelöscht. Ab dem nächsten Besuch führt IIIX wie beim ersten Mal.', 'Histórico IIIX apagado. A partir da próxima visita, o IIIX guia você como na primeira vez.'],
-    '데스크톱 컴패니언': ['デスクトップコンパニオン', 'Desktop companion', 'Compañero de escritorio', 'Compagnon de bureau', 'Desktop-Begleiter', 'Companheiro de área de trabalho'],
-    '루트': ['ルート', 'root', 'raíz', 'racine', 'Root', 'raiz'],
-  });
-
-  I18N.add({ name: 'i18n-iiix-story', src: 'ko', cols: ['ja', 'en', 'es', 'fr', 'de', 'pt'] }, {
-    // the solution
-    '협업에 필요한 모든 것을 단 한 곳, 바로 옆에.': ['協働に必要なすべてを、たった一か所に、すぐそばに。', 'Everything you need to work together, in one place, right beside you.', 'Todo lo que necesitas para colaborar, en un solo lugar, justo a tu lado.'],
-    '화이트보드, 메모, 클라우드,': ['ホワイトボード、メモ、クラウド、', 'Whiteboard, notes, cloud,', 'Pizarra, notas, nube,'],
-    '계산기, 텍스트 에디터,': ['電卓、テキストエディター、', 'calculator, text editor,', 'calculadora, editor de texto,'],
-    '데스크탑, 채팅,': ['デスクトップ、チャット、', 'desktop, chat,', 'escritorio, chat,'],
-    '모두 한번에.': ['すべてを一度に。', 'all at once.', 'todo a la vez.'],
-    // the solution: what it gathers (pills) and the highlights behind its first line
-    '화이트보드': ['ホワイトボード', 'Whiteboard', 'Pizarra'],
-    '메모': ['メモ', 'Notes', 'Notas'],
-    '클라우드': ['クラウド', 'Cloud', 'Nube'],
-    '계산기': ['電卓', 'Calculator', 'Calculadora'],
-    '텍스트 에디터': ['テキストエディター', 'Text editor', 'Editor de texto'],
-    '데스크탑': ['デスクトップ', 'Desktop', 'Escritorio'],
-    '채팅': ['チャット', 'Chat', 'Chat'],
-    '통합 솔루션': ['統合ソリューション', 'An integrated solution', 'Una solución integrada'],
-    '통합된 시스템': ['統合されたシステム', 'An integrated system', 'Un sistema integrado'],
-    '셀프호스팅': ['セルフホスティング', 'Self-hosting', 'Autoalojamiento'],
-    'MCP 지원': ['MCP 対応', 'MCP support', 'Compatible con MCP'],
-    '엔트리': ['エントリ', 'Entries', 'Entradas'],
-    '팀을 위한 공간까지.': ['チームのための空間まで。', 'Even a space for your team.', 'Incluso un espacio para tu equipo.'],
-    '하나로 통합된 시스템': ['ひとつに統合されたシステム', 'One integrated system', 'Un sistema integrado'],
-    '판서, 문서, 캔버스, 채팅까지 모두 워크스페이스의 엔트리가 되고, 커밋할 때마다 버전이 남습니다.': ['板書、文書、キャンバス、チャットまですべてワークスペースのエントリになり、コミットのたびにバージョンが残ります。', 'Board writing, documents, canvases and chats all become workspace entries, and every commit keeps a version.', 'Pizarras, documentos, lienzos y chats se vuelven entradas del espacio de trabajo, y cada commit guarda una versión.'],
-    '내 서버에서, AI와 함께': ['自分のサーバーで、AI と共に', 'On your own server, with AI', 'En tu propio servidor, con IA'],
-    '셀프호스팅: 내 컴퓨터나 학교·회사 서버에서 직접 운영하고, 데이터는 모두 그 서버에 남습니다.': ['セルフホスティング: 自分のパソコンや学校・会社のサーバーで直接運用し、データはすべてそのサーバーに残ります。', 'Self-hosting: run it yourself on your own computer or a school or company server, and all the data stays on that server.', 'Autoalojamiento: ejecútalo tú mismo en tu ordenador o en un servidor de tu escuela o empresa, y todos los datos se quedan en ese servidor.'],
-    'MCP 지원: MCP로 연결한 AI가 판서와 워크스페이스를 읽고 고쳐 커밋합니다.': ['MCP 対応: MCP でつないだ AI が板書とワークスペースを読み、直してコミットします。', 'MCP support: an AI connected through MCP reads the board and the workspace, edits them and commits.', 'Compatible con MCP: una IA conectada por MCP lee la pizarra y el espacio de trabajo, los edita y hace commit.'],
-    '화이트보드, 메모, 클라우드, 계산기, 텍스트 에디터, 데스크탑, 채팅, 모두 한번에.': ['ホワイトボード、メモ、クラウド、電卓、テキストエディター、デスクトップ、チャット、すべてを一度に。', 'Whiteboard, notes, cloud, calculator, text editor, desktop, chat, all at once.', 'Pizarra, notas, nube, calculadora, editor de texto, escritorio, chat, todo a la vez.'],
-    'skbd-web의 판서와 wspc-web의 워크스페이스가 한 화면에 함께 있습니다.': ['skbd-web の板書と wspc-web のワークスペースがひとつの画面にそろっています。', 'skbd-web’s board writing and wspc-web’s workspace share one screen.', 'La pizarra de skbd-web y el espacio de trabajo de wspc-web comparten una sola pantalla.'],
-    '한 획에서 시작합니다.': ['一本の線から始まります。', 'It starts with a single stroke.', 'Empieza con un solo trazo.'],
-    '지금, 이 화면에서 시작합니다.': ['今、この画面から始まります。', 'It begins now, on this screen.', 'Empieza ahora, en esta pantalla.'],
-    '소개합니다': ['ご紹介します', 'Introducing', 'Presentamos'],
-    '함께 쓰는 손글씨에서, 함께 머무는 작업 공간까지': ['共に書く手書きから、共に過ごす作業空間まで', 'From handwriting shared to a workspace shared', 'De la escritura a mano compartida al espacio de trabajo compartido'],
-    '다섯 시스템, 하나의 서버': ['五つのシステム、ひとつのサーバー', 'Five systems, one server', 'Cinco sistemas, un servidor'],
-    '손글씨 판서에서 시작해 워크스페이스와 가상 공간까지, 다섯 시스템이 같은 서버와 같은 권한 체계 위에서 움직입니다.': ['手書きの板書から始まり、ワークスペースと仮想空間まで、五つのシステムが同じサーバーと同じ権限体系の上で動きます。', 'From handwritten board writing to workspaces and a virtual space: five systems run on the same server and the same permission system.', 'De la pizarra escrita a mano a los espacios de trabajo y un espacio virtual: cinco sistemas funcionan sobre el mismo servidor y el mismo sistema de permisos.'],
-    '아바타로 성채를 걸으며 층마다 도구를 놓고 함께 씁니다.': ['アバターで城を歩き、階ごとにツールを置いて共に使います。', 'Walk the castle as an avatar, place tools on each floor and use them together.', 'Recorre el castillo con tu avatar, coloca herramientas en cada piso y úsalas juntos.'],
-    '이렇게 써 보세요': ['こんなふうに使ってみましょう', 'Ways to use it', 'Formas de usarlo'],
-    '수업: 교사는 루트 패드로 판서하고, 모둠은 인스턴스로 함께 씁니다.': ['授業: 教師はルートのパッドで板書し、グループはインスタンスで一緒に書きます。', 'Class: the teacher writes on the root pad, and groups write together on instances.', 'Clase: el docente escribe en el pad raíz y los grupos escriben juntos en instancias.'],
-    '회의: 워크스페이스에 안건 문서를 두고 채팅과 판서로 정리합니다.': ['会議: ワークスペースに議題の文書を置き、チャットと板書でまとめます。', 'Meeting: keep the agenda in the workspace and sort it out with chat and board writing.', 'Reunión: deja el orden del día en el espacio de trabajo y ordénalo con chat y pizarra.'],
-    '프로젝트: 성채의 층마다 팀 도구를 놓고 현상금 게시판으로 일을 나눕니다.': ['プロジェクト: 城の階ごとにチームのツールを置き、懸賞掲示板で仕事を分けます。', 'Project: put team tools on each castle floor and split the work on the bounty board.', 'Proyecto: pon herramientas del equipo en cada piso del castillo y reparte el trabajo en el tablón de recompensas.'],
-    '지금 바로 시작하세요': ['さっそく始めましょう', 'Start right now', 'Empieza ahora mismo'],
-    '처음 여는 기능마다 짧은 소개와 직접 해 보는 튜토리얼이 기다립니다.': ['初めて開く機能ごとに、短い紹介と実際に試すチュートリアルが待っています。', 'Every feature you open for the first time has a short introduction and a hands-on tutorial waiting.', 'Cada función que abras por primera vez trae una breve presentación y un tutorial práctico.'],
-    // skbd-web
-    '실시간이 아니어도, 긴밀한 협업.': ['リアルタイムでなくても、緊密な協働。', 'Close collaboration, even when it isn’t live.', 'Colaboración estrecha, aunque no sea en tiempo real.'],
-    '어디서나,': ['どこでも、', 'Anywhere,', 'En cualquier lugar,'],
-    '언제나': ['いつでも', 'anytime,', 'en cualquier momento,'],
-    '작업에 참여하기.': ['作業に参加する。', 'join the work.', 'súmate al trabajo.'],
-    '비동기식 협업': ['非同期の協働', 'Asynchronous collaboration', 'Colaboración asíncrona'],
-    '웹 서비스': ['ウェブサービス', 'A web service', 'Un servicio web'],
-    '모바일 지원': ['モバイル対応', 'Mobile ready', 'Listo para móviles'],
-    '웹 서비스 · 모바일 지원': ['ウェブサービス · モバイル対応', 'A web service · mobile ready', 'Servicio web · listo para móviles'],
-    '제출 중심': ['提出が中心', 'Built around submissions', 'Centrado en los envíos'],
-    '쓰고, 제출하고, 넘깁니다.': ['書いて、提出して、切り替えます。', 'Write, submit, flip.', 'Escribe, envía, cambia.'],
-    '쓰기: 각자 자기 입력 패드에서 판서합니다.': ['書く: それぞれ自分の入力パッドで板書します。', 'Write: each writes on their own input pad.', 'Escribir: cada uno escribe en su propio panel de entrada.'],
-    'commit: 쓴 것을 서버에 제출합니다.': ['commit: 書いたものをサーバーに提出します。', 'commit: send what you wrote to the server.', 'commit: envía lo escrito al servidor.'],
-    'FLIP: 출력 화면을 마지막 커밋 상태로 넘깁니다.': ['FLIP: 表示画面を最後のコミットの状態に切り替えます。', 'FLIP: turn the display over to the last commit.', 'FLIP: pasa la pantalla al último commit.'],
-    '출력 화면: /display가 넘겨받은 상태를 크게 보여 줍니다.': ['表示画面: /display が受け取った状態を大きく映します。', 'The display: /display shows what it was handed, large.', 'La pantalla: /display muestra en grande lo que recibió.'],
-    '각자 쓴 것을 commit으로 제출하고, 출력 화면은 FLIP할 때 바뀝니다. 모두가 같은 시간에 접속해 있지 않아도 제출을 모아 이어 갑니다.': ['それぞれが書いたものを commit で提出し、表示画面は FLIP したときに変わります。全員が同じ時間に接続していなくても、提出を集めて続けていけます。', 'Everyone submits what they wrote with commit, and the display changes only on FLIP. No one has to be online at the same time: the submissions add up and the work goes on.', 'Cada uno entrega lo que escribió con commit, y la pantalla solo cambia con FLIP. Nadie tiene que estar conectado a la vez: las entregas se suman y el trabajo sigue.'],
-    '어디서나, 언제나 작업에 참여하기.': ['どこでも、いつでも作業に参加する。', 'Join the work anywhere, anytime.', 'Súmate al trabajo en cualquier lugar y momento.'],
-    '설치 없이 브라우저로 들어오고, 휴대폰과 태블릿에서도 손가락이나 펜으로 씁니다.': ['インストールなしでブラウザから入り、スマートフォンやタブレットでも指やペンで書けます。', 'Come in from a browser with nothing to install, and write with a finger or a pen on phones and tablets too.', 'Entra desde el navegador sin instalar nada, y escribe con el dedo o un lápiz también en móviles y tabletas.'],
-    'sboard 판서': ['sboard 板書', 'sboard board writing', 'pizarra sboard'],
-    '도구와 히스토리': ['ツールと履歴', 'Tools and history', 'Herramientas e historial'],
-    'draw, line, shape, text로 쓰고 그리기': ['draw、line、shape、text で書いて描く', 'Write and draw with draw, line, shape and text', 'Escribe y dibuja con draw, line, shape y text'],
-    'segment로 그림 조각을 옮기고 합치기': ['segment で図の断片を動かしてまとめる', 'Move and merge drawing pieces with segment', 'Mueve y une fragmentos con segment'],
-    'history로 언제든 이전 리비전으로 돌아가기': ['history でいつでも以前のリビジョンに戻る', 'Go back to any earlier revision with history', 'Vuelve a cualquier revisión anterior con history'],
-    '첫 판서를 남겨 보세요': ['最初の板書を残してみましょう', 'Leave your first board writing', 'Deja tu primera pizarra'],
-    '튜토리얼에서 한 획을 쓰고 commit과 FLIP까지 직접 해 봅니다.': ['チュートリアルで一本の線を書き、commit と FLIP まで実際にやってみます。', 'In the tutorial you write a stroke and do commit and FLIP yourself.', 'En el tutorial escribes un trazo y haces tú mismo commit y FLIP.'],
-    '이제 패드로 판서하고 공유할 수 있어요.': ['これでパッドで板書して共有できます。', 'You can now write on the pad and share it.', 'Ya puedes escribir en el pad y compartirlo.'],
-    '캔버스 아래 손잡이를 눌러 버튼 드로어를 여세요.': ['キャンバス下の取っ手を押してボタンドロワーを開いてください。', 'Press the handle under the canvas to open the button drawer.', 'Pulsa el asa bajo el lienzo para abrir el cajón de botones.'],
-    '캔버스에 아무거나 한 획 써 보세요.': ['キャンバスに何か一本書いてみてください。', 'Write any stroke on the canvas.', 'Escribe cualquier trazo en el lienzo.'],
-    'commit을 눌러 쓴 것을 서버에 저장하세요.': ['commit を押して書いたものをサーバーに保存してください。', 'Press commit to save what you wrote to the server.', 'Pulsa commit para guardar en el servidor lo que escribiste.'],
-    'FLIP을 눌러 출력 화면을 마지막 커밋 상태로 갱신하세요.': ['FLIP を押して表示画面を最後のコミットの状態に更新してください。', 'Press FLIP to update the display to the last commit.', 'Pulsa FLIP para actualizar la pantalla al último commit.'],
-    '? docs를 눌러 패드 안내를 열어 보세요. 도구마다 자세한 설명이 있습니다.': ['? docs を押してパッドの案内を開いてみてください。ツールごとに詳しい説明があります。', 'Press ? docs to open the pad guide. Every tool is explained there in detail.', 'Pulsa ? docs para abrir la guía del pad. Allí se explica cada herramienta en detalle.'],
-    // skbd-session
-    '팀원이 많아도,': ['メンバーが多くても、', 'With many teammates,', 'Con muchos compañeros,'],
-    '적은데 많아도,': ['少ないのに多くても、', 'with few who feel like many,', 'con pocos que parecen muchos,'],
-    '많은데 적어도,': ['多いのに少なくても、', 'with many who feel like few,', 'con muchos que parecen pocos,'],
-    '안심.': ['安心。', 'rest easy.', 'tranquilo.'],
-    '역할 기반': ['ロールベース', 'Role-based', 'Basado en roles'],
-    '계층형 권한 구조': ['階層型の権限構造', 'Hierarchical permissions', 'Permisos jerárquicos'],
-    '팀원이 많아도, 적은데 많아도, 많은데 적어도, 안심.': ['メンバーが多くても、少ないのに多くても、多いのに少なくても、安心。', 'With many teammates, with few who feel like many, with many who feel like few: rest easy.', 'Con muchos compañeros, con pocos que parecen muchos, con muchos que parecen pocos: tranquilo.'],
-    '역할로 권한과 범위를 나누고, 인스턴스를 계층으로 묶어 상위 인스턴스가 하위 인스턴스에게 역할을 줍니다.': ['ロールで権限と範囲を分け、インスタンスを階層にまとめて、上位のインスタンスが下位のインスタンスにロールを与えます。', 'Roles split permissions and scope, and instances form a hierarchy in which a parent gives roles to its children.', 'Los roles reparten permisos y alcance, y las instancias forman una jerarquía en la que la superior asigna roles a las inferiores.'],
-    '역할로 묶는 협업': ['ロールでつなぐ協働', 'Collaboration held together by roles', 'Colaboración organizada por roles'],
-    '세션 모드': ['セッションモード', 'Session mode', 'Modo sesión'],
-    '루트 인스턴스가 세션 모드를 켜면, 인스턴스의 역할이 권한과 범위를 정합니다.': ['ルートインスタンスがセッションモードをオンにすると、インスタンスのロールが権限と範囲を決めます。', 'When the root instance turns session mode on, each instance’s role sets its permissions and scope.', 'Cuando la instancia raíz activa el modo sesión, el rol de cada instancia fija sus permisos y su alcance.'],
-    '역할과 범위': ['ロールと範囲', 'Roles and scope', 'Roles y alcance'],
-    '역할은 권한(capability)과 범위(canvas 태그)로 이루어집니다.': ['ロールは権限（capability）と範囲（canvas タグ）でできています。', 'A role is made of capabilities and a scope (canvas tags).', 'Un rol se compone de permisos (capabilities) y un alcance (etiquetas canvas).'],
-    '상위 인스턴스가 직속 하위 인스턴스에게 역할을 줍니다.': ['上位インスタンスが直属の下位インスタンスにロールを与えます。', 'A parent instance gives roles to its direct children.', 'Una instancia superior asigna roles a sus hijas directas.'],
-    '범위는 캔버스, 워크스페이스, 폴더, 엔트리를 가리킬 수 있습니다.': ['範囲はキャンバス、ワークスペース、フォルダー、エントリを指せます。', 'A scope can point to canvases, workspaces, folders and entries.', 'El alcance puede señalar lienzos, espacios de trabajo, carpetas y entradas.'],
-    '루트 콘솔': ['ルートコンソール', 'The root console', 'La consola raíz'],
-    'wspc-web의 인스턴스와 권한 콘솔에서 인스턴스, 역할, 범위를 한눈에 관리합니다.': ['wspc-web のインスタンスと権限コンソールで、インスタンス、ロール、範囲をひと目で管理します。', 'The instance and permission console of wspc-web manages instances, roles and scopes at a glance.', 'La consola de instancias y permisos de wspc-web gestiona de un vistazo instancias, roles y alcances.'],
-    '첫 역할을 나눠 보세요': ['最初のロールを割り当ててみましょう', 'Hand out your first role', 'Asigna tu primer rol'],
-    '튜토리얼에서 콘솔을 열고 인스턴스를 하나 만들어 봅니다.': ['チュートリアルでコンソールを開き、インスタンスをひとつ作ってみます。', 'In the tutorial you open the console and create an instance.', 'En el tutorial abres la consola y creas una instancia.'],
-    '이제 역할과 인스턴스로 협업 구조를 짤 수 있어요.': ['これでロールとインスタンスで協働の仕組みを組めます。', 'You can now build a collaboration structure from roles and instances.', 'Ya puedes armar una estructura de colaboración con roles e instancias.'],
-    '런처에서 🛡 인스턴스와 권한 콘솔을 여세요.': ['ランチャーから 🛡 インスタンスと権限コンソールを開いてください。', 'Open 🛡 Instance and permission console from the launcher.', 'Abre 🛡 Consola de instancias y permisos desde el lanzador.'],
-    '⚙ 설정 탭을 눌러 세션 모드와 새 인스턴스의 권한을 확인하세요.': ['⚙ 設定タブを押して、セッションモードと新しいインスタンスの権限を確認してください。', 'Press the ⚙ settings tab to check session mode and the permissions of new instances.', 'Pulsa la pestaña ⚙ ajustes para revisar el modo sesión y los permisos de las instancias nuevas.'],
-    '👥 인스턴스 탭에서 인스턴스를 하나 만들어 보세요.': ['👥 インスタンスタブでインスタンスをひとつ作ってみてください。', 'Create an instance on the 👥 instances tab.', 'Crea una instancia en la pestaña 👥 instancias.'],
-    // wspc-web
-    '화면 공유 대신, 화면 너머를 공유.': ['画面共有の代わりに、画面の向こうを共有。', 'Instead of sharing a screen, share what’s behind it.', 'En lugar de compartir la pantalla, comparte lo que hay detrás.'],
-    '누구나 원하는 방식으로.': ['誰もが望むやり方で。', 'Everyone, their own way.', 'Cada uno a su manera.'],
-    '모두에게 필요한 도구.': ['みんなに必要なツール。', 'The tools everyone needs.', 'Las herramientas que todos necesitan.'],
-    '실시간으로 소통하기.': ['リアルタイムで話す。', 'Talk in real time.', 'Habla en tiempo real.'],
-    '둘 다 쓰다 하나 끄기.': ['両方使って、ひとつ閉じる。', 'Using both? Close one.', '¿Usas los dos? Cierra uno.'],
-    '공동 워크스페이스': ['共同ワークスペース', 'A shared workspace', 'Un espacio de trabajo compartido'],
-    '다양한 테마': ['多彩なテーマ', 'Many themes', 'Muchos temas'],
-    'wspc-web 앱': ['wspc-web のアプリ', 'wspc-web apps', 'Apps de wspc-web'],
-    '데스크톱 채팅': ['デスクトップチャット', 'Desktop chat', 'Chat de escritorio'],
-    'sboard 패드 앱': ['sboard パッドアプリ', 'The sboard pad app', 'La app del panel sboard'],
-    '웹 데스크톱 7종, 플랫 대시보드 테마 9종, 그리고 sboard 색 테마를 입힌 모던 대시보드 가운데 고릅니다.': ['7 種類のウェブデスクトップ、9 種類のフラットダッシュボードテーマ、そして sboard の配色テーマをまとったモダンダッシュボードから選べます。', 'Pick from seven web desktops, nine flat dashboard themes and the modern dashboard dressed in the sboard colour themes.', 'Elige entre siete escritorios web, nueve temas de panel plano y el panel moderno con los temas de color de sboard.'],
-    '웹 데스크톱 7종': ['ウェブデスクトップ 7 種類', '7 web desktops', '7 escritorios web'],
-    '플랫 대시보드 9종': ['フラットダッシュボード 9 種類', '9 flat dashboards', '9 paneles planos'],
-    '모던 대시보드': ['モダンダッシュボード', 'Modern dashboard', 'Panel moderno'],
-    '화면을 보여 주는 대신, 같은 워크스페이스의 문서와 캔버스와 폴더를 함께 열고 고칩니다. 고친 것은 커밋으로 남습니다.': ['画面を見せる代わりに、同じワークスペースの文書、キャンバス、フォルダーを一緒に開いて直します。直したものはコミットとして残ります。', 'Instead of showing a screen, open and edit the same workspace’s documents, canvases and folders together. Every edit is kept as a commit.', 'En vez de mostrar una pantalla, abrid y editad juntos los documentos, lienzos y carpetas del mismo espacio de trabajo. Cada cambio queda como commit.'],
-    '계산기와 그래프, 워드 클라우드, 다이어그램, 데이터 변환, 텍스트 에디터를 워크스페이스 안의 앱으로 씁니다.': ['電卓とグラフ、ワードクラウド、ダイアグラム、データ変換、テキストエディターをワークスペースの中のアプリとして使います。', 'The calculator and graphs, word cloud, diagrams, data conversion and text editor are apps inside the workspace.', 'La calculadora y las gráficas, la nube de palabras, los diagramas, la conversión de datos y el editor de texto son apps dentro del espacio de trabajo.'],
-    '데스크톱 채팅에서 바로 이야기하고, 엔트리를 메시지에 붙여 함께 봅니다.': ['デスクトップチャットですぐに話し、エントリをメッセージに貼って一緒に見ます。', 'Talk right away in the desktop chat, and attach entries to messages to look at them together.', 'Habla al instante en el chat del escritorio y adjunta entradas a los mensajes para verlas juntos.'],
-    'sboard 패드가 wspc-web 안의 앱으로 들어 있어, 패드를 따로 켜 둘 필요 없이 워크스페이스 한 화면에서 판서합니다.': ['sboard パッドが wspc-web の中のアプリとして入っているので、パッドを別に開いておかなくても、ワークスペースのひとつの画面で板書できます。', 'The sboard pad is an app inside wspc-web, so you write on the board in the workspace without keeping the pad open on its own.', 'El pad de sboard es una app dentro de wspc-web, así que escribes en la pizarra desde el espacio de trabajo sin tener el pad abierto aparte.'],
-    'sboard 워크스페이스': ['sboard ワークスペース', 'sboard workspace', 'espacio de trabajo sboard'],
-    '첫 엔트리를 만들어 보세요': ['最初のエントリを作ってみましょう', 'Make your first entry', 'Crea tu primera entrada'],
-    '튜토리얼에서 탐색기로 엔트리를 열고 커밋까지 해 봅니다.': ['チュートリアルでエクスプローラーからエントリを開き、コミットまでやってみます。', 'In the tutorial you open an entry from the explorer and commit it.', 'En el tutorial abres una entrada desde el explorador y haces commit.'],
-    '이제 워크스페이스에서 문서를 만들고 함께 고칠 수 있어요.': ['これでワークスペースで文書を作り、一緒に直せます。', 'You can now create documents in the workspace and edit them together.', 'Ya puedes crear documentos en el espacio de trabajo y editarlos juntos.'],
-    '런처에서 🗂 워크스페이스 탐색기를 여세요.': ['ランチャーから 🗂 ワークスペースエクスプローラーを開いてください。', 'Open 🗂 Workspace explorer from the launcher.', 'Abre 🗂 Explorador del espacio de trabajo desde el lanzador.'],
-    '탐색기에서 엔트리 하나를 열어 보세요. 없다면 새 엔트리를 만드세요.': ['エクスプローラーでエントリをひとつ開いてみてください。なければ新しいエントリを作ってください。', 'Open an entry in the explorer. If there is none, create a new one.', 'Abre una entrada en el explorador. Si no hay ninguna, crea una nueva.'],
-    '내용을 고친 뒤 커밋해 버전을 남겨 보세요.': ['内容を直してからコミットし、バージョンを残してみてください。', 'Change its content, then commit to keep a version.', 'Cambia su contenido y haz commit para guardar una versión.'],
-    '런처에서 💬 워크스페이스 채팅을 열어 보세요.': ['ランチャーから 💬 ワークスペースチャットを開いてみてください。', 'Open 💬 Workspace chat from the launcher.', 'Abre 💬 Chat del espacio de trabajo desde el lanzador.'],
-    // ccws-web
-    '성문이 열립니다.': ['城門が開きます。', 'The castle gate opens.', 'Se abre la puerta del castillo.'],
-    '층마다 도구가 놓인 성채에서,': ['階ごとにツールが置かれた城で、', 'In a castle with tools on every floor,', 'En un castillo con herramientas en cada piso,'],
-    '함께, 걸어 들어갑니다.': ['共に、歩いて入っていきます。', 'Together, we walk in.', 'Juntos, entramos caminando.'],
-    '함께 걷는 작업 공간': ['共に歩く作業空間', 'A workspace you walk through together', 'Un espacio de trabajo para recorrer juntos'],
-    '층은 워크스페이스': ['階はワークスペース', 'Floors are workspaces', 'Los pisos son espacios de trabajo'],
-    '성채의 층마다 워크스페이스가 있고, 엘리베이터로 오갑니다.': ['城の階ごとにワークスペースがあり、エレベーターで行き来します。', 'Each castle floor holds a workspace, and the elevator takes you between them.', 'Cada piso del castillo tiene un espacio de trabajo, y el ascensor te lleva entre ellos.'],
-    '가방과 도구': ['かばんとツール', 'Bag and tools', 'Bolsa y herramientas'],
-    '계산기, 스케치보드, 텍스트패드, 대화용 거울을 가방에서 꺼내 바닥에 놓고 함께 씁니다.': ['電卓、スケッチボード、テキストパッド、会話用の鏡をかばんから出して床に置き、一緒に使います。', 'Take the calculator, sketchboard, text pad or chat mirror out of the bag, set it down and use it together.', 'Saca de la bolsa la calculadora, la pizarra de bocetos, el bloc de texto o el espejo de chat, déjalos en el suelo y úsalos juntos.'],
-    '게시판과 상점': ['掲示板とショップ', 'Boards and the shop', 'Tablones y tienda'],
-    '퀘스트, 현상금, 메모 게시판으로 일을 나눕니다.': ['クエスト、懸賞、メモの掲示板で仕事を分けます。', 'Quest, bounty and memo boards split the work.', 'Los tablones de misiones, recompensas y notas reparten el trabajo.'],
-    '상점에서 장식과 특수 오브젝트를 삽니다.': ['ショップで飾りと特殊オブジェクトを買います。', 'The shop sells decorations and special objects.', 'En la tienda compras decoración y objetos especiales.'],
-    '거울 조각으로 다른 사람을 채팅에 초대합니다.': ['鏡のかけらで他の人をチャットに招待します。', 'Mirror shards invite others into a chat.', 'Los fragmentos de espejo invitan a otros a un chat.'],
-    '성문 안으로 들어가 보세요': ['城門の中へ入ってみましょう', 'Step through the castle gate', 'Cruza la puerta del castillo'],
-    '튜토리얼에서 걷고, 뛰고, 가방을 열어 도구를 써 봅니다.': ['チュートリアルで歩き、跳び、かばんを開けてツールを使ってみます。', 'In the tutorial you walk, jump, open the bag and use a tool.', 'En el tutorial caminas, saltas, abres la bolsa y usas una herramienta.'],
-    '이제 성채를 돌아다니며 도구를 함께 쓸 수 있어요.': ['これで城を歩き回り、ツールを一緒に使えます。', 'You can now walk the castle and use tools together.', 'Ya puedes recorrer el castillo y usar herramientas juntos.'],
-    '←, → (또는 h, l) 키로 걸어 보세요. 휴대폰에서는 🎮 버튼 UI를 쓰세요.': ['←、→（または h、l）キーで歩いてみてください。スマートフォンでは 🎮 ボタン UI を使ってください。', 'Walk with the ← and → keys (or h and l). On a phone, use the 🎮 button UI.', 'Camina con las teclas ← y → (o h y l). En el móvil, usa la interfaz de botones 🎮.'],
-    '↑ (또는 k) 키로 점프하세요.': ['↑（または k）キーでジャンプしてください。', 'Jump with ↑ (or k).', 'Salta con ↑ (o k).'],
-    'b 키로 가방을 여세요.': ['b キーでかばんを開いてください。', 'Open the bag with b.', 'Abre la bolsa con b.'],
-    '가방을 닫고(Esc) 오브젝트 앞에서 f 키로 사용해 보세요.': ['かばんを閉じて（Esc）、オブジェクトの前で f キーを押して使ってみてください。', 'Close the bag (Esc) and use an object by pressing f in front of it.', 'Cierra la bolsa (Esc) y usa un objeto pulsando f delante de él.'],
-    // odcs-web
-    '작업하는 동안,': ['作業しているあいだ、', 'While you work,', 'Mientras trabajas,'],
-    '곁에서 반응하는 누군가가 있습니다.': ['そばで反応してくれる誰かがいます。', 'someone beside you responds.', 'alguien a tu lado reacciona.'],
-    '언제나, 곁에.': ['いつも、そばに。', 'Always, beside you.', 'Siempre, a tu lado.'],
-    '아바타와 감정': ['アバターと感情', 'Avatars and feelings', 'Avatares y emociones'],
-    'sboard 마스코트나 여러 인간형 캐릭터로 나타나, 감정표현과 건드리기에 반응합니다.': ['sboard のマスコットやさまざまな人型キャラクターで現れ、感情表現やつつきに反応します。', 'It appears as the sboard mascot or one of several human characters and reacts to emotes and pokes.', 'Aparece como la mascota de sboard o como uno de varios personajes humanos, y reacciona a emociones y toques.'],
-    'LLM과 대화': ['LLM との会話', 'Talking through an LLM', 'Conversar con un LLM'],
-    'LLM과 이어 두면 메시지로 이야기합니다. 고른 성격 태그가 말투에 묻어납니다.': ['LLM とつなぐとメッセージで話します。選んだ性格タグが口調ににじみます。', 'Linked to an LLM, it talks in messages, in the tone of the personality tags you picked.', 'Conectado a un LLM, conversa por mensajes con el tono de las etiquetas de personalidad que elegiste.'],
-    '어디서나 곁에': ['どこでもそばに', 'Beside you everywhere', 'A tu lado en todas partes'],
-    '모던 대시보드의 dash 패널과 now 패널': ['モダンダッシュボードの dash パネルと now パネル', 'The dash and now panels of the modern dashboard', 'Los paneles dash y now del panel moderno'],
-    '바탕 화면 위젯': ['デスクトップのウィジェット', 'A desktop widget', 'Un widget de escritorio'],
-    '전용 페이지 /odcs': ['専用ページ /odcs', 'Its own page, /odcs', 'Su propia página, /odcs'],
-    '컴패니언에게 인사해 보세요': ['コンパニオンにあいさつしてみましょう', 'Say hello to the companion', 'Saluda al compañero'],
-    '튜토리얼에서 건드리기와 감정표현으로 컴패니언과 놀아 봅니다.': ['チュートリアルでつつきと感情表現を使ってコンパニオンと遊んでみます。', 'In the tutorial you play with the companion through pokes and emotes.', 'En el tutorial juegas con el compañero con toques y emociones.'],
-    '이제 컴패니언과 함께 지낼 수 있어요.': ['これでコンパニオンと一緒に過ごせます。', 'You can now spend your time with the companion.', 'Ya puedes pasar el tiempo con el compañero.'],
-    '☝ 건드리기 버튼을 눌러 컴패니언을 건드려 보세요.': ['☝ つつくボタンを押してコンパニオンをつついてみてください。', 'Press the ☝ poke button to poke the companion.', 'Pulsa el botón ☝ tocar para darle un toque al compañero.'],
-    '감정표현 버튼 하나를 눌러 보세요.': ['感情表現ボタンをひとつ押してみてください。', 'Press one of the emote buttons.', 'Pulsa uno de los botones de emoción.'],
-    '창문 속 아바타를 직접 눌러 보세요.': ['窓の中のアバターを直接押してみてください。', 'Press the avatar in the window itself.', 'Pulsa directamente el avatar de la ventana.'],
-    // the host's explanations
-    '소개한 기능을 실제 화면에서 한 단계씩 써 봅니다.': ['紹介した機能を実際の画面で一歩ずつ使ってみます。', 'You use the feature you just saw on the real screen, one step at a time.', 'Usas la función que acabas de ver en la pantalla real, paso a paso.'],
-    '이 단계의 화면을 찾지 못했거나 이미 해 두었다면 다음으로 넘어가세요.': ['この手順の画面が見つからないか、もう済ませているなら次へ進んでください。', 'If this step’s screen cannot be found, or you did it already, go on to the next.', 'Si no se encuentra la pantalla de este paso o ya lo hiciste, pasa al siguiente.'],
-    '루트 인스턴스가 연 협업 자리로, 같은 서버의 캔버스와 워크스페이스를 다른 사람들과 함께 씁니다.': ['ルートインスタンスが開いた協働の場で、同じサーバーのキャンバスとワークスペースを他の人と一緒に使います。', 'It is a collaboration seat opened by the root instance: you share the server’s canvases and workspaces with others.', 'Es un puesto de colaboración abierto por la instancia raíz: compartes con otros los lienzos y espacios de trabajo del servidor.'],
-    '세션 모드가 켜져 있어 역할이 권한과 범위를 정합니다.': ['セッションモードがオンなので、ロールが権限と範囲を決めます。', 'Session mode is on, so your role sets your permissions and scope.', 'El modo sesión está activo, así que tu rol fija tus permisos y tu alcance.'],
-    '워크스페이스에서는 문서, 채팅, 판서를 함께 고치고, 커밋할 때마다 버전이 남습니다.': ['ワークスペースでは文書、チャット、板書を一緒に直し、コミットのたびにバージョンが残ります。', 'In the workspace you edit documents, chats and board writing together, and every commit keeps a version.', 'En el espacio de trabajo editas juntos documentos, chats y pizarras, y cada commit guarda una versión.'],
-    '커밋하기 전의 변경은 내 화면에만 있고, 커밋하면 모두에게 보입니다.': ['コミット前の変更は自分の画面にだけあり、コミットするとみんなに見えます。', 'Changes stay on your screen until you commit; after a commit everyone sees them.', 'Los cambios quedan solo en tu pantalla hasta que haces commit; después todos los ven.'],
-    '처음 쓰는 기능마다 IIIX가 먼저 물어봅니다. 여기서는 언제든 다시 볼 수 있어요.': ['初めて使う機能ごとに IIIX がまず確認します。ここではいつでも見直せます。', 'IIIX asks first for every feature you use for the first time. Here you can watch anything again at any time.', 'IIIX pregunta primero en cada función que usas por primera vez. Aquí puedes volver a ver todo cuando quieras.'],
-    '이 인스턴스에서는 IIIX 안내가 꺼져 있어 저절로 실행되지 않습니다. 여기서는 언제든 볼 수 있어요.': ['このインスタンスでは IIIX ガイドがオフなので自動では実行されません。ここではいつでも見られます。', 'The IIIX guide is off on this instance, so nothing runs by itself. Here you can watch anything at any time.', 'La guía IIIX está desactivada en esta instancia, así que nada se ejecuta solo. Aquí puedes ver todo cuando quieras.'],
-    '끄면 이 인스턴스({0})에서는 첫 접속 안내와 기능별 확인이 저절로 뜨지 않습니다. 다른 인스턴스에는 영향이 없고, 목록에서는 언제든 볼 수 있습니다. 기록을 지우면 처음 접속한 것처럼 다시 안내합니다.': ['オフにすると、このインスタンス（{0}）では初回の案内と機能ごとの確認が自動で出なくなります。他のインスタンスには影響せず、一覧からはいつでも見られます。記録を消すと、初めて接続したときのように案内し直します。', 'Off: on this instance ({0}) the first-visit guide and the per-feature questions no longer appear by themselves. Other instances are not affected, and the list still plays everything. Clearing the history guides you again as on a first visit.', 'Desactivada: en esta instancia ({0}) la guía de la primera visita y las preguntas por función ya no aparecen solas. Las demás instancias no cambian y la lista sigue reproduciendo todo. Borrar el historial vuelve a guiarte como en la primera visita.'],
-  });
-})(typeof self !== 'undefined' ? self.I18N : typeof global !== 'undefined' ? global.I18N : null);
-
-</script>
-<script>/* ../shared/iiix.js */
-/*
- * IIIX (Interactive Immersive Introduction eXperience) — the model, shared by the server (iiix/server.js checks the
- * requests against it), the app pages (iiix/web/host.js runs it) and the stage (iiix/web/stage.js plays it).
- *
- * IIIX introduces the sboard solution (skbd-web, skbd-session, wspc-web, ccws-web, odcs-web) and each of its components
- * to someone who uses them for the first time. It is a few PARADIGMS, and per component a PRODUCTION: the staging made
- * for that component on top of the paradigms.
- *
- *   intro          draws the user into the experience of using the product: immersion and atmosphere over information.
- *                  Non-interactive or passively interactive: input (the pointer drawing ink, a click making a ripple)
- *                  never changes where it goes. A separate implementation and context (the stage page, /iiix/stage, in
- *                  its own sandboxed frame) embedded in the app screen. Built like the first public teaser video of a
- *                  large piece of commercial software.
- *   presentation   a one-way introduction of the product: mostly non-interactive or passively interactive; the whole
- *                  picture and examples of use rather than every feature in detail, ending on a call to use it. Also
- *                  played on the stage, embedded in the app screen. Built like the keynote that reveals the features
- *                  of a piece of commercial software.
- *   tutorial       makes the user at home with one service or app: runs in the app itself, every step waits for the
- *                  user's own input on the real UI (a press, a key, an app event), so at the end they can use the
- *                  feature for real work.
- *
- * Flow (plan()): the first visit of the root instance plays the solution's intro and presentation; after that, the first
- * use of each feature (component) asks whether to play its intro and presentation (and offers its tutorial). The first
- * visit of a non-root instance shows the guide to the sboard collaboration environment, and every IIIX run, the
- * solution's intro included, is asked first. With wspc-web on, the workspace settings turn IIIX off for the current
- * instance (state.disabled): nothing runs or asks by itself then; the IIIX menu still plays anything on request.
- *
- * Text: the keys are Korean (the catalog shared/i18n-iiix.js translates them); pages call _t on them when shown.
- */
-(function (root) {
-  'use strict';
-
-  const PARADIGMS = Object.freeze({
-    intro: { id: 'intro', label: '인트로', context: 'stage', interaction: 'passive', focus: 'immersion' },
-    presentation: { id: 'presentation', label: '프레젠테이션', context: 'stage', interaction: 'passive', focus: 'overview' },
-    tutorial: { id: 'tutorial', label: '튜토리얼', context: 'app', interaction: 'required', focus: 'practice' },
-  });
-  const PARADIGM_IDS = Object.keys(PARADIGMS);
-
-  /** the solution's components = the features whose first use asks for their introduction */
-  const COMPONENTS = ['skbd-web', 'skbd-session', 'wspc-web', 'ccws-web', 'odcs-web'];
-  /** the page a host runs on -> the feature it is */
-  const HOST_FEATURE = { pad: 'skbd-web', wspc: 'wspc-web', ccws: 'ccws-web', odcs: 'odcs-web' };
-  /** wspc-web launchers (their untranslated short names) that start another component's feature */
-  const LAUNCH_FEATURE = { pad: 'skbd-web', 'original pad': 'skbd-web', companion: 'odcs-web', 'companion debug': 'odcs-web', console: 'skbd-session' };
-  /** answers to "play the introduction of this feature?" */
-  const ANSWERS = ['watch', 'tutorial', 'skip'];
-  // Playback pace of the stage. Every beat's and slide's ms below is a base length that the stage stretches by TEMPO,
-  // together with the staggered entrances inside a slide; FADE is the crossfade (ms) between two beats or slides.
-  const TEMPO = 2, FADE = 2400;
-  // Reduced motion (prefers-reduced-motion): the same reading time at the base length (no stretch, never cut short), short
-  // opacity-only crossfades and no sweeps of light.
-  const REDUCED_FADE = 450;
-  // the name's own moment once it has come in: a slow sweep of light, then a held beat before the stage settles
-  const LOGO_SHOW = 4400;
-  const textLen = it => [it.text, it.sub, it.k, it.title, it.body, it.name].concat(it.points || []).filter(Boolean).join('').length;
-  /**
-   * The schedule of one intro or presentation: per item { len, in, out } in ms. len runs from the item's entrance to the
-   * next one's (its progress-bar segment fills over exactly len); in is its fade-in, out its fade-out when the next comes
-   * (the next waits for most of it, so two lines never sit on top of each other).
-   * The base length (ms × TEMPO) is a floor that reading time raises (a long line stays longer than a short one); the first
-   * beat and the name arrive slower than the lines between them, and the name keeps LOGO_SHOW for itself.
-   */
-  function pace(items, para, reduce) {
-    // slides follow their content more than their base length: a lighter stretch, and time for each picture and point
-    const tempo = reduce ? 1 : para === 'intro' ? TEMPO : TEMPO * .7, fade = reduce ? REDUCED_FADE : FADE;
-    return items.map((it, i) => {
-      const logo = it.shot === 'logo';
-      const inMs = reduce ? fade : Math.round(fade * (i === 0 ? 1.25 : logo ? 1.15 : para === 'intro' ? .7 : .85));
-      const outMs = reduce ? fade : Math.round(fade * .55);
-      // a picture or a diagram takes a look of its own, a wall of pictures a moment per picture; pills and points come in
-      // one after another
-      const read = logo ? (reduce ? 2600 : LOGO_SHOW) : para === 'intro' ? 1500 + textLen(it) * 115 + (it.pills || []).length * 180
-        : 2400 + textLen(it) * 70 + (it.img || it.diagram ? 1600 : 0) + (it.gallery || []).length * 350
-          + (it.points || []).length * 900 + (it.tags || []).length * 250;
-      return { len: Math.max(Math.round((it.ms || 4000) * tempo), inMs + read), in: inMs, out: outMs };
-    });
-  }
-
-  /*
-   * Productions. The intro is cut like the first public teaser of a large piece of software, the presentation like the
-   * keynote that reveals its features (our own sequences, words and pictures; nothing is taken from any real one). Both
-   * are drawn in the look of the about pages (about/index.html with about/sboard-theme.css): the sboard colour scheme's
-   * soft neumorphic surface, light or dark with the system, a sticky header, a hero, raised cards, pills, numbered steps
-   * and screenshots in raised frames.
-   * Each component's words follow the highlights it is to be known for (Docs/SpecSummary.md, IIIX): a headline goes on the
-   * stage as written, and what it stands for (the spec's brackets) comes with it as the slide's eyebrow (k), the component
-   * names (names) and pills (tags).
-   * intro.beats: { shot, img?, pills?, text, sub?, ms } — a teaser's shots, in order:
-   *   cold      the cold open: the production's name small above one line in the hero's type, a pen stroke under it
-   *   glimpse   a fleeting look at the product: a real screen (about/img/<img>.webp) in a raised frame, panning slowly
-   *   card      a title card: the hero's big words, coming in one by one
-   *   rush      the build-up: the line grows while a highlighter sweeps it, and pills (the things it gathers) pour in
-   *   logo      the title: the name as the about pages' wordmark, a pen stroke under it, the tagline (sub)
-   *   end       the end card: one line in a pressed-in callout
-   * presentation.slides: { kind?, k?, names?, title, name?, value?, body?, tags?, points?, img?, focus?, gallery?,
-   * diagram?, cta?, ms } — a keynote's slides, each an about-page section; kind is 'open' (the hero: a small "Introducing",
-   * the name, its line, the pills of what is to come), 'stat' (one big number and what it means), 'overview' (the whole
-   * picture before the features), 'flow' (points as numbered steps, like the about page's workflow), otherwise it follows
-   * the content: a picture (img, focus [x, y] the frame zooms toward), a wall of pictures (gallery) or a diagram (solution
-   * | session) makes a feature reveal (numbered, the text beside the screen), points alone make the examples of use (cards;
-   * "Title: text" gives the card a title), cta the closing call to use it. k is the eyebrow (translated), names the
-   * component names beside it (as they are), tags pills under the text.
-   * tutorial: { host, root?, steps, done } — a step waits for
-   *   target + on   'press' (pointerup / click / Enter on the element) or 'input' on the element matched by the selector
-   *   keys          a keydown of one of these keys anywhere on the page
-   *   signal        an app event the page reports (IIIX.signal), e.g. launch:<launcher>, wspc:open, wspc:commit
-   * when: the step is shown only while this selector matches (e.g. a closed drawer to open first).
-   */
-  const TOOLS = ['화이트보드', '메모', '클라우드', '계산기', '텍스트 에디터', '데스크탑', '채팅'];
-  const PRODUCTIONS = {
-    solution: {
-      label: 'sboard 솔루션', mood: 'dawn',
-      intro: { beats: [
-        { shot: 'cold', text: '한 획에서 시작합니다.', ms: 3800 },
-        { shot: 'card', text: '협업에 필요한 모든 것을 단 한 곳, 바로 옆에.', ms: 3600 },
-        { shot: 'glimpse', img: 'feat-pad', text: '화이트보드, 메모, 클라우드,', ms: 2600 },
-        { shot: 'glimpse', img: 'feat-float', text: '계산기, 텍스트 에디터,', ms: 2600 },
-        { shot: 'glimpse', img: 'feat-desktop', text: '데스크탑, 채팅,', ms: 2600 },
-        { shot: 'rush', text: '모두 한번에.', pills: TOOLS, ms: 3200 },
-        { shot: 'logo', text: 'sboard', sub: '함께 쓰는 손글씨에서, 함께 머무는 작업 공간까지', ms: 4800 },
-        { shot: 'end', text: '팀을 위한 공간까지.', sub: '지금, 이 화면에서 시작합니다.', ms: 3800 },
-      ] },
-      presentation: { slides: [
-        { kind: 'open', name: 'sboard', title: '협업에 필요한 모든 것을 단 한 곳, 바로 옆에.', tags: ['통합 솔루션', '통합된 시스템', '셀프호스팅', 'MCP 지원'], ms: 5200 },
-        { kind: 'overview', k: '통합 솔루션', title: '다섯 시스템, 하나의 서버', body: '손글씨 판서에서 시작해 워크스페이스와 가상 공간까지, 다섯 시스템이 같은 서버와 같은 권한 체계 위에서 움직입니다.', diagram: 'solution', ms: 6500 },
-        { k: '통합된 시스템', title: '하나로 통합된 시스템', body: '판서, 문서, 캔버스, 채팅까지 모두 워크스페이스의 엔트리가 되고, 커밋할 때마다 버전이 남습니다.', tags: ['워크스페이스', '엔트리', '커밋'], img: 'feat-explorer', focus: [.35, .5], ms: 6500 },
-        { title: '내 서버에서, AI와 함께', points: ['셀프호스팅: 내 컴퓨터나 학교·회사 서버에서 직접 운영하고, 데이터는 모두 그 서버에 남습니다.', 'MCP 지원: MCP로 연결한 AI가 판서와 워크스페이스를 읽고 고쳐 커밋합니다.'], ms: 6500 },
-        { names: ['skbd-web', 'wspc-web'], title: '화이트보드, 메모, 클라우드, 계산기, 텍스트 에디터, 데스크탑, 채팅, 모두 한번에.', body: 'skbd-web의 판서와 wspc-web의 워크스페이스가 한 화면에 함께 있습니다.', tags: TOOLS, img: 'theme-hub-modern', ms: 7000 },
-        { names: ['ccws-web'], title: '팀을 위한 공간까지.', body: '아바타로 성채를 걸으며 층마다 도구를 놓고 함께 씁니다.', img: 'feat-ccws-floor', focus: [.5, .62], ms: 6000 },
-        { title: '이렇게 써 보세요', points: ['수업: 교사는 루트 패드로 판서하고, 모둠은 인스턴스로 함께 씁니다.', '회의: 워크스페이스에 안건 문서를 두고 채팅과 판서로 정리합니다.', '프로젝트: 성채의 층마다 팀 도구를 놓고 현상금 게시판으로 일을 나눕니다.'], ms: 8000 },
-        { title: '지금 바로 시작하세요', body: '처음 여는 기능마다 짧은 소개와 직접 해 보는 튜토리얼이 기다립니다.', cta: true, ms: 5000 },
-      ] },
-      tutorial: null,
-    },
-    'skbd-web': {
-      label: 'skbd-web (판서)', mood: 'ink',
-      intro: { beats: [
-        { shot: 'cold', text: '실시간이 아니어도, 긴밀한 협업.', ms: 3800 },
-        { shot: 'glimpse', img: 'feat-pad', text: '어디서나,', ms: 2400 },
-        { shot: 'glimpse', img: 'theme-pad-dusk-dark', text: '언제나', ms: 2400 },
-        { shot: 'rush', text: '작업에 참여하기.', ms: 2800 },
-        { shot: 'logo', text: 'skbd-web', sub: 'sboard 판서', ms: 4400 },
-        { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
-      ] },
-      presentation: { slides: [
-        { kind: 'open', name: 'skbd-web', title: 'sboard 판서', tags: ['비동기식 협업', '웹 서비스', '모바일 지원'], ms: 4600 },
-        { k: '비동기식 협업', title: '실시간이 아니어도, 긴밀한 협업.', body: '각자 쓴 것을 commit으로 제출하고, 출력 화면은 FLIP할 때 바뀝니다. 모두가 같은 시간에 접속해 있지 않아도 제출을 모아 이어 갑니다.', img: 'feat-pad', focus: [.45, .5], ms: 6500 },
-        { kind: 'flow', k: '제출 중심', title: '쓰고, 제출하고, 넘깁니다.', points: ['쓰기: 각자 자기 입력 패드에서 판서합니다.', 'commit: 쓴 것을 서버에 제출합니다.', 'FLIP: 출력 화면을 마지막 커밋 상태로 넘깁니다.', '출력 화면: /display가 넘겨받은 상태를 크게 보여 줍니다.'], ms: 7000 },
-        { k: '웹 서비스 · 모바일 지원', title: '어디서나, 언제나 작업에 참여하기.', body: '설치 없이 브라우저로 들어오고, 휴대폰과 태블릿에서도 손가락이나 펜으로 씁니다.', img: 'theme-pad-ocean-light', ms: 6000 },
-        { title: '도구와 히스토리', points: ['draw, line, shape, text로 쓰고 그리기', 'segment로 그림 조각을 옮기고 합치기', 'history로 언제든 이전 리비전으로 돌아가기'], ms: 7000 },
-        { title: '첫 판서를 남겨 보세요', body: '튜토리얼에서 한 획을 쓰고 commit과 FLIP까지 직접 해 봅니다.', cta: true, ms: 4500 },
-      ] },
-      tutorial: { host: 'pad', done: '이제 패드로 판서하고 공유할 수 있어요.', steps: [
-        { text: '캔버스 아래 손잡이를 눌러 버튼 드로어를 여세요.', target: '#b-drawer', on: 'press', when: 'body.drawer-closed' },
-        { text: '캔버스에 아무거나 한 획 써 보세요.', target: '#pad', on: 'press' },
-        { text: 'commit을 눌러 쓴 것을 서버에 저장하세요.', target: '#b-commit', on: 'press' },
-        { text: 'FLIP을 눌러 출력 화면을 마지막 커밋 상태로 갱신하세요.', target: '#b-flip', on: 'press' },
-        { text: '? docs를 눌러 패드 안내를 열어 보세요. 도구마다 자세한 설명이 있습니다.', target: '#b-docs', on: 'press' },
-      ] },
-    },
-    'skbd-session': {
-      label: 'skbd-session (역할)', mood: 'dusk',
-      intro: { beats: [
-        { shot: 'cold', text: '팀원이 많아도,', ms: 3200 },
-        { shot: 'glimpse', img: 'feat-console', text: '적은데 많아도,', ms: 2600 },
-        { shot: 'card', text: '많은데 적어도,', ms: 2800 },
-        { shot: 'rush', text: '안심.', ms: 2800 },
-        { shot: 'logo', text: 'skbd-session', sub: '역할로 묶는 협업', ms: 4400 },
-        { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
-      ] },
-      presentation: { slides: [
-        { kind: 'open', name: 'skbd-session', title: '역할로 묶는 협업', tags: ['역할 기반', '계층형 권한 구조'], ms: 4600 },
-        { k: '계층형 권한 구조', title: '팀원이 많아도, 적은데 많아도, 많은데 적어도, 안심.', body: '역할로 권한과 범위를 나누고, 인스턴스를 계층으로 묶어 상위 인스턴스가 하위 인스턴스에게 역할을 줍니다.', diagram: 'session', ms: 7000 },
-        { title: '세션 모드', body: '루트 인스턴스가 세션 모드를 켜면, 인스턴스의 역할이 권한과 범위를 정합니다.', ms: 5000 },
-        { k: '역할 기반', title: '역할과 범위', points: ['역할은 권한(capability)과 범위(canvas 태그)로 이루어집니다.', '상위 인스턴스가 직속 하위 인스턴스에게 역할을 줍니다.', '범위는 캔버스, 워크스페이스, 폴더, 엔트리를 가리킬 수 있습니다.'], ms: 7500 },
-        { title: '루트 콘솔', body: 'wspc-web의 인스턴스와 권한 콘솔에서 인스턴스, 역할, 범위를 한눈에 관리합니다.', img: 'feat-console', focus: [.4, .45], ms: 6000 },
-        { title: '첫 역할을 나눠 보세요', body: '튜토리얼에서 콘솔을 열고 인스턴스를 하나 만들어 봅니다.', cta: true, ms: 4500 },
-      ] },
-      tutorial: { host: 'wspc', root: true, done: '이제 역할과 인스턴스로 협업 구조를 짤 수 있어요.', steps: [
-        { text: '런처에서 🛡 인스턴스와 권한 콘솔을 여세요.', signal: 'launch:console' },
-        { text: '⚙ 설정 탭을 눌러 세션 모드와 새 인스턴스의 권한을 확인하세요.', target: '[data-t="set"]', on: 'press' },
-        { text: '👥 인스턴스 탭에서 인스턴스를 하나 만들어 보세요.', signal: 'session:create' },
-      ] },
-    },
-    'wspc-web': {
-      label: 'wspc-web (워크스페이스)', mood: 'sky',
-      intro: { beats: [
-        { shot: 'cold', text: '화면 공유 대신, 화면 너머를 공유.', ms: 3800 },
-        { shot: 'glimpse', img: 'theme-desk-kde3', text: '누구나 원하는 방식으로.', ms: 2600 },
-        { shot: 'glimpse', img: 'feat-float', text: '모두에게 필요한 도구.', ms: 2600 },
-        { shot: 'glimpse', img: 'feat-chat', text: '실시간으로 소통하기.', ms: 2600 },
-        { shot: 'rush', text: '둘 다 쓰다 하나 끄기.', ms: 3000 },
-        { shot: 'logo', text: 'wspc-web', sub: 'sboard 워크스페이스', ms: 4400 },
-        { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
-      ] },
-      presentation: { slides: [
-        { kind: 'open', name: 'wspc-web', title: 'sboard 워크스페이스', tags: ['공동 워크스페이스', '다양한 테마', 'wspc-web 앱', '데스크톱 채팅', 'sboard 패드 앱'], ms: 5000 },
-        { k: '공동 워크스페이스', title: '화면 공유 대신, 화면 너머를 공유.', body: '화면을 보여 주는 대신, 같은 워크스페이스의 문서와 캔버스와 폴더를 함께 열고 고칩니다. 고친 것은 커밋으로 남습니다.', img: 'feat-explorer', focus: [.35, .5], ms: 6500 },
-        { k: '다양한 테마', title: '누구나 원하는 방식으로.', body: '웹 데스크톱 7종, 플랫 대시보드 테마 9종, 그리고 sboard 색 테마를 입힌 모던 대시보드 가운데 고릅니다.', tags: ['웹 데스크톱 7종', '플랫 대시보드 9종', '모던 대시보드'],
-          gallery: ['theme-desk-kde3', 'theme-desk-plasma4', 'theme-desk-cde', 'theme-dash-flat', 'theme-dash-wood', 'theme-dash-glass', 'theme-hub-modern', 'theme-hub-modern-dark', 'theme-dash-notepad'], ms: 7500 },
-        { k: 'wspc-web 앱', title: '모두에게 필요한 도구.', body: '계산기와 그래프, 워드 클라우드, 다이어그램, 데이터 변환, 텍스트 에디터를 워크스페이스 안의 앱으로 씁니다.', gallery: ['feat-calc', 'feat-wordcloud', 'feat-diagram', 'feat-editor'], ms: 7000 },
-        { k: '데스크톱 채팅', title: '실시간으로 소통하기.', body: '데스크톱 채팅에서 바로 이야기하고, 엔트리를 메시지에 붙여 함께 봅니다.', img: 'feat-chat', ms: 6000 },
-        { k: 'sboard 패드 앱', names: ['skbd-web', 'wspc-web'], title: '둘 다 쓰다 하나 끄기.', body: 'sboard 패드가 wspc-web 안의 앱으로 들어 있어, 패드를 따로 켜 둘 필요 없이 워크스페이스 한 화면에서 판서합니다.', img: 'feat-wspc-pad', ms: 6000 },
-        { title: '첫 엔트리를 만들어 보세요', body: '튜토리얼에서 탐색기로 엔트리를 열고 커밋까지 해 봅니다.', cta: true, ms: 4500 },
-      ] },
-      tutorial: { host: 'wspc', done: '이제 워크스페이스에서 문서를 만들고 함께 고칠 수 있어요.', steps: [
-        { text: '런처에서 🗂 워크스페이스 탐색기를 여세요.', signal: 'launch:explorer' },
-        { text: '탐색기에서 엔트리 하나를 열어 보세요. 없다면 새 엔트리를 만드세요.', signal: 'wspc:open' },
-        { text: '내용을 고친 뒤 커밋해 버전을 남겨 보세요.', signal: 'wspc:commit' },
-        { text: '런처에서 💬 워크스페이스 채팅을 열어 보세요.', signal: 'launch:chat' },
-      ] },
-    },
-    'ccws-web': {
-      label: 'ccws-web (성채)', mood: 'night',
-      intro: { beats: [
-        { shot: 'cold', text: '성문이 열립니다.', ms: 3400 },
-        { shot: 'glimpse', img: 'feat-ccws-floor', text: '층마다 도구가 놓인 성채에서,', ms: 3000 },
-        { shot: 'rush', text: '함께, 걸어 들어갑니다.', ms: 2800 },
-        { shot: 'logo', text: 'ccws-web', sub: '함께 걷는 작업 공간', ms: 4400 },
-        { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
-      ] },
-      presentation: { slides: [
-        { kind: 'open', name: 'ccws-web', title: '함께 걷는 작업 공간', ms: 4400 },
-        { title: '층은 워크스페이스', body: '성채의 층마다 워크스페이스가 있고, 엘리베이터로 오갑니다.', img: 'feat-ccws-floor', ms: 6000 },
-        { title: '가방과 도구', body: '계산기, 스케치보드, 텍스트패드, 대화용 거울을 가방에서 꺼내 바닥에 놓고 함께 씁니다.', img: 'feat-ccws-bag', ms: 6500 },
-        { title: '게시판과 상점', points: ['퀘스트, 현상금, 메모 게시판으로 일을 나눕니다.', '상점에서 장식과 특수 오브젝트를 삽니다.', '거울 조각으로 다른 사람을 채팅에 초대합니다.'], img: 'feat-ccws-bounty', ms: 7500 },
-        { title: '성문 안으로 들어가 보세요', body: '튜토리얼에서 걷고, 뛰고, 가방을 열어 도구를 써 봅니다.', cta: true, ms: 4500 },
-      ] },
-      tutorial: { host: 'ccws', done: '이제 성채를 돌아다니며 도구를 함께 쓸 수 있어요.', steps: [
-        { text: '←, → (또는 h, l) 키로 걸어 보세요. 휴대폰에서는 🎮 버튼 UI를 쓰세요.', keys: ['ArrowLeft', 'ArrowRight', 'h', 'l'] },
-        { text: '↑ (또는 k) 키로 점프하세요.', keys: ['ArrowUp', 'k'] },
-        { text: 'b 키로 가방을 여세요.', keys: ['b'] },
-        { text: '가방을 닫고(Esc) 오브젝트 앞에서 f 키로 사용해 보세요.', keys: ['f'] },
-      ] },
-    },
-    'odcs-web': {
-      label: 'odcs-web (컴패니언)', mood: 'warm',
-      intro: { beats: [
-        { shot: 'cold', text: '작업하는 동안,', ms: 3000 },
-        { shot: 'glimpse', img: 'feat-companion', text: '곁에서 반응하는 누군가가 있습니다.', ms: 3400 },
-        { shot: 'rush', text: '언제나, 곁에.', ms: 2800 },
-        { shot: 'logo', text: 'odcs-web', sub: '데스크톱 컴패니언', ms: 4400 },
-        { shot: 'end', text: '지금, 이 화면에서 시작합니다.', ms: 3000 },
-      ] },
-      presentation: { slides: [
-        { kind: 'open', name: 'odcs-web', title: '데스크톱 컴패니언', ms: 4400 },
-        { title: '아바타와 감정', body: 'sboard 마스코트나 여러 인간형 캐릭터로 나타나, 감정표현과 건드리기에 반응합니다.', img: 'feat-companion', ms: 6500 },
-        { title: 'LLM과 대화', body: 'LLM과 이어 두면 메시지로 이야기합니다. 고른 성격 태그가 말투에 묻어납니다.', ms: 4200 },
-        { title: '어디서나 곁에', points: ['모던 대시보드의 dash 패널과 now 패널', '바탕 화면 위젯', '전용 페이지 /odcs'], img: 'feat-desktop', ms: 6500 },
-        { title: '컴패니언에게 인사해 보세요', body: '튜토리얼에서 건드리기와 감정표현으로 컴패니언과 놀아 봅니다.', cta: true, ms: 4500 },
-      ] },
-      tutorial: { host: 'odcs', done: '이제 컴패니언과 함께 지낼 수 있어요.', steps: [
-        { text: '☝ 건드리기 버튼을 눌러 컴패니언을 건드려 보세요.', target: '.odcs-poke', on: 'press' },
-        { text: '감정표현 버튼 하나를 눌러 보세요.', target: '.odcs-emote', on: 'press' },
-        { text: '창문 속 아바타를 직접 눌러 보세요.', target: '.odcs-win', on: 'press' },
-      ] },
-    },
-  };
-
-  /** the collaboration guide shown on a non-root instance's first visit (its facts come from /api/whoami) */
-  const CAP_LABELS = { 'sync/read': '캔버스 읽기', 'sync/write': '커밋', 'sys/segment': '그림 조각 편집', 'sys/canvas': '캔버스 만들기', 'sys/destructive': '삭제와 인스턴스 종료' };
-
-  /* ---------------- state and flow ---------------- */
-  /** an empty per-instance state (the server keeps one per instance: data/iiix/<root|code>.json) */
-  const emptyState = () => ({ firstVisit: null, seen: {}, asked: {}, disabled: false });
-  const seen = (state, prod, paradigm) => !!(state && state.seen && state.seen[prod] && state.seen[prod][paradigm]);
-  /** does the first use of this feature still ask for its introduction? */
-  function needsOffer(state, feature) {
-    if (!PRODUCTIONS[feature] || COMPONENTS.indexOf(feature) < 0) return false;
-    if (state.asked && state.asked[feature]) return false;
-    return !(seen(state, feature, 'intro') && seen(state, feature, 'presentation'));
-  }
-  /** the tutorial of a feature, if it runs on this host (and for this instance: some need the root) */
-  function tutorialFor(feature, host, isRoot) {
-    const p = PRODUCTIONS[feature], t = p && p.tutorial;
-    if (!t || t.host !== host || (t.root && !isRoot)) return null;
-    return t;
-  }
-  /**
-   * What IIIX does by itself when a page opens: a list of { do: 'run', prod, paradigm } | { do: 'guide', guide: 'collab' }
-   * | { do: 'mark', firstVisit: true } | { do: 'offer', feature }.
-   *   state: the instance's state from GET /iiix/api/state ({ enabled, root, firstVisit, seen, asked, disabled })
-   *   ctx:   { features: [feature ids in use on this page, in order] }
-   */
-  function plan(state, ctx) {
-    const out = [];
-    if (!state || state.enabled === false || state.disabled) return out;
-    if (!state.firstVisit) {
-      if (state.root) out.push({ do: 'run', prod: 'solution', paradigm: 'intro' }, { do: 'run', prod: 'solution', paradigm: 'presentation' });
-      else out.push({ do: 'guide', guide: 'collab' }); // the guide asks before it plays the solution's introduction
-      out.push({ do: 'mark', firstVisit: true });
-    }
-    const done = new Set();
-    for (const f of (ctx && ctx.features) || []) if (!done.has(f) && needsOffer(state, f)) { done.add(f); out.push({ do: 'offer', feature: f }); }
-    return out;
-  }
-  /** the features a page uses when it opens: its own, and skbd-session while session mode is on */
-  function pageFeatures(host, sessionMode) {
-    const f = [HOST_FEATURE[host]].filter(Boolean);
-    if (sessionMode && f.indexOf('skbd-session') < 0) f.push('skbd-session');
-    return f;
-  }
-
-  /** every text the productions and the guide show (the catalog must hold each; the tests check it) */
-  function texts() {
-    const out = new Set();
-    const add = s => { if (s) out.add(s); };
-    for (const k in PARADIGMS) add(PARADIGMS[k].label);
-    for (const k in CAP_LABELS) add(CAP_LABELS[k]);
-    for (const id in PRODUCTIONS) {
-      const p = PRODUCTIONS[id];
-      add(p.label);
-      for (const b of p.intro.beats) { if (b.shot !== 'logo') add(b.text); add(b.sub); (b.pills || []).forEach(add); }
-      for (const s of p.presentation.slides) { add(s.k); add(s.title); add(s.body); (s.points || []).forEach(add); (s.tags || []).forEach(add); }
-      if (p.tutorial) { add(p.tutorial.done); p.tutorial.steps.forEach(s => add(s.text)); }
-    }
-    return [...out];
-  }
-
-  /** checks a state change request (POST /iiix/api/state) and applies it to a state; returns the state */
-  function applyChange(state, b) {
-    state = Object.assign(emptyState(), state || {});
-    const bad = m => { const e = new Error(m); e.code = 'bad'; throw e; };
-    if (b.reset === true) return Object.assign(emptyState(), { disabled: !!state.disabled });
-    if (b.firstVisit === true && !state.firstVisit) state.firstVisit = Date.now();
-    if (b.seen != null) {
-      const { prod, paradigm } = b.seen || {};
-      if (!PRODUCTIONS[prod]) bad('unknown production: ' + prod);
-      if (PARADIGM_IDS.indexOf(paradigm) < 0) bad('unknown paradigm: ' + paradigm);
-      if (paradigm === 'tutorial' && !PRODUCTIONS[prod].tutorial) bad(prod + ' has no tutorial');
-      state.seen = Object.assign({}, state.seen);
-      state.seen[prod] = Object.assign({}, state.seen[prod], { [paradigm]: Date.now() });
-    }
-    if (b.asked != null) {
-      const { feature, answer } = b.asked || {};
-      if (COMPONENTS.indexOf(feature) < 0) bad('unknown feature: ' + feature);
-      if (ANSWERS.indexOf(answer) < 0) bad('answer must be one of ' + ANSWERS.join(', '));
-      state.asked = Object.assign({}, state.asked, { [feature]: answer });
-    }
-    if (b.disabled != null) {
-      if (typeof b.disabled !== 'boolean') bad('disabled must be true or false');
-      state.disabled = b.disabled;
-    }
-    return state;
-  }
-
-  const IIIX = { TEMPO, FADE, REDUCED_FADE, LOGO_SHOW, pace, PARADIGMS, PARADIGM_IDS, COMPONENTS, HOST_FEATURE, LAUNCH_FEATURE, ANSWERS, PRODUCTIONS, CAP_LABELS,
-    emptyState, seen, needsOffer, tutorialFor, plan, pageFeatures, texts, applyChange };
-  if (typeof module !== 'undefined' && module.exports) module.exports = IIIX;
-  else root.IIIXModel = IIIX;
-})(typeof self !== 'undefined' ? self : globalThis);
-
-</script>
-<script>/* ../iiix/web/host.js */
-/*
- * IIIX host — the part of IIIX that runs inside the app pages: the pad (skbd-web), wspc-web, ccws-web and odcs-web.
- * The model and the flow are in shared/iiix.js (IIIXModel); the server keeps each instance's state (iiix/server.js).
- *
- *   IIIX.boot({ host })   host: 'pad' | 'wspc' | 'ccws' | 'odcs'. Loads the instance's state and runs plan(): on the
- *                         root instance's first visit the solution's intro and presentation, on a non-root instance's
- *                         first visit the guide to the sboard collaboration environment (which asks before playing the
- *                         solution's introduction), and for each feature used for the first time, a question whether to
- *                         play its intro and presentation (and its tutorial). Only in a top-level page: an app framed
- *                         in another page (the pad in a wspc-web window) leaves IIIX to the page around it.
- *   IIIX.use(key)         a wspc-web launcher was used (its untranslated short name): a tutorial signal, and the first use
- *                         of the component it starts (LAUNCH_FEATURE) asks for that component's introduction.
- *   IIIX.signal(name)     an app event a tutorial step may wait for (wspc:open, wspc:commit, session:create, ...).
- *   IIIX.menu()           the IIIX list: play any intro, presentation or tutorial on request (even with IIIX off).
- *   IIIX.settingsSection()  the workspace settings' IIIX part (wspc-web): IIIX on or off for this instance.
- *   IIIX.play(prod, paradigm) / IIIX.tutorial(feature)  run one directly.
- *
- * Intro and presentation play on the stage (/iiix/stage), a separate page with its own context, embedded over the app in
- * a sandboxed frame (scripts only: no access to the app, its storage or its session). Tutorials run in the app itself:
- * a coach card and a ring around the control to use; each step goes on only on the user's own input.
- */
-(function (root) {
-  'use strict';
-  const M = root.IIIXModel;
-  if (!M) return;
-  const _t = (s, ...a) => (root._t ? root._t(s, ...a) : s);
-  const doc = root.document;
-  const INST = (/^\/([a-z]+\d{4})(?:\/|$)/.exec(location.pathname) || [])[1] || null;
-  const RM = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  /** fades an overlay or card out (the .out rule), then takes it away */
-  const fadeOut = (el, ms) => { el.classList.add('out'); setTimeout(() => { if (el.parentNode) el.remove(); }, RM ? 0 : ms); };
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let topLevel = true;
-  try { topLevel = root.top === root; } catch (e) { topLevel = false; }
-
-  let host = null, st = null, busy = Promise.resolve();
-  const offered = new Set(); // features asked about on this page
-  const waiters = new Set(); // tutorial signal waiters: fn(name)
-
-  /* ---------------- server ---------------- */
-  async function api(method, p, body) {
-    const headers = {};
-    if (INST) headers['X-SB-Instance'] = INST;
-    if (body) headers['Content-Type'] = 'application/json';
-    const r = await fetch(p, { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(d.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
-    return d;
-  }
-  const loadState = async () => (st = await api('GET', '/iiix/api/state'));
-  async function change(b) {
-    try { st = await api('POST', '/iiix/api/state', b); } catch (e) { /* an ended instance or no server: nothing to keep */ }
-    return st;
-  }
-  const enqueue = fn => (busy = busy.then(fn).catch(e => { if (root.console) root.console.warn('IIIX:', e); }));
-
-  /* ---------------- look ---------------- */
-  function style() {
-    if (doc.getElementById('iiix-style')) return;
-    const s = doc.createElement('style'); s.id = 'iiix-style';
-    s.textContent = `
-.iiix-ov{position:fixed;inset:0;z-index:2147483000;background:#e6e9ef;animation:iiix-in 1.4s cubic-bezier(.45,.05,.25,1)}
-.iiix-ov.out{opacity:0;transition:opacity 1.4s cubic-bezier(.45,.05,.25,1)}
-.iiix-ov iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
-.iiix-skip{position:absolute;right:18px;top:13px;z-index:2;font:600 13px/1 system-ui,sans-serif;color:#1d2330;background:#e6e9ef;border:0;border-radius:999px;padding:9px 14px;cursor:pointer;box-shadow:3px 3px 8px rgba(158,168,188,.55),-3px -3px 8px rgba(255,255,255,.92)}
-.iiix-skip:hover,.iiix-skip:focus-visible{color:#3d6df2;outline:none}
-.iiix-skip:active{box-shadow:inset 2px 2px 5px rgba(158,168,188,.55),inset -2px -2px 5px rgba(255,255,255,.92)}
-@media (prefers-color-scheme:dark){.iiix-ov{background:#1f232b}.iiix-skip{color:#e8ecf4;background:#1f232b;box-shadow:3px 3px 8px rgba(0,0,0,.55),-3px -3px 8px rgba(255,255,255,.045)}.iiix-skip:hover,.iiix-skip:focus-visible{color:#9db4ff}.iiix-skip:active{box-shadow:inset 2px 2px 5px rgba(0,0,0,.55),inset -2px -2px 5px rgba(255,255,255,.045)}}
-.iiix-card{position:fixed;z-index:2147482990;right:18px;bottom:18px;width:min(380px,calc(100vw - 36px));max-height:calc(100vh - 36px);overflow:auto;box-sizing:border-box;padding:16px 16px 12px;border-radius:14px;
-  background:#141826;color:#eef1fb;font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);animation:iiix-up .8s cubic-bezier(.45,.05,.25,1)}
-.iiix-card.out{opacity:0;pointer-events:none;transition:opacity .6s cubic-bezier(.45,.05,.25,1)}
-.iiix-card.top{bottom:auto;top:18px}
-.iiix-card.wide{width:min(560px,calc(100vw - 36px));left:50%;right:auto;top:50%;bottom:auto;transform:translate(-50%,-50%);animation:iiix-in .8s cubic-bezier(.45,.05,.25,1)}
-.iiix-card .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8fa2d8;margin-bottom:4px}
-.iiix-card h4{margin:0 0 6px;font-size:16px;line-height:1.35}
-.iiix-card p{margin:0 0 8px;color:#c9d0e6}
-.iiix-card ul{margin:0 0 8px;padding-left:18px;color:#c9d0e6}
-.iiix-card .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}
-.iiix-card button{font:inherit;font-size:13px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#eef1fb;padding:6px 12px;cursor:pointer}
-.iiix-card button.p{background:#5b7cff;border-color:#5b7cff;color:#fff}
-.iiix-card button:hover{filter:brightness(1.15)}
-.iiix-card .x{position:absolute;right:8px;top:6px;border:0;background:none;font-size:18px;color:#8b93ab;padding:4px 8px}
-.iiix-card .steps{display:flex;gap:4px;margin:2px 0 8px}.iiix-card .steps i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.15)}.iiix-card .steps i.on{background:#5b7cff}
-.iiix-card table{width:100%;border-collapse:collapse;margin:4px 0}.iiix-card td{padding:5px 4px;border-top:1px solid rgba(255,255,255,.08);vertical-align:middle}.iiix-card td:last-child{text-align:right;white-space:nowrap}
-.iiix-card td button{padding:3px 8px;font-size:12px;margin-left:4px}.iiix-card .seen{color:#7f8aa8;font-size:11px}
-.iiix-ring{position:fixed;z-index:2147482980;pointer-events:none;border-radius:10px;box-shadow:0 0 0 3px #5b7cff,0 0 0 9999px rgba(5,8,20,.18);transition:left .45s cubic-bezier(.45,.05,.25,1),top .45s cubic-bezier(.45,.05,.25,1),width .45s cubic-bezier(.45,.05,.25,1),height .45s cubic-bezier(.45,.05,.25,1);animation:iiix-pulse 2.8s ease-in-out infinite}
-@keyframes iiix-in{from{opacity:0}to{opacity:1}}
-@keyframes iiix-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-@keyframes iiix-pulse{0%,100%{box-shadow:0 0 0 3px #5b7cff,0 0 0 9999px rgba(5,8,20,.18)}50%{box-shadow:0 0 0 6px rgba(91,124,255,.55),0 0 0 9999px rgba(5,8,20,.18)}}
-@media (prefers-reduced-motion:reduce){.iiix-ov,.iiix-card,.iiix-ring{animation:none;transition:none}}`;
-    doc.head.appendChild(s);
-  }
-
-  /* ---------------- intro and presentation: the stage, embedded ---------------- */
-  let stageOpen = false;
-  /** plays an intro, a presentation, or both in one stage run ('both': no break between them, and a skip during the
-   *  intro moves on to the presentation); resolves 'done' or 'skip' */
-  function play(prod, paradigm) {
-    if (!M.PRODUCTIONS[prod] || ['intro', 'presentation', 'both'].indexOf(paradigm) < 0) return Promise.resolve('skip');
-    style();
-    return new Promise(resolve => {
-      stageOpen = true;
-      const lang = root.I18N ? root.I18N.lang : '';
-      const label = paradigm === 'both' ? _t(M.PARADIGMS.intro.label) + ' · ' + _t(M.PARADIGMS.presentation.label) : _t(M.PARADIGMS[paradigm].label);
-      const ov = doc.createElement('div'); ov.className = 'iiix-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'IIIX · ' + label);
-      const fr = doc.createElement('iframe');
-      fr.setAttribute('sandbox', 'allow-scripts'); // its own context: no access to the app, its storage or its session
-      fr.setAttribute('title', _t(M.PRODUCTIONS[prod].label) + ' · ' + label);
-      fr.src = `/iiix/stage?prod=${encodeURIComponent(prod)}&p=${paradigm}&lang=${encodeURIComponent(lang)}`;
-      const skip = doc.createElement('button'); skip.className = 'iiix-skip'; skip.type = 'button'; skip.textContent = _t('건너뛰기 (Esc)');
-      ov.append(fr, skip); doc.body.appendChild(ov);
-      let ended = false, readyT = null, skipT = null;
-      const end = how => {
-        if (ended) return; ended = true; stageOpen = false;
-        clearTimeout(readyT); clearTimeout(skipT); root.removeEventListener('message', onMsg); root.removeEventListener('keydown', onKey, true);
-        fadeOut(ov, 1450);
-        const marks = paradigm === 'both' ? ['intro', 'presentation'] : [paradigm];
-        marks.reduce((p, pd) => p.then(() => change({ seen: { prod, paradigm: pd } })), Promise.resolve()).then(() => resolve(how));
-      };
-      // a skip goes to the stage: it moves from the intro to the presentation ('jump') or settles and ends ('skip'); if
-      // it does not answer in time, the host closes it
-      const askSkip = () => {
-        if (skipT) return;
-        try { fr.contentWindow.postMessage({ iiix: 'skip' }, '*'); } catch (er) { end('skip'); return; }
-        skipT = setTimeout(() => end('skip'), 2500);
-      };
-      const onMsg = e => {
-        if (e.source !== fr.contentWindow || !e.data || typeof e.data.iiix !== 'string') return;
-        if (e.data.iiix === 'ready') { clearTimeout(readyT); try { fr.focus(); } catch (er) { /* fine */ } }
-        else if (e.data.iiix === 'jump') { clearTimeout(skipT); skipT = null; }
-        else if (e.data.iiix === 'done') end('done');
-        else if (e.data.iiix === 'skip') end('skip');
-      };
-      // while the stage plays, keys belong to it, not to the app under it (ccws walks on window keys)
-      const onKey = e => { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); askSkip(); } };
-      root.addEventListener('message', onMsg);
-      root.addEventListener('keydown', onKey, true);
-      skip.onclick = () => askSkip();
-      readyT = setTimeout(() => end('skip'), 15000); // the stage never came up (offline, blocked): back to the app
-    });
-  }
-
-  /* ---------------- cards ---------------- */
-  let cardEl = null;
-  /** a card: { kicker, title, html, buttons: [{ label, value, primary }], wide, top, close } -> the pressed value (null: closed) */
-  function card(o) {
-    style();
-    if (cardEl) fadeOut(cardEl, 650);
-    return new Promise(resolve => {
-      const el = cardEl = doc.createElement('div');
-      el.className = 'iiix-card' + (o.wide ? ' wide' : '') + (o.top ? ' top' : '');
-      el.setAttribute('role', 'dialog'); el.setAttribute('aria-live', 'polite');
-      el.innerHTML = (o.close !== false ? `<button class="x" type="button" aria-label="${esc(_t('닫기'))}" data-v="">×</button>` : '')
-        + (o.kicker ? `<div class="k">${esc(o.kicker)}</div>` : '') + (o.title ? `<h4>${esc(o.title)}</h4>` : '') + (o.html || '')
-        + ((o.buttons || []).length ? `<div class="row">${o.buttons.map((b, i) => `<button type="button" data-i="${i}"${b.primary ? ' class="p"' : ''}>${esc(b.label)}</button>`).join('')}</div>` : '');
-      const done = v => { if (el.parentNode) fadeOut(el, 650); if (cardEl === el) cardEl = null; resolve(v); };
-      el.addEventListener('click', e => {
-        const b = e.target.closest('button'); if (!b || !el.contains(b)) return;
-        if (b.dataset.i != null) { const btn = o.buttons[+b.dataset.i]; if (btn.onPress) { btn.onPress(); return; } done(btn.value); }
-        else if (b.dataset.v != null) done(null);
-      });
-      el.addEventListener('keydown', e => { if (e.key === 'Escape' && o.close !== false) { e.stopPropagation(); done(null); } });
-      el.dismiss = () => done(null);
-      doc.body.appendChild(el);
-      if (o.mounted) o.mounted(el, done);
-      const first = el.querySelector('button.p'); if (first && o.focus !== false) try { first.focus({ preventScroll: true }); } catch (e) { /* fine */ }
-    });
-  }
-
-  /* ---------------- tutorials: in the app, on the user's own input ---------------- */
-  let tutorialOn = false;
-  function visible(el) { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; }
-  function find(sel) { const all = doc.querySelectorAll(sel); for (const el of all) if (visible(el) && !el.closest('.iiix-card')) return el; return all[0] && !all[0].closest('.iiix-card') ? all[0] : null; }
-  /** resolves when the step's input happens */
-  function waitStep(step, abort) {
-    return new Promise(resolve => {
-      const off = [];
-      const fin = () => { off.forEach(f => f()); resolve(true); };
-      abort.on = () => { off.forEach(f => f()); resolve(false); };
-      if (step.target) {
-        const hit = e => { const el = e.target && e.target.closest ? e.target.closest(step.target) : null; return el && !el.closest('.iiix-card'); };
-        const types = step.on === 'input' ? ['input', 'change'] : ['pointerup', 'click'];
-        const h = e => { if (hit(e)) setTimeout(fin, 120); }; // after the app handled it
-        const k = e => { if ((e.key === 'Enter' || e.key === ' ') && hit(e)) setTimeout(fin, 120); };
-        types.forEach(ty => doc.addEventListener(ty, h, true)); doc.addEventListener('keydown', k, true);
-        off.push(() => { types.forEach(ty => doc.removeEventListener(ty, h, true)); doc.removeEventListener('keydown', k, true); });
-      }
-      if (step.keys) {
-        const want = step.keys.map(x => x.length === 1 ? x.toLowerCase() : x);
-        const h = e => { if (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (want.indexOf(k) >= 0) setTimeout(fin, 150); };
-        root.addEventListener('keydown', h, true); off.push(() => root.removeEventListener('keydown', h, true));
-      }
-      if (step.signal) { const w = name => { if (name === step.signal) fin(); }; waiters.add(w); off.push(() => waiters.delete(w)); }
-    });
-  }
-  /** runs a feature's tutorial on this page; resolves true when finished */
-  async function tutorial(feature) {
-    const tut = M.tutorialFor(feature, host, !INST);
-    if (!tut || tutorialOn) return false;
-    tutorialOn = true;
-    style();
-    const prod = M.PRODUCTIONS[feature], steps = tut.steps;
-    const ring = doc.createElement('div'); ring.className = 'iiix-ring'; ring.style.display = 'none'; doc.body.appendChild(ring);
-    let target = null, raf = 0;
-    const track = () => {
-      const el = target && doc.contains(target) && visible(target) ? target : null;
-      if (el) { const r = el.getBoundingClientRect(); Object.assign(ring.style, { display: 'block', left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' }); if (cardEl) cardEl.classList.toggle('top', r.top + r.height / 2 > innerHeight * .55); }
-      else ring.style.display = 'none';
-      raf = requestAnimationFrame(track);
-    };
-    raf = requestAnimationFrame(track);
-    let finished = true;
-    try {
-      for (let i = 0; i < steps.length; i++) {
-        const s = steps[i];
-        if (s.when && !doc.querySelector(s.when)) continue; // e.g. the drawer is open already
-        const abort = {};
-        const bar = `<div class="steps">${steps.map((x, k) => `<i${k <= i ? ' class="on"' : ''}></i>`).join('')}</div>`;
-        let fallbackT = null;
-        const shown = card({
-          kicker: `${_t('튜토리얼')} · ${_t(prod.label)} · ${i + 1}/${steps.length}`, html: `${bar}<p>${esc(_t(s.text))}</p><p class="iiix-fb" hidden style="font-size:12px;color:#8b93ab">${esc(_t('이 단계의 화면을 찾지 못했거나 이미 해 두었다면 다음으로 넘어가세요.'))}</p>`,
-          buttons: [{ label: _t('튜토리얼 끝내기'), value: 'quit' }, { label: _t('다음'), value: 'next' }], close: false, focus: false,
-          mounted: el => {
-            const nextBtn = el.querySelectorAll('.row button')[1]; nextBtn.hidden = true;
-            const showNext = () => { nextBtn.hidden = false; el.querySelector('.iiix-fb').hidden = false; };
-            if (s.target) {
-              let tries = 0;
-              const look = () => { target = find(s.target); if (!target || !visible(target)) { if (++tries === 3) showNext(); fallbackT = setTimeout(look, 500); } };
-              look();
-            } else { target = null; fallbackT = setTimeout(showNext, 8000); } // an app event or a key: the user may have done it already
-          },
-        });
-        const r = await Promise.race([waitStep(s, abort).then(ok => ok ? 'step' : 'quit'), shown]);
-        clearTimeout(fallbackT); target = null;
-        if (abort.on) abort.on();
-        if (cardEl) cardEl.dismiss();
-        if (r === 'quit' || r === null) { finished = false; break; }
-      }
-    } finally { cancelAnimationFrame(raf); ring.remove(); tutorialOn = false; }
-    if (!finished) return false;
-    await change({ seen: { prod: feature, paradigm: 'tutorial' } });
-    await card({ kicker: _t('튜토리얼') + ' · ' + _t(prod.label), title: _t('튜토리얼 완료'), html: `<p>${esc(_t(tut.done))}</p>`, buttons: [{ label: _t('닫기'), value: 'ok', primary: true }] });
-    return true;
-  }
-
-  /* ---------------- the flow ---------------- */
-  /** the first use of a feature: play its intro and presentation? (and its tutorial, where this page runs it) */
-  async function offer(feature) {
-    const p = M.PRODUCTIONS[feature]; if (!p) return;
-    const tut = M.tutorialFor(feature, host, !INST);
-    const ans = await card({
-      kicker: 'IIIX', title: _t('처음 쓰는 기능이에요: {0}', _t(p.label)), html: `<p>${esc(_t('인트로와 프레젠테이션을 볼까요?'))}</p>`,
-      buttons: [{ label: _t('건너뛰기'), value: 'skip' }].concat(tut ? [{ label: _t('튜토리얼만'), value: 'tutorial' }] : [], [{ label: _t('볼게요'), value: 'watch', primary: true }]),
-    });
-    await change({ asked: { feature, answer: ans || 'skip' } });
-    if (ans === 'watch') {
-      await play(feature, 'both');
-      if (tut) {
-        const go = await card({ kicker: 'IIIX · ' + _t(p.label), title: _t('튜토리얼로 직접 해 볼까요?'), html: `<p>${esc(_t('소개한 기능을 실제 화면에서 한 단계씩 써 봅니다.'))}</p>`,
-          buttons: [{ label: _t('나중에'), value: 'later' }, { label: _t('튜토리얼 시작'), value: 'go', primary: true }] });
-        if (go === 'go') await tutorial(feature);
-      }
-    } else if (ans === 'tutorial') await tutorial(feature);
-  }
-
-  /** a non-root instance's first visit: what this place is and what it can do here, then the solution's introduction on
-   *  request; resolves true when that introduction was played */
-  async function collabGuide() {
-    let me = null;
-    try { me = await api('GET', '/api/whoami'); } catch (e) { /* the guide without the details */ }
-    const li = [];
-    if (me && me.code) li.push(_t('이 화면은 인스턴스 {0}입니다.', me.code + (me.name ? ` (${me.name})` : '')));
-    li.push(_t('루트 인스턴스가 연 협업 자리로, 같은 서버의 캔버스와 워크스페이스를 다른 사람들과 함께 씁니다.'));
-    if (me && me.caps) li.push(_t('여기서 할 수 있는 일: {0}', me.caps.length ? me.caps.map(c => _t(M.CAP_LABELS[c] || c)).join(', ') : _t('보기만')));
-    if (me && me.sessionMode) {
-      li.push(_t('세션 모드가 켜져 있어 역할이 권한과 범위를 정합니다.'));
-      if (me.role && me.role.preset) li.push(_t('내 역할: {0}', me.role.preset));
-      if (me.parent) li.push(_t('상위 인스턴스: {0}', me.parent));
-    }
-    if (st && st.wspc) li.push(_t('워크스페이스에서는 문서, 채팅, 판서를 함께 고치고, 커밋할 때마다 버전이 남습니다.'));
-    li.push(_t('커밋하기 전의 변경은 내 화면에만 있고, 커밋하면 모두에게 보입니다.'));
-    const ans = await card({
-      kicker: 'IIIX', title: _t('sboard 협업 환경에 오신 것을 환영해요'), wide: true,
-      html: `<ul>${li.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p>${esc(_t('sboard 전체 소개(인트로와 프레젠테이션)를 볼까요?'))}</p>`,
-      buttons: [{ label: _t('건너뛰기'), value: 'skip' }, { label: _t('볼게요'), value: 'watch', primary: true }],
-    });
-    if (ans === 'watch') { await play('solution', 'both'); return true; }
-    return false;
-  }
-
-  /** right after the solution's introduction the page's own feature is not offered again (it was just introduced): only its
-   *  tutorial, if it has one here. Unanswered, the feature's own introduction is offered on a later visit. */
-  async function tutorialOnly(feature) {
-    const p = M.PRODUCTIONS[feature], tut = M.tutorialFor(feature, host, !INST);
-    if (!p || !tut) return;
-    const go = await card({ kicker: 'IIIX · ' + _t(p.label), title: _t('튜토리얼로 직접 해 볼까요?'), html: `<p>${esc(_t('소개한 기능을 실제 화면에서 한 단계씩 써 봅니다.'))}</p>`,
-      buttons: [{ label: _t('나중에'), value: 'later' }, { label: _t('튜토리얼 시작'), value: 'go', primary: true }] });
-    if (go === 'go') { await change({ asked: { feature, answer: 'tutorial' } }); await tutorial(feature); }
-  }
-
-  async function run(steps) {
-    let introduced = false; // the solution's introduction played in this run
-    for (let i = 0; i < steps.length; i++) {
-      const s = steps[i], next = steps[i + 1];
-      if (s.do === 'run' && s.paradigm === 'intro' && next && next.do === 'run' && next.prod === s.prod && next.paradigm === 'presentation') {
-        await play(s.prod, 'both'); i++; // one stage run: no break between the intro and the presentation
-        if (s.prod === 'solution') introduced = true;
-      } else if (s.do === 'run') { await play(s.prod, s.paradigm); if (s.prod === 'solution') introduced = true; }
-      else if (s.do === 'guide') { if (await collabGuide()) introduced = true; }
-      else if (s.do === 'mark') await change({ firstVisit: true });
-      else if (s.do === 'offer') {
-        if (offered.has(s.feature) || !M.needsOffer(st, s.feature)) continue;
-        offered.add(s.feature);
-        if (introduced) await tutorialOnly(s.feature); else await offer(s.feature);
-      }
-    }
-  }
-
-  async function boot(opts) {
-    host = (opts && opts.host) || host;
-    if (!topLevel) return; // framed in another sboard page: that page runs IIIX
-    for (let i = 0; i < 120; i++) { // a login screen first (401): try again until the user is in
-      try { await loadState(); break; } catch (e) { if (e.status !== 401) return; await new Promise(r => setTimeout(r, 5000)); }
-    }
-    if (!st) return;
-    await new Promise(r => setTimeout(r, (opts && opts.delay) != null ? opts.delay : 900)); // let the app paint first
-    enqueue(() => run(M.plan(st, { features: M.pageFeatures(host, st.sessionMode) })));
-  }
-
-  function signal(name) { for (const w of [...waiters]) try { w(name); } catch (e) { /* fine */ } }
-  function use(key) {
-    signal('launch:' + key);
-    const f = M.LAUNCH_FEATURE[key];
-    if (!f || !st || !topLevel || st.enabled === false || st.disabled || offered.has(f) || !M.needsOffer(st, f)) return;
-    if (!st.firstVisit) return; // the first visit's flow is still running: it covers this
-    offered.add(f);
-    enqueue(() => offer(f));
-  }
-
-  /** the IIIX list: every production's intro, presentation and (where it runs on this page) tutorial, on request */
-  async function menu() {
-    if (!st) { try { await loadState(); } catch (e) { st = Object.assign(M.emptyState(), { enabled: true, root: !INST }); } }
-    const rows = Object.keys(M.PRODUCTIONS).map(id => {
-      const p = M.PRODUCTIONS[id], tut = M.tutorialFor(id, host, !INST);
-      const mark = pd => M.seen(st, id, pd) ? ' ✓' : '';
-      return `<tr><td>${esc(_t(p.label))}</td><td>`
-        + `<button type="button" data-p="${id}" data-pd="intro">${esc(_t('인트로'))}${mark('intro')}</button>`
-        + `<button type="button" data-p="${id}" data-pd="presentation">${esc(_t('프레젠테이션'))}${mark('presentation')}</button>`
-        + (tut ? `<button type="button" data-p="${id}" data-pd="tutorial">${esc(_t('튜토리얼'))}${mark('tutorial')}</button>` : '') + '</td></tr>';
-    }).join('');
-    const note = st.disabled ? _t('이 인스턴스에서는 IIIX 안내가 꺼져 있어 저절로 실행되지 않습니다. 여기서는 언제든 볼 수 있어요.')
-      : _t('처음 쓰는 기능마다 IIIX가 먼저 물어봅니다. 여기서는 언제든 다시 볼 수 있어요.');
-    let pick = null;
-    await card({
-      kicker: 'IIIX · Interactive Immersive Introduction eXperience', title: _t('IIIX 안내'), wide: true,
-      html: `<table>${rows}</table>${INST ? `<p><button type="button" data-guide="1">${esc(_t('협업 환경 안내 다시 보기'))}</button></p>` : ''}<p class="seen">${esc(note)}</p>`,
-      buttons: [{ label: _t('닫기'), value: null, primary: true }],
-      mounted: (el, done) => el.addEventListener('click', e => {
-        const b = e.target.closest('button[data-p],button[data-guide]'); if (!b) return;
-        pick = b.dataset.guide ? { guide: true } : { prod: b.dataset.p, paradigm: b.dataset.pd }; done('pick');
-      }),
-    });
-    if (!pick) return;
-    enqueue(async () => {
-      if (pick.guide) await collabGuide();
-      else if (pick.paradigm === 'tutorial') await tutorial(pick.prod);
-      else await play(pick.prod, pick.paradigm);
-    });
-  }
-
-  /** the workspace settings' IIIX part (wspc-web): IIIX on/off for the current instance, the list, a fresh start */
-  function settingsSection() {
-    const box = doc.createElement('div');
-    box.className = 'iiix-settings';
-    const draw = () => {
-      const on = !(st && st.disabled);
-      box.innerHTML = `<h3>${esc(_t('IIIX 안내'))}</h3>`
-        + `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-on${on ? ' checked' : ''}> ${esc(_t('이 인스턴스에서 IIIX 안내 쓰기'))}</label>`
-        + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" data-menu>${esc(_t('IIIX 안내 목록 열기'))}</button> <button class="btn" data-reset>${esc(_t('IIIX 기록 지우기'))}</button></div>`
-        + `<p class="muted">${esc(_t('끄면 이 인스턴스({0})에서는 첫 접속 안내와 기능별 확인이 저절로 뜨지 않습니다. 다른 인스턴스에는 영향이 없고, 목록에서는 언제든 볼 수 있습니다. 기록을 지우면 처음 접속한 것처럼 다시 안내합니다.', INST || _t('루트')))}</p>`;
-      box.querySelector('[data-on]').onchange = async e => {
-        const want = e.target.checked;
-        try { st = await api('POST', '/iiix/api/state', { disabled: !want }); }
-        catch (er) { e.target.checked = !want; if (root.WSPC && root.WSPC.toast) root.WSPC.toast(er.message, 5000); return; }
-        if (root.WSPC && root.WSPC.toast) root.WSPC.toast(want ? _t('IIIX 안내를 켰습니다') : _t('IIIX 안내를 껐습니다'));
-      };
-      box.querySelector('[data-menu]').onclick = () => menu();
-      box.querySelector('[data-reset]').onclick = async () => {
-        await change({ reset: true }); offered.clear();
-        if (root.WSPC && root.WSPC.toast) root.WSPC.toast(_t('IIIX 기록을 지웠습니다. 다음 접속부터 처음처럼 안내합니다.'));
-      };
-    };
-    if (st) draw(); else { box.textContent = '…'; loadState().then(draw, () => { box.textContent = ''; }); }
-    return box;
-  }
-
-  root.IIIX = {
-    boot, use, signal, menu, settingsSection, play: (p, pd) => enqueue(() => play(p, pd)), tutorial: f => enqueue(() => tutorial(f)),
-    get state() { return st; }, get host() { return host; }, get busy() { return stageOpen || tutorialOn || !!cardEl; },
-  };
-})(typeof self !== 'undefined' ? self : window);
-
-</script>
-<script>IIIX.boot({ host: 'pad' });</script>
 </body>
 </html>
