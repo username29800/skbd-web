@@ -33,11 +33,11 @@ async function main() {
   try {
     for (let k = 0; k < 60; k++) { try { if ((await fetch(BASE + '/api/info')).ok) break; } catch (e) { /* starting */ } await sleep(200); }
     const info = await (await fetch(BASE + '/api/info')).json();
-    assert.strictEqual(info.wspc, true, 'wspc-web is on by default');
+    assert.ok(!('wspc' in info), 'no workspace layer');
     assert.ok(out.includes(DATA), 'the data directory from --data');
     // the embedded files
-    for (const [url, has] of [['/', '<title>sboard pad</title>'], ['/display', 'sboard display'], ['/shared/core.js', 'SBCore'], ['/wspc', 'wspc'],
-      ['/wspc/web/app.js', 'WSPC'], ['/wspc/calc.js', 'SBCalc'], ['/about', 'sboard'], ['/about/sboard-theme.css', 'data-theme']]) {
+    for (const [url, has] of [['/', '<title>sboard pad</title>'], ['/display', 'sboard display'], ['/shared/core.js', 'SBCore'],
+      ['/shared/witmed.js', 'SBWitmed'], ['/shared/syntax.js', 'SBSyntax'], ['/about', 'sboard'], ['/about/sboard-theme.css', 'data-theme']]) {
       const r = await fetch(BASE + url);
       assert.strictEqual(r.status, 200, url);
       assert.ok((await r.text()).includes(has), url);
@@ -48,18 +48,6 @@ async function main() {
     const c = await (await fetch(BASE + '/api/canvases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'exe1', width: 200, height: 100 }) })).json();
     assert.strictEqual(c.id, 'exe1');
     assert.ok(fs.existsSync(path.join(DATA, 'canvases', 'exe1')), 'canvases are stored in the data directory');
-    // ccws-web (mounted by wspc-web): its pages, scripts and API, with its data in the data directory
-    for (const [url, has] of [['/ccws', 'ccws'], ['/space', 'ccws'], ['/ccws/web/space.js', 'CCWS'], ['/ccws/web/boards.js', 'CCWSBoards'], ['/ccws/web/ccws.css', '#world'], ['/shared/ccws.js', 'SBCcws']]) {
-      const r = await fetch(BASE + url);
-      assert.strictEqual(r.status, 200, url);
-      assert.ok((await r.text()).includes(has), url);
-    }
-    const J = async (method, p, body) => (await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
-    const ws = await J('POST', '/wspc/api/ws', { name: 'exe' });
-    const fl = (await J('GET', '/ccws/api/space')).floors.find(f => f.ws === ws.id);
-    assert.ok(fl && fl.mapobjs.some(o => o.kind === 'quest'), 'a workspace floor with its boards');
-    assert.strictEqual((await J('POST', `/ccws/api/floors/${fl.n}/boards/quest`, { op: 'add', name: 'exe', phases: 2 })).item.name, 'exe');
-    assert.ok(fs.readFileSync(path.join(DATA, 'ccws', 'map.sbml'), 'utf8').includes('kind="ccws-map"'), 'the ccws map is in the data directory');
     // the MCP server inside the same executable
     const mcp = spawn(OUT, ['mcp'], { env: Object.assign({}, process.env, { SB_URL: BASE }), stdio: ['pipe', 'pipe', 'ignore'] });
     const pending = new Map(); let id = 0;
@@ -69,7 +57,7 @@ async function main() {
       const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'exe-test', version: '0' } });
       assert.ok(init.result.capabilities.tools);
       const tools = (await rpc('tools/list', {})).result.tools.map(t => t.name);
-      assert.ok(tools.includes('sboard_draw') && tools.includes('sboard_wspc_entry') && tools.includes('sboard_hangul_segment') && tools.includes('sboard_hangul_compose'));
+      assert.ok(tools.includes('sboard_draw') && tools.includes('sboard_hangul_segment') && tools.includes('sboard_hangul_compose'));
       const r = await rpc('tools/call', { name: 'sboard_list_canvases', arguments: {} });
       assert.ok(!r.result.isError && r.result.content[0].text.includes('exe1'), JSON.stringify(r.result));
     } finally { mcp.kill(); }

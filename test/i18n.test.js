@@ -4,7 +4,6 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const I18N = require('./i18n-env');
-const C = require('../shared/ccws.js');
 const Shapes = require('../shared/shapes.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -23,7 +22,7 @@ ok('seven languages: four full, three partial with an English fallback');
 
 // the rows
 const names = I18N.catalogs.map(c => c.name);
-for (const want of ['i18n', 'i18n-pad', 'i18n-wspc', 'i18n-wspc-en', 'i18n-ccws', 'i18n-odcs', 'i18n-odcs-en', 'i18n-iiix', 'i18n-iiix-story', 'i18n-gas2', 'i18n-gas2-text']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
+for (const want of ['i18n', 'i18n-pad', 'i18n-witmed', 'i18n-gas2', 'i18n-gas2-text']) assert.ok(names.includes(want), `catalog ${want} is loaded`);
 const all = new Set();
 for (const c of I18N.catalogs) {
   for (const k of c.keys) {
@@ -62,11 +61,7 @@ function used(file) {
   for (const m of src.matchAll(/data-i18n(?:-title|-ph|-aria)?="([^"]*)"/g)) out.push(m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
   return out;
 }
-const files = ['client/app.js', 'client/index.src.html', 'wspc/web/index.html', 'ccws/web/index.html', 'odcs/web/index.html', 'gas2/web/greeter.html']
-  .concat(fs.readdirSync(path.join(ROOT, 'wspc/web')).filter(f => f.endsWith('.js')).map(f => 'wspc/web/' + f))
-  .concat(fs.readdirSync(path.join(ROOT, 'ccws/web')).filter(f => f.endsWith('.js')).map(f => 'ccws/web/' + f))
-  .concat(fs.readdirSync(path.join(ROOT, 'odcs/web')).filter(f => f.endsWith('.js')).map(f => 'odcs/web/' + f))
-  .concat(fs.readdirSync(path.join(ROOT, 'iiix/web')).filter(f => f.endsWith('.js')).map(f => 'iiix/web/' + f))
+const files = ['client/app.js', 'client/index.src.html', 'gas2/web/greeter.html', 'shared/witmed.js', 'shared/syntax.js']
   .concat(fs.readdirSync(path.join(ROOT, 'gas2/web')).filter(f => f.endsWith('.js')).map(f => 'gas2/web/' + f));
 let count = 0;
 for (const f of files) for (const k of used(f)) { count++; assert.ok(all.has(k), `${f}: "${k}" is in a catalog`); }
@@ -74,10 +69,6 @@ ok(`${count} texts looked up in ${files.length} files are all in a catalog`);
 
 // the shared tables shown through the catalogs are feature text: the secondary languages have them too
 const feature = k => { assert.ok(all.has(k), `"${k}" is in a catalog`); assert.ok(I18N.row(k).feature, `"${k}" is feature text`); };
-for (const t of [C.KINDS, C.MAPOBJS]) for (const k in t) for (const f of ['label', 'verb']) if (t[k][f]) feature(t[k][f]);
-for (const it of C.SHOP) if (it.label) feature(it.label);
-for (const k in C.BOUNTY_TYPES) feature('bounty\u0004' + C.BOUNTY_TYPES[k]);
-for (const k in C.SHAPES) feature('shape\u0004' + C.SHAPES[k]);
 for (const k in Shapes.KINDS) { feature(Shapes.KINDS[k].label); for (const s of Shapes.KINDS[k].steps) feature(s); }
 require('../shared/ui.js');
 const UI = global.SBUI;
@@ -87,24 +78,11 @@ for (const k in UI.ALTERS) feature(UI.ALTERS[k]);
   const src = read('client/app.js'), a = src.indexOf('const TOOLS = {'), body = src.slice(a, src.indexOf('};', a));
   for (const m of body.matchAll(/:\s*'((?:[^'\\]|\\.)*)'/g)) feature(m[1].replace(/\\'/g, "'"));
 }
-ok('ccws objects, shop, bounties and the pad\'s shapes, moods, accent effects and tools are feature text');
-
-// odcs-web: every row of its catalogs is feature text, and the pages that show the companion load the catalog
-for (const name of ['i18n-odcs', 'i18n-odcs-en']) { const c = I18N.catalogs.find(x => x.name === name); assert.ok(c.keys.every(k => I18N.row(k).feature), `every ${name} row has all six languages`); }
-for (const f of ['wspc/web/index.html', 'odcs/web/index.html']) assert.ok(read(f).includes('/shared/i18n-odcs.js'), `${f} loads i18n-odcs`);
-ok('odcs-web: its rows are feature text and both pages load its catalog');
+ok('the pad\'s shapes, moods, accent effects and tools are feature text');
 
 // the pad (sboard core) is fully translated, the secondary languages included
 const pad = I18N.catalogs.find(c => c.name === 'i18n-pad');
 assert.ok(pad.keys.every(k => I18N.row(k).feature), 'every pad row has all six languages');
 ok(`pad: ${pad.keys.length} rows in all seven languages`);
-
-// wspc-web's launchers: the label and the short name (looked up with _t(short)) are feature text, and both pages load the
-// catalog of the English-written workspace text
-const launches = [...read('wspc/web/app.js').matchAll(/launch\('[^']*', _t\('([^']+)'\), '([^']+)'/g)];
-assert.ok(launches.length >= 13, 'the launchers are found');
-for (const m of launches) { feature(m[1]); feature(m[2]); }
-for (const f of ['wspc/web/index.html', 'ccws/web/index.html']) assert.ok(read(f).includes('/shared/i18n-wspc-en.js'), `${f} loads i18n-wspc-en`);
-ok(`wspc-web: ${launches.length} launchers and their short names are feature text`);
 
 console.log(`i18n: ${n} tests passed`);

@@ -1,6 +1,5 @@
 /*
- * An event feed read by long polling. The output display (/api/events) and ccws-web (/ccws/api/events) use it
- * instead of server-sent events, so they also work through proxies and tunnels that do not pass event streams.
+ * An event feed read by long polling. The output display (/api/events) uses it instead of server-sent events, so they also work through proxies and tunnels that do not pass event streams.
  *
  *   const feed = makeFeed({ keep, wait })
  *   feed.emit(type, data)                     remember an event (seq + 1) and wake the waiting polls

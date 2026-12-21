@@ -1,4 +1,4 @@
-// witmed (wspc/web/witmed.js): the editing model outside a browser — modes, window placement, every standby key,
+// witmed (shared/witmed.js): the editing model outside a browser — modes, window placement, every standby key,
 // the escape pattern, snippets and saving. node test/witmed.test.js
 'use strict';
 const fs = require('fs');
@@ -9,9 +9,9 @@ const I18NENV = require('./i18n-env');
 
 const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const W = { apps: {} };
-vm.runInNewContext(read('wspc/web/witmed.js'), Object.assign({ window: { WSPC: W } }, I18NENV.ctx()));
-const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath } = W.Witmed;
+const win = {};
+vm.runInNewContext(read('shared/witmed.js'), Object.assign({ window: win }, I18NENV.ctx()));
+const { Model, place, parseSettings, fmtSettings, cells, indexAtCell, nextToken, typeForExt, wordList, suggestions, around, textDiff, normPath, folderPathOf, entryPathOf, folderByPath, entryByPath } = win.SBWitmed;
 const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
 
 let n = 0;
@@ -60,10 +60,10 @@ test('cells, columns and tokens', () => {
   eq(nextToken('foo bar  baz', 1), { from: 4, to: 7 }, 'the word after the one holding pos-1');
   eq(nextToken('foo.bar(baz)', 0), { from: 4, to: 7 }, 'punctuation splits words');
   eq(nextToken('a, 한글!', 1), { from: 3, to: 5 });
-  assert.strictEqual(W.Witmed.findWord('concat cat, cat_x cat', 'cat', 0), 7, 'a whole word only (not inside concat or cat_x)');
-  assert.strictEqual(W.Witmed.findWord('concat cat, cat_x cat', 'cat', 8), 18);
-  assert.strictEqual(W.Witmed.findWord('catalog', 'cat', 0), -1);
-  assert.ok(W.Witmed.isWordAt('a𠀋', 2) && W.Witmed.isWordAt('a𠀋', 1) && !W.Witmed.isWordAt('a.', 1), 'both halves of an astral letter');
+  assert.strictEqual(win.SBWitmed.findWord('concat cat, cat_x cat', 'cat', 0), 7, 'a whole word only (not inside concat or cat_x)');
+  assert.strictEqual(win.SBWitmed.findWord('concat cat, cat_x cat', 'cat', 8), 18);
+  assert.strictEqual(win.SBWitmed.findWord('catalog', 'cat', 0), -1);
+  assert.ok(win.SBWitmed.isWordAt('a𠀋', 2) && win.SBWitmed.isWordAt('a𠀋', 1) && !win.SBWitmed.isWordAt('a.', 1), 'both halves of an astral letter');
   assert.strictEqual(nextToken('foo', 3), null);
   eq(parseSettings('20x5 ;;'), { w: 20, h: 5, esc: ';;' });
   eq(parseSettings(' 30 × 6 ', { esc: ':q' }), { w: 30, h: 6, esc: ':q' }, 'the escape pattern is kept when left out');
@@ -478,7 +478,7 @@ test('the key button bar: the keys of the state', async () => {
 });
 
 test('the key button bar: its position cycles top, bottom, right, left', () => {
-  const { BAR_POS, nextBarPos } = W.Witmed;
+  const { BAR_POS, nextBarPos } = win.SBWitmed;
   eq(BAR_POS, ['top', 'bottom', 'right', 'left']);
   eq(['top', 'bottom', 'right', 'left'].map(nextBarPos), ['bottom', 'right', 'left', 'top'], 'the next in the circular list');
   eq(nextBarPos(undefined), 'top', 'an unknown position: top');
@@ -572,15 +572,6 @@ test('duplicate mode: the range\'s markers at its line starts, placed again as t
   m.key('d', {}); m.key('j', {}); m.key('l', {}); m.key('r', {}); // a cursor marker outside the range, on c3
   await windowWith(m, '*'); m.key('i', {});
   eq(m.lines, ['*a1-', '*b2-', 'c*3', 'd4', 'e5'], 'cursor markers and the range\'s markers together');
-});
-
-test('wspc-web loads witmed: a launcher, open with, the page', () => {
-  assert.strictEqual(typeof W.apps.witmed, 'function');
-  const html = read('wspc/web/index.html');
-  assert.ok(html.indexOf('/wspc/web/witmed.js') > html.indexOf('/wspc/web/syntax.js') && html.indexOf('/wspc/web/witmed.js') < html.indexOf('WSPC.boot()'));
-  assert.ok(/launch\('⌨', _t\('witmed \(windowed text editor\)'\), 'witmed'/.test(read('wspc/web/app.js')));
-  assert.ok(/text: \['witmed'\]/.test(read('wspc/web/explorer.js')) && read('wspc/web/explorer.js').includes("app === 'witmed'"));
-  assert.ok(read('wspc/web/wspc.css').includes('.witmed .wm-win') && read('wspc/web/wspc.css').includes('.witmed .wm-bar') && read('wspc/web/wspc.css').includes('.witmed .wm-keys') && !read('wspc/web/wspc.css').includes('wm-flap'), 'the bar is always shown: no flap menu to fold it');
 });
 
 (async () => {

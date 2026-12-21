@@ -71,7 +71,7 @@
     const P = o.prefix ? (k => `${k}@${o.prefix}`) : (k => k);
     const MODEL_KEY = P('sboard.storage'), HANDLE_KEY = P('sboard.datafile');
     const keys = o.keys; // item -> localStorage key (cache-oriented)
-    const supported = !o.cacheOnly && !!(root.showSaveFilePicker && root.showOpenFilePicker && root.indexedDB); // cacheOnly: the ccws sketchboard
+    const supported = !o.cacheOnly && !!(root.showSaveFilePicker && root.showOpenFilePicker && root.indexedDB); // cacheOnly: cache-oriented only
     let model = lsGet(MODEL_KEY) === 'file' && supported ? 'file' : 'cache';
     let handle = null, state = model === 'file' ? 'loading' : 'ready', error = '';
     const mem = {}, dirty = new Set();

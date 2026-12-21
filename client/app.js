@@ -14,28 +14,12 @@
   const INST = (/^\/([a-z]+\d{4})\/?$/.exec(location.pathname) || [])[1] || null;
   const isRoot = !INST;
   const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
-  /* ccws-web sketchboard (?ccws=light|dark&only=<prefix>&canvas=<id>) — ccws mode: the original pad with session mode
-     fixed (its switch is not offered), the ccws theme (shared/ui.js HOST_THEMES.ccws; light / dark are the two choices),
-     only the canvases bound to the sketchboard object (ids starting with <prefix>; new canvases come from the
-     sketchboard), and its settings kept in the object instead of the browser: they come from the sketchboard window
-     (parent.CCWSPadSeed[<prefix>]) and every change goes back to it ({ ccws: 'cfg', cfg }) */
   const QS = new URLSearchParams(location.search);
-  const CCWS = /^(light|dark)$/.test(QS.get('ccws') || '') ? QS.get('ccws') : null;
-  const ONLY = CCWS ? (QS.get('only') || '') : '';
-  const mine = c => !ONLY || c.id.startsWith(ONLY);
-  // the sketchboard keeps its own pad settings and temp buffer: the ordinary pad must not reopen an object's canvas
-  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey(CCWS ? 'sboard.stash.ccws' : 'sboard.stash');
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash');
   /* client data storage model (client/store.js): the settings (cfg) and the temp buffer (stash) live in the browser's
      data (cache-oriented) or in an .sbml file whose location the browser keeps (file-oriented); per instance */
-  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', cacheOnly: !!CCWS, keys: { cfg: CFG_KEY, stash: STASH_KEY },
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY },
     onLoad: items => storeLoaded(items), onState: () => schedule() });
-  const ccwsSeed = () => { try { const s = parent !== window && parent.CCWSPadSeed && parent.CCWSPadSeed[ONLY]; return s && typeof s === 'object' ? JSON.parse(JSON.stringify(s)) : {}; } catch (e) { return {}; } };
-  let ccwsMode = CCWS;
-  // the sketchboard saves what the server holds: it first asks the pad to commit what is still pending here
-  if (CCWS) addEventListener('message', e => {
-    if (e.origin !== location.origin || !e.data || e.data.ccws !== 'flush') return;
-    enqueue(async () => { let ok = false; try { ok = await commit(true); } finally { e.source.postMessage({ ccws: 'flushed', ok, canvas: S.canvasId }, location.origin); } });
-  });
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
     mode: 'integrated', syncSec: 15, color: '#111111',
@@ -48,16 +32,11 @@
   };
   function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
-  const cfg = Object.assign({}, DEFAULT_CFG, CCWS ? ccwsSeed() : STORE.get('cfg') || {});
-  if (CCWS) cfg.themeMode = CCWS;
+  const cfg = Object.assign({}, DEFAULT_CFG, STORE.get('cfg') || {});
   cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
   const LEGACY_MODES = { separated: 'local-cached', blind: 'dedicated', async: 'synced' }; // earlier names
   if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
-  const saveCfg = () => {
-    if (!CCWS) return STORE.set('cfg', cfg);
-    try { parent.postMessage({ ccws: 'cfg', cfg: JSON.parse(JSON.stringify(cfg)) }, location.origin); } catch (e) { /* opened on its own: kept for this visit only */ }
-    return true;
-  };
+  const saveCfg = () => STORE.set('cfg', cfg);
   document.body.classList.toggle('drawer-closed', !cfg.drawer); // before the first paint: no slide-out animation on load
   document.body.classList.toggle('menu-closed', !cfg.menuOpen);
   document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
@@ -69,7 +48,7 @@
   UI.setCustomThemes(lsGet(THEMES_KEY) || []);
   /** the data file was read (file-oriented): its settings take over, and its temp buffer comes back on this canvas */
   function storeLoaded(items) {
-    if (!CCWS && items.cfg) {
+    if (items.cfg) {
       for (const k of Object.keys(cfg)) delete cfg[k];
       Object.assign(cfg, DEFAULT_CFG, items.cfg); cfg.shape = Object.assign({}, DEFAULT_CFG.shape, cfg.shape);
       if (LEGACY_MODES[cfg.mode]) cfg.mode = LEGACY_MODES[cfg.mode];
@@ -80,7 +59,7 @@
     if (items.stash && S.model && S.canvasId && !hasWork()) enqueue(async () => restoreStash());
     toast(_t('client data read from {0}', STORE.info().file)); schedule();
   }
-  function applyTheme() { UI.applyThemeCss(CCWS ? UI.setTheme('ccws', ccwsMode) : UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
+  function applyTheme() { UI.applyThemeCss(UI.setTheme(themeDraft ? Object.assign({ key: 'preview' }, themeDraft, { label: themeDraft.label || _t('new preset') }) : cfg.theme, cfg.themeMode)); } // menu taps redraw by themselves
   applyTheme(); // before the first paint
   /** the server's custom presets (GET /api/themes), kept for the next start */
   async function loadThemes() {
@@ -105,15 +84,6 @@
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
-  // in a wspc-web window (the sboard pad app): the window's dock icon hides or shows the app's ribbon, which here is the
-  // menu panel; the state comes from the window ({ wspc: 'ribbon', show }) and is not kept in the pad's settings
-  if (parent !== window) {
-    addEventListener('message', e => {
-      if (e.origin !== location.origin || e.source !== parent || !e.data || e.data.wspc !== 'ribbon') return;
-      S.ribbonOff = !e.data.show; schedule();
-    });
-    try { parent.postMessage({ wspc: 'ribbon?' }, location.origin); } catch (e) { /* not a page of this server */ }
-  }
   let cache = null;
   function newCache(canvasId) {
     cache = new UI.SourceCache({
@@ -217,7 +187,7 @@
   function instanceGone() {
     if (S.instGone) return;
     S.instGone = true; S.menu.length = 0; S.kb = null;
-    if (!CCWS) STORE.set('cfg', null); // the sketchboard's settings are its object's
+    STORE.set('cfg', null);
     STORE.set('stash', null);
     schedule();
   }
@@ -231,11 +201,10 @@
       if (!can('sync/read')) throw new Error(_t('this instance lacks sync/read'));
       const list = await api('GET', '/api/canvases');
       S.online = true;
-      const live = list.filter(c => !c.migratedTo && mine(c));
+      const live = list.filter(c => !c.migratedTo);
       if (!live.length && !can('sys/canvas')) throw new Error(S.me.sessionMode ? _t('no canvas in this instance\'s role scope') : _t('no canvas, and this instance lacks sys/canvas'));
-      const asked = new URLSearchParams(location.search).get('canvas'); // e.g. a wspc canvas entry opened in the pad
+      const asked = QS.get('canvas'); // ?canvas=<id>: open that canvas
       let id = asked && live.find(c => c.id === asked) ? asked : live.find(c => c.id === cfg.lastCanvas) ? cfg.lastCanvas : (live[0] || {}).id;
-      if (CCWS && !id) throw new Error(_t('the sketchboard canvas is not on the server'));
       let p = id ? await api('GET', `/api/canvases/${encodeURIComponent(id)}`) : await api('POST', '/api/canvases', { width: 1600, height: 1000 });
       // offline work: replay its revisions onto the server canvas as pending changes (rasters inlined before the cache switches)
       const local = S.canvasId === 'local' && S.revs ? (S.revs.chain() || []).map(r => r.entries.map(wireLine)) : [];
@@ -1641,7 +1610,7 @@
       it(_t('save  (commit to output)'), () => enqueue(() => commit())),
       it(_t('sync now'), () => enqueue(() => sync(true))),
       it((_t('load') + ' ▸'), () => enqueue(async () => {
-        const list = (await api('GET', '/api/canvases')).filter(mine);
+        const list = await api('GET', '/api/canvases');
         openMenu(() => ({ title: _t('load canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(
           `${canvasLabel(c.name, c.id)}   ${c.width}×${c.height}   v${c.version}${c.migratedTo ? '   → ' + c.migratedTo : ''}`,
           () => enqueue(async () => {
@@ -1649,8 +1618,8 @@
             loadPayload(await api('GET', `/api/canvases/${encodeURIComponent(c.migratedTo || c.id)}`)); S.menu.length = 0;
           }), { active: c.id === S.canvasId }))) }));
       })),
-      !CCWS && it((_t('new canvas') + ' ▸'), () => openMenu(newCanvasMenu())),
-      !CCWS && it(_t('rename canvas ▸   ({0})', S.canvasName || S.canvasId), () => openMenu(renameMenu)),
+      it((_t('new canvas') + ' ▸'), () => openMenu(newCanvasMenu())),
+      it(_t('rename canvas ▸   ({0})', S.canvasName || S.canvasId), () => openMenu(renameMenu)),
       it(_t('resize canvas ▸   ({0}×{1})', wsize().w, wsize().h), () => {
         if (S.explorer) return toast(_t('history explorer is read-only'));
         openMenu(sizeEditor({
@@ -1659,7 +1628,7 @@
         }));
       }),
       it((_t('delete') + ' ▸'), () => enqueue(async () => {
-        const list = (await api('GET', '/api/canvases')).filter(mine);
+        const list = await api('GET', '/api/canvases');
         openMenu(() => ({ title: _t('delete canvas'), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(list.map(c => it(`${canvasLabel(c.name, c.id)}   v${c.version}`, () => openMenu(() => ({
           title: _t('delete {0}? this cannot be undone', canvasLabel(c.name, c.id)), layout: 'square', items: [
             it(('✕\n' + _t('keep')), back),
@@ -1672,7 +1641,7 @@
         }))))) }));
       })),
       it(_t('canvas → snippet  (all segments merged)'), canvasToSnippet),
-      !CCWS && it(_t('continue on a new canvas (snapshot)'), () => enqueue(async () => {
+      it(_t('continue on a new canvas (snapshot)'), () => enqueue(async () => {
         if (hasPending() && !(await commit(true))) return;
         loadPayload(await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/migrate`)); toast(_t('continued on {0}', S.canvasId));
       })),
@@ -1713,19 +1682,18 @@
       pv(_t('output auto-flip after commit:  {0}', S.serverAutoFlip ? _t('on') : _t('off')), () => enqueue(async () => {
         const r = await api('POST', '/api/settings', { autoFlip: !S.serverAutoFlip }); S.serverAutoFlip = r.autoFlip;
       })),
-      CCWS ? it(_t('theme:  ccws sketchboard · {0}', UI.pal.mode), null, { info: true }) : it((_t('theme:  {0} · {1}', UI.pal.label, themeModeLabel()) + '   ▸'), () => openMenu(themeMenu)),
-      pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; if (CCWS) ccwsMode = cfg.themeMode; saveCfg(); applyTheme(); }),
+      it((_t('theme:  {0} · {1}', UI.pal.label, themeModeLabel()) + '   ▸'), () => openMenu(themeMenu)),
+      pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(_t('text size:  {0}px', cfg.textSize), () => openMenu(pick(_t('text size'), [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
-      !CCWS && it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
+      it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
       it(_t('instance ▸   ({0})', instLabel()), () => openMenu(instanceMenu)),
-      window.IIIX && it(_t('IIIX 안내') + '   ▸', () => window.IIIX.menu()), // intros, presentations and tutorials (iiix/web/host.js)
     ],
   });
-  /* Display language (shared/i18n.js): the choice is kept per browser and shared with wspc-web and ccws-web on this
-     server; the pad re-renders in place, so nothing in progress is lost. */
+  /* Display language (shared/i18n.js): the choice is kept per browser and shared with the other pages of this server;
+     the pad re-renders in place, so nothing in progress is lost. */
   const langName = id => { const l = I18N.LANGS.find(x => x.id === id); return l ? l.name : id; };
   const languageMenu = () => ({
     title: _t('display language'), layout: 'wide', items: [
@@ -1821,8 +1789,7 @@
       !isRoot && S.me && !sess() && it(_t('capabilities:  {0}', capsLabel(S.me.caps)), null, { info: true }),
       !isRoot && sess() && it(_t('role:  {0}', roleLabel(S.me.role)), null, { info: true }),
       !isRoot && sess() && it(_t('effective parent:  {0}', S.me.parent || _t('none (root only)')), null, { info: true }),
-      CCWS && it(_t('session mode:  {0} — fixed in the ccws sketchboard', sess() ? _t('on') : _t('off')), null, { info: true }),
-      isRoot && !CCWS && S.me && it(_t('session mode:  {0}', sess() ? _t('on — roles, hierarchy, per-instance snippets') : _t('off')), () => enqueue(async () => {
+      isRoot && S.me && it(_t('session mode:  {0}', sess() ? _t('on — roles, hierarchy, per-instance snippets') : _t('off')), () => enqueue(async () => {
         await api('POST', '/api/settings', { sessionMode: !sess() });
         S.me = await api('GET', '/api/whoami'); toast(_t('session mode {0}', sess() ? _t('on') : _t('off')));
       }), { active: sess() }),
@@ -2285,7 +2252,6 @@
     // a folded menu still opens while the 6-key keyboard or the history explorer needs it
     const menuShown = cfg.menuOpen || !!S.kb || !!S.explorer;
     document.body.classList.toggle('menu-closed', !menuShown);
-    document.body.classList.toggle('ribbon-off', !!S.ribbonOff && !S.kb && !S.explorer); // the wspc window hid the ribbon
     menuBtn.classList.toggle('on', menuShown);
     menuBtn.textContent = '☰ ' + (menuShown ? (cfg.menuOpen ? _t('fold') : _t('keep open')) : _t('menu'));
   }

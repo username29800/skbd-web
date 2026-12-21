@@ -1,4 +1,4 @@
-// Colour themes: the pad / display palettes (shared/ui.js) and the wspc-web editor schemes (wspc/web/syntax.js).
+// Colour themes: the pad / display palettes (shared/ui.js) and the witmed editor schemes (shared/syntax.js).
 'use strict';
 const assert = require('assert');
 const I18NENV = require('./i18n-env');
@@ -132,9 +132,9 @@ UI.setTheme('sboard', 'dark');
 assert.strictEqual(UI.pal.accent, '#3d6df2', 'the default keeps the sboard blue');
 
 // editor: every scheme colours every token in both modes, readably
-const win = { WSPC: {} };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'syntax.js'), 'utf8'), Object.assign({ window: win }, I18NENV.ctx()));
-const S = win.WSPC.Syntax;
+const win = {};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'shared', 'syntax.js'), 'utf8'), Object.assign({ window: win }, I18NENV.ctx()));
+const S = win.SBSyntax;
 for (const name of Object.keys(S.THEMES)) {
   for (const dark of [false, true]) {
     const v = S.themeVars(name, dark), lbl = `editor ${name} ${dark ? 'dark' : 'light'}`;
@@ -148,9 +148,9 @@ for (const name of Object.keys(S.THEMES)) {
 }
 
 // sboard presets in the editor (opt-in "sb:<preset>"): readable like the editor's own schemes, roles kept
-const win2 = { WSPC: {}, SBUI: UI };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'wspc', 'web', 'syntax.js'), 'utf8'), Object.assign({ window: win2 }, I18NENV.ctx()));
-const S2 = win2.WSPC.Syntax;
+const win2 = { SBUI: UI };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'shared', 'syntax.js'), 'utf8'), Object.assign({ window: win2 }, I18NENV.ctx()));
+const S2 = win2.SBSyntax;
 assert.strictEqual(S2.sboardKey('sb:neon'), 'neon'); assert.strictEqual(S2.sboardKey('neon'), null); assert.strictEqual(S2.sboardKey('sb:nope'), null);
 assert.strictEqual(S2.themeLabel('sb:neon'), 'sboard · neon'); assert.strictEqual(S2.themeLabel('monokai'), 'Monokai');
 assert.deepStrictEqual(S2.themeVars('sb:nope', true), S2.themeVars('paper', true), 'a missing sboard preset falls back to Paper');

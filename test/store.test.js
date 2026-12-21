@@ -49,7 +49,7 @@ t('a file read late: changes made here meanwhile are newer and stay', () => {
   mem.set('sboard.storage@mango4821', '"file"');
   const f = ST.create({ prefix: 'mango4821', instance: 'mango4821', keys: { cfg: 'sboard.cfg@mango4821' } });
   assert.strictEqual(f.model, 'cache');
-  assert.strictEqual(ST.create({ cacheOnly: true, keys: {} }).supported, false, 'the ccws sketchboard keeps its data in the browser');
+  assert.strictEqual(ST.create({ cacheOnly: true, keys: {} }).supported, false, 'cache-only: the data stays in the browser');
   console.log('ok cache-oriented: the items live in the browser data; no file access: cache only');
 
   // wiring

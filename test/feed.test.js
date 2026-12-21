@@ -1,4 +1,4 @@
-// The long-polling event feed (shared/feed.js) behind /api/events and /ccws/api/events: node test/feed.test.js
+// The long-polling event feed (shared/feed.js) behind /api/events: node test/feed.test.js
 'use strict';
 const http = require('http');
 const assert = require('assert');
