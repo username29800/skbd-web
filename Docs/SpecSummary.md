@@ -325,7 +325,7 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
   - **내보내기**는 모든 형식으로, 대상은 캔버스, 세그먼트, 스니펫입니다.
   - **가져오기**는 자체 포맷만 받습니다. 캔버스 파일은 새 캔버스가 되고, 스니펫 파일과 세그먼트 파일은 스니펫이 됩니다(세그먼트는 스니펫으로 변환). png/jpeg/webp/pdf는 **attachment 세그먼트**로만 들어옵니다.
 - 문서 모델(두 인코딩이 같은 데이터를 담음): `{format, version: 1, kind, app: 'sboard', exportedAt, …}`.
-  - `kind: 'canvas'`: `canvas {id, width, height, compressCount, version, cursor, created, migratedFrom, base {size, order, segs}, backup [줄], history [줄]}`, `segmentSources {common, default, virtual}`, `virtual {order, segs}`(패드 내보내기만), `sources {소스 id: base64 래스터 블롭}`, `attachments {미리보기 소스 id: {name, mime, size, data}}`.
+  - `kind: 'canvas'`: `canvas {id, width, height, compressCount, version, cursor, created, migratedFrom, base {size, order, segs}, backup [줄], history [줄]}`, `segmentSources {common, default, virtual}`, `virtual {order, segs}`(패드 내보내기만), `sources {소스 id: base64 래스터 블롭}`, `attachments {미리보기 소스 id: {name, mime, size, data, obj?}}`(obj: segObj의 종류), `canvas.segObjMax`(segObj 지원 캔버스).
     - 소스는 타임라인에 필요한 것 전부입니다. 파생 소스(`d…`)는 히스토리의 레시피로 다시 계산할 수 없는 것(압축된 기본 스냅샷이 가리키는 것)과, 아래 세그먼트 원본 메타데이터가 가리키는 것을 넣습니다.
     - **세그먼트 원본 메타데이터** — 사용자 스펙 원문:
       ```
@@ -357,6 +357,15 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
   - 원본은 캔버스의 `attachments/<src>.bin` + `<src>.json {name, mime, size, at}`에 미리보기 소스 id로 저장합니다. 그래서 POS/DUP/되돌리기를 따라가고, MRG/SUB/RSZ로 소스가 파생되면 보통 잉크가 됩니다.
   - `modelPayload.attachments`로 패드에 알립니다. `GET /api/canvases/<id>/attachments/<src>`로 원본을 내려받습니다.
   - gc는 도달할 수 없는 소스의 첨부를 지웁니다. 단, 아직 커밋 전일 수 있으므로 올린 지 하루가 지난 것만 지웁니다. 마이그레이션은 필요한 첨부를 새 캔버스로 복사합니다.
+- **segObj 세그먼트** (명세 segObj mode, 1단계: 이미지·텍스트): 세그먼트 자리에 파일을 두는 특수 세그먼트. attachment와 같은 저장소를 씁니다.
+  - 캔버스 플래그: `POST /api/canvases {segObj: true | {maxBytes}}`로 만들 때만 켭니다(`meta.segObj = {maxBytes}`, 기본 16 MiB, 1 KiB–64 MiB). `POST /api/canvases/<id>/segobj {maxBytes}`(sys/canvas)로 한도만 바꿉니다. `modelPayload.segObj`, 캔버스 목록의 `segObj`(불). 마이그레이션은 플래그를 넘깁니다.
+  - 형식(`shared/exchange.js` `OBJ_TYPES`): 이미지 png·jpeg·bmp·gif·webp(내용 스니핑), 텍스트 text/plain·text/markdown·application/xml(NUL 없는 UTF-8, 종류는 파일 이름 확장자). `objectMime(bytes, name)`, `objectType(bytes, mime)`.
+  - 패드가 카드 래스터(160×160, 종류 아이콘 + 이름 + 형식·크기)를 그려 소스 id를 구하고 `POST /api/canvases/<id>/objects {src, name, mime, b64}`(sync/write; 지원 없는 캔버스 403, 한도 초과 413, 내용이 MIME과 다르면 400)로 파일을 올린 뒤, 카드를 `o…` 세그먼트의 NEW로 추가합니다. 파일은 `attachments/<src>.bin` + `.json {…, obj: 'image'|'text'}`. 파일은 렌더링하지 않고 카드만 그립니다.
+  - 봉인(`core` `ctx.sealed(src)`): 서버 커밋과 패드의 `applyLocal`이 segObj 소스를 쓰는 RSZ·MRG·SUB·CAP을 거부합니다(코드 `sealed`). POS·DUP·ORD·DEL은 됩니다. 패드는 segObj가 선택돼 있어도 새 잉크를 거기에 미리 병합하지 않습니다(자유 세그먼트).
+  - 보기: 패드의 `open segObj`가 원본을 받아 화면 가득 보여 줍니다(이미지는 `<img>`, 텍스트는 `<pre>`의 textContent). 원본 내려받기 응답은 `Content-Disposition: attachment`와 `X-Content-Type-Options: nosniff`.
+  - GC: segObj 캔버스는 커밋이 적용되고 마지막 GC에서 800ms가 지났으면 segment source GC를 돌립니다(첨부·segObj 파일의 하루 유예는 그대로).
+  - 내보내기·가져오기: `canvas.segObjMax`, `attachments[src].obj`(`.sbml`은 `segObjMax`·`obj` 속성). 가져오면 플래그와 파일이 돌아옵니다.
+  - 아직 없음: 가상 segObj(한도 초과·그 밖의 형식, 로컬 경로 연결), 오디오·비디오·PDF, plc, 텍스트 segObj의 witmed 편집.
 
 ### 뷰포트 (메뉴 패널 → viewport)
 

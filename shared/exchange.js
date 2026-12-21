@@ -11,7 +11,9 @@
  *                             commits: "from-to from-to ..." (the history commit buffer's spans; absent: one entry each) }
  *                   sources: { sourceId: base64 raster blob }        every source the timeline needs (derived ones only
  *                                                                    when no history entry can recompute them)
- *                   attachments: { sourceId: { name, mime, size, data: base64 } }
+ *                   attachments: { sourceId: { name, mime, size, data: base64, obj? } }   obj: a segObj's kind
+ *                                    ('image' | 'text'); without it an attachment segment's original
+ *   canvas.segObjMax  the canvas takes segObj segments, each at most this many bytes (absent: no segObj support)
  *                   segmentSources: { common: { segId: sourceId }, default: { segId: sourceId }, virtual: { segId: sourceId } }
  *                                   metadata: the source of every segment there is now, by kind (common = 일반, default
  *                                   = 기본, virtual = 가상). Written after a source GC; every source it names is in
@@ -42,8 +44,14 @@
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
   const ATTACH_MIMES = Object.keys(EXT);
+  /* segObj (segment objects): files kept in a segment's place, shown as an icon card. image and text formats so far. */
+  const OBJ_TYPES = { 'image/png': 'image', 'image/jpeg': 'image', 'image/bmp': 'image', 'image/gif': 'image', 'image/webp': 'image',
+    'text/plain': 'text', 'text/markdown': 'text', 'application/xml': 'text' };
+  const OBJ_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/bmp': 'bmp', 'image/gif': 'gif', 'image/webp': 'webp',
+    'text/plain': 'txt', 'text/markdown': 'md', 'application/xml': 'xml' };
+  const OBJ_MIMES = Object.keys(OBJ_TYPES);
   const SEG_KINDS = ['common', 'default', 'virtual']; // segmentSources: 일반 / 기본 / 가상
-  const NUM_ATTRS = new Set(['version', 'width', 'height', 'compressCount', 'cursor', 'created', 'x', 'y', 'w', 'h', 'size']);
+  const NUM_ATTRS = new Set(['version', 'width', 'height', 'compressCount', 'cursor', 'created', 'x', 'y', 'w', 'h', 'size', 'segObjMax']);
 
   const fail = msg => { const e = new Error(msg); e.code = 'invalid'; return e; };
 
@@ -55,7 +63,30 @@
     if (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return 'image/jpeg';
     if (at(0, 'RIFF') && at(8, 'WEBP')) return 'image/webp';
     if (at(0, '%PDF-')) return 'application/pdf';
+    if (at(0, 'GIF87a') || at(0, 'GIF89a')) return 'image/gif';
+    if (at(0, 'BM') && u8.length >= 26 && (u8[14] | u8[15] << 8 | u8[16] << 16) >= 12) return 'image/bmp'; // file header + a DIB header size
     return null;
+  }
+  /** UTF-8 text without NUL bytes (a text segObj) */
+  function isText(u8) {
+    if (!u8) return false;
+    for (let i = 0; i < u8.length; i++) if (u8[i] === 0) return false;
+    try { new TextDecoder('utf-8', { fatal: true }).decode(u8); return true; } catch (e) { return false; }
+  }
+  /** a segObj's type, checked against its content: the claimed mime when the bytes are that, else null */
+  function objectType(u8, mime) {
+    const kind = OBJ_TYPES[mime];
+    if (kind === 'image') return sniff(u8) === mime ? mime : null;
+    if (kind === 'text') return isText(u8) ? mime : null;
+    return null;
+  }
+  /** the segObj type of a file by its content (images) or its name (texts); null = not a segObj format (yet) */
+  function objectMime(u8, name) {
+    const s = sniff(u8);
+    if (s && OBJ_TYPES[s]) return s;
+    if (s || !isText(u8)) return null;
+    const m = /[.]([a-z0-9]+)$/i.exec(String(name || '')), e = m ? m[1].toLowerCase() : '';
+    return e === 'md' || e === 'markdown' ? 'text/markdown' : e === 'xml' ? 'application/xml' : 'text/plain';
   }
 
   /* ---------------- XML (.sbml) ---------------- */
@@ -155,7 +186,7 @@
     if (doc.attachments && Object.keys(doc.attachments).length) {
       parts.push(`  <attachments>${nl}` + Object.keys(doc.attachments).map(src => {
         const a = doc.attachments[src];
-        return '    ' + el('attachment', { src, name: a.name, mime: a.mime, size: a.size, encoding: 'base64' }, a.data);
+        return '    ' + el('attachment', { src, name: a.name, mime: a.mime, size: a.size, obj: a.obj, encoding: 'base64' }, a.data);
       }).join(nl) + `${nl}  </attachments>`);
     }
     return `<?xml version="1.0" encoding="UTF-8"?>${nl}<sbml${attrs({ format: 'sbml', version: doc.version, kind: doc.kind, app: doc.app, exportedAt: doc.exportedAt })}>${nl}${parts.join(nl)}${nl}</sbml>${nl}`;
@@ -210,7 +241,7 @@
     const at = kid(r, 'attachments');
     if (at) {
       doc.attachments = {};
-      for (const a of kids(at, 'attachment')) { const o = attrObj(a); doc.attachments[o.src] = { name: o.name, mime: o.mime, size: o.size, data: b64text(a) }; }
+      for (const a of kids(at, 'attachment')) { const o = attrObj(a); doc.attachments[o.src] = Object.assign({ name: o.name, mime: o.mime, size: o.size, data: b64text(a) }, o.obj ? { obj: o.obj } : {}); }
     }
     return doc;
   }
@@ -265,7 +296,8 @@
       if (!isObj(doc.attachments)) throw fail('bad attachments');
       for (const s in doc.attachments) {
         const a = doc.attachments[s];
-        if (!isObj(a) || ATTACH_MIMES.indexOf(a.mime) < 0 || !isB64(a.data)) throw fail('bad attachment for ' + s);
+        const known = isObj(a) && (a.obj ? OBJ_TYPES[a.mime] === a.obj : ATTACH_MIMES.indexOf(a.mime) >= 0);
+        if (!known || !isB64(a.data)) throw fail('bad attachment for ' + s);
       }
     }
     return doc;
@@ -297,5 +329,6 @@
   }
   function latin1(s) { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
 
-  return { VERSION, KINDS, SEG_KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, sniff, encode, decode, parseXML, pdfFromRGB };
+  return { VERSION, KINDS, SEG_KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, OBJ_TYPES, OBJ_EXT, OBJ_MIMES,
+    sniff, isText, objectType, objectMime, encode, decode, parseXML, pdfFromRGB };
 });
