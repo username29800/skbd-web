@@ -318,6 +318,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 | ink | 새 획을 선택한 세그먼트에 넣을지(into selected), 늘 새로 만들지(always new) |
 | virtual | 두 모서리를 탭해 **가상 세그먼트**(커밋하지 않는 주석) 만들기 |
 | make common | 선택한 가상 세그먼트를 일반 세그먼트로 바꾸기 (다음 commit에 들어감) |
+| undo virtual / redo virtual | 가상 레이어만 되돌리기 / 다시 하기 |
 
 - "이 부분만 지우고 싶다"면 그 세그먼트를 선택한 뒤 지우개를 씁니다.
 
@@ -326,7 +327,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 - 가상 세그먼트는 패드에만 있고 commit에 들어가지 않습니다. 캔버스에서 보라색 점선 테두리로 보입니다.
 - 가상 세그먼트가 선택된 동안 새로 쓰는 것은 모두 가상입니다. 이때는 일반 세그먼트를 고를 수 없습니다. 빈 곳을 탭하거나 unselect로 풉니다.
 - 가상 세그먼트와 일반 세그먼트를 섞는 작업(merge, subtract 등)은 거부됩니다. 기본 세그먼트에도 자동으로 합쳐지지 않습니다.
-- 커밋한 뒤에도 가상 세그먼트는 되돌리기 기록의 맨 아래에 남고, 커밋할 때마다 그 위로 옮겨집니다. 실행 취소로는 지워지지 않습니다(remove로 지움).
+- 가상 세그먼트는 캔버스 위의 **가상 레이어**에 따로 있고, 늘 일반 세그먼트 위에 그려집니다. 커밋해도 그대로 남습니다.
+- 가상 레이어는 따로 되돌립니다: undo virtual / redo virtual, 또는 `Ctrl+Alt+Z` / `Ctrl+Alt+Shift+Z`. `Ctrl+Z`는 캔버스만 되돌립니다.
+- 서버가 히스토리를 압축하면 가상 레이어의 기록도 하나로 접힙니다(그 전으로는 되돌릴 수 없음).
 - 남기려면 make common으로 바꾼 뒤 commit합니다.
 
 ## dynamics — segment dynamics
@@ -672,6 +675,12 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "run the last function again": ["마지막 기능 다시 실행", "最後の機能をもう一度実行", "volver a ejecutar la última función", "relancer la dernière fonction", "letzte Funktion erneut ausführen", "executar a última função de novo"],
     "virtual": ["가상", "仮想", "virtual", "virtuel", "virtuell", "virtual"],
     "make common": ["일반으로 전환", "通常に切り替え", "convertir en común", "rendre commun", "in normal umwandeln", "tornar comum"],
+    "undo virtual": ["가상 실행 취소", "仮想を元に戻す", "deshacer virtual", "annuler virtuel", "virtuell rückgängig", "desfazer virtual"],
+    "redo virtual": ["가상 다시 실행", "仮想をやり直す", "rehacer virtual", "rétablir virtuel", "virtuell wiederholen", "refazer virtual"],
+    "nothing to undo on the virtual layer": ["가상 레이어에서 실행 취소할 것이 없습니다", "仮想レイヤーに元に戻すものはありません", "nada que deshacer en la capa virtual", "rien à annuler sur le calque virtuel", "auf der virtuellen Ebene nichts rückgängig zu machen", "nada para desfazer na camada virtual"],
+    "nothing to redo on the virtual layer": ["가상 레이어에서 다시 실행할 것이 없습니다", "仮想レイヤーにやり直すものはありません", "nada que rehacer en la capa virtual", "rien à rétablir sur le calque virtuel", "auf der virtuellen Ebene nichts zu wiederholen", "nada para refazer na camada virtual"],
+    "virtual layer: undone · {0} more to undo": ["가상 레이어: 실행 취소함 · {0}개 더 취소할 수 있음", "仮想レイヤー: 元に戻しました · あと {0} 件戻せます", "capa virtual: deshecho · {0} más por deshacer", "calque virtuel : annulé · encore {0} à annuler", "virtuelle Ebene: rückgängig gemacht · noch {0} rückgängig zu machen", "camada virtual: desfeito · mais {0} para desfazer"],
+    "virtual layer: redone · {0} more to redo": ["가상 레이어: 다시 실행함 · {0}개 더 다시 실행할 수 있음", "仮想レイヤー: やり直しました · あと {0} 件やり直せます", "capa virtual: rehecho · {0} más por rehacer", "calque virtuel : rétabli · encore {0} à rétablir", "virtuelle Ebene: wiederholt · noch {0} zu wiederholen", "camada virtual: refeito · mais {0} para refazer"],
     "virtual segment": ["가상 세그먼트", "仮想セグメント", "segmento virtual", "segment virtuel", "virtuelles Segment", "segmento virtual"],
     "virtual segment (2 corners)": ["가상 세그먼트 (모서리 2개)", "仮想セグメント (2つの角)", "segmento virtual (2 esquinas)", "segment virtuel (2 coins)", "virtuelles Segment (2 Ecken)", "segmento virtual (2 cantos)"],
     "virtual and common segments cannot be used together ({0})": ["가상 세그먼트와 일반 세그먼트는 함께 쓸 수 없습니다 ({0})", "仮想セグメントと通常のセグメントは一緒に使えません ({0})", "los segmentos virtuales y comunes no se pueden usar juntos ({0})", "les segments virtuels et communs ne peuvent pas être utilisés ensemble ({0})", "virtuelle und normale Segmente können nicht zusammen verwendet werden ({0})", "segmentos virtuais e comuns não podem ser usados juntos ({0})"],
@@ -1761,10 +1770,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
    * since is the path from the committed state to the working state: the revisions on the way, an undone one as its
    * inverse, a step right after its own reverse cancelling out. A commit sums it, oldest first, into ONE patch
    * (summed()); once committed, that path is the new stRevPst, and stRevCur and stCommit start empty.
-   * floor: changes that are never committed (the pad's virtual segments) stay at the bottom of the stack as one patch
-   * from the committed state; they are rebased at every commit (rebaseFloor): taken out of the commit's revisions and
-   * summed again from the new committed state. Undo does not go below the floor. Revisions apply loosely (a floor
-   * segment a revision does not name keeps its place).
+   * The pad's virtual segments are not here: they are a layer of their own (shared/virtual.js, Layer).
    */
   const invRev = r => r.inv || (r.inv = { fwd: r.back, back: r.fwd, entries: [], inv: r, commit: r.commit });
   /** the timeline position one commit before pos: the start of the commit that ends at or spans pos. commits: the
@@ -1781,7 +1787,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     constructor(state, max, pos) { this.max = max || 1000; this.reset(state, pos); }
     /** the committed state is new and not this pad's commit (loaded, fetched; at timeline position pos): no revisions */
     reset(state, pos) {
-      this.base = cloneState(state); this.work = cloneState(state); this.stCommit = []; this.stRevPst = []; this.stRevCur = []; this.floor = null;
+      this.base = cloneState(state); this.work = cloneState(state); this.stCommit = []; this.stRevPst = []; this.stRevCur = [];
       this.index = 0; this.since = []; this.cut = false; this.basePos = this.bottom = pos == null ? null : pos;
     }
     /** how many revisions the stacks hold */
@@ -1835,39 +1841,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     }
     pending() { return this.since.length > 0; }
     /** the path since the last commit added up, oldest first -> one patch | null */
-    summed() { const F = this.floorState(), S = cloneState(F); for (const r of this.since) applyPatch(S, r.fwd, true); return stateDiff(F, S); }
-    /** the committed state with the floor on it (where the work starts after a commit) */
-    floorState() { const S = cloneState(this.base); if (this.floor) applyPatch(S, this.floor, true); return S; }
-    /** no revisions yet (just loaded): state is the committed state plus the floor, the work starts there */
-    layFloor(state) { this.floor = stateDiff(this.base, state); this.work = cloneState(state); }
-    /**
-     * After committed(): the segments keep(id) names (never committed) go to the floor. The committed state is the work
-     * without them, the floor the patch that puts them back, and the commit's revisions (stRevPst) lose their changes
-     * to them: a revision that only changed them is dropped.
-     */
-    rebaseFloor(keep) {
-      const b = cloneState(this.work);
-      for (const id of b.order) if (keep(id)) delete b.segs[id];
-      b.order = b.order.filter(id => b.segs[id]);
-      this.base = b; this.floor = stateDiff(b, this.work);
-      const strip = pt => {
-        const set = {}; for (const id in pt.set || {}) if (!keep(id)) set[id] = pt.set[id];
-        const out = { set, del: (pt.del || []).filter(id => !keep(id)) };
-        if (pt.order) out.order = pt.order.filter(id => !keep(id));
-        if (pt.size) out.size = pt.size;
-        return out;
-      };
-      const touched = pt => Object.keys(pt.set || {}).some(keep) || (pt.del || []).some(keep);
-      const empty = pt => !Object.keys(pt.set).length && !pt.del.length && !pt.size;
-      const out = [];
-      for (const r of this.stRevPst) {
-        const fwd = strip(r.fwd), back = strip(r.back);
-        const virt = touched(r.fwd) || touched(r.back) || (r.entries.length > 0 && r.entries.every(e => keep(e.seg)));
-        if (virt && empty(fwd) && empty(back)) continue;
-        const n = Object.assign({}, r, { fwd, back }); delete n.inv; out.push(n);
-      }
-      this.stRevPst = out; this.index = this.stCommit.length + out.length;
-    }
+    summed() { const S = cloneState(this.base); for (const r of this.since) applyPatch(S, r.fwd, true); return stateDiff(this.base, S); }
     /** the work is committed (now at timeline position pos, the commit made from position from): it is the new base,
      *  the path to it the new stRevPst (the commit's revisions), stRevCur and stCommit empty */
     committed(pos, from) {
@@ -1880,7 +1854,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     /** drop the uncommitted work: back to the committed state (the last commit's revisions stay, unless cut off) */
     discard() {
       if (this.cut) { this.stCommit = []; this.stRevPst = []; this.cut = false; this.bottom = this.basePos; }
-      this.stRevCur = []; this.index = this.stCommit.length + this.stRevPst.length; this.since = []; this.work = this.floorState();
+      this.stRevCur = []; this.index = this.stCommit.length + this.stRevPst.length; this.since = []; this.work = cloneState(this.base);
     }
   }
 
@@ -2213,16 +2187,18 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 /*
  * sboard virtual segments — segments that behave like any other on the pad but are never committed (annotations).
  *
- *   They live in the working state with the other segments, and their rasters are kept in the same source buffer
- *   (the pad's source cache). The virtual segment index buffer holds their references (ids). The index is the only
- *   thing that tells them apart from common segments.
+ *   They are a local layer of their own over the canvas (Layer, spec 6b): an overlay snapshot plus a local history log
+ *   of the operations made on them since, with its own undo / redo. The log is never sent: a commit has the canvas's
+ *   own segments only. When the canvas's history is compacted (or the layer's log is full), the log is folded into the
+ *   overlay snapshot, apart from the canvas's snapshot, so they never become common. Their rasters are kept in the
+ *   pad's source cache with the others. The pad shows the layer on top of the canvas (overlay).
  *
- *   The commit sends the working state stripped of them (strip). Each kind of segment keeps to its own world:
+ *   Each kind of segment keeps to its own world:
  *     - an operation may not mix virtual and common segments (check);
  *     - a segment an operation creates joins the world of the segments it uses; one made from nothing (new ink, a
  *       new segment, text, ...) is virtual while a virtual segment is selected;
  *     - the default segment is never virtual, and virtual segments never merge into it on their own.
- *   A virtual segment can be turned into a common one: it is then part of the next commit.
+ *   A virtual segment can be turned into a common one: it leaves the layer and is part of the next commit.
  *
  * Pure data helpers (no DOM): used by client/app.js and the tests.
  */
@@ -2235,25 +2211,64 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const DEFAULT = 'default';
   const has = (v, id) => v.has(id);
 
-  /** A copy of the state without the virtual segments (what a commit sends). */
-  function strip(state, v) {
+  const clone = st => {
     const segs = {};
-    for (const id in state.segs) if (!has(v, id)) { const g = state.segs[id]; segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; }
-    const out = { segs, order: state.order.filter(id => !has(v, id)) };
-    if (state.size) out.size = { w: state.size.w, h: state.size.h };
+    for (const id of st.order) { const g = st.segs[id]; if (g) segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; }
+    return { segs, order: st.order.filter(id => segs[id]) };
+  };
+  /** The canvas's state with the layer's segments on top (what the pad shows and works on). */
+  function overlay(main, layer) {
+    if (!layer.order.length) return main;
+    const segs = Object.assign({}, main.segs), order = main.order.slice();
+    for (const id of layer.order) if (!segs[id]) { segs[id] = layer.segs[id]; order.push(id); }
+    const out = { segs, order };
+    if (main.size) out.size = main.size;
     return out;
   }
-  /** A copy of state with the virtual segments of from put back on top, in from's order (a fetch keeps them). */
-  function carry(state, from, v) {
-    const segs = {};
-    for (const id in state.segs) { const g = state.segs[id]; segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; }
-    const out = { segs, order: state.order.slice() };
-    if (state.size) out.size = { w: state.size.w, h: state.size.h };
-    if (from) for (const id of from.order) {
-      if (!has(v, id) || segs[id] || !from.segs[id]) continue;
-      const g = from.segs[id]; segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; out.order.push(id);
+  /**
+   * The virtual layer. snap: the overlay snapshot ({segs, order}); steps: the local history log since, one step per
+   * operation ({ entries }, entries = history log entries); cursor: how many steps are applied (undo / redo move it,
+   * without branches: a new step drops the undone ones). validate(state, entries) -> the state after them (throws when
+   * they do not apply). max: the log holds at most this many entries; past it the log is folded.
+   * rev counts every change (for memos).
+   */
+  class Layer {
+    constructor(validate, snap, max) { this.validate = validate; this.max = max || 1024; this.rev = 0; this.reset(snap); }
+    reset(snap) { this.snap = clone(snap || { segs: {}, order: [] }); this.steps = []; this.cursor = 0; this.state = clone(this.snap); this.rev++; }
+    has(id) { return !!this.state.segs[id]; }
+    get ids() { return this.state.order; }
+    /** nothing in it and nothing to undo or redo */
+    get empty() { return !this.state.order.length && !this.steps.length && !this.snap.order.length; }
+    /** entries in the log */
+    get lines() { let n = 0; for (const s of this.steps) n += s.entries.length; return n; }
+    canUndo() { return this.cursor > 0; }
+    canRedo() { return this.cursor < this.steps.length; }
+    /** a new step (next: the state the entries made from this.state) -> it */
+    push(next, entries, extra) {
+      this.steps.length = this.cursor;
+      const step = Object.assign({ entries }, extra || {});
+      this.steps.push(step); this.cursor++; this.state = clone(next); this.rev++;
+      if (this.lines > this.max) this.fold();
+      return step;
     }
-    return out;
+    replay() { let st = clone(this.snap); for (let k = 0; k < this.cursor; k++) st = this.validate(st, this.steps[k].entries); return clone(st); }
+    undo() { if (!this.canUndo()) return null; this.cursor--; this.state = this.replay(); this.rev++; return this.steps[this.cursor]; }
+    redo() { if (!this.canRedo()) return null; const step = this.steps[this.cursor]; this.state = clone(this.validate(this.state, step.entries)); this.cursor++; this.rev++; return step; }
+    /** the log up to the cursor into the overlay snapshot (the undone steps go) */
+    fold() { this.snap = clone(this.state); this.steps = []; this.cursor = 0; this.rev++; }
+    /** for the temp buffer: { snap, steps: [[entry]], cursor } (entries as they are; the caller writes them out) */
+    toJSON() { return { snap: clone(this.snap), steps: this.steps.map(s => s.entries), cursor: this.cursor }; }
+    /** back from toJSON (entries already parsed); a step that no longer applies ends the log there -> this */
+    load(d) {
+      this.reset(d && d.snap && Array.isArray(d.snap.order) ? d.snap : null);
+      let st = clone(this.snap);
+      for (const es of (d && Array.isArray(d.steps) ? d.steps : [])) {
+        try { st = this.validate(st, es); this.steps.push({ entries: es }); } catch (e) { break; }
+      }
+      this.cursor = Math.max(0, Math.min(this.steps.length, d && Number.isInteger(d.cursor) ? d.cursor : this.steps.length));
+      this.state = this.replay(); this.rev++;
+      return this;
+    }
   }
   /** The ids an entry names: its segment and the segment ids among its parameters. */
   const named = e => [e.seg].concat((e.params || []).filter(p => typeof p === 'string'));
@@ -2294,7 +2309,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /** The index from storage: the ids that are strings. */
   const normalize = raw => new Set(Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : []);
 
-  return { DEFAULT, strip, carry, check, sameKind, closure, normalize };
+  return { DEFAULT, overlay, Layer, check, sameKind, closure, normalize };
 });
 
 </script>
@@ -3965,7 +3980,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     instName: '', instGone: false, authNeeded: false, me: null, // me = /api/whoami: { caps, allCaps, protected, ... }
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
     preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
-    virtual: new Set(), vEpoch: 0, // the virtual segment index buffer (shared/virtual.js): ids of segments never committed
+    vl: null, // the virtual layer (shared/virtual.js, Layer): segments never committed, over the canvas, with their own log
     attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -4016,46 +4031,74 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
      goes back a commit at a time (each commit's changes summed, from the server's timeline and its commit spans,
      S.model.commits). A commit sends the history log entries of the revisions since the last commit, oldest first
      (commitLines); its revisions become stRevPst. */
-  /** what a commit would send: the working state without the virtual segments, against the committed state (memoised) */
+  /** what a commit would send: the working state against the committed state (memoised; the virtual layer is apart) */
   let sumMemo = null;
   function commitSum() {
     const R = S.revs; if (!R) return null;
-    const key = [R.index, R.length, R.since.length, S.vEpoch, S.virtual.size];
+    const key = [R.index, R.length, R.since.length];
     if (sumMemo && sumMemo.R === R && sumMemo.work === R.work && sumMemo.base === R.base && sumMemo.key.join() === key.join()) return sumMemo.sum;
-    const sum = core.stateDiff(R.base, VS.strip(R.work, S.virtual));
+    const sum = core.stateDiff(R.base, R.work);
     sumMemo = { R, work: R.work, base: R.base, key, sum };
     return sum;
   }
   const hasPending = () => !!commitSum();
-  const pendingCount = () => { // revisions that only touch virtual segments are not counted
+  const pendingCount = () => {
     const R = S.revs; if (!hasPending()) return 0;
-    const ch = R.chain(), own = r => !(r.entries.length && r.entries.every(e => isV(e.seg)));
-    return Math.max(1, ch ? ch.filter(own).length : R.since.filter(own).length);
+    const ch = R.chain();
+    return Math.max(1, ch ? ch.length : R.since.length);
   };
-  /** anything for the temp buffer: changes since the last commit (virtual ones too) or virtual segments on the floor */
-  const hasWork = () => !!(S.revs && (S.revs.pending() || hasPending() || S.revs.floor));
-  const isV = id => S.virtual.has(id);
+  /** anything for the temp buffer: changes since the last commit or a virtual layer */
+  const hasWork = () => !!(S.revs && (S.revs.pending() || hasPending() || (S.vl && !S.vl.empty)));
+  const isV = id => !!(S.vl && S.vl.has(id));
+  /** a new virtual layer: its entries are checked like the canvas's (the derived rasters they make become known) */
+  const newLayer = () => new VS.Layer((st, es) => core.validateEntries(st, es, {
+    recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
+  }), null, core.LIMITS.HIST_SIZE);
+  /** the rasters the virtual layer uses (its snapshot's, and its log's new ones), raw and derived by recipe, followed
+   *  back to their inputs -> { recipes: {id: recipe}, bytes: Map id -> bytes } (what only this pad has) */
+  function layerSources() {
+    const L = S.vl, todo = [], recipes = {}, bytes = new Map(), seen = new Set();
+    for (const id of L.snap.order) todo.push(L.snap.segs[id].src);
+    for (const st of L.steps) for (const e of st.entries) if (e.op === 'NEW' && /^src:/.test(e.params[4])) todo.push(e.params[4].slice(4));
+    while (todo.length) {
+      const id = todo.pop(); if (seen.has(id)) continue; seen.add(id);
+      const r = id[0] === 'd' && S.model && S.model.recipes.get(id);
+      if (r) { recipes[id] = r; todo.push(...core.recipeInputs(r)); continue; }
+      const b = S.pendingBlobs.get(id) || cache.bytes.get(id); if (b) bytes.set(id, b);
+    }
+    return { recipes, bytes };
+  }
+  /** the canvas's working state with the virtual layer on top (memoised) */
+  let workMemo = null;
+  function work() {
+    const R = S.revs, L = S.vl; if (!L) return R.work;
+    const key = [R.index, R.length, R.since.length, L.rev].join();
+    if (!workMemo || workMemo.R !== R || workMemo.w !== R.work || workMemo.L !== L || workMemo.key !== key) workMemo = { R, w: R.work, L, key, st: VS.overlay(R.work, L.state) };
+    return workMemo.st;
+  }
   /** a virtual segment is selected: new segments are virtual, common ones cannot be selected */
   const virtualSel = () => explicitSel().some(isV);
-  /** after a commit: the virtual segments' changes leave the commit's revisions for the floor of the stack (rebased) */
-  const rebaseVirtual = () => { S.revs.rebaseFloor(isV); sumMemo = null; };
   /** the canvas size of the working state */
   const wsize = () => S.revs ? S.revs.work.size : S.model.size;
   /** keepRevs: the payload is this pad's own commit — the working state is committed, the revisions stay (undoable) */
-  /** vFrom: where the virtual segments come from on a fetch ('floor': the last commit's, for a replay of the work since) */
-  function loadPayload(p, keepRevs, vFrom) {
-    const vState = S.canvasId === p.id && S.revs && S.virtual.size ? (vFrom === 'floor' ? S.revs.floorState() : S.revs.work) : null;
-    if (S.canvasId !== p.id) { newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false; S.virtual = new Set(); S.vEpoch++; }
-    const old = S.model;
+  /** The virtual layer stays with its canvas, also when the canvas continues on a new one (migrated). When the canvas's
+   *  history was compacted (or it migrated), the layer's log is folded into its overlay snapshot (spec 6b). */
+  function loadPayload(p, keepRevs) {
+    const old = S.model, same = S.canvasId === p.id, moved = !same && !!S.canvasId && p.migratedFrom === S.canvasId;
+    const compacted = old && (moved || (same && (p.compressCount | 0) > (old.compressCount | 0)));
+    if (!same) {
+      const carry = moved && S.vl && !S.vl.empty ? layerSources() : null; // the layer's rasters are only in this pad's cache
+      newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false;
+      if (carry) for (const [id, b] of carry.bytes) cache.putBytes(id, b); else S.vl = null;
+    }
     S.model = new core.CanvasModel(p);
     S.model.allSources();
     if (old && old.recipes) for (const [k, v] of old.recipes) if (!S.model.recipes.has(k)) S.model.recipes.set(k, v); // ids are recipe hashes: local work's derived rasters stay known
     S.model.commits = Array.isArray(p.commits) ? p.commits : null; // [[from, to], ...] the commits' timeline spans (undo by commit)
-    if (keepRevs && S.revs) { S.revs.committed(S.model.cursor, core.commitBefore(S.model.commits, S.model.cursor)); rebaseVirtual(); }
-    else {
-      S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
-      if (vState) S.revs.layFloor(VS.carry(S.revs.base, vState, S.virtual)); // the virtual segments stay, on the floor
-    }
+    if (keepRevs && S.revs) S.revs.committed(S.model.cursor, core.commitBefore(S.model.commits, S.model.cursor));
+    else S.revs = new core.Revisions(S.model.current(), null, S.model.cursor);
+    if (!S.vl) S.vl = newLayer();
+    else if (compacted) S.vl.fold();
     S.canvasId = p.id; S.canvasName = p.name || ''; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments);
@@ -4066,7 +4109,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.virtual = new Set(); S.vEpoch++;
+    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.vl = newLayer();
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -4124,26 +4167,32 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function applyLocal(entries, quiet, opts) {
     if (S.explorer) { toast(_t('history explorer is read-only')); return false; }
     if (!entries.length) return true;
-    const m = S.model, R = S.revs, own = entries; // own: the caller's entries (the pre-merge flushes go before them)
-    let flushed = null, next;
+    const m = S.model, R = S.revs, L = S.vl, own = entries; // own: the caller's entries (the pre-merge flushes go before them)
+    const st = work(); // the canvas with the virtual layer on top
+    let flushed = null;
     if (!(opts && opts.keepPre)) {
-      const st = R.work, lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
-      if (ts.length) { flushed = PM.plan(lv, ts); entries = flushed.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)).concat(entries); }
+      const lv = PM.live(S.preMerge, st), ts = PM.touched(lv, entries).filter(t => st.segs[t]);
+      if (ts.length) { flushed = VS.sameKind(PM.plan(lv, ts), L); entries = flushed.map(([t, ids]) => core.makeEntry(t, 'MRG', ids)).concat(entries); }
     }
     // virtual and common segments do not mix; what an entry makes joins the kind of what it uses (from nothing: virtual
     // while a virtual segment is selected, or when asked with opts.virtual)
-    if (flushed) flushed = VS.sameKind(flushed, S.virtual);
-    const vc = VS.check(R.work, entries, S.virtual, opts && opts.replay ? false : !!(opts && opts.virtual) || virtualSel());
+    const vc = VS.check(st, entries, L, opts && opts.replay ? false : !!(opts && opts.virtual) || virtualSel());
     if (!vc.ok) { if (!quiet) toast(_t('virtual and common segments cannot be used together ({0})', vc.id)); return false; }
+    // the entries on virtual segments (or making them) go to the virtual layer's log, the others to the canvas
+    const made = new Set(vc.added), virt = e => made.has(e.seg) || [e.seg].concat(e.params).some(isV);
+    const vEs = entries.filter(virt), cEs = entries.filter(e => !virt(e));
+    const ctx = { recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } };
+    let nextC = null, nextV = null;
     try {
-      next = core.validateEntries(R.work, entries, {
-        recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); },
-      });
+      if (cEs.length) nextC = core.validateEntries(R.work, cEs, ctx);
+      if (vEs.length) nextV = core.validateEntries(L.state, vEs, ctx);
     } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
-    if (vc.added.length) { for (const id of vc.added) S.virtual.add(id); S.vEpoch++; }
-    const rev = R.push(next, entries); // one revision (nothing changed: none)
+    const rev = nextC && R.push(nextC, cEs); // one revision (nothing changed: none)
+    const step = nextV && L.push(nextV, vEs); // one step of the virtual layer's log
     // a merge segments operation of the user's (not the pre-merge buffers' merges): its segments, for an undo to select
-    if (rev && !(opts && opts.auto)) { const mg = own.filter(e => e.op === 'MRG'); if (mg.length) rev.merged = mg.map(e => [e.seg, e.params.slice()]); }
+    if (!(opts && opts.auto)) for (const [r, es] of [[rev, cEs], [step, vEs]]) {
+      const mg = r && own.filter(e => e.op === 'MRG' && es.indexOf(e) >= 0); if (mg && mg.length) r.merged = mg.map(e => [e.seg, e.params.slice()]);
+    }
     if (flushed) PM.drop(S.preMerge, flushed);
     pruneSel(); schedule();
     return true;
@@ -4154,27 +4203,13 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const R = S.revs, m = S.model;
     // revision by revision through the current changes and the last commit (stRevCur, stRevPst)
     const r = R.undoStep();
-    if (r) {
-      // a merge segments operation undone: the segments it merged are all selected by select add — each target first,
-      // the others waiting in its pre-merge buffer (auto-merge targets, merged again at commit) — and their selection
-      // marks are not shown; unselect cancels both
-      if (r.merged) {
-        const st = R.work, sel = [];
-        for (const [t, ids] of r.merged) {
-          if (!st.segs[t]) continue;
-          if (sel.indexOf(t) < 0) sel.push(t);
-          for (const id of ids) if (st.segs[id]) { PM.add(S.preMerge, t, id); if (sel.indexOf(id) < 0) sel.push(id); }
-        }
-        S.sel = sel; S.selHidden = new Set(sel);
-      }
-      pruneSel(); return toast(_t('undone · {0} more to undo', R.undoLeft));
-    }
+    if (r) { mergedBack(r); pruneSel(); return toast(_t('undone · {0} more to undo', R.undoLeft)); }
     // before them, a commit at a time: that commit's changes summed, as one step (a commit that changed nothing here is passed)
     for (;;) {
       if (R.bottom == null) return toast(_t('no more revisions to undo'));
       const from = core.commitBefore(m.commits, R.bottom);
       if (from == null) return toast(_t('nothing to undo'));
-      const step = R.undoCommit(from, R.bottom, VS.carry(m.stateAt(from), R.work, S.virtual)); // virtual segments are not in the timeline: they stay
+      const step = R.undoCommit(from, R.bottom, m.stateAt(from));
       if (!step) return toast(_t('nothing to undo'));
       if (step.fwd) { pruneSel(); schedule(); return toast(_t('undone one commit · history {0}/{1}', from, m.length)); }
     }
@@ -4184,8 +4219,35 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (!S.revs.redoStep()) return toast(_t('nothing to redo'));
     pruneSel(); toast(_t('redone · {0} more to redo', S.revs.redoLeft));
   }
+  /**
+   * A merge segments operation undone: the segments it merged are all selected by select add — each target first, the
+   * others waiting in its pre-merge buffer (auto-merge targets, merged again at commit) — and their selection marks
+   * are not shown; unselect cancels both.
+   */
+  function mergedBack(r) {
+    if (!r.merged) return;
+    const st = work(), sel = [];
+    for (const [t, ids] of r.merged) {
+      if (!st.segs[t]) continue;
+      if (sel.indexOf(t) < 0) sel.push(t);
+      for (const id of ids) if (st.segs[id]) { PM.add(S.preMerge, t, id); if (sel.indexOf(id) < 0) sel.push(id); }
+    }
+    S.sel = sel; S.selHidden = new Set(sel);
+  }
+  /** The virtual layer's own undo / redo (its log; the canvas's revisions are not touched). */
+  function undoVirtual() {
+    if (S.explorer) return toast(_t('history explorer is read-only'));
+    const r = S.vl.undo();
+    if (!r) return toast(_t('nothing to undo on the virtual layer'));
+    mergedBack(r); pruneSel(); schedule(); toast(_t('virtual layer: undone · {0} more to undo', S.vl.cursor));
+  }
+  function redoVirtual() {
+    if (S.explorer) return toast(_t('history explorer is read-only'));
+    if (!S.vl.redo()) return toast(_t('nothing to redo on the virtual layer'));
+    pruneSel(); schedule(); toast(_t('virtual layer: redone · {0} more to redo', S.vl.steps.length - S.vl.cursor));
+  }
   /** a whole state as one revision (the history explorer's "set here") */
-  function setWork(state) { const r = S.revs.push(VS.carry(state, S.revs.work, S.virtual), []); pruneSel(); schedule(); return !!r; }
+  function setWork(state) { const r = S.revs.push(core.cloneState(state), []); pruneSel(); schedule(); return !!r; }
   /**
    * A patch for the wire: the recipes of the derived rasters it uses and the rasters the server does not have yet
    * (this pad's new ones), followed back from its segments to what the committed state already uses.
@@ -4210,7 +4272,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
    */
   function commitLines() {
     const R = S.revs, ch = R.chain();
-    const es = core.commitEntries(R.base, ch && [].concat(...ch.map(r => r.entries)), VS.strip(R.work, S.virtual), isV).entries;
+    const es = core.commitEntries(R.base, ch && [].concat(...ch.map(r => r.entries)), R.work, null).entries;
     // the sources NEW lines name: this pad's new rasters go inline (wireLine); the rest the committed state does not
     // use go along (derived ones by their recipe, followed back to their inputs)
     const known = core.stateSources(R.base), recipes = {}, blobs = {}, seen = new Set();
@@ -4237,7 +4299,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (S.canvasId === 'local') { await connect(); if (S.canvasId === 'local') return false; }
     await flushPreMerge(); // the pre-merge buffers go into their segments now, one MRG per segment
     const m = S.model, sum = commitSum(); // virtual segments are not committed
-    if (!sum) { if (S.revs.pending()) { S.revs.committed(); rebaseVirtual(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
+    if (!sum) { if (S.revs.pending()) { S.revs.committed(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
     const revCount = pendingCount();
     const { lines: all, sources } = commitLines();
     const lines = []; for (let k = 0; k < all.length; k += UI.COMMIT_BATCH) lines.push(all.slice(k, k + UI.COMMIT_BATCH));
@@ -4335,7 +4397,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const work = pendingWork(false), blobs = S.pendingBlobs;
     let p = payload || await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}`);
     if (p.migratedTo) p = await api('GET', `/api/canvases/${encodeURIComponent(p.migratedTo)}`);
-    loadPayload(p, false, 'floor'); S.pendingBlobs = blobs; // the virtual segments of the last commit; the work since replays the rest
+    loadPayload(p, false); S.pendingBlobs = blobs; // the work since replays on it (the virtual layer stays as it is)
     const dropped = replayWork(work);
     if (dropped) toast(_t('{0} pending change(s) no longer apply and were dropped', dropped));
   }
@@ -4374,13 +4436,39 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     await api('POST', '/api/flip', body);
     toast(S.explorer ? _t('flipped preview {0}/{1}', S.explorer.cursor, S.model.length) : _t('flipped'));
   }
-  /** the temp buffer (local storage): the work since the last commit — its revisions' entries, or its diffs — with rasters inline */
+  /** the temp buffer (local storage): the work since the last commit — its revisions' entries, or its diffs — with
+   *  rasters inline, and the virtual layer (its overlay snapshot, its log and the rasters they use) */
   function stash() {
     const m = S.model; if (!m || S.instGone || !hasWork()) return;
     const work = pendingWork(true).map(w => w.patch ? { patch: core.encodePatch(w.patch) } : w);
-    const floor = S.revs.floor ? core.encodePatch(wirePatch(S.revs.floor)) : null; // the virtual segments of the last commit
-    if (!work.length && !floor) return;
-    if (!STORE.set('stash', { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), virtual: [...S.virtual], floor })) toast(_t('temp buffer too large for local storage'));
+    const vlayer = S.vl && !S.vl.empty ? layerOut() : null;
+    if (!work.length && !vlayer) return;
+    if (!STORE.set('stash', { canvasId: S.canvasId, version: m.version, cursor: m.cursor, work, preMerge: pmLive(), vlayer })) toast(_t('temp buffer too large for local storage'));
+  }
+  /** the virtual layer for the temp buffer: { snap: {segs, order}, steps: [[line]], cursor, sources: {recipes, blobs} } */
+  function layerOut() {
+    const j = S.vl.toJSON(), src = layerSources(), blobs = {};
+    for (const [id, b] of src.bytes) blobs[id] = core.b64encode(b);
+    return { snap: j.snap, steps: j.steps.map(es => es.map(core.formatEntry)), cursor: j.cursor, sources: { recipes: src.recipes, blobs } };
+  }
+  /** the virtual layer back from the temp buffer (or, from an older pad, its virtual segments on the floor) */
+  function layerIn(st) {
+    const v = st.vlayer;
+    if (v && typeof v === 'object') {
+      const src = v.sources || {};
+      for (const id in src.blobs || {}) { try { const b = core.b64decode(src.blobs[id]); if (core.sourceIdForBlob(b) === id) cache.putBytes(id, b); } catch (e) { /* dropped */ } }
+      for (const id in src.recipes || {}) { try { const r = core.cleanRecipe(src.recipes[id]); if (core.recipeId(r) === id) S.model.recipes.set(id, r); } catch (e) { /* dropped */ } }
+      const steps = (Array.isArray(v.steps) ? v.steps : []).map(es => { try { return es.map(core.parseEntry); } catch (e) { return null; } });
+      const cut = steps.indexOf(null);
+      S.vl.load({ snap: v.snap, steps: cut < 0 ? steps : steps.slice(0, cut), cursor: v.cursor });
+    } else if (st.floor && Array.isArray(st.virtual)) {
+      try {
+        const f = core.decodePatch(st.floor), ids = VS.normalize(st.virtual), snap = { segs: {}, order: [] };
+        core.patchSources(f, { recipes: S.model.recipes, onBlob: (id, b) => cache.putBytes(id, b) });
+        for (const id of f.order || Object.keys(f.set)) if (ids.has(id) && f.set[id]) { snap.segs[id] = f.set[id]; snap.order.push(id); }
+        S.vl.load({ snap, steps: [] });
+      } catch (e) { /* dropped */ }
+    }
   }
   function restoreStash() {
     const st = STORE.get('stash');
@@ -4388,20 +4476,16 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const work = st.work.map(w => w.patch ? { patch: core.decodePatch(w.patch) } : w);
     const reg = { recipes: S.model.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } };
     for (const w of work) if (w.patch) core.patchSources(w.patch, reg);
-    // the virtual segment index, and the virtual segments of the last commit back on the floor (when nothing is done yet)
-    for (const id of VS.normalize(st.virtual)) S.virtual.add(id); S.vEpoch++;
-    if (st.floor && !S.revs.length && !S.revs.pending()) {
-      try { const f = core.decodePatch(st.floor); core.patchSources(f, reg); S.revs.layFloor(VS.carry(S.revs.base, core.applyPatch(core.cloneState(S.revs.base), f, true), S.virtual)); } catch (e) { /* dropped */ }
-    }
+    if (S.vl.empty) layerIn(st); // the virtual layer
     const same = st.version === S.model.version && st.cursor === S.model.cursor, dropped = replayWork(work);
     S.preMerge = PM.normalize(st.preMerge); S.preMerge = pmLive();
     STORE.set('stash', null);
-    if (same) { if (!dropped && work.length) toast(_t('restored {0} uncommitted change(s)', work.length)); }
+    if (same) { if (hasWork()) stash(); if (!dropped && work.length) toast(_t('restored {0} uncommitted change(s)', work.length)); }
     else { if (hasWork()) stash(); toast(_t('restored {0} of {1} uncommitted change(s) on the latest v{2}', work.length - dropped, work.length, S.model.version)); } // the canvas moved on since (e.g. a commit was refused, then the page closed)
   }
 
   /* ---------------- helpers ---------------- */
-  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : S.revs.work;
+  const curState = () => S.explorer ? S.model.stateAt(S.explorer.cursor) : work();
   function pruneSel() { if (!S.model) return; const s = curState(); S.sel = S.sel.filter(id => s.segs[id]); }
   /* segment dynamics: with nothing selected, the default segment (a blank, canvas-sized segment) counts as selected */
   const DEFAULT_SEG = 'default';
@@ -4439,7 +4523,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (into.selAdd && S.sel.indexOf(nid) < 0) S.sel.push(nid); // select add
   }
   /** the buffers as they apply now: segments that still exist (an undo, a clear or a replay may have removed some) */
-  function pmLive() { return S.revs ? PM.live(S.preMerge, S.revs.work) : Object.create(null); }
+  function pmLive() { return S.revs ? PM.live(S.preMerge, work()) : Object.create(null); }
   /** the selection as drawn: auto select-added segments show their mark only with the select add tool chosen */
   /** unselect: no selection; the segments a merge undo selected (hidden) leave their auto-merge buffers too */
   function unselect() {
@@ -4451,9 +4535,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
   async function flushPreMerge() {
-    const steps = VS.sameKind(PM.plan(pmLive()), S.virtual); // a buffer merges only segments of its target's kind
+    const steps = VS.sameKind(PM.plan(pmLive()), S.vl); // a buffer merges only segments of its target's kind
     if (!steps.length) { S.preMerge = Object.create(null); return; }
-    // common and virtual targets as two revisions (a commit rebases the virtual one to the floor of the stack)
+    // common and virtual targets apart: a revision of the canvas and a step of the virtual layer's log
     const common = steps.filter(([t]) => !isV(t)), virt = steps.filter(([t]) => isV(t));
     let ok = true;
     if (common.length) {
@@ -4551,9 +4635,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const sel = explicitSel().filter(isV);
     if (!sel.length) return toast(_t('select a virtual segment first'));
     const ids = new Set(); for (const id of sel) for (const k of VS.closure(pmLive(), id)) if (isV(k)) ids.add(k);
-    for (const id of ids) S.virtual.delete(id);
-    S.vEpoch++; schedule();
-    toast(_t('{0} virtual segment(s) made common: commit to send them', ids.size));
+    // the virtual layer lets them go (a step of its log) and the canvas takes them as they are, on top (a revision)
+    const L = S.vl, order = L.state.order.filter(id => ids.has(id));
+    const del = order.map(id => core.makeEntry(id, 'DEL', []));
+    const add = order.map(id => { const g = L.state.segs[id]; return core.makeEntry(id, 'NEW', [g.x, g.y, g.w, g.h, 'src:' + g.src]); });
+    let next;
+    try { next = core.validateEntries(S.revs.work, add, { recipes: S.model.recipes }); } catch (e) { return toast(_t('rejected: {0}', e.message)); }
+    L.push(L.validate(L.state, del), del); S.revs.push(next, add);
+    pruneSel(); schedule();
+    toast(_t('{0} virtual segment(s) made common: commit to send them', order.length));
   }
 
   /* ---------------- tools ---------------- */
@@ -4754,7 +4844,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
    * source id): the canvas it is imported into has no recipe for it.
    */
   async function addVirtual(doc) {
-    const w = S.revs && S.revs.work, ids = w ? w.order.filter(isV) : [];
+    const w = S.vl && S.vl.state, ids = w ? w.order.slice() : [];
     if (!ids.length) return 0;
     const ss = doc.segmentSources = Object.assign({ common: {}, default: {} }, doc.segmentSources, { virtual: {} });
     const virtual = { order: [], segs: {} }, as = new Map();
@@ -4771,10 +4861,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     doc.virtual = virtual;
     return ids.length;
   }
-  /** A canvas file's virtual segments, laid on the floor of the stack of the canvas it was just imported into. */
+  /** A canvas file's virtual segments, the virtual layer of the canvas it was just imported into. */
   async function restoreVirtual(doc) {
     const v = doc && doc.virtual, R = S.revs;
-    if (!v || !Array.isArray(v.order) || !v.order.length || R.length || R.pending()) return 0;
+    if (!v || !Array.isArray(v.order) || !v.order.length || !S.vl.empty) return 0;
     const segs = {}, order = [], int = n => Number.isInteger(n) && Math.abs(n) <= 1e7;
     for (const id of v.order) {
       const g = v.segs[id];
@@ -4785,8 +4875,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; order.push(id);
     }
     if (!order.length) return 0;
-    for (const id of order) S.virtual.add(id); S.vEpoch++;
-    R.layFloor(VS.carry(R.base, { segs, order }, S.virtual));
+    S.vl.reset({ segs, order });
     stash(); schedule();
     return order.length;
   }
@@ -4795,7 +4884,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       needServer();
       const id = S.canvasId, base = `/api/canvases/${encodeURIComponent(id)}`, doc = X.DOC_FORMATS.indexOf(fmt) >= 0;
       let blob, nv = 0;
-      if (doc && S.revs && S.revs.work.order.some(isV)) {
+      if (doc && S.vl && S.vl.ids.length) {
         const d = X.decode(await (await fetchFile(`${base}/export?format=skbd`)).text());
         nv = await addVirtual(d);
         blob = new Blob([X.encode(d, fmt)], { type: X.MIME[fmt] });
@@ -5131,6 +5220,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       toolItem(('▭\n' + _t('create')), 'create'),
       toolItem(('◌\n' + _t('virtual')), 'vcreate'),
       it(('◌→▭\n' + _t('make common')), makeCommon),
+      it(('◌↶\n' + _t('undo virtual')), undoVirtual), it(('◌↷\n' + _t('redo virtual')), redoVirtual),
       it(('🗑\n' + _t('remove')), () => segOp('DEL')),
       toolItem(('⤡\n' + _t('resize')), 'resize'), toolItem(('✥\n' + _t('position')), 'position'), toolItem(('⧉\n' + _t('duplicate')), 'duplicate'),
       it(('⊕\n' + _t('merge')), () => segOp('MRG')), it(('⊖\n' + _t('subtract')), () => segOp('SUB')),
@@ -6213,11 +6303,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   pad.addEventListener('pointerup', endStroke);
   pad.addEventListener('pointercancel', endStroke);
 
-  // Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z or Ctrl/⌘+Y redo (local revisions), not while typing
+  // Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z or Ctrl/⌘+Y redo (local revisions); with Alt, the virtual layer's; not while typing
   addEventListener('keydown', e => {
-    if (S.kb || !(e.ctrlKey || e.metaKey) || e.altKey) return;
-    const k = e.key.toLowerCase();
-    if (k === 'z' && !e.shiftKey) undoLocal(); else if ((k === 'z' && e.shiftKey) || k === 'y') redoLocal(); else return;
+    if (S.kb || !(e.ctrlKey || e.metaKey)) return;
+    const k = e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : e.key.toLowerCase(), [u, r] = e.altKey ? [undoVirtual, redoVirtual] : [undoLocal, redoLocal];
+    if (k === 'z' && !e.shiftKey) u(); else if ((k === 'z' && e.shiftKey) || k === 'y') r(); else return;
     e.preventDefault(); schedule();
   });
   // Esc puts a picked menu item back
@@ -6328,13 +6418,13 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (S.toast && Date.now() - S.toastAt < 4500) schedule();
     // file-oriented: the temp buffer follows the work into the file (the page may close before it can write)
     if (STORE.model === 'file' && STORE.info().state === 'ready' && S.revs && hasWork()) {
-      const R = S.revs, sig = [S.canvasId, S.model.version, R.index, R.length, R.since.length, S.vEpoch, S.virtual.size, PM.count(pmLive())].join();
+      const R = S.revs, sig = [S.canvasId, S.model.version, R.index, R.length, R.since.length, S.vl ? S.vl.rev : 0, PM.count(pmLive())].join();
       if (sig !== workSig) { workSig = sig; stash(); }
     }
   }, 1000);
 
   // test hook
-  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
+  self.sboard = { S, cfg, core, commit, sync, flip, applyLocal, undoLocal, redoLocal, undoVirtual, redoVirtual, makeCommon, stash, restoreStash, tap, setTool, openMenu, rootMenu, currentMenu, enqueue, openDocs, docsArea, get cache() { return cache; } };
   applyModeLayout();
   localModel();
   enqueue(async () => {

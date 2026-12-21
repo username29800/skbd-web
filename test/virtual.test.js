@@ -1,7 +1,8 @@
-// Virtual segments (shared/virtual.js + core.Revisions' floor): segments that work like any other on the pad but are
-// never committed (annotations). Same source buffer, told apart by the virtual segment index; no operation mixes the two
-// kinds; new segments are virtual while a virtual one is selected; never merged into the default segment; can be made
-// common. Their changes stay at the bottom of the diff stack (the floor) after a commit and are rebased at every commit.
+// Virtual segments (shared/virtual.js): segments that work like any other on the pad but are never committed
+// (annotations). They are a local layer of their own (Layer: an overlay snapshot and a local log with its own undo),
+// shown over the canvas; no operation mixes the two kinds; new segments are virtual while a virtual one is selected;
+// never merged into the default segment; can be made common. The log folds into the overlay snapshot when the canvas's
+// history is compacted (or the log is full).
 // node test/virtual.test.js
 'use strict';
 const assert = require('assert');
@@ -16,17 +17,15 @@ const seg = (x, src) => ({ src: src || 'n' + x, x, y: 0, w: 10, h: 10 });
 const state = (ids, size) => { const s = core.emptyState(size || 100, size || 100); for (const id of ids) { s.segs[id] = seg(ids.indexOf(id), 'n' + id); s.order.push(id); } return s; };
 const E = (s, op, p) => core.makeEntry(s, op, p || []);
 
-t('strip and carry', () => {
-  const V = new Set(['v1', 'gone']), w = state(['a', 'v1', 'b']);
-  const s = VS.strip(w, V);
-  assert.deepStrictEqual(s.order, ['a', 'b']); assert.ok(!s.segs.v1 && s.size.w === 100);
-  const c = VS.carry(state(['a', 'b', 'c']), w, V);
-  assert.deepStrictEqual(c.order, ['a', 'b', 'c', 'v1'], 'virtual segments back on top'); assert.deepStrictEqual(c.segs.v1, w.segs.v1);
-  assert.deepStrictEqual(VS.carry(w, w, V).order, w.order, 'already there: unchanged');
+t('overlay: the layer on top of the canvas', () => {
+  const main = state(['a', 'b']), layer = { segs: { v1: seg(5, 'nv') }, order: ['v1'] };
+  const o = VS.overlay(main, layer);
+  assert.deepStrictEqual(o.order, ['a', 'b', 'v1']); assert.deepStrictEqual(o.segs.v1, layer.segs.v1); assert.strictEqual(o.size.w, 100);
+  assert.ok(!main.segs.v1, 'the canvas is left as it is'); assert.strictEqual(VS.overlay(main, { segs: {}, order: [] }), main, 'an empty layer: the canvas itself');
 });
 
 t('an entry may not mix the kinds; new segments join the kind they come from', () => {
-  const V = new Set(['v1']), st = state(['default', 'a', 'v1']);
+  const V = new Set(['v1']), st = state(['default', 'a', 'v1']); // a Set stands in for the layer (has)
   assert.deepStrictEqual(VS.check(st, [E('a', 'MRG', ['v1'])], V, false), { ok: false, id: 'a' }, 'merge across kinds');
   assert.strictEqual(VS.check(st, [E('v1', 'ORD', ['below', 'a'])], V, true).ok, false, 'z-order across kinds');
   assert.deepStrictEqual(VS.check(st, [E('d', 'DUP', ['v1', 1, 1])], V, false), { ok: true, added: ['d'] }, 'a copy of a virtual segment is virtual');
@@ -50,55 +49,45 @@ t('pre-merge: no virtual segment goes into the default segment or a common one',
   assert.deepStrictEqual([...VS.normalize(['a', 3, null, 'b'])], ['a', 'b']); assert.strictEqual(VS.normalize(null).size, 0);
 });
 
-t('the floor: virtual changes stay at the bottom of the stack after a commit, rebased at every commit', () => {
-  const V = new Set(), keep = id => V.has(id), add = (st, id, x) => { const s = core.cloneState(st); s.segs[id] = seg(x, 'n' + id); s.order.push(id); return s; };
+t('the layer: its own log, undo and redo, folded into its overlay snapshot', () => {
+  const validate = (st, es) => core.validateEntries(st, es, { recipes: new Map() });
+  const L = new VS.Layer(validate, null, 6), N = (id, x) => E(id, 'NEW', [x, 0, 4, 4, 'src:n' + '0'.repeat(15) + x]);
+  assert.ok(L.empty && !L.has('v1'));
+  const push = es => L.push(validate(L.state, es), es);
+  push([N('v1', 1)]); push([E('v1', 'POS', [9, 9])]); push([N('v2', 2)]);
+  assert.ok(L.has('v1') && L.has('v2') && L.state.segs.v1.x === 9 && L.lines === 3);
+  assert.ok(L.undo() && !L.has('v2')); assert.ok(L.undo() && L.state.segs.v1.x === 1, 'undo replays the log from the snapshot');
+  assert.ok(L.redo() && L.state.segs.v1.x === 9);
+  push([E('v1', 'POS', [3, 3])]); assert.ok(!L.canRedo() && L.steps.length === 3, 'a new step drops the undone ones');
+  const rev = L.rev; L.fold();
+  assert.ok(L.rev > rev && L.steps.length === 0 && L.snap.segs.v1.x === 3 && !L.canUndo(), 'folded: the state is the overlay snapshot');
+  assert.strictEqual(L.undo(), null, 'nothing to undo below the snapshot');
+  // the log is folded once it holds more than max entries
+  for (let k = 0; k < 7; k++) push([E('v1', 'POS', [k, k])]);
+  assert.ok(L.lines <= 6 && L.state.segs.v1.x === 6);
+  // the temp buffer: out and back; a step that no longer applies ends the log
+  push([N('v3', 3)]); L.undo();
+  const j = JSON.parse(JSON.stringify(L.toJSON()));
+  const M = new VS.Layer(validate).load({ snap: j.snap, steps: j.steps.map(es => es.map(e => core.parseEntry(core.formatEntry(e)))), cursor: j.cursor });
+  assert.deepStrictEqual(M.state, L.state); assert.strictEqual(M.steps.length, L.steps.length); assert.ok(M.canRedo());
+  const bad = new VS.Layer(validate).load({ snap: j.snap, steps: [[E('nope', 'POS', [1, 1])], [N('v4', 4)]], cursor: 2 });
+  assert.strictEqual(bad.steps.length, 0, 'the log ends at a step that does not apply');
+  // the canvas's revisions keep no virtual segments: a commit sends its own work
   const R = new core.Revisions(state(['c1']), null, 1);
-  V.add('v1'); R.push(add(R.work, 'v1', 5), [E('v1', 'NEW')]);        // a virtual segment
-  R.push(add(R.work, 'c2', 6), [E('c2', 'NEW')]);                      // a common one
-  const sum = core.stateDiff(R.base, VS.strip(R.work, V));
-  assert.deepStrictEqual(Object.keys(sum.set), ['c2'], 'the commit has the common segment only'); assert.deepStrictEqual(sum.order, ['c1', 'c2']);
-  R.committed(2, 1); R.rebaseFloor(keep);
-  assert.deepStrictEqual(R.base.order, ['c1', 'c2'], 'the committed state: without the virtual segment');
-  assert.deepStrictEqual(Object.keys(R.floor.set), ['v1'], 'the floor puts it back');
-  assert.strictEqual(R.stRevPst.length, 1, 'the commit keeps its common revision only'); assert.strictEqual(R.index, 1);
-  assert.ok(!R.stRevPst[0].fwd.order.includes('v1') && !('v1' in R.stRevPst[0].fwd.set));
-  assert.strictEqual(core.stateDiff(R.base, VS.strip(R.work, V)), null, 'nothing pending');
-  // undo goes through the commit's revision but not below the floor
-  assert.ok(R.undoStep()); assert.deepStrictEqual(R.work.order, ['c1', 'v1']);
-  assert.strictEqual(R.undoStep(), null, 'the floor is not undone');
-  assert.ok(R.redoStep()); assert.deepStrictEqual(R.work.order.slice().sort(), ['c1', 'c2', 'v1']);
-  // the work since: a virtual one moved, another made, a common one; discarding keeps the floor
-  const moved = core.cloneState(R.work); moved.segs.v1 = Object.assign({}, moved.segs.v1, { x: 40 });
-  R.push(moved, [E('v1', 'POS')]); V.add('v2'); R.push(add(R.work, 'v2', 7), [E('v2', 'NEW')]);
-  assert.deepStrictEqual(Object.keys(R.summed().set).sort(), ['v1', 'v2'], 'summed from the floor');
-  R.discard(); assert.strictEqual(R.work.segs.v1.x, 5, 'discard: back to the commit with its floor'); assert.ok(!R.work.segs.v2);
-  R.push(moved, [E('v1', 'POS')]); R.push(add(R.work, 'v2', 7), [E('v2', 'NEW')]); R.push(add(R.work, 'c3', 8), [E('c3', 'NEW')]);
-  R.committed(3, 2); R.rebaseFloor(keep);
-  assert.deepStrictEqual(Object.keys(R.floor.set).sort(), ['v1', 'v2'], 'rebased: the floor has both, v1 where it was moved');
-  assert.strictEqual(R.floor.set.v1.x, 40);
-  assert.strictEqual(R.stRevPst.length, 1, 'only the common revision is the commit\'s'); assert.deepStrictEqual(R.base.order, ['c1', 'c2', 'c3']);
-  // a virtual segment made common: in the next commit, then out of the floor
-  V.delete('v2');
-  assert.deepStrictEqual(Object.keys(core.stateDiff(R.base, VS.strip(R.work, V)).set), ['v2']);
-  R.committed(4, 3); R.rebaseFloor(keep);
-  assert.deepStrictEqual(Object.keys(R.floor.set), ['v1']); assert.ok(R.base.segs.v2);
-  // a fetch: the floor laid on the new committed state
-  const F = new core.Revisions(state(['c1', 'c9']), null, 5); F.layFloor(VS.carry(F.base, R.work, V));
-  assert.deepStrictEqual(F.work.order, ['c1', 'c9', 'v1']); assert.ok(F.floor && !F.pending() && F.length === 0);
-  // no virtual segments: a commit stays as it was
-  const P = new core.Revisions(state(['a']), null, 0); P.push(add(P.work, 'b', 1), []);
-  P.committed(1, 0); P.rebaseFloor(() => false); assert.strictEqual(P.floor, null); assert.strictEqual(P.stRevPst.length, 1); assert.strictEqual(P.index, 1);
+  R.push(Object.assign(core.cloneState(R.work), { segs: Object.assign({}, R.work.segs, { c2: seg(6, 'nc2') }), order: ['c1', 'c2'] }), [E('c2', 'NEW')]);
+  assert.deepStrictEqual(Object.keys(R.summed().set), ['c2']); assert.ok(!('floor' in R) && typeof R.rebaseFloor === 'undefined', 'no floor in the stack');
 });
 
 t('pad wiring', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const app = read('client/app.js'), src = read('client/index.src.html');
   assert.ok(src.indexOf('../shared/virtual.js') > src.indexOf('../shared/core.js') && src.indexOf('../shared/virtual.js') < src.indexOf('<script src="app.js">'), 'virtual.js loads before app.js');
-  assert.ok(/core\.stateDiff\(R\.base, VS\.strip\(R\.work, S\.virtual\)\)/.test(app) && /sum = commitSum\(\); \/\/ virtual segments are not committed/.test(app), 'the commit sends the work without them');
-  assert.ok(/S\.revs\.committed\([^;]*\); rebaseVirtual\(\);/.test(app) && /S\.revs\.rebaseFloor\(isV\)/.test(app), 'rebased to the floor at every commit');
-  assert.ok(/VS\.check\(R\.work, entries, S\.virtual,/.test(app) && /S\.virtual\.add\(id\)/.test(app), 'applyLocal keeps the kinds apart and indexes new virtual segments');
+  assert.ok(/core\.stateDiff\(R\.base, R\.work\)/.test(app) && /sum = commitSum\(\); \/\/ virtual segments are not committed/.test(app), 'the commit sends the canvas\'s work');
+  assert.ok(/VS\.check\(st, entries, L,/.test(app) && /L\.push\(nextV, vEs\)/.test(app) && /R\.push\(nextC, cEs\)/.test(app), 'applyLocal keeps the kinds apart: virtual entries to the layer\'s log');
+  assert.ok(/else if \(compacted\) S\.vl\.fold\(\)/.test(app), 'the layer folds when the canvas is compacted');
+  assert.ok(/function undoVirtual\(\)/.test(app) && /e\.altKey \? \[undoVirtual, redoVirtual\]/.test(app), 'its own undo: menu and Ctrl+Alt+Z');
   assert.ok(/id && !isV\(id\) && virtualSel\(\)/.test(app), 'a virtual segment selected: no common one can be selected');
-  assert.ok(/VS\.sameKind\(PM\.plan\(pmLive\(\)\), S\.virtual\)/.test(app), 'never auto-merged into the default segment');
+  assert.ok(/VS\.sameKind\(PM\.plan\(pmLive\(\)\), S\.vl\)/.test(app), 'never auto-merged into the default segment');
   assert.ok(/function makeCommon\(\)/.test(app) && /toolItem\(\('◌\\n' \+ _t\('virtual'\)\), 'vcreate'\)/.test(app), 'menu: virtual segment, make common');
   if (fs.existsSync(path.join(__dirname, '..', 'public', 'index.html'))) assert.ok(read('public/index.html').includes('/* ../shared/virtual.js */'), 'the built pad has the module (run npm run build)');
 });

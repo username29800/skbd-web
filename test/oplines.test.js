@@ -61,7 +61,7 @@ const ok = msg => { n++; console.log('ok ' + msg); };
   let c = core.commitEntries(R.base, [].concat(...ch.map(r => r.entries)), strip(R.work), isV);
   assert.ok(c.replayed, 'the revisions replay');
   eq(c.entries.map(e => e.seg + ' ' + e.op), ['s1 NEW', 'a MRG'], 'the revisions\' entries, without the virtual segments\' and the undone one');
-  // a virtual segment made common whose NEW went to an earlier commit's floor: the entries do not make it
+  // entries that do not make the state (here a NEW missing): the state diff is written as entries instead
   virtual.delete('v1');
   c = core.commitEntries(R.base, [].concat(...ch.map(r => r.entries)).filter(e => !(e.seg === 'v1' && e.op === 'NEW')), strip(R.work), isV);
   assert.ok(!c.replayed, 'entries that do not lead to the state are not sent');
