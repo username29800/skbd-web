@@ -1,16 +1,18 @@
 /*
  * sboard virtual segments — segments that behave like any other on the pad but are never committed (annotations).
  *
- *   They live in the working state with the other segments, and their rasters are kept in the same source buffer
- *   (the pad's source cache). The virtual segment index buffer holds their references (ids). The index is the only
- *   thing that tells them apart from common segments.
+ *   They are a local layer of their own over the canvas (Layer, spec 6b): an overlay snapshot plus a local history log
+ *   of the operations made on them since, with its own undo / redo. The log is never sent: a commit has the canvas's
+ *   own segments only. When the canvas's history is compacted (or the layer's log is full), the log is folded into the
+ *   overlay snapshot, apart from the canvas's snapshot, so they never become common. Their rasters are kept in the
+ *   pad's source cache with the others. The pad shows the layer on top of the canvas (overlay).
  *
- *   The commit sends the working state stripped of them (strip). Each kind of segment keeps to its own world:
+ *   Each kind of segment keeps to its own world:
  *     - an operation may not mix virtual and common segments (check);
  *     - a segment an operation creates joins the world of the segments it uses; one made from nothing (new ink, a
  *       new segment, text, ...) is virtual while a virtual segment is selected;
  *     - the default segment is never virtual, and virtual segments never merge into it on their own.
- *   A virtual segment can be turned into a common one: it is then part of the next commit.
+ *   A virtual segment can be turned into a common one: it leaves the layer and is part of the next commit.
  *
  * Pure data helpers (no DOM): used by client/app.js and the tests.
  */
@@ -23,25 +25,64 @@
   const DEFAULT = 'default';
   const has = (v, id) => v.has(id);
 
-  /** A copy of the state without the virtual segments (what a commit sends). */
-  function strip(state, v) {
+  const clone = st => {
     const segs = {};
-    for (const id in state.segs) if (!has(v, id)) { const g = state.segs[id]; segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; }
-    const out = { segs, order: state.order.filter(id => !has(v, id)) };
-    if (state.size) out.size = { w: state.size.w, h: state.size.h };
+    for (const id of st.order) { const g = st.segs[id]; if (g) segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; }
+    return { segs, order: st.order.filter(id => segs[id]) };
+  };
+  /** The canvas's state with the layer's segments on top (what the pad shows and works on). */
+  function overlay(main, layer) {
+    if (!layer.order.length) return main;
+    const segs = Object.assign({}, main.segs), order = main.order.slice();
+    for (const id of layer.order) if (!segs[id]) { segs[id] = layer.segs[id]; order.push(id); }
+    const out = { segs, order };
+    if (main.size) out.size = main.size;
     return out;
   }
-  /** A copy of state with the virtual segments of from put back on top, in from's order (a fetch keeps them). */
-  function carry(state, from, v) {
-    const segs = {};
-    for (const id in state.segs) { const g = state.segs[id]; segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; }
-    const out = { segs, order: state.order.slice() };
-    if (state.size) out.size = { w: state.size.w, h: state.size.h };
-    if (from) for (const id of from.order) {
-      if (!has(v, id) || segs[id] || !from.segs[id]) continue;
-      const g = from.segs[id]; segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; out.order.push(id);
+  /**
+   * The virtual layer. snap: the overlay snapshot ({segs, order}); steps: the local history log since, one step per
+   * operation ({ entries }, entries = history log entries); cursor: how many steps are applied (undo / redo move it,
+   * without branches: a new step drops the undone ones). validate(state, entries) -> the state after them (throws when
+   * they do not apply). max: the log holds at most this many entries; past it the log is folded.
+   * rev counts every change (for memos).
+   */
+  class Layer {
+    constructor(validate, snap, max) { this.validate = validate; this.max = max || 1024; this.rev = 0; this.reset(snap); }
+    reset(snap) { this.snap = clone(snap || { segs: {}, order: [] }); this.steps = []; this.cursor = 0; this.state = clone(this.snap); this.rev++; }
+    has(id) { return !!this.state.segs[id]; }
+    get ids() { return this.state.order; }
+    /** nothing in it and nothing to undo or redo */
+    get empty() { return !this.state.order.length && !this.steps.length && !this.snap.order.length; }
+    /** entries in the log */
+    get lines() { let n = 0; for (const s of this.steps) n += s.entries.length; return n; }
+    canUndo() { return this.cursor > 0; }
+    canRedo() { return this.cursor < this.steps.length; }
+    /** a new step (next: the state the entries made from this.state) -> it */
+    push(next, entries, extra) {
+      this.steps.length = this.cursor;
+      const step = Object.assign({ entries }, extra || {});
+      this.steps.push(step); this.cursor++; this.state = clone(next); this.rev++;
+      if (this.lines > this.max) this.fold();
+      return step;
     }
-    return out;
+    replay() { let st = clone(this.snap); for (let k = 0; k < this.cursor; k++) st = this.validate(st, this.steps[k].entries); return clone(st); }
+    undo() { if (!this.canUndo()) return null; this.cursor--; this.state = this.replay(); this.rev++; return this.steps[this.cursor]; }
+    redo() { if (!this.canRedo()) return null; const step = this.steps[this.cursor]; this.state = clone(this.validate(this.state, step.entries)); this.cursor++; this.rev++; return step; }
+    /** the log up to the cursor into the overlay snapshot (the undone steps go) */
+    fold() { this.snap = clone(this.state); this.steps = []; this.cursor = 0; this.rev++; }
+    /** for the temp buffer: { snap, steps: [[entry]], cursor } (entries as they are; the caller writes them out) */
+    toJSON() { return { snap: clone(this.snap), steps: this.steps.map(s => s.entries), cursor: this.cursor }; }
+    /** back from toJSON (entries already parsed); a step that no longer applies ends the log there -> this */
+    load(d) {
+      this.reset(d && d.snap && Array.isArray(d.snap.order) ? d.snap : null);
+      let st = clone(this.snap);
+      for (const es of (d && Array.isArray(d.steps) ? d.steps : [])) {
+        try { st = this.validate(st, es); this.steps.push({ entries: es }); } catch (e) { break; }
+      }
+      this.cursor = Math.max(0, Math.min(this.steps.length, d && Number.isInteger(d.cursor) ? d.cursor : this.steps.length));
+      this.state = this.replay(); this.rev++;
+      return this;
+    }
   }
   /** The ids an entry names: its segment and the segment ids among its parameters. */
   const named = e => [e.seg].concat((e.params || []).filter(p => typeof p === 'string'));
@@ -82,5 +123,5 @@
   /** The index from storage: the ids that are strings. */
   const normalize = raw => new Set(Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : []);
 
-  return { DEFAULT, strip, carry, check, sameKind, closure, normalize };
+  return { DEFAULT, overlay, Layer, check, sameKind, closure, normalize };
 });

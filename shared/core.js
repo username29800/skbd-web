@@ -525,10 +525,7 @@
    * since is the path from the committed state to the working state: the revisions on the way, an undone one as its
    * inverse, a step right after its own reverse cancelling out. A commit sums it, oldest first, into ONE patch
    * (summed()); once committed, that path is the new stRevPst, and stRevCur and stCommit start empty.
-   * floor: changes that are never committed (the pad's virtual segments) stay at the bottom of the stack as one patch
-   * from the committed state; they are rebased at every commit (rebaseFloor): taken out of the commit's revisions and
-   * summed again from the new committed state. Undo does not go below the floor. Revisions apply loosely (a floor
-   * segment a revision does not name keeps its place).
+   * The pad's virtual segments are not here: they are a layer of their own (shared/virtual.js, Layer).
    */
   const invRev = r => r.inv || (r.inv = { fwd: r.back, back: r.fwd, entries: [], inv: r, commit: r.commit });
   /** the timeline position one commit before pos: the start of the commit that ends at or spans pos. commits: the
@@ -545,7 +542,7 @@
     constructor(state, max, pos) { this.max = max || 1000; this.reset(state, pos); }
     /** the committed state is new and not this pad's commit (loaded, fetched; at timeline position pos): no revisions */
     reset(state, pos) {
-      this.base = cloneState(state); this.work = cloneState(state); this.stCommit = []; this.stRevPst = []; this.stRevCur = []; this.floor = null;
+      this.base = cloneState(state); this.work = cloneState(state); this.stCommit = []; this.stRevPst = []; this.stRevCur = [];
       this.index = 0; this.since = []; this.cut = false; this.basePos = this.bottom = pos == null ? null : pos;
     }
     /** how many revisions the stacks hold */
@@ -599,39 +596,7 @@
     }
     pending() { return this.since.length > 0; }
     /** the path since the last commit added up, oldest first -> one patch | null */
-    summed() { const F = this.floorState(), S = cloneState(F); for (const r of this.since) applyPatch(S, r.fwd, true); return stateDiff(F, S); }
-    /** the committed state with the floor on it (where the work starts after a commit) */
-    floorState() { const S = cloneState(this.base); if (this.floor) applyPatch(S, this.floor, true); return S; }
-    /** no revisions yet (just loaded): state is the committed state plus the floor, the work starts there */
-    layFloor(state) { this.floor = stateDiff(this.base, state); this.work = cloneState(state); }
-    /**
-     * After committed(): the segments keep(id) names (never committed) go to the floor. The committed state is the work
-     * without them, the floor the patch that puts them back, and the commit's revisions (stRevPst) lose their changes
-     * to them: a revision that only changed them is dropped.
-     */
-    rebaseFloor(keep) {
-      const b = cloneState(this.work);
-      for (const id of b.order) if (keep(id)) delete b.segs[id];
-      b.order = b.order.filter(id => b.segs[id]);
-      this.base = b; this.floor = stateDiff(b, this.work);
-      const strip = pt => {
-        const set = {}; for (const id in pt.set || {}) if (!keep(id)) set[id] = pt.set[id];
-        const out = { set, del: (pt.del || []).filter(id => !keep(id)) };
-        if (pt.order) out.order = pt.order.filter(id => !keep(id));
-        if (pt.size) out.size = pt.size;
-        return out;
-      };
-      const touched = pt => Object.keys(pt.set || {}).some(keep) || (pt.del || []).some(keep);
-      const empty = pt => !Object.keys(pt.set).length && !pt.del.length && !pt.size;
-      const out = [];
-      for (const r of this.stRevPst) {
-        const fwd = strip(r.fwd), back = strip(r.back);
-        const virt = touched(r.fwd) || touched(r.back) || (r.entries.length > 0 && r.entries.every(e => keep(e.seg)));
-        if (virt && empty(fwd) && empty(back)) continue;
-        const n = Object.assign({}, r, { fwd, back }); delete n.inv; out.push(n);
-      }
-      this.stRevPst = out; this.index = this.stCommit.length + out.length;
-    }
+    summed() { const S = cloneState(this.base); for (const r of this.since) applyPatch(S, r.fwd, true); return stateDiff(this.base, S); }
     /** the work is committed (now at timeline position pos, the commit made from position from): it is the new base,
      *  the path to it the new stRevPst (the commit's revisions), stRevCur and stCommit empty */
     committed(pos, from) {
@@ -644,7 +609,7 @@
     /** drop the uncommitted work: back to the committed state (the last commit's revisions stay, unless cut off) */
     discard() {
       if (this.cut) { this.stCommit = []; this.stRevPst = []; this.cut = false; this.bottom = this.basePos; }
-      this.stRevCur = []; this.index = this.stCommit.length + this.stRevPst.length; this.since = []; this.work = this.floorState();
+      this.stRevCur = []; this.index = this.stCommit.length + this.stRevPst.length; this.since = []; this.work = cloneState(this.base);
     }
   }
 
