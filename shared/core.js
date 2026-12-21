@@ -34,8 +34,8 @@
   'use strict';
 
   const LIMITS = Object.freeze({ HIST_SIZE: 1024, MAX_INDEX: 1023, MAX_COMPRESS: 65535, KEEP: 32, RENDER_MAX: 8192, MIN_CANVAS: 64 });
-  // HIST_SIZE: how many commits the history commit buffer holds before a compaction (the history log's entries are not
-  // counted: a commit may be several); KEEP: how many commits a compaction keeps in the backup buffer.
+  // HIST_SIZE: how many history log entries the history buffer holds (indices 0..MAX_INDEX) before a compaction; KEEP:
+  // how many of the latest entries a compaction keeps in the backup buffer.
   // Canvas and segment sizes have no upper limit (only whole numbers within toInt's range); RENDER_MAX caps the longest
   // side of a rendered image (render.png ?max=, exports), not the canvas.
   const STATUS = Object.freeze({
@@ -743,18 +743,12 @@
       return e;
     }
     /**
-     * What the base/backup would be after compacting the timeline truncated at t. commits: the history commit buffer's
-     * spans [[from, to], ...]: the backup keeps the last KEEP whole commits (and anything after the last one's end);
-     * without them (a timeline from before commits were recorded), the last KEEP entries.
+     * What the base/backup would be after compacting the timeline truncated at t: the backup keeps the last KEEP history
+     * entries, the base snapshot is the state before them.
      */
-    planCompaction(t, commits) {
+    planCompaction(t) {
       t = t == null ? this.length : t;
-      let baseT = t - Math.min(this.limits.KEEP, t);
-      if (Array.isArray(commits)) {
-        const kept = commits.filter(c => c[1] <= t).slice(-this.limits.KEEP);
-        const lastEnd = commits.reduce((e, c) => c[1] <= t ? Math.max(e, c[1]) : e, 0);
-        baseT = kept.length ? Math.max(0, Math.min(kept[0][0], t)) : Math.min(t, lastEnd);
-      }
+      const baseT = t - Math.min(this.limits.KEEP, t);
       const base = this.stateAt(baseT);
       const backup = [];
       for (let j = baseT; j < t; j++) backup.push(formatEntry(this.entryAt(j)));

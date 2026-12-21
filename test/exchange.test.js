@@ -105,7 +105,7 @@ async function main() {
       assert.strictEqual(res.status, 200, JSON.stringify(res.data)); v = res.data.version; return res.data;
     };
     await commit([L('a', 'NEW', [0, 0, 10, 10, 'b64:' + b64(red)]), L('b', 'NEW', [5, 5, 10, 10, 'b64:' + b64(blue)]), L('a', 'MRG', ['b'])]);
-    // enough commits to compact (HIST_SIZE=8 commits): the base snapshot then holds the merged (derived) source with no recipe left
+    // enough entries to compact (HIST_SIZE=8 entries): the base snapshot then holds the merged (derived) source with no recipe left
     for (let k = 0; k < 8; k++) await commit([L('a', 'POS', [k, k]), L('a', 'POS', [k + 1, k])]);
     let p = (await api('GET', '/api/canvases/ex')).data;
     assert.ok(p.compressCount >= 1, 'compacted');

@@ -519,7 +519,7 @@ class Canvas {
     const m = this.model;
     if (t == null) t = m.length;
     if (m.compressCount >= LIM.MAX_COMPRESS) return this.migrate(t);
-    const plan = m.planCompaction(t, this.meta.commits);
+    const plan = m.planCompaction(t);
     this.materializeState(plan.base, m);
     const g = this.meta.gen, ng = g + 1, prevStatus = this.temp.status;
     writeAtomic(this.backupFile(ng), '');                       this.setStatus(STATUS.COMPACT + 1);
@@ -546,7 +546,7 @@ class Canvas {
    */
   migrate(t) {
     const m = this.model;
-    const plan = m.planCompaction(t == null ? m.length : t, this.meta.commits);
+    const plan = m.planCompaction(t == null ? m.length : t);
     this.materializeState(plan.base, m);
     const rootId = this.id.replace(/~\d+$/, '');
     let k = 1; while (fs.existsSync(path.join(CANVAS_DIR, `${rootId}~${k}`))) k++;
@@ -605,8 +605,6 @@ function remapCommits(list, lo, hi) {
   if (!Array.isArray(list)) return null;
   return list.filter(([f, t]) => t > lo && f < hi).map(([f, t]) => [Math.max(0, f - lo), Math.min(t, hi) - lo]);
 }
-/** how many commits the history commit buffer holds (the commits past the backup buffer) */
-const historyCommits = c => (c.meta.commits || []).filter(s => s[1] > c.model.backup.length).length;
 function clampDim(v, d) { v = Math.round(+v || d); return Math.max(core.LIMITS.MIN_CANVAS, Math.min(1e7, v)); } // no upper limit beyond whole-number range
 function listCanvases() {
   const out = [];
@@ -668,16 +666,22 @@ function applyCommit(c, body, keep, entries, pin) {
       if (keep < m.backup.length) { c = c.compact(keep); pin(c); } // rebase inside the backup buffer
       else { m.truncate(keep); c.meta.commits = remapCommits(c.meta.commits, 0, keep); writeAtomic(c.historyFile(c.meta.gen), m.history.map(e => core.formatEntry(e) + '\n').join('')); }
     }
-    // the history commit buffer holds HIST_SIZE commits: when it is full, compact before this commit goes in (a commit
-    // is never split; its entries, however many, are one commit)
-    if (historyCommits(c) >= LIM.HIST_SIZE) { c = c.compact(); pin(c); } // may migrate to a new canvas
-    const from = c.model.length;
+    // the history buffer holds HIST_SIZE entries (history indices 0..MAX_INDEX): whenever it is full, it is compacted
+    // before the next entry goes in, also in the middle of a commit. The commit's span is recorded first, so a compaction
+    // (or a migration) moves it with the others; a span cut by a compaction starts at 0 of the new timeline.
     c.model.cursor = c.model.length;
+    c.meta.commits = (c.meta.commits || []).concat([[c.model.length, c.model.length]]);
     for (const e of entries) {
-      c.model.append(e, true);
+      if (c.model.history.length >= LIM.HIST_SIZE) {
+        const span = c.meta.commits.pop(), started = span[1] > span[0];
+        if (started) c.meta.commits.push(span);
+        c = c.compact(); pin(c); // may migrate to a new canvas
+        if (!started) c.meta.commits = c.meta.commits.concat([[c.model.length, c.model.length]]);
+      }
+      c.model.append(e);
       fs.appendFileSync(c.historyFile(c.meta.gen), core.formatEntry(e) + '\n');
+      c.meta.commits[c.meta.commits.length - 1][1] = c.model.length;
     }
-    c.meta.commits = (c.meta.commits || []).concat([[from, c.model.length]]);
   }
   const mm = c.model;
   const clientEnd = keep + entries.length;
@@ -1505,7 +1509,7 @@ function importCanvas(doc, a, wantId) {
     let prev = 0;
     for (const s of commits) { if (s.length !== 2 || !Number.isInteger(s[0]) || !Number.isInteger(s[1]) || s[0] < prev || s[1] <= s[0] || s[1] > tl) throw new SBError('bad commit spans'); prev = s[1]; }
   }
-  if ((commits ? commits.filter(s => s[1] > (d.backup || []).length).length : (d.history || []).length) > LIM.HIST_SIZE) throw new SBError('history longer than this server keeps');
+  if ((d.history || []).length > LIM.HIST_SIZE) throw new SBError('history longer than this server keeps');
   let model;
   try {
     model = new core.CanvasModel({ id: 'import', compressCount: d.compressCount | 0, limits: LIM, base, backup: d.backup, history: d.history, cursor: d.cursor });
