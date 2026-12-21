@@ -197,24 +197,23 @@ async function main() {
     r = await api('POST', '/api/canvases/t1/commit', { version: 4, keep: 4, entries: [L('zz', 'DEL', [])] });
     assert.strictEqual(r.status, 400);
 
-    // the history commit buffer (HIST_SIZE=8 commits; a commit's entries, however many, are one commit)
+    // the history buffer (HIST_SIZE=8 entries): when it is full it is compacted before the next entry goes in
     m = (await api('GET', '/api/canvases/t1')).data;
     let v = m.version;
     const put = async (entries, id) => {
       r = await api('POST', `/api/canvases/${id || 't1'}/commit`, { version: m.version, keep: m.backup.length + m.history.length, entries });
       assert.strictEqual(r.status, 200, JSON.stringify(r.data)); m = r.data; v = m.version; return m;
     };
-    const inHistory = () => m.commits.filter(c => c[1] > m.backup.length).length;
+    const fillTo = async n => { while (m.history.length < n) await put([L('a', 'POS', [m.history.length, 1])]); };
+    await fillTo(8);
+    assert.deepStrictEqual([m.compressCount, m.history.length], [0, 8], 'eight entries fill the buffer, no compaction yet');
     const moves = []; for (let k = 0; k < 6; k++) moves.push(L('a', 'POS', [k, k]));
-    const n0 = m.history.length; await put(moves);
-    assert.deepStrictEqual([m.compressCount, m.history.length, m.commits.slice(-1)], [0, n0 + 6, [[n0, n0 + 6]]], 'six entries, one commit: no compaction');
-    while (inHistory() < 8) await put([L('a', 'POS', [m.history.length, 1])]);
-    assert.strictEqual(m.compressCount, 0, 'eight commits fill the buffer');
-    await put([L('a', 'POS', [7, 7])]); // the ninth: compaction first, the last 3 commits kept in the backup
+    await put(moves); // the next entry: compaction first, the last 3 entries kept in the backup
     assert.strictEqual(m.compressCount, 1);
-    assert.deepStrictEqual([m.backup.length, m.history.length, m.cursor], [3, 1, 4]);
-    assert.deepStrictEqual(m.commits, [[0, 1], [1, 2], [2, 3], [3, 4]], 'whole commits kept, their spans moved with them');
+    assert.deepStrictEqual([m.backup.length, m.history.length, m.cursor], [3, 6, 9]);
+    assert.deepStrictEqual(m.commits, [[0, 1], [1, 2], [2, 3], [3, 9]], 'the commits\' spans moved with the entries');
     assert.ok(m.history[0].startsWith('1:0 = '), m.history[0]);
+    assert.ok(m.history.concat(m.backup).every(l => +l.split(' ')[0].split(':')[1] <= core.LIMITS.MAX_INDEX), 'indices stay within MAX_INDEX');
     const files = fs.readdirSync(path.join(DATA, 'canvases', 't1')).sort();
     assert.ok(files.includes('base.1.json') && !files.includes('base.0.json'), files.join());
 
@@ -226,12 +225,13 @@ async function main() {
     assert.strictEqual(m.compressCount, 2); assert.strictEqual(m.backup.length, 1); assert.strictEqual(m.history.length, 1);
     assert.deepStrictEqual(m.commits, [[0, 1], [1, 2]]);
 
-    // next compaction exceeds MAX_COMPRESS=2 -> migrate to t1~1
-    while (inHistory() < 8) await put([L('a', 'POS', [m.history.length, 0])]);
-    await put([L('n2', 'NEW', [0, 0, 10, 10, 'b64:' + red])]);
+    // next compaction exceeds MAX_COMPRESS=2 -> migrate to t1~1, here in the middle of a three-entry commit
+    await fillTo(7);
+    await put([L('a', 'POS', [5, 5]), L('a', 'POS', [6, 6]), L('n2', 'NEW', [0, 0, 10, 10, 'b64:' + red])]);
     assert.strictEqual(m.id, 't1~1'); assert.strictEqual(m.migratedFrom, 't1');
     assert.strictEqual(m.compressCount, 0);
-    assert.deepStrictEqual(m.commits.length, 4, 'the last 3 commits and the new one');
+    assert.deepStrictEqual([m.backup.length, m.history.length], [3, 2], 'the buffer filled after the first entry');
+    assert.deepStrictEqual(m.commits, [[0, 1], [1, 2], [2, 5]], 'the cut commit starts in the backup and ends in the history');
     const st = (await api('GET', '/api/display')).data;
     assert.strictEqual(st.canvasId, 't1~1');
     assert.ok(st.state.segs.n2, 'entry after migration applied');
