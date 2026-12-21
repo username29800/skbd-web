@@ -132,6 +132,8 @@ const __sb = (() => {
     '',
     '  --port N       listen on port N (default 8080, or PORT)',
     '  --data DIR     data directory (default: ./data next to this executable, or SB_DATA)',
+    '  --lan          also take connections from other devices on the network (default: this computer only; SB_HOST)',
+    '  --host ADDR    listen on this address only',
     '  --version      print the version',
   ].join('\n'));
   if (argv.includes('--help') || argv.includes('-h')) return usage();

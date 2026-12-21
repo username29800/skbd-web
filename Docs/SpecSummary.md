@@ -15,7 +15,8 @@
 | 공용 코어 | `shared/core.js` (히스토리 포맷, 재생, 래스터 연산), `shared/ui.js` (메뉴/렌더링), `shared/raster.js` (canvas 없이 획 래스터화·다각형 채우기·PNG), `shared/strokefont.js` (단선 벡터 폰트) | |
 
 ```
-npm start          # build + server (PORT, SB_DATA 환경변수)
+npm start          # build + server (PORT, SB_DATA 환경변수). 이 컴퓨터에서만 접속(127.0.0.1, IPv6가 있으면 ::1도)
+npm run start:lan  # 다른 기기에서도 접속(--lan = SB_HOST=0.0.0.0, 모든 인터페이스). --host <주소>는 그 주소에서만
 npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 테스트 (작은 한도로 압축/리베이스/마이그레이션/복구 검증) + MCP 종단 테스트
 ```
 
