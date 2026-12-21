@@ -599,9 +599,13 @@ test('the pad draws witmed (client/witmed.js): its script, its menu item, its da
   // the data: only well-formed files and snippets are kept
   const w2 = { SBWitmed: win.SBWitmed };
   vm.runInNewContext(ui, Object.assign({ window: w2 }, I18NENV.ctx()));
-  const d = w2.SBWitmedUI.cleanData({ prefs: { w: 20 }, files: { 'a//b.md': { text: 'x', v: 3 }, '/bad': { text: 1 } }, snippets: [{ name: 's', text: 't' }, { name: 2 }] });
-  eq(d, { prefs: { w: 20 }, files: { '/a/b.md': { text: 'x', v: 3, at: null } }, snippets: [{ name: 's', text: 't' }] });
-  eq(w2.SBWitmedUI.cleanData(null), { prefs: {}, files: {}, snippets: [] });
+  const d = w2.SBWitmedUI.cleanData({ prefs: { w: 20 }, files: { 'a//b.md': { text: 'x', v: 3 }, '/bad': { text: 1 } }, snippets: [{ name: 's', text: 't' }, { name: 2 }], rules: [{ name: 'Mini', extensions: ['mini'] }, 7, { extensions: [] }] });
+  eq(d, { prefs: { w: 20 }, files: { '/a/b.md': { text: 'x', v: 3, at: null } }, snippets: [{ name: 's', text: 't' }], rules: [{ name: 'Mini', extensions: ['mini'] }] });
+  eq(w2.SBWitmedUI.cleanData(null), { prefs: {}, files: {}, snippets: [], rules: [] });
+  // a text segObj opens as the document; Shift+S with the same name saves it back through doc.save; rule files load
+  assert.ok(/if \(path === DOC\) return doc\.save\(text\);/.test(ui) && /useRules\(data, keep\);/.test(ui), 'witmed: the segObj document and the rule files');
+  assert.ok(/function editObject\(seg\)/.test(app) && /function saveObject\(seg, text\)/.test(app) && /core\.makeEntry\(seg, 'DEL', \[\]\), await newEntry\(seg, g\.x, g\.y, raster, rb\)/.test(app), 'the pad: edit a text segObj, save it as a new card for the same segment');
+  assert.ok(/const rulesMenu = \(\) =>/.test(app) && /SX\.parseRuleFile\(await file\.text\(\)\)/.test(app), 'the pad: syntax rule files (settings)');
 });
 
 (async () => {

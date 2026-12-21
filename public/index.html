@@ -345,8 +345,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
 메뉴 → ⌨ witmed가 패드 위에 텍스트 모드 편집기를 엽니다. 글자 칸 격자의 화면, 맨 아래 상태 줄, 늘 보이는 키 버튼 바로 되어 있고, 구문 강조와 색 테마를 씁니다. 닫기는 `Shift+Q` 또는 버튼 바 끝의 `✕`(저장하지 않은 변경이 있으면 `y`로 확인).
 
-- **파일**: 텍스트 segObj가 생기기 전까지 witmed의 파일은 패드의 것입니다. 패드 설정과 함께 인스턴스별로(데이터 저장 방식에 따라 브라우저 데이터나 .sbml 파일에) 보관됩니다. 경로는 `/폴더/이름.확장자`. `Shift+O` 열기(Tab 완성), `Shift+N` 새 파일(스크래치 버퍼), `Shift+S` 저장(같은 이름이면 그 파일, 다른 이름이면 폴더를 물어 새 파일; 이미 있는 이름은 받지 않음). 다시 열면 마지막 파일이 열립니다.
+- **파일**: segObj가 아닌 witmed의 파일은 패드의 것입니다. 패드 설정과 함께 인스턴스별로(데이터 저장 방식에 따라 브라우저 데이터나 .sbml 파일에) 보관됩니다. 경로는 `/폴더/이름.확장자`. `Shift+O` 열기(Tab 완성), `Shift+N` 새 파일(스크래치 버퍼), `Shift+S` 저장(같은 이름이면 그 파일, 다른 이름이면 폴더를 물어 새 파일; 이미 있는 이름은 받지 않음). 다시 열면 마지막 파일이 열립니다.
+- **텍스트 segObj**: segObj 캔버스에서 텍스트 segObj 카드를 선택한 채 ⌨ witmed를 누르면(또는 exchange → `edit segObj in witmed`) 그 내용이 열립니다. `Shift+S`에서 이름을 그대로 두면 segObj에 저장됩니다(새 카드, 커밋 대기).
 - **스니펫**: 창의 `s` · `l` · `p` · `Shift+D`가 쓰는 텍스트 스니펫도 패드에 보관됩니다(그림 스니펫과 따로).
+- **문법 규칙 파일**: ⚙ settings → `witmed syntax rules ▸`에서 XML·JSON 규칙 파일을 넣고 지웁니다. 그 확장자의 파일에 강조가 적용됩니다.
 - **색 테마**: 처음에는 패드의 색 테마를 따릅니다. `t`가 편집기 테마를 차례로 바꾸고(한 바퀴 돌면 다시 패드 테마), `Shift+T`가 다크·라이트를 바꿉니다.
 
 | 상태 | 키 | 하는 일 |
@@ -909,6 +911,21 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "segObj": ["segObj", "segObj", "segObj", "segObj", "segObj", "segObj"],
     "segObj support: segments that keep a file (image or text). Chosen now, when the canvas is made.": ["segObj 지원: 파일(이미지나 텍스트)을 담는 세그먼트. 캔버스를 만들 때 정합니다.", "segObj 対応: ファイル (画像またはテキスト) を持つセグメント。キャンバスを作るときに決めます。", "Soporte segObj: segmentos que guardan un archivo (imagen o texto). Se elige ahora, al crear el lienzo.", "Prise en charge segObj : des segments qui gardent un fichier (image ou texte). Se choisit maintenant, à la création du canevas.", "segObj-Unterstützung: Segmente, die eine Datei (Bild oder Text) enthalten. Wird jetzt beim Anlegen der Leinwand gewählt.", "Suporte a segObj: segmentos que guardam um arquivo (imagem ou texto). Escolhe-se agora, ao criar a tela."],
     "segObj limit ▸   ({0} per file)": ["segObj 한도 ▸   (파일당 {0})", "segObj 上限 ▸   (1 ファイル {0})", "límite segObj ▸   ({0} por archivo)", "limite segObj ▸   ({0} par fichier)", "segObj-Limit ▸   ({0} pro Datei)", "limite segObj ▸   ({0} por arquivo)"],
+    "{0} is not a text segObj": ["{0}은(는) 텍스트 segObj가 아닙니다", "{0} はテキストの segObj ではありません", "{0} no es un segObj de texto", "{0} n'est pas un segObj texte", "{0} ist kein Text-segObj", "{0} não é um segObj de texto"],
+    "witmed is open: close it first (Shift+Q)": ["witmed가 열려 있습니다. 먼저 닫으세요 (Shift+Q)", "witmed が開いています。先に閉じてください (Shift+Q)", "witmed está abierto: ciérralo primero (Shift+Q)", "witmed est ouvert : fermez-le d'abord (Shift+Q)", "witmed ist offen: zuerst schließen (Shift+Q)", "o witmed está aberto: feche-o primeiro (Shift+Q)"],
+    "{0} is not on the canvas any more": ["{0}이(가) 더 이상 캔버스에 없습니다", "{0} はもうキャンバスにありません", "{0} ya no está en el lienzo", "{0} n'est plus sur le canevas", "{0} ist nicht mehr auf der Leinwand", "{0} não está mais na tela"],
+    "a segObj cannot be empty": ["segObj는 비어 있을 수 없습니다", "segObj は空にできません", "un segObj no puede estar vacío", "un segObj ne peut pas être vide", "ein segObj kann nicht leer sein", "um segObj não pode ficar vazio"],
+    "the segObj could not be changed": ["segObj를 바꾸지 못했습니다", "segObj を変更できませんでした", "no se pudo cambiar el segObj", "le segObj n'a pas pu être modifié", "das segObj konnte nicht geändert werden", "não foi possível alterar o segObj"],
+    "segObj {0}, commit to keep it": ["segObj {0}, 커밋하면 남습니다", "segObj {0}、コミットで保存", "segObj {0}, confirma para conservarlo", "segObj {0}, validez pour le garder", "segObj {0}, committen, um es zu behalten", "segObj {0}, faça commit para manter"],
+    "edit segObj in witmed   {0}": ["witmed로 segObj 편집   {0}", "witmed で segObj を編集   {0}", "editar segObj en witmed   {0}", "modifier le segObj dans witmed   {0}", "segObj in witmed bearbeiten   {0}", "editar segObj no witmed   {0}"],
+    "witmed syntax rules ▸   ({0})": ["witmed 문법 규칙 ▸   ({0})", "witmed 構文ルール ▸   ({0})", "reglas de sintaxis de witmed ▸   ({0})", "règles de syntaxe witmed ▸   ({0})", "witmed-Syntaxregeln ▸   ({0})", "regras de sintaxe do witmed ▸   ({0})"],
+    "witmed syntax rules": ["witmed 문법 규칙", "witmed 構文ルール", "reglas de sintaxis de witmed", "règles de syntaxe witmed", "witmed-Syntaxregeln", "regras de sintaxe do witmed"],
+    "{0} is not a syntax rule file: {1}": ["{0}은(는) 문법 규칙 파일이 아닙니다: {1}", "{0} は構文ルールファイルではありません: {1}", "{0} no es un archivo de reglas de sintaxis: {1}", "{0} n'est pas un fichier de règles de syntaxe : {1}", "{0} ist keine Syntaxregeldatei: {1}", "{0} não é um arquivo de regras de sintaxe: {1}"],
+    "syntax rules {0} added ({1})": ["문법 규칙 {0}을(를) 넣었습니다 ({1})", "構文ルール {0} を追加しました ({1})", "reglas de sintaxis {0} añadidas ({1})", "règles de syntaxe {0} ajoutées ({1})", "Syntaxregeln {0} hinzugefügt ({1})", "regras de sintaxe {0} adicionadas ({1})"],
+    "add rule file…   .xml / .json": ["규칙 파일 넣기…   .xml / .json", "ルールファイルを追加…   .xml / .json", "añadir archivo de reglas…   .xml / .json", "ajouter un fichier de règles…   .xml / .json", "Regeldatei hinzufügen…   .xml / .json", "adicionar arquivo de regras…   .xml / .json"],
+    "remove {0}   ({1})": ["{0} 지우기   ({1})", "{0} を削除   ({1})", "quitar {0}   ({1})", "retirer {0}   ({1})", "{0} entfernen   ({1})", "remover {0}   ({1})"],
+    "syntax rules {0} removed": ["문법 규칙 {0}을(를) 지웠습니다", "構文ルール {0} を削除しました", "reglas de sintaxis {0} quitadas", "règles de syntaxe {0} retirées", "Syntaxregeln {0} entfernt", "regras de sintaxe {0} removidas"],
+    "only the built-in languages so far": ["아직 기본 언어만 있습니다", "まだ組み込みの言語だけです", "por ahora solo los lenguajes incorporados", "seulement les langages intégrés pour l'instant", "bisher nur die eingebauten Sprachen", "por enquanto só as linguagens embutidas"],
     "[backup]": ["[백업]", "[バックアップ]", "[copia]", "[sauvegarde]", "[Sicherung]", "[backup]"],
     "undo (previous)": ["실행 취소 (이전)", "元に戻す (前へ)", "deshacer (anterior)", "annuler (précédent)", "rückgängig (vorher)", "desfazer (anterior)"],
     "redo (next)": ["다시 실행 (다음)", "やり直す (次へ)", "rehacer (siguiente)", "rétablir (suivant)", "wiederholen (weiter)", "refazer (próximo)"],
@@ -1401,6 +1418,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "설정 형식: 40x8 .": ["設定の形式: 40x8 .","Settings format: 40x8 .","Formato de ajustes: 40x8 .","Format des réglages : 40x8 .","Format der Einstellungen: 40x8 .","Formato das configurações: 40x8 ."],
     "파일 이름": ["ファイル名","File name","Nombre del archivo","Nom du fichier","Dateiname","Nome do arquivo"],
     "바뀐 내용이 없습니다": ["変更はありません","Nothing changed","No hay cambios","Aucune modification","Keine Änderungen","Nada mudou"],
+    "저장했습니다: {0} ({1})": ["保存しました: {0} ({1})","Saved: {0} ({1})","Guardado: {0} ({1})","Enregistré : {0} ({1})","Gespeichert: {0} ({1})","Salvo: {0} ({1})"],
     "저장했습니다: {0} (version {1})": ["保存しました: {0} (version {1})","Saved: {0} (version {1})","Guardado: {0} (version {1})","Enregistré : {0} (version {1})","Gespeichert: {0} (version {1})","Salvo: {0} (version {1})"],
     "저장 실패": ["保存失敗","Save failed","Error al guardar","Échec de l'enregistrement","Speichern fehlgeschlagen","Falha ao salvar"],
     "저장할 경로 (Tab 완성)": ["保存先のパス (Tab で補完)","Path to save in (Tab completes)","Ruta donde guardar (Tab completa)","Chemin où enregistrer (Tab complète)","Pfad zum Speichern (Tab ergänzt)","Caminho onde salvar (Tab completa)"],
@@ -4632,7 +4650,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   class Model {
     /** o: { name, ext, eid, host, view: { rows, cols, gutter }, settings: { w, h, esc } }
      *  host (all optional, may return promises): snippets() -> [{ name, text, store }], saveSnippet(name, text),
-     *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text, folderPath) -> { name, ext, eid } | null,
+     *  deleteSnippet(snippet), commit(text, message) -> { version } | { note }, saveAs(name, ext, text, folderPath) -> { name, ext, eid } | null,
      *  folders() -> [folder path], here() -> the open file's folder path, paths() -> [file path], open(path) -> { text, name, ext, eid } | null,
      *  reset() (a new scratch buffer), quit(), asked() (a prompt is up: draw it), saveSettings(settings), saveWrap(on), theme(), dark(), help();
      *  wrap: lines wrapped on the screen; history: the keyword history array (default: the page's) */
@@ -5364,7 +5382,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       const text = this.getText();
       if (this.eid && (nm === this.fullName() || nm === this.name)) {
         if (text === this.base) { this.msg = _t('바뀐 내용이 없습니다'); return true; }
-        try { const r = await this.host.commit(text, 'witmed: ' + this.fullName()); this.base = text; this.msg = _t('저장했습니다: {0} (version {1})', this.fullName(), r && r.version != null ? r.version : '?'); }
+        try { const r = await this.host.commit(text, 'witmed: ' + this.fullName()); this.base = text; this.msg = r && r.note ? _t('저장했습니다: {0} ({1})', this.fullName(), r.note) : _t('저장했습니다: {0} (version {1})', this.fullName(), r && r.version != null ? r.version : '?'); }
         catch (e) { this.msg = (_t('저장 실패') + ': ') + e.message; }
         return true;
       }
@@ -5406,12 +5424,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
  * two rows at first (a row of text and its status row), a row more with each line break, never fewer; its last row is
  * its status row (lines · characters · row:column), which a prompt the window needs takes while it is asked.
  *
- * Until text segObjs exist, the files are the pad's own: kept with its settings (the client data storage model,
- * client/store.js: the browser's data or the .sbml file), per instance. A path is "/folder/name.ext"; Shift+O opens
- * one (Tab completes), Shift+S saves (the same name: that file; another name: asks for the folder, a new file).
- * Snippets (s, l, p, Shift+D) are the pad's text snippets, kept the same way.
+ * A text segObj (opts.doc) opens in witmed as its document: Shift+S with the same name saves it back to the segObj
+ * (the pad writes a new file and card for the same segment; doc.save). Otherwise the files are the pad's own: kept
+ * with its settings (the client data storage model, client/store.js: the browser's data or the .sbml file), per
+ * instance. A path is "/folder/name.ext"; Shift+O opens one (Tab completes), Shift+S saves (the same name: that file;
+ * another name: asks for the folder, a new pad file). Snippets (s, l, p, Shift+D) are the pad's text snippets, kept
+ * the same way, and so are the instance's own syntax rule files (data.rules, SBSyntax.load / add / remove).
  *
- *   const ed = SBWitmedUI.open({ el, load(): data, save(data), padTheme(): { name, dark }, help(), onClose() })
+ *   const ed = SBWitmedUI.open({ el, load(): data, save(data), padTheme(): { name, dark }, help(), onClose(),
+ *                                doc?: { name, ext, text, save(text) -> Promise<{ version }> } })
  *   ed.close()   ed.model   ed.render()
  * Browser only: window.SBWitmedUI.
  */
@@ -5459,13 +5480,20 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const folderOf = p => { const i = normPath(p).lastIndexOf('/'); return i <= 0 ? '/' : normPath(p).slice(0, i); };
   const splitName = p => { const b = normPath(p).split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? { name: b.slice(0, d), ext: b.slice(d + 1) } : { name: b, ext: 'txt' }; };
 
-  /* ---------------- the pad's data for witmed: { prefs, files: { path: { text, v, at } }, snippets: [{ name, text }] } ---------------- */
+  /* ---------------- the pad's data for witmed: { prefs, files: { path: { text, v, at } }, snippets: [{ name, text }], rules: [rule file] } ---------------- */
   function cleanData(d) {
     d = d && typeof d === 'object' ? d : {};
     const files = {};
     if (d.files && typeof d.files === 'object') for (const p in d.files) { const f = d.files[p]; if (f && typeof f.text === 'string') files[normPath(p)] = { text: f.text, v: +f.v || 1, at: f.at || null }; }
     const snippets = Array.isArray(d.snippets) ? d.snippets.filter(s => s && typeof s.name === 'string' && typeof s.text === 'string').map(s => ({ name: s.name, text: s.text })) : [];
-    return { prefs: Object.assign({}, d.prefs), files, snippets };
+    const rules = Array.isArray(d.rules) ? d.rules.filter(r => r && typeof r === 'object' && typeof r.name === 'string') : [];
+    return { prefs: Object.assign({}, d.prefs), files, snippets, rules };
+  }
+  /** the instance's own syntax rule files into the highlighter (kept with witmed's data when they change) */
+  function useRules(data, keep) {
+    if (!SX) return;
+    SX.load(data.rules);
+    SX.onSave = list => { data.rules = list.slice(); keep(); };
   }
 
   function open(o) {
@@ -5474,6 +5502,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const touchUI = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); // a touch screen: the text field first
     const prefs = Object.assign({ theme: null, dark: true, wrap: false, barPos: 'top', field: touchUI, last: null }, DEFAULTS, data.prefs);
     const savePrefs = () => { data.prefs = prefs; keep(); };
+    useRules(data, keep);
+    const doc = o.doc && typeof o.doc.text === 'string' ? o.doc : null; // a text segObj, open as the document
+    const DOC = '\u0000segObj'; // the open file's path while the document is the segObj (no pad file has it)
 
     el.innerHTML = '';
     const $ = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
@@ -5495,6 +5526,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       saveSnippet(name, text) { data.snippets = data.snippets.filter(s => s.name !== name).concat([{ name, text }]); keep(); },
       deleteSnippet(s) { data.snippets = data.snippets.filter(x => x.name !== s.name); keep(); },
       commit(text) {
+        if (path === DOC) return doc.save(text);
         const f = data.files[path] || (data.files[path] = { text: '', v: 0 });
         f.text = text; f.v = (f.v || 0) + 1; f.at = new Date().toISOString(); keep();
         return { version: f.v };
@@ -5508,7 +5540,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         return { name, ext: typeOfExt(ext), eid: p };
       },
       folders: () => [...new Set(['/'].concat(Object.keys(data.files).map(folderOf)))].sort(),
-      here: () => path ? folderOf(path) : '/',
+      here: () => path && path !== DOC ? folderOf(path) : '/',
       paths: () => Object.keys(data.files).sort(),
       open(p) {
         const f = data.files[normPath(p)]; if (!f) return null;
@@ -5516,7 +5548,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         const nm = splitName(path); setLang(nm.ext);
         return { text: f.text, name: nm.name, ext: nm.ext, eid: path };
       },
-      reset() { path = null; prefs.last = null; savePrefs(); setLang('txt'); },
+      reset() { path = null; if (prefs.last !== DOC) { prefs.last = null; savePrefs(); } setLang('txt'); },
       quit() { close(); },
       asked() { if (box.isConnected) { render(); focusFor(true); } },
       saveSettings(s) { Object.assign(prefs, { w: s.w, h: s.h, esc: s.esc }); savePrefs(); },
@@ -5525,7 +5557,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       dark: () => toggleDark(),
       help: () => { if (o.help) o.help(); },
     };
-    const first = prefs.last && data.files[prefs.last] ? host.open(prefs.last) : null;
+    const first = doc ? (path = DOC, setLang(typeOfExt(doc.ext)), { text: doc.text, name: doc.name, ext: typeOfExt(doc.ext), eid: DOC })
+      : prefs.last && data.files[prefs.last] ? host.open(prefs.last) : null;
     const model = new Model(first ? first.text : '', Object.assign({ host, wrap: prefs.wrap, settings: { w: prefs.w, h: prefs.h, esc: prefs.esc } }, first || {}));
 
     /* ---------- theme: the pad's own (by default), or one of the editor schemes; t steps through them, Shift+T dark / light ---------- */
@@ -6902,14 +6935,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       if (!mime) return toast(_t('{0}: segObj takes images (png, jpeg, bmp, gif, webp) and text (txt, md, xml) so far', file.name));
       if (bytes.length > S.segObj.maxBytes) return toast(_t('{0} is over this canvas\'s segObj limit ({1})', file.name, fmtSize(S.segObj.maxBytes)));
       const kind = X.OBJ_TYPES[mime];
-      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes.length) };
+      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes) };
       setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
     });
   }
-  /** the card a segObj segment shows: a square with the kind's icon, the file name and its size */
-  function objectCard(name, kind, mime, size) {
-    const n = 160;
-    return makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
+  /** the card a segObj segment shows: a square with the kind's icon, the file name, its size and a mark of its content
+   *  (the first hex digits of its hash), so two files of the same name and size never share a card (and a source id) */
+  function objectCard(name, kind, mime, bytes) {
+    const n = 160, size = bytes.length, hash = core.hashBytes(bytes), mark = hash.slice(0, 6);
+    const r = makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
       g.fillStyle = '#f8f9fa'; g.fillRect(1, 1, n - 2, n - 2);
       g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, n - 2, n - 2);
       g.strokeStyle = '#495057'; g.fillStyle = '#495057'; g.lineWidth = 3;
@@ -6927,7 +6961,42 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       g.fillText(t, n / 2, 106);
       g.fillStyle = '#495057'; g.font = '12px system-ui, sans-serif';
       g.fillText(`${(X.OBJ_EXT[mime] || kind).toUpperCase()} · ${fmtSize(size)}`, n / 2, 128);
+      g.fillStyle = '#868e96'; g.font = '10px ui-monospace, monospace'; g.fillText('#' + mark, n / 2, 146);
     });
+    // the hash's 64 bits as a strip of pixels along the bottom edge, written into the raster itself: the card differs
+    // with the content however the text above was drawn
+    for (let b = 0; b < 64; b++) {
+      const on = (parseInt(hash[b >> 2], 16) >> (3 - (b & 3))) & 1, o = ((n - 4) * n + 16 + b * 2) * 4;
+      for (const k of [0, 4]) r.data.set(on ? [73, 80, 87, 255] : [222, 226, 230, 255], o + k);
+    }
+    return r;
+  }
+  /** a text segObj into witmed: Shift+S with the same name saves it back to the segObj (saveObject) */
+  async function editObject(seg) {
+    const o = objectOf(seg); if (!o || o.obj !== 'text') return toast(_t('{0} is not a text segObj', seg));
+    needServer();
+    if (witmedEd && !witmedEd.closed) return toast(_t('witmed is open: close it first (Shift+Q)'));
+    const text = await (await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`)).text();
+    const dot = o.name.lastIndexOf('.');
+    openWitmed({ name: dot > 0 ? o.name.slice(0, dot) : o.name, ext: dot > 0 ? o.name.slice(dot + 1) : (X.OBJ_EXT[o.mime] || 'txt'), text, save: t => saveObject(seg, t) });
+  }
+  /**
+   * A text segObj's new content: a new file with a new card for the same segment (DEL + NEW with the same id, where it
+   * is), like any other change of the canvas (it waits for the commit; undo takes it back). The old file stays as long
+   * as the history needs its card.
+   */
+  async function saveObject(seg, text) {
+    const g = work().segs[seg], o = objectOf(seg);
+    if (!g || !o) throw new Error(_t('{0} is not on the canvas any more', seg));
+    const bytes = new TextEncoder().encode(text);
+    if (!bytes.length) throw new Error(_t('a segObj cannot be empty'));
+    if (S.segObj && bytes.length > S.segObj.maxBytes) throw new Error(_t('{0} is over this canvas\'s segObj limit ({1})', o.name, fmtSize(S.segObj.maxBytes)));
+    const raster = objectCard(o.name, 'text', o.mime, bytes), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
+    const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/objects`, { src, name: o.name, mime: o.mime, b64: core.b64encode(bytes) });
+    S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size, obj: meta.obj };
+    if (!applyLocal([core.makeEntry(seg, 'DEL', []), await newEntry(seg, g.x, g.y, raster, rb)], true)) throw new Error(_t('the segObj could not be changed'));
+    schedule();
+    return { note: _t('segObj {0}, commit to keep it', seg) };
   }
   /** open a segObj: an image or the text in a full-screen view over the pad (read-only); Esc, ✕ or a tap outside closes */
   async function openObject(seg) {
@@ -7028,6 +7097,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         it(_t('attach file…   png / jpeg / webp / pdf → attachment'), () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
         S.segObj && it(_t('add segObj…   image / text → a segObj segment'), addObject),
         att && att.obj && it(_t('open segObj   {0}', att.name), () => enqueue(() => openObject(p))),
+        att && att.obj === 'text' && self.SBWitmedUI && it(_t('edit segObj in witmed   {0}', att.name), () => enqueue(() => editObject(p))),
         att && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
       ].filter(Boolean),
     };
@@ -7758,6 +7828,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(_t('text size:  {0}px', cfg.textSize), () => openMenu(pick(_t('text size'), [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
+      self.SBSyntax && it(_t('witmed syntax rules ▸   ({0})', witmedRules().length), () => openMenu(rulesMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
       it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
@@ -8424,10 +8495,43 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /* ---------------- witmed: the text mode editor on a screen over the pad (client/witmed.js) ----------------
      its files, snippets and settings are kept with the pad's own (STORE item witmed); F1 / ? opens its guide section */
   let witmedEd = null;
-  function openWitmed() {
+  /* witmed's syntax rule files of this instance (spec: rules defined in XML files): kept with witmed's data in the
+     client data storage model; a file with the name of a built-in language replaces it */
+  const witmedData = () => { const d = STORE.get('witmed'); return d && typeof d === 'object' ? d : {}; };
+  const witmedRules = () => Array.isArray(witmedData().rules) ? witmedData().rules : [];
+  function setWitmedRules(list) {
+    if (witmedEd && !witmedEd.closed) throw new Error(_t('witmed is open: close it first (Shift+Q)'));
+    STORE.set('witmed', Object.assign({}, witmedData(), { rules: list }));
+    self.SBSyntax.load(list);
+  }
+  function addRuleFile() {
+    chooseFile('.xml,.json,application/xml,text/xml,application/json', async file => {
+      const SX = self.SBSyntax;
+      let spec;
+      try { spec = SX.parseRuleFile(await file.text()); SX.compile(spec); } catch (e) { return toast(_t('{0} is not a syntax rule file: {1}', file.name, e.message)); }
+      if (!spec.name) return toast(_t('{0} is not a syntax rule file: {1}', file.name, 'name'));
+      setWitmedRules(witmedRules().filter(r => r.name !== spec.name).concat([spec]));
+      toast(_t('syntax rules {0} added ({1})', spec.name, (spec.extensions || []).join(', ')));
+    });
+  }
+  const rulesMenu = () => ({
+    title: _t('witmed syntax rules'), layout: 'wide', items: [it(('◀  ' + _t('back')), back), it(_t('add rule file…   .xml / .json'), addRuleFile)].concat(
+      witmedRules().map(r => it(_t('remove {0}   ({1})', r.name, (r.extensions || []).join(', ')), () => enqueue(() => {
+        setWitmedRules(witmedRules().filter(x => x.name !== r.name)); toast(_t('syntax rules {0} removed', r.name));
+      }))),
+      witmedRules().length ? [] : [it(_t('only the built-in languages so far'), null, { info: true })]),
+  });
+  /** doc: a text segObj to edit (editObject); without one, a selected text segObj opens, else the pad's files */
+  function openWitmed(doc) {
+    if (!(doc && typeof doc.text === 'string')) {
+      doc = null;
+      const p = primary(), o = p && objectOf(p);
+      if (o && o.obj === 'text' && S.online && S.canvasId !== 'local') return enqueue(() => editObject(p));
+    }
     S.menu.length = 0; schedule();
     if (witmedEd && !witmedEd.closed) return;
     witmedEd = self.SBWitmedUI.open({
+      doc,
       el: document.getElementById('witmed'),
       load: () => STORE.get('witmed'), save: d => STORE.set('witmed', d),
       padTheme: () => ({ name: cfg.theme, dark: !!UI.pal.dark }),

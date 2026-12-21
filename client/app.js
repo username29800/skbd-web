@@ -1053,14 +1053,15 @@
       if (!mime) return toast(_t('{0}: segObj takes images (png, jpeg, bmp, gif, webp) and text (txt, md, xml) so far', file.name));
       if (bytes.length > S.segObj.maxBytes) return toast(_t('{0} is over this canvas\'s segObj limit ({1})', file.name, fmtSize(S.segObj.maxBytes)));
       const kind = X.OBJ_TYPES[mime];
-      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes.length) };
+      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes) };
       setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
     });
   }
-  /** the card a segObj segment shows: a square with the kind's icon, the file name and its size */
-  function objectCard(name, kind, mime, size) {
-    const n = 160;
-    return makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
+  /** the card a segObj segment shows: a square with the kind's icon, the file name, its size and a mark of its content
+   *  (the first hex digits of its hash), so two files of the same name and size never share a card (and a source id) */
+  function objectCard(name, kind, mime, bytes) {
+    const n = 160, size = bytes.length, hash = core.hashBytes(bytes), mark = hash.slice(0, 6);
+    const r = makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
       g.fillStyle = '#f8f9fa'; g.fillRect(1, 1, n - 2, n - 2);
       g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, n - 2, n - 2);
       g.strokeStyle = '#495057'; g.fillStyle = '#495057'; g.lineWidth = 3;
@@ -1078,7 +1079,42 @@
       g.fillText(t, n / 2, 106);
       g.fillStyle = '#495057'; g.font = '12px system-ui, sans-serif';
       g.fillText(`${(X.OBJ_EXT[mime] || kind).toUpperCase()} · ${fmtSize(size)}`, n / 2, 128);
+      g.fillStyle = '#868e96'; g.font = '10px ui-monospace, monospace'; g.fillText('#' + mark, n / 2, 146);
     });
+    // the hash's 64 bits as a strip of pixels along the bottom edge, written into the raster itself: the card differs
+    // with the content however the text above was drawn
+    for (let b = 0; b < 64; b++) {
+      const on = (parseInt(hash[b >> 2], 16) >> (3 - (b & 3))) & 1, o = ((n - 4) * n + 16 + b * 2) * 4;
+      for (const k of [0, 4]) r.data.set(on ? [73, 80, 87, 255] : [222, 226, 230, 255], o + k);
+    }
+    return r;
+  }
+  /** a text segObj into witmed: Shift+S with the same name saves it back to the segObj (saveObject) */
+  async function editObject(seg) {
+    const o = objectOf(seg); if (!o || o.obj !== 'text') return toast(_t('{0} is not a text segObj', seg));
+    needServer();
+    if (witmedEd && !witmedEd.closed) return toast(_t('witmed is open: close it first (Shift+Q)'));
+    const text = await (await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`)).text();
+    const dot = o.name.lastIndexOf('.');
+    openWitmed({ name: dot > 0 ? o.name.slice(0, dot) : o.name, ext: dot > 0 ? o.name.slice(dot + 1) : (X.OBJ_EXT[o.mime] || 'txt'), text, save: t => saveObject(seg, t) });
+  }
+  /**
+   * A text segObj's new content: a new file with a new card for the same segment (DEL + NEW with the same id, where it
+   * is), like any other change of the canvas (it waits for the commit; undo takes it back). The old file stays as long
+   * as the history needs its card.
+   */
+  async function saveObject(seg, text) {
+    const g = work().segs[seg], o = objectOf(seg);
+    if (!g || !o) throw new Error(_t('{0} is not on the canvas any more', seg));
+    const bytes = new TextEncoder().encode(text);
+    if (!bytes.length) throw new Error(_t('a segObj cannot be empty'));
+    if (S.segObj && bytes.length > S.segObj.maxBytes) throw new Error(_t('{0} is over this canvas\'s segObj limit ({1})', o.name, fmtSize(S.segObj.maxBytes)));
+    const raster = objectCard(o.name, 'text', o.mime, bytes), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
+    const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/objects`, { src, name: o.name, mime: o.mime, b64: core.b64encode(bytes) });
+    S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size, obj: meta.obj };
+    if (!applyLocal([core.makeEntry(seg, 'DEL', []), await newEntry(seg, g.x, g.y, raster, rb)], true)) throw new Error(_t('the segObj could not be changed'));
+    schedule();
+    return { note: _t('segObj {0}, commit to keep it', seg) };
   }
   /** open a segObj: an image or the text in a full-screen view over the pad (read-only); Esc, ✕ or a tap outside closes */
   async function openObject(seg) {
@@ -1179,6 +1215,7 @@
         it(_t('attach file…   png / jpeg / webp / pdf → attachment'), () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
         S.segObj && it(_t('add segObj…   image / text → a segObj segment'), addObject),
         att && att.obj && it(_t('open segObj   {0}', att.name), () => enqueue(() => openObject(p))),
+        att && att.obj === 'text' && self.SBWitmedUI && it(_t('edit segObj in witmed   {0}', att.name), () => enqueue(() => editObject(p))),
         att && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
       ].filter(Boolean),
     };
@@ -1909,6 +1946,7 @@
       pv(_t('light / dark:  {0}', UI.pal.dark ? _t('dark → light') : _t('light → dark')), () => { cfg.themeMode = UI.pal.dark ? 'light' : 'dark'; saveCfg(); applyTheme(); }),
       it(_t('text size:  {0}px', cfg.textSize), () => openMenu(pick(_t('text size'), [16, 20, 24, 32, 36, 48, 64, 96], () => cfg.textSize, v => { cfg.textSize = v; }))),
       it((_t('display language:  {0}', langName(I18N.lang)) + '   ▸'), () => openMenu(languageMenu)),
+      self.SBSyntax && it(_t('witmed syntax rules ▸   ({0})', witmedRules().length), () => openMenu(rulesMenu)),
       it(_t('server:  {0}', cfg.server), () => openKeyboard(_t('server url'), cfg.server, v => { if (v) { cfg.server = v; saveCfg(); enqueue(connect); } })),
       it(_t('reconnect'), () => enqueue(connect)),
       it((_t('data storage:  {0}', storageLabel()) + '   ▸'), () => openMenu(storageMenu)),
@@ -2575,10 +2613,43 @@
   /* ---------------- witmed: the text mode editor on a screen over the pad (client/witmed.js) ----------------
      its files, snippets and settings are kept with the pad's own (STORE item witmed); F1 / ? opens its guide section */
   let witmedEd = null;
-  function openWitmed() {
+  /* witmed's syntax rule files of this instance (spec: rules defined in XML files): kept with witmed's data in the
+     client data storage model; a file with the name of a built-in language replaces it */
+  const witmedData = () => { const d = STORE.get('witmed'); return d && typeof d === 'object' ? d : {}; };
+  const witmedRules = () => Array.isArray(witmedData().rules) ? witmedData().rules : [];
+  function setWitmedRules(list) {
+    if (witmedEd && !witmedEd.closed) throw new Error(_t('witmed is open: close it first (Shift+Q)'));
+    STORE.set('witmed', Object.assign({}, witmedData(), { rules: list }));
+    self.SBSyntax.load(list);
+  }
+  function addRuleFile() {
+    chooseFile('.xml,.json,application/xml,text/xml,application/json', async file => {
+      const SX = self.SBSyntax;
+      let spec;
+      try { spec = SX.parseRuleFile(await file.text()); SX.compile(spec); } catch (e) { return toast(_t('{0} is not a syntax rule file: {1}', file.name, e.message)); }
+      if (!spec.name) return toast(_t('{0} is not a syntax rule file: {1}', file.name, 'name'));
+      setWitmedRules(witmedRules().filter(r => r.name !== spec.name).concat([spec]));
+      toast(_t('syntax rules {0} added ({1})', spec.name, (spec.extensions || []).join(', ')));
+    });
+  }
+  const rulesMenu = () => ({
+    title: _t('witmed syntax rules'), layout: 'wide', items: [it(('◀  ' + _t('back')), back), it(_t('add rule file…   .xml / .json'), addRuleFile)].concat(
+      witmedRules().map(r => it(_t('remove {0}   ({1})', r.name, (r.extensions || []).join(', ')), () => enqueue(() => {
+        setWitmedRules(witmedRules().filter(x => x.name !== r.name)); toast(_t('syntax rules {0} removed', r.name));
+      }))),
+      witmedRules().length ? [] : [it(_t('only the built-in languages so far'), null, { info: true })]),
+  });
+  /** doc: a text segObj to edit (editObject); without one, a selected text segObj opens, else the pad's files */
+  function openWitmed(doc) {
+    if (!(doc && typeof doc.text === 'string')) {
+      doc = null;
+      const p = primary(), o = p && objectOf(p);
+      if (o && o.obj === 'text' && S.online && S.canvasId !== 'local') return enqueue(() => editObject(p));
+    }
     S.menu.length = 0; schedule();
     if (witmedEd && !witmedEd.closed) return;
     witmedEd = self.SBWitmedUI.open({
+      doc,
       el: document.getElementById('witmed'),
       load: () => STORE.get('witmed'), save: d => STORE.set('witmed', d),
       padTheme: () => ({ name: cfg.theme, dark: !!UI.pal.dark }),

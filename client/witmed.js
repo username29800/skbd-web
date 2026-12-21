@@ -7,12 +7,15 @@
  * two rows at first (a row of text and its status row), a row more with each line break, never fewer; its last row is
  * its status row (lines · characters · row:column), which a prompt the window needs takes while it is asked.
  *
- * Until text segObjs exist, the files are the pad's own: kept with its settings (the client data storage model,
- * client/store.js: the browser's data or the .sbml file), per instance. A path is "/folder/name.ext"; Shift+O opens
- * one (Tab completes), Shift+S saves (the same name: that file; another name: asks for the folder, a new file).
- * Snippets (s, l, p, Shift+D) are the pad's text snippets, kept the same way.
+ * A text segObj (opts.doc) opens in witmed as its document: Shift+S with the same name saves it back to the segObj
+ * (the pad writes a new file and card for the same segment; doc.save). Otherwise the files are the pad's own: kept
+ * with its settings (the client data storage model, client/store.js: the browser's data or the .sbml file), per
+ * instance. A path is "/folder/name.ext"; Shift+O opens one (Tab completes), Shift+S saves (the same name: that file;
+ * another name: asks for the folder, a new pad file). Snippets (s, l, p, Shift+D) are the pad's text snippets, kept
+ * the same way, and so are the instance's own syntax rule files (data.rules, SBSyntax.load / add / remove).
  *
- *   const ed = SBWitmedUI.open({ el, load(): data, save(data), padTheme(): { name, dark }, help(), onClose() })
+ *   const ed = SBWitmedUI.open({ el, load(): data, save(data), padTheme(): { name, dark }, help(), onClose(),
+ *                                doc?: { name, ext, text, save(text) -> Promise<{ version }> } })
  *   ed.close()   ed.model   ed.render()
  * Browser only: window.SBWitmedUI.
  */
@@ -60,13 +63,20 @@
   const folderOf = p => { const i = normPath(p).lastIndexOf('/'); return i <= 0 ? '/' : normPath(p).slice(0, i); };
   const splitName = p => { const b = normPath(p).split('/').pop(), d = b.lastIndexOf('.'); return d > 0 ? { name: b.slice(0, d), ext: b.slice(d + 1) } : { name: b, ext: 'txt' }; };
 
-  /* ---------------- the pad's data for witmed: { prefs, files: { path: { text, v, at } }, snippets: [{ name, text }] } ---------------- */
+  /* ---------------- the pad's data for witmed: { prefs, files: { path: { text, v, at } }, snippets: [{ name, text }], rules: [rule file] } ---------------- */
   function cleanData(d) {
     d = d && typeof d === 'object' ? d : {};
     const files = {};
     if (d.files && typeof d.files === 'object') for (const p in d.files) { const f = d.files[p]; if (f && typeof f.text === 'string') files[normPath(p)] = { text: f.text, v: +f.v || 1, at: f.at || null }; }
     const snippets = Array.isArray(d.snippets) ? d.snippets.filter(s => s && typeof s.name === 'string' && typeof s.text === 'string').map(s => ({ name: s.name, text: s.text })) : [];
-    return { prefs: Object.assign({}, d.prefs), files, snippets };
+    const rules = Array.isArray(d.rules) ? d.rules.filter(r => r && typeof r === 'object' && typeof r.name === 'string') : [];
+    return { prefs: Object.assign({}, d.prefs), files, snippets, rules };
+  }
+  /** the instance's own syntax rule files into the highlighter (kept with witmed's data when they change) */
+  function useRules(data, keep) {
+    if (!SX) return;
+    SX.load(data.rules);
+    SX.onSave = list => { data.rules = list.slice(); keep(); };
   }
 
   function open(o) {
@@ -75,6 +85,9 @@
     const touchUI = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); // a touch screen: the text field first
     const prefs = Object.assign({ theme: null, dark: true, wrap: false, barPos: 'top', field: touchUI, last: null }, DEFAULTS, data.prefs);
     const savePrefs = () => { data.prefs = prefs; keep(); };
+    useRules(data, keep);
+    const doc = o.doc && typeof o.doc.text === 'string' ? o.doc : null; // a text segObj, open as the document
+    const DOC = '\u0000segObj'; // the open file's path while the document is the segObj (no pad file has it)
 
     el.innerHTML = '';
     const $ = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
@@ -96,6 +109,7 @@
       saveSnippet(name, text) { data.snippets = data.snippets.filter(s => s.name !== name).concat([{ name, text }]); keep(); },
       deleteSnippet(s) { data.snippets = data.snippets.filter(x => x.name !== s.name); keep(); },
       commit(text) {
+        if (path === DOC) return doc.save(text);
         const f = data.files[path] || (data.files[path] = { text: '', v: 0 });
         f.text = text; f.v = (f.v || 0) + 1; f.at = new Date().toISOString(); keep();
         return { version: f.v };
@@ -109,7 +123,7 @@
         return { name, ext: typeOfExt(ext), eid: p };
       },
       folders: () => [...new Set(['/'].concat(Object.keys(data.files).map(folderOf)))].sort(),
-      here: () => path ? folderOf(path) : '/',
+      here: () => path && path !== DOC ? folderOf(path) : '/',
       paths: () => Object.keys(data.files).sort(),
       open(p) {
         const f = data.files[normPath(p)]; if (!f) return null;
@@ -117,7 +131,7 @@
         const nm = splitName(path); setLang(nm.ext);
         return { text: f.text, name: nm.name, ext: nm.ext, eid: path };
       },
-      reset() { path = null; prefs.last = null; savePrefs(); setLang('txt'); },
+      reset() { path = null; if (prefs.last !== DOC) { prefs.last = null; savePrefs(); } setLang('txt'); },
       quit() { close(); },
       asked() { if (box.isConnected) { render(); focusFor(true); } },
       saveSettings(s) { Object.assign(prefs, { w: s.w, h: s.h, esc: s.esc }); savePrefs(); },
@@ -126,7 +140,8 @@
       dark: () => toggleDark(),
       help: () => { if (o.help) o.help(); },
     };
-    const first = prefs.last && data.files[prefs.last] ? host.open(prefs.last) : null;
+    const first = doc ? (path = DOC, setLang(typeOfExt(doc.ext)), { text: doc.text, name: doc.name, ext: typeOfExt(doc.ext), eid: DOC })
+      : prefs.last && data.files[prefs.last] ? host.open(prefs.last) : null;
     const model = new Model(first ? first.text : '', Object.assign({ host, wrap: prefs.wrap, settings: { w: prefs.w, h: prefs.h, esc: prefs.esc } }, first || {}));
 
     /* ---------- theme: the pad's own (by default), or one of the editor schemes; t steps through them, Shift+T dark / light ---------- */
