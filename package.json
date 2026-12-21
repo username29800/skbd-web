@@ -8,7 +8,7 @@
     "build": "node build.js",
     "start": "node build.js && node server.js",
     "start:lan": "node build.js && node server.js --lan",
-    "test": "node test/shapes.test.js && node test/dynamics.test.js && node test/premerge.test.js && node test/feed.test.js && node test/virtual.test.js && node test/store.test.js && node test/theme.test.js && node test/syntax.test.js && node test/autovp.test.js && node test/quiver.test.js && node test/menu.test.js && node test/hangul.test.js && node test/docs.test.js && node test/exchange.test.js && node test/server.test.js && node test/apply.test.js && node test/patch.test.js && node test/oplines.test.js && node test/mcp.test.js && node test/i18n.test.js && node test/gas2.test.js && node test/witmed.test.js && node test/listen.test.js",
+    "test": "node test/shapes.test.js && node test/dynamics.test.js && node test/premerge.test.js && node test/feed.test.js && node test/virtual.test.js && node test/store.test.js && node test/theme.test.js && node test/syntax.test.js && node test/autovp.test.js && node test/quiver.test.js && node test/menu.test.js && node test/hangul.test.js && node test/docs.test.js && node test/exchange.test.js && node test/server.test.js && node test/apply.test.js && node test/patch.test.js && node test/oplines.test.js && node test/mcp.test.js && node test/i18n.test.js && node test/gas2.test.js && node test/witmed.test.js && node test/segobj.test.js && node test/listen.test.js",
     "mcp": "node mcp/server.js",
     "build:exe": "node tools/build-exe.js",
     "test:exe": "node test/exe.test.js"

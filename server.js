@@ -419,15 +419,17 @@ class Canvas {
     for (const n of fs.readdirSync(this.attDir)) {
       if (!n.endsWith('.json')) continue;
       const meta = readJSON(path.join(this.attDir, n), null);
-      if (meta) out[n.slice(0, -5)] = { name: meta.name, mime: meta.mime, size: meta.size };
+      if (meta) out[n.slice(0, -5)] = Object.assign({ name: meta.name, mime: meta.mime, size: meta.size }, meta.obj ? { obj: meta.obj } : {});
     }
     return out;
   }
   putAttachment(src, meta, bytes) {
     fs.mkdirSync(this.attDir, { recursive: true });
     writeAtomic(this.attFile(src), bytes);
-    writeAtomic(path.join(this.attDir, src + '.json'), JSON.stringify({ name: meta.name, mime: meta.mime, size: bytes.length, at: Date.now() }));
+    writeAtomic(path.join(this.attDir, src + '.json'), JSON.stringify(Object.assign({ name: meta.name, mime: meta.mime, size: bytes.length, at: Date.now() }, meta.obj ? { obj: meta.obj } : {})));
   }
+  /** the preview sources of this canvas's segObj segments (sealed: they keep their object) */
+  objectSources() { const out = new Set(), a = this.attachments(); for (const k in a) if (a[k].obj) out.add(k); return out; }
 
   load() {
     this.meta = readJSON(this.f('meta.json'), null);
@@ -508,6 +510,7 @@ class Canvas {
 
   /** Delete sources no longer reachable from base/backup/history. */
   gc() {
+    this.lastGc = Date.now();
     const keep = this.model.allSources();
     let removed = 0;
     for (const name of fs.readdirSync(this.srcDir)) {
@@ -575,7 +578,8 @@ class Canvas {
     }
     writeAtomic(nc.historyFile(0), '');                            // 4. new history buffer
     nc.meta = { id: nc.id, name: this.meta.name || '', width: this.meta.width, height: this.meta.height, gen: 0, compressCount: 0, // 5. count = 0
-      cursor: plan.backup.length, version: m.version, created: Date.now(), migratedFrom: this.id, commits: remapCommits(this.meta.commits, plan.baseT, t == null ? m.length : t) };
+      cursor: plan.backup.length, version: m.version, created: Date.now(), migratedFrom: this.id, commits: remapCommits(this.meta.commits, plan.baseT, t == null ? m.length : t),
+      ...(this.meta.segObj ? { segObj: Object.assign({}, this.meta.segObj) } : {}) };
     nc.temp = { status: STATUS.NORMAL };
     nc.writeMeta();
     this.meta.migratedTo = nc.id; this.writeMeta();
@@ -593,7 +597,18 @@ function getCanvas(id) {
   return c;
 }
 /** name: the canvas name shown to people (core.cleanCanvasName; empty: a random one, core.randomCanvasName) */
-function createCanvas(id, width, height, name) {
+/** segObj support: { maxBytes } on a canvas made with it (POST /api/canvases { segObj: true | { maxBytes } }), else none */
+const SEGOBJ_DEFAULT = 16 * 1024 * 1024, SEGOBJ_MIN = 1024, SEGOBJ_MAX = 64 * 1024 * 1024;
+function segObjLimit(v) {
+  const n = Math.round(+v);
+  if (!Number.isFinite(n) || n < SEGOBJ_MIN || n > SEGOBJ_MAX) throw new SBError(`the segObj size limit is ${SEGOBJ_MIN} bytes to ${SEGOBJ_MAX >> 20} MiB`);
+  return n;
+}
+function segObjOpt(v) {
+  if (v == null || v === false) return null;
+  return { maxBytes: v === true ? SEGOBJ_DEFAULT : segObjLimit(v && typeof v === 'object' ? v.maxBytes == null ? SEGOBJ_DEFAULT : v.maxBytes : v) };
+}
+function createCanvas(id, width, height, name, opts) {
   if (!ID_RE.test(id || '')) throw new SBError('bad canvas id');
   const c = new Canvas(id);
   if (fs.existsSync(c.f('meta.json'))) throw new SBError('canvas exists: ' + id, 'conflict');
@@ -602,6 +617,7 @@ function createCanvas(id, width, height, name) {
   writeAtomic(c.backupFile(0), '');
   writeAtomic(c.historyFile(0), '');
   c.meta = { id, name: core.cleanCanvasName(name) || core.randomCanvasName(), width: clampDim(width, 1600), height: clampDim(height, 1000), gen: 0, compressCount: 0, cursor: 0, version: 0, created: Date.now(), commits: [] };
+  const so = segObjOpt(opts && opts.segObj); if (so) c.meta.segObj = so;
   writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
   c.writeMeta();
   c.load(); canvases.set(id, c);
@@ -626,14 +642,14 @@ function listCanvases() {
     const temp = readJSON(path.join(CANVAS_DIR, name, 'temp.json'), {});
     const size = (temp.state && temp.state.size) || { w: meta.width, h: meta.height }; // temp buffer = latest state
     out.push({ id: meta.id, name: meta.name || '', width: size.w, height: size.h, compressCount: meta.compressCount,
-      version: meta.version, created: meta.created, migratedTo: meta.migratedTo || null, status: temp.status || 0 });
+      version: meta.version, created: meta.created, migratedTo: meta.migratedTo || null, status: temp.status || 0, segObj: !!meta.segObj });
   }
   return out.sort((a, b) => (b.created || 0) - (a.created || 0));
 }
 function modelPayload(c) {
   return Object.assign(c.model.toJSON(), {
     name: c.meta.name || '', status: c.temp.status, migratedTo: c.meta.migratedTo || null, migratedFrom: c.meta.migratedFrom || null, commits: c.meta.commits || null,
-    limits: LIM, autoFlip: settings.autoFlip, attachments: c.attachments(),
+    limits: LIM, autoFlip: settings.autoFlip, attachments: c.attachments(), segObj: c.meta.segObj || null,
   });
 }
 
@@ -658,14 +674,18 @@ function commit(c, body) {
   // the sources the entries use that only the client has (rasters, derived rasters by their recipe), then a dry run on
   // the state the entries start from (also normalises inline rasters)
   const blobs = commitSources(c, body.sources);
+  const objs = c.meta.segObj ? c.objectSources() : null;
   core.validateEntries(m.stateAt(keep), entries, {
     recipes: new Map(), onBlob: (id, b) => blobs.set(id, b),
     hasSource: id => blobs.has(id) || c.hasSource(id) || m.recipes.has(id),
+    ...(objs && objs.size ? { sealed: src => objs.has(src) } : {}),
   });
   const touched = [c];
   const pin = cv => { for (const [id, b] of blobs) { cv.putBlob(id, b); cv.pinned.add(id); } if (touched.indexOf(cv) < 0) touched.push(cv); };
   pin(c);
   try { c = applyCommit(c, body, keep, entries, pin); } finally { for (const cv of touched) cv.pinned.clear(); }
+  // segObj canvases: a segment source GC after a new commit, once 800 ms have passed since the last one
+  if (c.meta.segObj && Date.now() - (c.lastGc || 0) >= 800) c.gc();
   pendApply(c, settings.autoFlip && !inst, body.ui || null); // step 5; only the root instance drives the display
   return c;
 }
@@ -1158,7 +1178,7 @@ route('POST', /^\/api\/canvases$/, async (req, res) => {
   const id = b.id || ('c' + new Date().toISOString().replace(/\D/g, '').slice(2, 14));
   // set the name, or leave it out (or random: true) for a random one
   if (b.name != null && !b.random && !core.cleanCanvasName(b.name)) throw new SBError('bad canvas name');
-  const c = createCanvas(id, b.width, b.height, b.random ? '' : b.name);
+  const c = createCanvas(id, b.width, b.height, b.random ? '' : b.name, { segObj: b.segObj });
   if (sessionOn() && a.inst) grantCanvas(a.inst, c.id);
   send(res, 201, modelPayload(c));
 });
@@ -1465,7 +1485,7 @@ const b64file = f => core.b64encode(new Uint8Array(fs.readFileSync(f)));
 const docHead = kind => ({ format: 'skbd', version: exchange.VERSION, kind, app: 'sboard', exportedAt: new Date().toISOString() });
 function attachmentOf(c, src) {
   const meta = c.attMeta(src);
-  return meta && fs.existsSync(c.attFile(src)) ? { name: meta.name, mime: meta.mime, size: meta.size, data: b64file(c.attFile(src)) } : null;
+  return meta && fs.existsSync(c.attFile(src)) ? Object.assign({ name: meta.name, mime: meta.mime, size: meta.size, data: b64file(c.attFile(src)) }, meta.obj ? { obj: meta.obj } : {}) : null;
 }
 
 /**
@@ -1497,7 +1517,7 @@ function canvasDoc(c) {
   const j = m.toJSON();
   return Object.assign(docHead('canvas'), {
     canvas: { id: c.id, name: c.meta.name || undefined, width: j.width, height: j.height, compressCount: j.compressCount, version: j.version, cursor: j.cursor,
-      created: c.meta.created, migratedFrom: c.meta.migratedFrom || undefined,
+      created: c.meta.created, migratedFrom: c.meta.migratedFrom || undefined, segObjMax: c.meta.segObj ? c.meta.segObj.maxBytes : undefined,
       base: { size: m.base.size, order: m.base.order.slice(), segs: m.base.segs }, backup: j.backup, history: j.history,
       commits: Array.isArray(c.meta.commits) ? c.meta.commits.map(s => s.join('-')).join(' ') : undefined }, // the history commit buffer's spans
     segmentSources, sources, attachments,
@@ -1567,15 +1587,17 @@ function importCanvas(doc, a, wantId) {
     for (const [sid, bytes] of blobs) writeAtomic(c.srcFile(sid), bytes);
     for (const src in doc.attachments || {}) {
       const at = doc.attachments[src], bytes = core.b64decode(at.data);
-      if (!SRC_RE.test(src) || exchange.sniff(bytes) !== at.mime) throw new SBError('attachment does not match its type: ' + (at.name || src));
-      c.putAttachment(src, { name: String(at.name || 'attachment.' + exchange.EXT[at.mime]).slice(0, 200), mime: at.mime }, bytes);
+      const fits = at.obj ? exchange.objectType(bytes, at.mime) === at.mime : exchange.sniff(bytes) === at.mime;
+      if (!SRC_RE.test(src) || !fits) throw new SBError('attachment does not match its type: ' + (at.name || src));
+      c.putAttachment(src, { name: String(at.name || 'attachment.' + (exchange.EXT[at.mime] || exchange.OBJ_EXT[at.mime])).slice(0, 200), mime: at.mime, obj: at.obj }, bytes);
     }
     writeAtomic(c.baseFile(0), JSON.stringify(model.base));
     writeAtomic(c.backupFile(0), model.backup.map(e => core.formatEntry(e) + '\n').join(''));
     writeAtomic(c.historyFile(0), model.history.map(e => core.formatEntry(e) + '\n').join(''));
     writeAtomic(c.f('temp.json'), JSON.stringify({ status: STATUS.NORMAL }));
     c.meta = { id: c.id, width, height, gen: 0, compressCount: model.compressCount, cursor: model.cursor, version: 0, created: Date.now(),
-      name: core.cleanCanvasName(d.name) || core.randomCanvasName(), importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format }, commits };
+      name: core.cleanCanvasName(d.name) || core.randomCanvasName(), importedFrom: { id: String(d.id || ''), exportedAt: String(doc.exportedAt || ''), format: doc.format }, commits,
+      ...(d.segObjMax != null || Object.values(doc.attachments || {}).some(a => a && a.obj) ? { segObj: { maxBytes: d.segObjMax != null ? segObjLimit(d.segObjMax) : SEGOBJ_DEFAULT } } : {}) };
     c.writeMeta();
     c.load();
     c.materializeState(c.model.current());
@@ -1653,7 +1675,38 @@ route('POST', /^\/api\/canvases\/([^/]+)\/attachments$/, async (req, res, m) => 
 route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) => {
   const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), src = m[2], meta = SRC_RE.test(src) ? c.attMeta(src) : null;
   if (!meta || !fs.existsSync(c.attFile(src))) throw new SBError('no such attachment', 'not-found');
+  res.setHeader('X-Content-Type-Options', 'nosniff'); // always a download, never shown as a page of this site
   sendFile(res, meta.name, fs.readFileSync(c.attFile(src)), meta.mime);
+});
+
+/* ---------------- segObj (segment objects) ----------------
+ * A segObj segment keeps a file in a segment's place. The segment shows a card the pad draws (a square with the kind's
+ * icon and the file name); the file is kept with the card's source id, like an attachment's original, marked obj (its
+ * kind). Only canvases made with segObj support take them, each at most the canvas's limit. A commit may not merge,
+ * subtract, capture or resize a segObj segment (core: ctx.sealed). Formats so far: images (png, jpeg, bmp, gif, webp)
+ * and text (plain, markdown, xml). */
+/** a segObj file for a card the pad is about to commit. body { src, name, mime, b64 } */
+route('POST', /^\/api\/canvases\/([^/]+)\/objects$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  const c = canvasFor(need(actorOf(req, b), 'sync/write'), m);
+  if (!c.meta.segObj) throw new SBError('this canvas has no segObj support (make a canvas with it)', 'forbidden');
+  if (!SRC_RE.test(b.src || '') || b.src[0] !== 'n') throw new SBError('src must be the source id of the card raster');
+  if (!exchange.OBJ_TYPES[b.mime]) throw new SBError('segObj formats so far: ' + exchange.OBJ_MIMES.join(', '));
+  const bytes = core.b64decode(String(b.b64 || ''));
+  if (!bytes.length) throw new SBError('the file is empty');
+  if (bytes.length > c.meta.segObj.maxBytes) throw new SBError(`the file is over this canvas's segObj limit (${c.meta.segObj.maxBytes} bytes)`, 'too-large');
+  if (exchange.objectType(bytes, b.mime) !== b.mime) throw new SBError('file content is not ' + b.mime);
+  const name = String(b.name || '').replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200) || 'object.' + exchange.OBJ_EXT[b.mime];
+  c.putAttachment(b.src, { name, mime: b.mime, obj: exchange.OBJ_TYPES[b.mime] }, Buffer.from(bytes));
+  send(res, 201, { src: b.src, name, mime: b.mime, size: bytes.length, obj: exchange.OBJ_TYPES[b.mime] });
+});
+/** the segObj size limit of a canvas with segObj support. body { maxBytes } (sys/canvas) */
+route('POST', /^\/api\/canvases\/([^/]+)\/segobj$/, async (req, res, m) => {
+  const b = await readJSONBody(req);
+  const c = canvasFor(need(actorOf(req, b), 'sys/canvas'), m);
+  if (!c.meta.segObj) throw new SBError('segObj support is chosen when a canvas is made', 'forbidden');
+  c.meta.segObj = { maxBytes: segObjLimit(b.maxBytes) }; c.writeMeta();
+  send(res, 200, { id: c.id, segObj: c.meta.segObj });
 });
 
 /* gas2-mdl: the greeter / authenticator screen, the entry point of every instance */

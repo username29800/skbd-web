@@ -159,10 +159,19 @@
    * ctx.recipes : Map(derivedId -> recipe)
    * ctx.onBlob(id, bytes) : called for inline b64 rasters; the entry is normalised to src:<id>
    * ctx.hasSource(id) : optional check for src: tokens
+   * ctx.sealed(src) : optional; true for the source of a segObj segment, which keeps its object: no merge, subtract,
+   *                   capture or resize may use it (as target or argument)
    */
+  const SEAL_OPS = { RSZ: 1, MRG: 1, SUB: 1, CAP: 1 };
   function applyEntry(S, e, ctx) {
     const p = e.params, id = e.seg;
     const need = sid => { const g = S.segs[sid]; if (!g) throw new SBError('segment not found: ' + sid); return g; };
+    if (ctx && ctx.sealed && SEAL_OPS[e.op]) {
+      for (const sid of e.op === 'RSZ' ? [id] : e.op === 'CAP' ? p : [id].concat(p)) {
+        const g = S.segs[sid];
+        if (g && ctx.sealed(g.src)) throw new SBError(`segment ${sid} is a segObj: it cannot be merged, subtracted, captured or resized`, 'sealed');
+      }
+    }
     const others = () => {
       if (!p.length) throw new SBError(e.op + ' needs at least one argument segment');
       const seen = new Set();

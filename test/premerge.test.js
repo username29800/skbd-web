@@ -122,7 +122,7 @@ ok('selection marks of auto select-added segments');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const src = read('client/index.src.html'), app = read('client/app.js');
 assert.ok(src.indexOf('../shared/premerge.js') > src.indexOf('../shared/core.js') && src.indexOf('../shared/premerge.js') < src.indexOf('<script src="app.js">'), 'premerge.js loads before app.js');
-assert.ok(/if \(sel\.length\) return \{ id: sel\[0\], selAdd: true \};/.test(app), 'a selection: ink goes to the first selected segment, select-added');
+assert.ok(/if \(sel\.length\) return isObjSeg\(sel\[0\]\) \? \{ id: null \} : \{ id: sel\[0\], selAdd: true \};/.test(app), 'a selection: ink goes to the first selected segment, select-added (a segObj takes none)');
 assert.ok(/if \(autoDefault\(\)\) return \{ id: DEFAULT_SEG \};/.test(app), 'nothing selected: the default segment');
 assert.ok(/PM\.add\(S\.preMerge, into\.id, nid\)/.test(app) && /S\.sel\.push\(nid\)/.test(app), 'recorded in the buffer and added to the selection');
 assert.ok(!/makeEntry\(into\.id, 'MRG'/.test(app), 'no MRG at drawing time');

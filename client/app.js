@@ -82,7 +82,7 @@
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
     preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
     vl: null, // the virtual layer (shared/virtual.js, Layer): segments never committed, over the canvas, with their own log
-    attachments: {}, attach: null, // attachments: { previewSourceId: {name, mime, size} } of this canvas; attach = file waiting to be placed
+    attachments: {}, attach: null, segObj: null, // attachments: { previewSourceId: {name, mime, size, obj?} } of this canvas (obj: a segObj's kind); attach = file waiting to be placed; segObj: { maxBytes } on a canvas with segObj support
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
   let cache = null;
@@ -202,7 +202,7 @@
     else if (compacted) S.vl.fold();
     S.canvasId = p.id; S.canvasName = p.name || ''; S.behind = null; // a payload is the latest
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
-    S.attachments = Object.assign({}, p.attachments);
+    S.attachments = Object.assign({}, p.attachments); S.segObj = p.segObj || null;
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
     cfg.lastCanvas = p.id; saveCfg();
     pruneSel(); schedule();
@@ -210,7 +210,7 @@
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.vl = newLayer();
+    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.segObj = null; S.vl = newLayer();
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -282,12 +282,12 @@
     // the entries on virtual segments (or making them) go to the virtual layer's log, the others to the canvas
     const made = new Set(vc.added), virt = e => made.has(e.seg) || [e.seg].concat(e.params).some(isV);
     const vEs = entries.filter(virt), cEs = entries.filter(e => !virt(e));
-    const ctx = { recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); } };
+    const ctx = { recipes: m.recipes, onBlob: (id, b) => { cache.putBytes(id, b); S.pendingBlobs.set(id, b); }, sealed: isObjSrc };
     let nextC = null, nextV = null;
     try {
       if (cEs.length) nextC = core.validateEntries(R.work, cEs, ctx);
       if (vEs.length) nextV = core.validateEntries(L.state, vEs, ctx);
-    } catch (e) { if (!quiet) toast(_t('rejected: {0}', e.message)); return false; }
+    } catch (e) { if (!quiet) toast(e.code === 'sealed' ? _t('a segObj segment cannot be merged, subtracted, captured or resized') : _t('rejected: {0}', e.message)); return false; }
     const rev = nextC && R.push(nextC, cEs); // one revision (nothing changed: none)
     const step = nextV && L.push(nextV, vEs); // one step of the virtual layer's log
     // a merge segments operation of the user's (not the pre-merge buffers' merges): its segments, for an undo to select
@@ -607,7 +607,7 @@
   function inkInto() {
     if (cfg.inkTarget !== 'auto') return { id: null };
     const sel = explicitSel();
-    if (sel.length) return { id: sel[0], selAdd: true };
+    if (sel.length) return isObjSeg(sel[0]) ? { id: null } : { id: sel[0], selAdd: true }; // a segObj takes no ink: a free segment
     if (autoDefault()) return { id: DEFAULT_SEG };
     return { id: null };
   }
@@ -630,7 +630,7 @@
   function preMergeLive() { return pmLive()[DEFAULT_SEG] || []; }
   /** the commit-time merge: (create the default segment and) one MRG per buffer, then the buffers are emptied */
   async function flushPreMerge() {
-    const steps = VS.sameKind(PM.plan(pmLive()), S.vl); // a buffer merges only segments of its target's kind
+    const steps = VS.sameKind(PM.plan(pmLive()), S.vl).filter(([t, ids]) => !isObjSeg(t) && !ids.some(isObjSeg)); // a buffer merges only segments of its target's kind; never a segObj
     if (!steps.length) { S.preMerge = Object.create(null); return; }
     // common and virtual targets apart: a revision of the canvas and a step of the virtual layer's log
     const common = steps.filter(([t]) => !isV(t)), virt = steps.filter(([t]) => isV(t));
@@ -1024,7 +1024,8 @@
     if (!S.online || S.canvasId === 'local') return toast(_t('import needs the server (this pad is offline)'));
     chooseFile(accept, async file => {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
-      if (mime) return prepareAttachment(file.name, mime, bytes);
+      if (mime && X.ATTACH_MIMES.indexOf(mime) >= 0) return prepareAttachment(file.name, mime, bytes);
+      if (mime) return toast(S.segObj ? _t('{0} comes in as a segObj (exchange → add segObj)', file.name) : _t('{0} can only be a segObj, on a canvas made with segObj support', file.name));
       const text = new TextDecoder().decode(bytes);
       const r = await api('POST', '/api/import', { data: text });
       if (r.kind !== 'canvas') return toast(_t('imported {0} as snippet "{1}" — segment → from snippet to place it', r.from, r.name));
@@ -1036,6 +1037,85 @@
       if (nv) toast(_t('imported {0} as canvas {1}', r.from, r.id) + ' · ' + _t('{0} virtual segment(s) included', nv));
     });
   }
+  /* ---------------- segObj (segment objects) ----------------
+   * On a canvas made with segObj support a file can take a segment's place: the segment shows a card (a square with the
+   * kind's icon, the file name and its size), the server keeps the file with the card's source id (POST .../objects).
+   * A segObj segment can be moved, duplicated, ordered and deleted, but never merged, subtracted, captured or resized
+   * (core: ctx.sealed), and new ink never goes into it. Images and text so far. */
+  const isObjSrc = src => !!(S.attachments[src] && S.attachments[src].obj);
+  const isObjSeg = id => { const g = id && work().segs[id]; return !!(g && isObjSrc(g.src)); };
+  function objectOf(seg) { const a = attachmentOf(seg); return a && a.obj ? a : null; }
+  function addObject() {
+    if (!S.online || S.canvasId === 'local') return toast(_t('import needs the server (this pad is offline)'));
+    if (!S.segObj) return toast(_t('this canvas has no segObj support (canvas → new canvas, segObj on)'));
+    chooseFile('image/*,.txt,.md,.markdown,.xml,text/plain,text/markdown,application/xml,text/xml', async file => {
+      const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.objectMime(bytes, file.name);
+      if (!mime) return toast(_t('{0}: segObj takes images (png, jpeg, bmp, gif, webp) and text (txt, md, xml) so far', file.name));
+      if (bytes.length > S.segObj.maxBytes) return toast(_t('{0} is over this canvas\'s segObj limit ({1})', file.name, fmtSize(S.segObj.maxBytes)));
+      const kind = X.OBJ_TYPES[mime];
+      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes.length) };
+      setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
+    });
+  }
+  /** the card a segObj segment shows: a square with the kind's icon, the file name and its size */
+  function objectCard(name, kind, mime, size) {
+    const n = 160;
+    return makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
+      g.fillStyle = '#f8f9fa'; g.fillRect(1, 1, n - 2, n - 2);
+      g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, n - 2, n - 2);
+      g.strokeStyle = '#495057'; g.fillStyle = '#495057'; g.lineWidth = 3;
+      if (kind === 'image') { // a picture frame with a sun and a hill
+        g.strokeRect(44, 22, 72, 56);
+        g.beginPath(); g.arc(98, 38, 7, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(47, 75); g.lineTo(70, 48); g.lineTo(86, 64); g.lineTo(96, 56); g.lineTo(113, 75); g.closePath(); g.fill();
+      } else { // a page with a folded corner and lines of text
+        g.beginPath(); g.moveTo(54, 18); g.lineTo(96, 18); g.lineTo(108, 30); g.lineTo(108, 82); g.lineTo(54, 82); g.closePath(); g.stroke();
+        g.lineWidth = 2; for (let y = 38; y <= 70; y += 10) { g.beginPath(); g.moveTo(62, y); g.lineTo(100, y); g.stroke(); }
+      }
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#111111'; g.font = '600 14px system-ui, sans-serif';
+      let t = name; while (t.length > 2 && g.measureText(t).width > n - 16) t = t.slice(0, -2) + '…';
+      g.fillText(t, n / 2, 106);
+      g.fillStyle = '#495057'; g.font = '12px system-ui, sans-serif';
+      g.fillText(`${(X.OBJ_EXT[mime] || kind).toUpperCase()} · ${fmtSize(size)}`, n / 2, 128);
+    });
+  }
+  /** open a segObj: an image or the text in a full-screen view over the pad (read-only); Esc, ✕ or a tap outside closes */
+  async function openObject(seg) {
+    const o = objectOf(seg); if (!o) return toast(_t('{0} is not a segObj', seg));
+    needServer();
+    const blob = await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`);
+    const box = document.createElement('div'); box.id = 'segobj-view';
+    box.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+    const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:12px;align-items:center;color:#f1f3f5;font:14px system-ui,sans-serif;margin-bottom:10px;max-width:100%';
+    const title = document.createElement('span'); title.textContent = `${o.name} · ${fmtSize(o.size)}`; title.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    const close = document.createElement('button'); close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', _t('close'));
+    close.style.cssText = 'font:16px system-ui;padding:4px 10px;border-radius:6px;border:0;cursor:pointer';
+    bar.append(title, close); box.appendChild(bar);
+    let url = null;
+    if (o.obj === 'image') {
+      url = URL.createObjectURL(new Blob([blob], { type: o.mime }));
+      const img = document.createElement('img'); img.src = url; img.alt = o.name; img.style.cssText = 'max-width:100%;max-height:calc(100% - 48px);object-fit:contain;background:#fff';
+      box.appendChild(img);
+    } else {
+      const pre = document.createElement('pre'); pre.textContent = await blob.text(); // shown as text, never as markup
+      pre.style.cssText = 'margin:0;max-width:min(100%,960px);width:100%;max-height:calc(100% - 48px);overflow:auto;background:#fff;color:#111;padding:14px;font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;box-sizing:border-box';
+      box.appendChild(pre);
+    }
+    const done = () => { box.remove(); if (url) URL.revokeObjectURL(url); document.removeEventListener('keydown', key, true); };
+    const key = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(); } }; // the pad's keys wait while it is open
+    close.onclick = done; box.addEventListener('click', e => { if (e.target === box) done(); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(box); close.focus();
+  }
+  /** the segObj size limit of this canvas: presets */
+  const segObjMenu = () => ({
+    title: _t('segObj limit · {0}', fmtSize(S.segObj.maxBytes)), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
+      [1, 4, 16, 32, 64].map(mb => it(`${mb} MiB`, () => enqueue(async () => {
+        const r = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/segobj`, { maxBytes: mb * 1048576 });
+        S.segObj = r.segObj; toast(_t('segObj limit set to {0}', fmtSize(r.segObj.maxBytes))); back();
+      }), { active: S.segObj.maxBytes === mb * 1048576 }))),
+  });
   /** Preview raster for an attachment: the image fitted into 60% of the canvas, or a card for a PDF. */
   async function prepareAttachment(name, mime, bytes) {
     let r;
@@ -1068,10 +1148,10 @@
     const at = S.attach; if (!at) return toast(_t('choose a file first (exchange → attach file)'));
     needServer();
     const bytes = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(bytes);
-    const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/attachments`, { src, name: at.name, mime: at.mime, b64: core.b64encode(at.bytes) });
-    S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size };
-    const nid = core.randomId('a');
-    if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, bytes)])) { S.sel = [nid]; toast(_t('attached {0} as {1} (commit to keep it)', meta.name, nid)); }
+    const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/${at.obj ? 'objects' : 'attachments'}`, { src, name: at.name, mime: at.mime, b64: core.b64encode(at.bytes) });
+    S.attachments[src] = Object.assign({ name: meta.name, mime: meta.mime, size: meta.size }, meta.obj ? { obj: meta.obj } : {});
+    const nid = core.randomId(at.obj ? 'o' : 'a');
+    if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, bytes)])) { S.sel = [nid]; toast(at.obj ? _t('added segObj {0} as {1} (commit to keep it)', meta.name, nid) : _t('attached {0} as {1} (commit to keep it)', meta.name, nid)); }
     S.attach = null; S.tool = 'select';
   }
   const formatMenu = (title, go, extra) => () => ({
@@ -1097,6 +1177,8 @@
         })),
         it(_t('import file…   .skbd / .sbml → canvas or snippet'), () => importFile('.skbd,.sbml,application/json,application/xml,text/xml')),
         it(_t('attach file…   png / jpeg / webp / pdf → attachment'), () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
+        S.segObj && it(_t('add segObj…   image / text → a segObj segment'), addObject),
+        att && att.obj && it(_t('open segObj   {0}', att.name), () => enqueue(() => openObject(p))),
         att && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
       ].filter(Boolean),
     };
@@ -1562,7 +1644,7 @@
    * core.randomCanvasName; each press draws another) — then the size (typed or − / +), and create.
    */
   function newCanvasMenu() {
-    const d = { mode: 'random', name: core.randomCanvasName() };
+    const d = { mode: 'random', name: core.randomCanvasName(), segObj: false };
     return () => ({
       title: _t('new canvas · {0}', d.name), layout: 'square', items: [
         it('◀', back),
@@ -1571,11 +1653,12 @@
           d.mode = 'set'; d.name = n;
         }), { active: d.mode === 'set' }),
         pv(('🎲\n' + _t('random name')), () => { d.mode = 'random'; d.name = core.randomCanvasName(); }, { active: d.mode === 'random' }),
+        pv(('▣\n' + _t('segObj') + '\n' + (d.segObj ? _t('on') : _t('off'))), () => { d.segObj = !d.segObj; }, { active: d.segObj, desc: _t('segObj support: segments that keep a file (image or text). Chosen now, when the canvas is made.') }),
         it(('▭\n' + _t('canvas size') + ' ▸'), () => openMenu(sizeEditor({
           title: _t('new canvas · {0}', d.name), w: 1600, h: 1000, apply: ('✚\n' + _t('create')), presets: true,
           done: (w, h) => enqueue(async () => {
             if (hasPending() && !(await commit(true))) return;
-            loadPayload(await api('POST', '/api/canvases', { width: w, height: h, name: d.name })); S.menu.length = 0;
+            loadPayload(await api('POST', '/api/canvases', Object.assign({ width: w, height: h, name: d.name }, d.segObj ? { segObj: true } : {}))); S.menu.length = 0;
             toast(_t('new canvas {0} ({1}×{2})', canvasLabel(S.canvasName, S.canvasId), w, h));
           }),
         }))),
@@ -1779,6 +1862,7 @@
           ],
         }))))) }));
       })),
+      S.segObj && it(_t('segObj limit ▸   ({0} per file)', fmtSize(S.segObj.maxBytes)), () => openMenu(segObjMenu)),
       it(_t('canvas → snippet  (all segments merged)'), canvasToSnippet),
       it(_t('continue on a new canvas (snapshot)'), () => enqueue(async () => {
         if (hasPending() && !(await commit(true))) return;
