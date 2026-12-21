@@ -5,6 +5,8 @@
  * keeps the temp buffer (current-state snapshot) and the front buffer shown on the display.
  *
  *   node server.js            PORT=8080  SB_DATA=./data
+ *   node server.js --lan      also take connections from other devices on the network (SB_HOST=0.0.0.0, --host <addr>);
+ *                             without it the server answers this computer only (127.0.0.1 and ::1)
  *   test overrides: SB_HIST_SIZE, SB_KEEP, SB_MAX_COMPRESS
  */
 'use strict';
@@ -1687,16 +1689,54 @@ const server = http.createServer(async (req, res) => {
   send(res, 404, { error: 'no route' });
 });
 
+/**
+ * Where the server listens (security default): null = this computer only (127.0.0.1, plus ::1 where there is IPv6).
+ * Other devices on the network (a pad on a tablet, the display on another PC) need --lan (= SB_HOST=0.0.0.0, every
+ * interface) or --host <address>. SB_HOST takes an address too, or "lan"; "localhost" / "loopback" mean the default.
+ */
+function listenHost(argv, env) {
+  let h = env.SB_HOST || '';
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--lan') h = '0.0.0.0';
+    else if (argv[i] === '--host' && argv[i + 1]) h = argv[++i];
+    else if (argv[i].startsWith('--host=')) h = argv[i].slice(7);
+  }
+  h = String(h).trim();
+  if (!h || h === 'localhost' || h === 'loopback' || h === '127.0.0.1') return null;
+  return h === 'lan' ? '0.0.0.0' : h;
+}
+/** the addresses other devices can use to reach a server listening on every interface (IPv4, not loopback) */
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(require('os').networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' || a.family === 4) if (!a.internal) out.push(a.address);
+  return out;
+}
+
 if (require.main === module) {
-  server.listen(PORT, () => {
-    console.log(`sboard output end on http://localhost:${PORT}`);
-    console.log(`  input pad : http://localhost:${PORT}/        display : http://localhost:${PORT}/display`);
+  const host = listenHost(process.argv.slice(2), process.env);
+  const ready = () => {
+    const shown = host === null ? 'localhost' : host === '0.0.0.0' || host === '::' ? 'localhost' : host.includes(':') ? `[${host}]` : host;
+    console.log(`sboard output end on http://${shown}:${PORT}`);
+    console.log(`  input pad : http://${shown}:${PORT}/        display : http://${shown}:${PORT}/display`);
+    if (host === null) console.log('  network   : this computer only. For other devices: npm run start:lan (or --lan, SB_HOST=0.0.0.0)');
+    else if (host === '0.0.0.0' || host === '::') {
+      const lan = lanAddresses();
+      console.log(`  network   : every interface${lan.length ? ' — other devices use ' + lan.map(a => `http://${a}:${PORT}/`).join('  ') : ''}`);
+    } else console.log(`  network   : ${host} only`);
+    if (setupPending()) console.log(`  root      : no root password yet — set it now at http://${shown}:${PORT}/gas2 (the first visitor sets it)`);
     console.log(`  data      : ${DATA}   limits: hist ${LIM.HIST_SIZE}, keep ${LIM.KEEP}, max compress ${LIM.MAX_COMPRESS}`);
-  });
+  };
+  if (host === null) {
+    server.listen(PORT, '127.0.0.1', ready);
+    // the same server on the IPv6 loopback too (some clients resolve localhost to ::1); none there: IPv4 only
+    const v6 = http.createServer(server.listeners('request')[0]);
+    v6.on('error', () => { /* no IPv6 loopback, or the port is taken there */ });
+    v6.listen(PORT, '::1');
+  } else server.listen(PORT, host, ready);
   // Ctrl+C / stop: commits still in their quiet period get their final apply first (step 5)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
     settleAll();
     process.exit(0);
   });
 }
-module.exports = { server, commit, flip, settleApply, settleAll, getCanvas, createCanvas, settings, instances, createInstance, CAPS };
+module.exports = { server, commit, flip, settleApply, settleAll, getCanvas, createCanvas, settings, instances, createInstance, CAPS, listenHost };
