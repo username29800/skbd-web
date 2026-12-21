@@ -28,7 +28,7 @@ async function main() {
   assert.ok(/^sboard \d+\.\d+\.\d+ \(built \d{4}-\d\d-\d\d, node v/.test(execFileSync(OUT, ['--version']).toString()));
   assert.ok(execFileSync(OUT, ['--help']).toString().includes('--data DIR'));
 
-  const srv = spawn(OUT, ['--port', String(PORT), '--data', DATA], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const srv = spawn(OUT, ['--port', String(PORT), '--data', DATA], { env: Object.assign({}, process.env, { SB_REQUIRE_ROOT_PW: '0' }), stdio: ['ignore', 'pipe', 'inherit'] });
   let out = ''; srv.stdout.on('data', d => { out += d; });
   try {
     for (let k = 0; k < 60; k++) { try { if ((await fetch(BASE + '/api/info')).ok) break; } catch (e) { /* starting */ } await sleep(200); }

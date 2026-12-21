@@ -38,7 +38,11 @@ class ToolError extends Error {}
 async function login() {
   const res = await fetch(SB_URL + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ instance: null, password: SB_PASSWORD }) });
-  if (!res.ok) throw new ToolError(`login to the root instance failed: ${(await res.json().catch(() => ({}))).error || res.status}`);
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    if (j.code === 'setup') throw new ToolError(`the root instance has no password yet: open ${SB_URL}/gas2 in a browser to set one, then set SB_PASSWORD for the MCP server`);
+    throw new ToolError(`login to the root instance failed: ${j.error || res.status}`); // a 429 says how long to wait
+  }
   sessionCookie = (res.headers.get('set-cookie') || '').split(';')[0];
 }
 async function http(method, p, body, raw, retried, gzip) {
@@ -51,6 +55,10 @@ async function http(method, p, body, raw, retried, gzip) {
     res = await fetch(SB_URL + p, { method, headers, body: data }); // fetch asks for and unpacks gzipped answers
   } catch (e) {
     throw new ToolError(`cannot reach the sboard server at ${SB_URL} (${e.cause ? e.cause.code || e.cause.message : e.message}). Start it with "npm start".`);
+  }
+  if (res.status === 403 && (res.headers.get('content-type') || '').includes('json')) {
+    const j = await res.clone().json().catch(() => ({}));
+    if (j.code === 'setup') throw new ToolError(`the root instance has no password yet: open ${SB_URL}/gas2 in a browser to set one, then set SB_PASSWORD for the MCP server`);
   }
   if (res.status === 401 && !SB_PASSWORD) throw new ToolError('the root instance is password protected: set SB_PASSWORD for the MCP server');
   if (res.status === 401 && !retried) { await login(); return http(method, p, body, raw, true, gzip); }

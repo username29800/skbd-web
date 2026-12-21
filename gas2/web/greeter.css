@@ -33,11 +33,11 @@ body.look-modern #card { background: var(--g-base); box-shadow: var(--g-out); bo
 body.look-modern #avatar { background: var(--g-base); box-shadow: var(--g-in); color: var(--g-acc); }
 body.look-modern .pill { background: var(--g-base); box-shadow: var(--g-in); }
 body.look-modern .pwrow { background: var(--g-base); box-shadow: var(--g-in); border-radius: 999px; }
-body.look-modern #go, body.look-modern #start {
+body.look-modern #go, body.look-modern #sgo, body.look-modern #start {
   border: 0; color: var(--g-acc-fg); background: linear-gradient(145deg, var(--g-acc2), var(--g-acc));
   box-shadow: var(--g-out-sm);
 }
-body.look-modern #go:active, body.look-modern #start:active { box-shadow: inset 3px 3px 7px rgba(0, 0, 0, .25), inset -2px -2px 6px rgba(255, 255, 255, .18); }
+body.look-modern #go:active, body.look-modern #sgo:active, body.look-modern #start:active { box-shadow: inset 3px 3px 7px rgba(0, 0, 0, .25), inset -2px -2px 6px rgba(255, 255, 255, .18); }
 body.look-modern #tipBtn { background: var(--g-base); box-shadow: var(--g-out-sm); border-radius: 999px; }
 
 body.look-modern.dark .brand .mark { box-shadow: 0 0 14px var(--g-acc); }
@@ -82,14 +82,17 @@ body.look-modern #themeMenu .mi.on { box-shadow: var(--g-in); color: var(--g-acc
 .pill code { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--g-fg); }
 .pill.locked { color: var(--g-fg); }
 #note { margin: -6px 0 16px; font-size: 13.5px; color: var(--g-point); }
-#form { width: 100%; }
+#form, #setup { width: 100%; }
+.pwrow + label + .pwrow { margin-top: 10px; }
 .pwrow { display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 18px; }
-#pw { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--g-fg); font: inherit; font-size: 16px; padding: 8px 0; outline: none; }
-#pw::placeholder { color: var(--g-mute); }
-#go { flex: none; width: 42px; height: 42px; border-radius: 50%; font-size: 20px; display: grid; place-items: center; }
+#pw, .pwin { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--g-fg); font: inherit; font-size: 16px; padding: 8px 0; outline: none; }
+#pw::placeholder, .pwin::placeholder { color: var(--g-mute); }
+#go, #sgo { flex: none; width: 42px; height: 42px; border-radius: 50%; font-size: 20px; display: grid; place-items: center; }
 #start { width: 100%; height: 48px; border-radius: 999px; font-size: 16px; font-weight: 600; letter-spacing: .01em; }
 #err { min-height: 1.5em; margin: 12px 0 0; font-size: 13.5px; color: var(--g-point); }
-#card.busy #go, #card.busy #start { opacity: .65; cursor: progress; }
+#card.busy #go, #card.busy #sgo, #card.busy #start { opacity: .65; cursor: progress; }
+#card.waiting #go, #card.waiting #pw { opacity: .5; cursor: not-allowed; }
+#wait { margin: 12px 0 0; font-size: 13.5px; color: var(--g-mute); font-variant-numeric: tabular-nums; }
 #card.shake { animation: g-shake .42s; }
 @keyframes g-shake { 0%, 100% { transform: none; } 20% { transform: translateX(-9px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
 #card.ok { transition: transform .3s, opacity .3s; transform: scale(.98); opacity: .7; }

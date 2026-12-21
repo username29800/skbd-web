@@ -679,6 +679,8 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 - (12월 19일 갱신) 플랫 테마일 때는 플랫 대시보드에서 사용되는 스큐어모피즘 테마로 전환 가능함.
 - (12월 19일 갱신) 모던 대시보드 테마일 때는 다크 모드 및 sboard color themes로 전환 가능.
 - 간단한 소개 화면을 제공함 (sboard (spaceboard)의 이름, 정의, 다섯 가지 환경: 웹 데스크탑, 플랫 대시보드, 모던 대시보드, 게임형 작업공간, 화이트보드).
+- (12월 21일 갱신) gas2-mdl에서는 접속한 시간의 타임스탬프를 기준으로 10초 단위의 timespan window가 제공되며, 한 window당 2번의 로그인 시도만 가능. 시간당 한도 초과 시 초과된 횟수만큼 다음 timespan window를 비활성화함. 한도에 도달하여 대기해야 하는 경우 사용자에게 안내함.
+- (12월 21일 갱신) 루트 비밀번호를 설정하지 않으면 gas2-mdl에서 설정하도록 안내하며, 그렇지 않으면 모든 기능에 접근할 수 없음.
 
 구현 (`gas2/server.js`, `gas2/web/greeter.html|js|css`, 카탈로그 `shared/i18n-gas2.js`):
 
@@ -695,6 +697,18 @@ npm test           # 단위 테스트(도형·한글 IME 등) + 서버 통합 �
 - **설정** (인스턴스별, `<data>/gas2/<코드|root>.json`, 인스턴스가 끝나면 삭제): `mode` `system`(기본) | `light` | `dark`, `palette` sboard 색 테마 id(기본 `sboard`), `message` 인사말(최대 120자, 비우면 시간대별 인사), `tips` 한 줄 팁 보이기(기본 true). 예전 파일의 `look`, `skin`은 읽을 때 버립니다.
   - `GET /gas2/api/settings`, `POST /gas2/api/settings` `{ mode?, palette?, message?, tips? }`: 호출한 인스턴스(`X-SB-Instance`) 자신의 설정. 잘못된 값은 400.
 - **API**: `POST /gas2/api/start { instance }`(없는 인스턴스 410, 비밀번호가 있는데 로그인하지 않았으면 401), 정적 파일 `GET /gas2/web/*.js|css`(공개).
+- **루트 비밀번호 먼저** (`SB_REQUIRE_ROOT_PW=0`이면 끔): 루트 인스턴스에 비밀번호가 없는 동안에는 모든 요청에 gas2가 먼저 답합니다(`setupGate`).
+  - 페이지 요청(`/`, `/<코드>`, `/display`, `/inst`, `/gas2` 등)은 비밀번호 설정 폼(새 비밀번호와 확인, `purpose: 'setup'`)이 있는 인사 화면을 403으로 받습니다. 설정 뒤에는 요청했던 페이지로 갑니다(`/gas2`는 `/`).
+  - 열려 있는 것: `GET /gas2/web/*`, 인사 화면이 읽는 `/shared/i18n.js`·`/shared/i18n-gas2.js`·`/shared/ui.js`, `/about` 아래, `POST /gas2/api/setup`. 나머지 요청은 모두 403 `{code: "setup"}`입니다(`/api/info`, `/api/login` 포함).
+  - `POST /gas2/api/setup { password }`: 루트 비밀번호가 없을 때만(있으면 409), 4–200자. 비밀번호를 저장하고 그 브라우저에 루트 세션 쿠키 `sb_root`를 줍니다.
+  - 이 모드에서는 루트 비밀번호를 지울 수 없습니다(`POST /api/instances/root/password {password: null}` → 403). `GET /api/whoami`의 `rootPasswordRequired`가 true이면 패드 메뉴에 `remove password`가 나오지 않습니다.
+  - 서버를 처음 켠 뒤 먼저 접속한 사람이 루트 비밀번호를 정합니다. 네트워크에 공개한 서버라면 켜자마자 정해야 합니다.
+- **로그인 시도 제한** (`gas2/limit.js`, server.js의 `passwordTry`): 비밀번호를 확인하는 요청(`POST /api/login`, 비밀번호를 보낸 `POST /api/instances/<코드>/term`)에 적용됩니다. 비밀번호가 없는 인스턴스는 세지 않습니다.
+  - 키는 `<코드|root>|<클라이언트 주소>`입니다. 그 키의 첫 시도 시각이 기준점이고, 창 n은 `[기준점 + n·10초, 기준점 + (n+1)·10초)`입니다(`SB_LOGIN_SPAN`으로 길이를 바꿈, ms, 테스트용).
+  - 한 창에서 2번까지 비밀번호를 확인합니다. 3번째부터는 비밀번호를 확인하지 않고 거절하며, 넘친 시도 하나마다 다음 창을 하나씩 막습니다(3번째 → 다음 창, 4번째 → 그다음 창까지). 막힌 창의 시도는 거절되고 세지 않습니다.
+  - 맞는 비밀번호는 그 키를 지웁니다(다음 시도는 새 기준점). 15분 넘게 조용하고 막혀 있지 않은 키도 지웁니다.
+  - 거절: 429 `{code: "rate", retryAfter: ms}`와 `Retry-After`(초). 틀린 비밀번호: 401 `{left}`(이 창에 남은 시도), 남은 시도가 0이면 `retryAfter`(다음 창까지 ms)도 줍니다. 틀린 비밀번호의 400ms 지연은 그대로입니다.
+  - 인사 화면은 기다려야 할 때(429, 또는 남은 시도 0) 비밀번호 칸과 버튼을 끄고 "N초 뒤에 다시 해 볼 수 있어요"를 1초 단위로 세어 보여 줍니다.
 
 ## 표시 언어 (`shared/i18n.js`)
 
@@ -728,7 +742,7 @@ claude mcp add sboard -- node C:/path/to/sboardapp/mcp/server.js   # Claude Code
 Claude Desktop 등 다른 MCP 클라이언트는 설정 파일에 `{"command": "node", "args": ["<경로>/mcp/server.js"], "env": {"SB_URL": "http://localhost:8080"}}` 형태로 등록합니다.
 
 MCP 서버를 쓰는 에이전트는 항상 **루트 인스턴스**로 취급됩니다. 그래서 디스플레이 플립과 인스턴스·역할·session 모드 관리를 모두 할 수 있습니다.
-- 루트에 비밀번호가 있으면 환경 변수 `SB_PASSWORD`로 넘깁니다. 401을 받을 때 자동으로 로그인합니다. 비밀번호가 없거나 틀리면 도구 결과에 그 이유가 나옵니다.
+- 루트 비밀번호를 환경 변수 `SB_PASSWORD`로 넘깁니다. 401을 받을 때 자동으로 로그인합니다. 비밀번호가 없거나 틀리면 도구 결과에 그 이유가 나옵니다. 서버에 아직 루트 비밀번호가 없으면(403 `setup`) 브라우저로 `/gas2`를 열어 정하라고 알려 주고, 로그인 시도 제한(429)에 걸리면 서버가 알려 준 대기 시간을 전합니다.
 - 예전의 `SB_INSTANCE`는 더 이상 쓰지 않습니다. 설정돼 있어도 무시하고, 시작할 때 stderr에 안내합니다.
 
 | tool | 내용 |
