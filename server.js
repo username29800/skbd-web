@@ -632,8 +632,9 @@ function commit(c, body) {
   if (!Number.isInteger(keep) || keep < 0 || keep > m.length) throw new SBError('bad keep');
   const entries = core.joinPatches(lines.map(core.parseEntry)); // the parts of a state diff (PAT) are one change again
 
-  // dry run on the state the entries start from (also normalises inline rasters)
-  const blobs = new Map();
+  // the sources the entries use that only the client has (rasters, derived rasters by their recipe), then a dry run on
+  // the state the entries start from (also normalises inline rasters)
+  const blobs = commitSources(c, body.sources);
   core.validateEntries(m.stateAt(keep), entries, {
     recipes: new Map(), onBlob: (id, b) => blobs.set(id, b),
     hasSource: id => blobs.has(id) || c.hasSource(id) || m.recipes.has(id),
@@ -644,6 +645,42 @@ function commit(c, body) {
   try { c = applyCommit(c, body, keep, entries, pin); } finally { for (const cv of touched) cv.pinned.clear(); }
   pendApply(c, settings.autoFlip && !inst, body.ui || null); // step 5; only the root instance drives the display
   return c;
+}
+/**
+ * A commit's sources (body.sources = { blobs: { id: base64 }, recipes: { id: recipe } }): rasters and derived rasters its
+ * NEW lines name by src:<id> that the server may not have (a virtual segment made common, work undone past the last
+ * commit). A raster must match its id, a recipe its id; a recipe's inputs must be known or come with it. Derived ones
+ * are computed and stored as sources. -> Map id -> bytes (stored, and pinned with the commit's other new rasters)
+ */
+const MAX_SOURCES = 4096;
+function commitSources(c, src) {
+  const out = new Map();
+  if (src == null) return out;
+  if (typeof src !== 'object') throw new SBError('bad sources');
+  const blobs = src.blobs || {}, recipes = src.recipes || {}, m = c.model;
+  if (Object.keys(blobs).length + Object.keys(recipes).length > MAX_SOURCES) throw new SBError(`a commit carries at most ${MAX_SOURCES} sources`, 'too-large');
+  for (const id in blobs) {
+    if (typeof blobs[id] !== 'string') throw new SBError('bad raster for ' + id);
+    const bytes = core.b64decode(blobs[id]);
+    core.blobHeader(bytes);
+    if (core.sourceIdForBlob(bytes) !== id) throw new SBError('raster does not match its id ' + id);
+    c.putBlob(id, bytes); out.set(id, bytes);
+  }
+  const clean = {};
+  for (const id in recipes) { const r = core.cleanRecipe(recipes[id]); if (core.recipeId(r) !== id) throw new SBError('recipe does not match its id ' + id); clean[id] = r; }
+  const known = id => out.has(id) || c.hasSource(id) || m.recipes.has(id);
+  const making = new Set();
+  const make = id => {
+    if (known(id)) return;
+    if (making.has(id)) throw new SBError('recipe loop at ' + id);
+    making.add(id);
+    const r = clean[id];
+    for (const i of core.recipeInputs(r)) { if (clean[i]) make(i); else if (!known(i)) throw new SBError('unknown source ' + i, 'missing-source'); }
+    const bytes = encodeRaster(core.computeRecipe(r, sid => c.getRaster(sid)));
+    c.putBlob(id, bytes); out.set(id, bytes);
+  };
+  for (const id in clean) make(id);
+  return out;
 }
 function applyCommit(c, body, keep, entries, pin) {
   const m = c.model;

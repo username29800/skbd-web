@@ -1,4 +1,4 @@
-// The pad's local revisions and their commit: state diffs (core PAT), the diff stack without branches (core.Revisions),
+// The pad's local revisions: state diffs (core PAT, still read for older clients and history), the diff stack without branches (core.Revisions),
 // the sum of the diffs since the last commit sent as ONE change in parts of 24 items, joined again by the server.
 'use strict';
 const { spawn } = require('child_process');

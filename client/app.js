@@ -129,8 +129,8 @@
      revision (the state diff both ways + the history log entries that made it, kept only to track and replay the
      work). Undo / redo go revision by revision through the current changes and the last commit only; before them undo
      goes back a commit at a time (each commit's changes summed, from the server's timeline and its commit spans,
-     S.model.commits). A commit sums the path since the last commit, oldest first, and sends it as ONE change (a PAT
-     entry); its revisions become stRevPst. */
+     S.model.commits). A commit sends the history log entries of the revisions since the last commit, oldest first
+     (commitLines); its revisions become stRevPst. */
   /** what a commit would send: the working state without the virtual segments, against the committed state (memoised) */
   let sumMemo = null;
   function commitSum() {
@@ -316,13 +316,35 @@
     }
     return Object.assign({}, pt, Object.keys(recipes).length ? { recipes } : {}, Object.keys(blobs).length ? { blobs } : {});
   }
-  const patLine = q => core.formatEntry(core.makeEntry('patch', 'PAT', [core.encodePatch(q)]));
+  /**
+   * What a commit sends: history log entries from the committed state to the working state without the virtual
+   * segments. Normally the entries of the revisions since the last commit, oldest first, without those on virtual
+   * segments; they are replayed here first, and when they do not lead to that state (work undone past the last commit,
+   * a whole state set at once, a virtual segment made common, a replayed diff) the state diff is written as entries
+   * instead (core.stateLines). -> { lines, sources } (sources: what NEW lines name that the server may not have)
+   */
+  function commitLines() {
+    const R = S.revs, ch = R.chain();
+    const es = core.commitEntries(R.base, ch && [].concat(...ch.map(r => r.entries)), VS.strip(R.work, S.virtual), isV).entries;
+    // the sources NEW lines name: this pad's new rasters go inline (wireLine); the rest the committed state does not
+    // use go along (derived ones by their recipe, followed back to their inputs)
+    const known = core.stateSources(R.base), recipes = {}, blobs = {}, seen = new Set();
+    const todo = es.filter(e => e.op === 'NEW' && e.params[4].startsWith('src:')).map(e => e.params[4].slice(4)).filter(id => !S.pendingBlobs.has(id));
+    while (todo.length) {
+      const id = todo.pop(); if (seen.has(id) || known.has(id)) continue; seen.add(id);
+      const r = id[0] === 'd' && S.model.recipes.get(id);
+      if (r) { recipes[id] = r; todo.push(...core.recipeInputs(r)); }
+      else { const b = S.pendingBlobs.get(id) || cache.bytes.get(id); if (b) blobs[id] = core.b64encode(b); }
+    }
+    const sources = Object.keys(recipes).length || Object.keys(blobs).length ? Object.assign({}, Object.keys(recipes).length ? { recipes } : {}, Object.keys(blobs).length ? { blobs } : {}) : null;
+    return { lines: es.map(wireLine), sources };
+  }
   /**
    * Every commit attempt:
    *   1. verify with the server that this pad's canvas is the latest (POST .../approval: an approval id when it is);
    *   2. if it is not, refuse the commit until the changes are fetched with FLIP (pending work stays on the pad);
-   *   3. if it is, sum the local diffs since the last commit (oldest first) into one change, a PAT entry, and send it
-   *      with the approval id, split into parts of UI.COMMIT_BATCH (24) items in a wait - compress - send loop;
+   *   3. if it is, send the history log entries since the last commit (commitLines) with the approval id, split into
+   *      parts of UI.COMMIT_BATCH (24) lines in a wait - compress - send loop;
    *   4-5 happen on the server (validSyncHead, the parts joined into one entry, the final apply after 2 s).
    */
   async function commit(quiet) {
@@ -332,21 +354,22 @@
     const m = S.model, sum = commitSum(); // virtual segments are not committed
     if (!sum) { if (S.revs.pending()) { S.revs.committed(); rebaseVirtual(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
     const revCount = pendingCount();
-    const lines = core.splitPatch(wirePatch(sum), UI.COMMIT_BATCH).map(patLine);
+    const { lines: all, sources } = commitLines();
+    const lines = []; for (let k = 0; k < all.length; k += UI.COMMIT_BATCH) lines.push(all.slice(k, k + UI.COMMIT_BATCH));
     for (let attempt = 0; ; attempt++) {
       try {
         const approval = await requestApproval(); // 1
         if (!approval) { refuseBehind(); return false; } // 2
-        // 3: one part (UI.COMMIT_BATCH = 24 items of the summed diff) at a time — wait for the previous part's answer,
+        // 3: one part (UI.COMMIT_BATCH = 24 lines) at a time — wait for the previous part's answer,
         // compress, send — and the last part commits them all at once (4 happens on the server)
         const url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = lines.length - 1;
         for (let k = 0; k < parts; k++) {
-          await api('POST', url + '/part', { approval, part: k, entries: [lines[k]] }, true);
+          await api('POST', url + '/part', { approval, part: k, entries: lines[k] }, true);
           if (parts > 3) toast((_t('sending {0}/{1} changes', k + 1, parts + 1) + '…'));
         }
         const p = await api('POST', url, {
-          version: m.version, keep: m.cursor, entries: [lines[parts]], ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
-          staged: parts,
+          version: m.version, keep: m.cursor, entries: lines[parts], ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
+          staged: parts, ...(sources ? { sources } : {}),
         }, true);
         const moved = p.id !== S.canvasId;
         loadPayload(p, true); STORE.set('stash', null);
@@ -1028,7 +1051,7 @@
   }
   function explorerMenu() {
     const E = S.explorer, m = S.model, n = m.length, stops = commitStops(m, E.orig), k = stops.indexOf(E.cursor);
-    // the commit that ends here: its history entries (one change summed per pad commit)
+    // the commit that ends here: its history entries
     const from = k > 0 ? stops[k - 1] : 0, es = []; for (let t = from; t < E.cursor; t++) es.push(m.entryAt(t));
     const go = i => () => { E.cursor = stops[Math.max(0, Math.min(stops.length - 1, i))]; pruneSel(); };
     const label = !es.length ? _t('base snapshot') : es.length === 1 ? `${core.formatEntry(es[0]).split(' = ')[0]}  ${core.describeEntry(es[0])}`

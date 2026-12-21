@@ -98,7 +98,8 @@ async function main() {
       const v = (await api('GET', '/api/canvases/tz')).data.version;
       const ap = (await api('POST', '/api/canvases/tz/approval', { version: v })).data.approval;
       const green = blobB64(raster(40, 40, [0, 160, 0, 255]));
-      const body = JSON.stringify({ version: v, keep: v, cursor: v + 1, approval: ap, entries: [L('z' + enc, 'NEW', [100, 50, 40, 40, 'b64:' + green])] });
+      // the ui snapshot's text makes the body compressible whatever the approval id (a deflated raster in base64 is not)
+      const body = JSON.stringify({ version: v, keep: v, cursor: v + 1, approval: ap, entries: [L('z' + enc, 'NEW', [100, 50, 40, 40, 'b64:' + green])], ui: { hint: 'commit '.repeat(16) } });
       const zb = pack(Buffer.from(body));
       assert.ok(zb.length < body.length, enc);
       r = await raw('POST', '/api/canvases/tz/commit', zb, { 'Content-Type': 'application/json', 'Content-Encoding': enc, 'Accept-Encoding': 'gzip' });
