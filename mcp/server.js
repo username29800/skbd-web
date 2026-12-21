@@ -26,7 +26,6 @@ const Hangul = require('../shared/hangul.js');
 const SB_URL = (process.env.SB_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const SB_PASSWORD = process.env.SB_PASSWORD || '';
 const COMPRESS_MIN = 1024; // JSON bodies this large are sent gzipped (the server decodes Content-Encoding)
-const COMMIT_BATCH = 24; // commit entries per batch (server.js "batched transfer")
 let sessionCookie = '';
 const SERVER_INFO = { name: 'sboard', version: '0.1.0' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -94,10 +93,8 @@ async function commitWith(canvasId, build) {
       : { version: cv.model.version, keep: cv.model.length, entries: [], cursor: plan.cursor };
     try {
       body.approval = (await http('POST', `${base}/approval`, { version: cv.model.version })).approval;
-      // the entries go COMMIT_BATCH at a time (wait for each answer, gzip, send); the last batch commits them all
-      const parts = Math.max(0, Math.ceil(body.entries.length / COMMIT_BATCH) - 1);
-      for (let k = 0; k < parts; k++) await http('POST', `${base}/commit/part`, { approval: body.approval, part: k, entries: body.entries.slice(k * COMMIT_BATCH, (k + 1) * COMMIT_BATCH) }, false, false, true);
-      const after = await http('POST', `${base}/commit`, Object.assign({}, body, { entries: body.entries.slice(parts * COMMIT_BATCH), staged: parts }), false, false, true);
+      // the entries and the approval id, gzipped, in one request
+      const after = await http('POST', `${base}/commit`, body, false, false, true);
       return { cv, plan, after };
     } catch (e) {
       if (e.status === 409 && attempt < 3) { await new Promise(r => setTimeout(r, 250 * attempt)); continue; }

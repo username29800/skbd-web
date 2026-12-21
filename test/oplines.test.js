@@ -135,6 +135,16 @@ async function commitLines(version, keep, lines, sources) {
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
     eq(new core.CanvasModel(r.data).current().size, { w: 300, h: 100 });
     ok('server: the canvas size written as entries');
+
+    // spec step 3: the pad and the MCP server send a commit in one request (no 24-line parts); 100 lines go at once
+    for (const f of ['client/app.js', 'mcp/server.js']) assert.ok(!/commit\/part|COMMIT_BATCH|staged:/.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')), f + ': one request');
+    const one = blobBytes(1, 1, [1, 2, 3, 255]), oid = core.sourceIdForBlob(one), cm = new core.CanvasModel(r.data);
+    const many = []; for (let i = 0; i < 100; i++) many.push(F(core.makeEntry('m' + i, 'NEW', [i, 0, 1, 1, 'src:' + oid])));
+    const ap = (await api('POST', '/api/canvases/o/approval', { version: cm.version })).data.approval;
+    r = await api('POST', '/api/canvases/o/commit', { version: cm.version, keep: cm.cursor, entries: many, approval: ap, sources: { blobs: { [oid]: core.b64encode(one) } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data).slice(0, 300));
+    assert.strictEqual(new core.CanvasModel(r.data).length - cm.length, 100, 'all 100 lines in the history');
+    ok('one request: 100 entry lines in one commit');
     console.log(`oplines: ${n} tests passed`);
   } finally { srv.kill(); await sleep(300); fs.rmSync(DATA, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exit(1); });

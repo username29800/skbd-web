@@ -815,7 +815,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "rejected: {0}": ["거부됨: {0}", "拒否されました: {0}", "rechazado: {0}", "refusé : {0}", "abgelehnt: {0}", "recusado: {0}"],
     "offline — changes kept in the temp buffer": ["오프라인 — 변경 사항을 임시 버퍼에 보관했습니다", "オフライン — 変更は一時バッファーに保持されています", "sin conexión: los cambios se guardan en el búfer temporal", "hors ligne — modifications conservées dans le tampon temporaire", "offline — Änderungen bleiben im Zwischenpuffer", "offline — alterações mantidas no buffer temporário"],
     "nothing to commit": ["커밋할 변경이 없습니다", "コミットする変更はありません", "nada que confirmar", "rien à valider", "nichts zu committen", "nada para confirmar"],
-    "sending {0}/{1} changes": ["변경 {0}/{1}개 보내는 중", "変更 {0}/{1} 件を送信中", "enviando {0}/{1} cambios", "envoi de {0}/{1} modifications", "{0}/{1} Änderungen werden gesendet", "enviando {0}/{1} alterações"],
     "max compaction reached → continued on {0}": ["최대 압축에 도달 → {0}에서 이어 갑니다", "最大圧縮に達しました → {0} で続行", "compactación máxima alcanzada → continúa en {0}", "compactage maximal atteint → suite sur {0}", "maximale Verdichtung erreicht → weiter auf {0}", "compactação máxima atingida → continua em {0}"],
     "committed {0} change(s) · v{1}": ["변경 {0}개 커밋됨 · v{1}", "変更 {0} 件をコミットしました · v{1}", "{0} cambio(s) confirmado(s) · v{1}", "{0} modification(s) validée(s) · v{1}", "{0} Änderung(en) committet · v{1}", "{0} alteração(ões) confirmada(s) · v{1}"],
     "commit refused: another commit holds the turn — try again in a moment (changes kept)": ["커밋 거부: 다른 커밋이 차례를 쥐고 있습니다 — 잠시 후 다시 시도하세요 (변경 사항은 보관됨)", "コミット拒否: 別のコミットが順番を保持しています — 少し待ってから再試行してください (変更は保持)", "confirmación rechazada: otra confirmación tiene el turno; inténtalo en un momento (los cambios se conservan)", "validation refusée : une autre validation a la main — réessayez dans un instant (modifications conservées)", "Commit abgelehnt: ein anderer Commit ist an der Reihe — gleich noch einmal versuchen (Änderungen bleiben)", "confirmação recusada: outra confirmação está com a vez — tente de novo em instantes (alterações mantidas)"],
@@ -2752,7 +2751,6 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
      Commits and other JSON bodies of COMPRESS_MIN bytes or more travel gzipped (Content-Encoding: gzip); the server
      decodes them, and gzips its JSON / text answers for us (the browser unpacks those by itself). */
   const COMPRESS_MIN = 1024;
-  const COMMIT_BATCH = 24; // a commit's entries travel this many at a time (server.js "batched transfer")
   /** fetch options for a JSON body: { headers, body }, gzipped when large (or always: force) and the browser can (CompressionStream) */
   async function jsonBody(obj, headers, force) {
     const text = JSON.stringify(obj), h = Object.assign({ 'Content-Type': 'application/json' }, headers || {});
@@ -3189,7 +3187,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     ctx.restore();
   }
 
-  root.SBUI = { COMPRESS_MIN, COMMIT_BATCH, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
+  root.SBUI = { COMPRESS_MIN, jsonBody, encodeRaster, decodeBlob, rasterFromCanvas, canvasFromRaster, SourceCache, fitRect, viewRects, clipTo, renderState, drawCheck,
     AUTO_VP, vpFit, vpCreate, vpResize, vpScale, vpScroll,
     layoutMenu, hitMenu, drawMenu, drawOverlay, roundRect, fitText,
     THEMES, MOODS, ALTERS, THEME_ROLES, THEME_MODES: MODES, editorScheme, normTheme, setCustomThemes, themeGroups, contrast: ratio,
@@ -6174,9 +6172,9 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
    * Every commit attempt:
    *   1. verify with the server that this pad's canvas is the latest (POST .../approval: an approval id when it is);
    *   2. if it is not, refuse the commit until the changes are fetched with FLIP (pending work stays on the pad);
-   *   3. if it is, send the history log entries since the last commit (commitLines) with the approval id, split into
-   *      parts of UI.COMMIT_BATCH (24) lines in a wait - compress - send loop;
-   *   4-5 happen on the server (validSyncHead, the parts joined into one entry, the final apply after 2 s).
+   *   3. if it is, send the history log entries since the last commit (commitLines) with the approval id, compressed,
+   *      in one request;
+   *   4-5 happen on the server (validSyncHead, the final apply after 2 s).
    */
   async function commit(quiet) {
     if (!S.online) { stash(); toast(_t('offline — changes kept in the temp buffer')); return false; }
@@ -6185,22 +6183,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const m = S.model, sum = commitSum(); // virtual segments are not committed
     if (!sum) { if (S.revs.pending()) { S.revs.committed(); schedule(); } if (!quiet) toast(_t('nothing to commit')); return true; } // undone back to the committed state
     const revCount = pendingCount();
-    const { lines: all, sources } = commitLines();
-    const lines = []; for (let k = 0; k < all.length; k += UI.COMMIT_BATCH) lines.push(all.slice(k, k + UI.COMMIT_BATCH));
+    const { lines, sources } = commitLines();
     for (let attempt = 0; ; attempt++) {
       try {
         const approval = await requestApproval(); // 1
         if (!approval) { refuseBehind(); return false; } // 2
-        // 3: one part (UI.COMMIT_BATCH = 24 lines) at a time — wait for the previous part's answer,
-        // compress, send — and the last part commits them all at once (4 happens on the server)
-        const url = `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, parts = lines.length - 1;
-        for (let k = 0; k < parts; k++) {
-          await api('POST', url + '/part', { approval, part: k, entries: lines[k] }, true);
-          if (parts > 3) toast((_t('sending {0}/{1} changes', k + 1, parts + 1) + '…'));
-        }
-        const p = await api('POST', url, {
-          version: m.version, keep: m.cursor, entries: lines[parts], ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
-          staged: parts, ...(sources ? { sources } : {}),
+        // 3: the new changes and the approval id, compressed, in one request (4 happens on the server)
+        const p = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/commit`, {
+          version: m.version, keep: m.cursor, entries: lines, ui: Object.assign(uiSnapshot(), { hint: '' }), approval,
+          ...(sources ? { sources } : {}),
         }, true);
         const moved = p.id !== S.canvasId;
         loadPayload(p, true); STORE.set('stash', null);
