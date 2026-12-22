@@ -428,6 +428,20 @@ class Canvas {
     writeAtomic(this.attFile(src), bytes);
     writeAtomic(path.join(this.attDir, src + '.json'), JSON.stringify(Object.assign({ name: meta.name, mime: meta.mime, size: bytes.length, at: Date.now() }, meta.obj ? { obj: meta.obj } : {})));
   }
+  /* virtual segObjs' server copies (vobjs/<vid>.bin + .json): files a pad keeps no card of on the canvas (its card is a
+   * virtual segment, local to that pad); unversioned, replaceable in place, read only by downloading them */
+  vobjFile(vid) { return path.join(this.dir, 'vobjs', vid + '.bin'); }
+  vobjMeta(vid) { return VID_RE.test(vid) ? readJSON(path.join(this.dir, 'vobjs', vid + '.json'), null) : null; }
+  vobjs() {
+    const d = path.join(this.dir, 'vobjs'), out = [];
+    if (!fs.existsSync(d)) return out;
+    for (const n of fs.readdirSync(d)) {
+      if (!n.endsWith('.json')) continue;
+      const meta = readJSON(path.join(d, n), null);
+      if (meta && fs.existsSync(path.join(d, n.slice(0, -5) + '.bin'))) out.push(Object.assign({ vid: n.slice(0, -5) }, meta));
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
   /** the preview sources of this canvas's segObj segments (sealed: they keep their object) */
   objectSources() { const out = new Set(), a = this.attachments(); for (const k in a) if (a[k].obj) out.add(k); return out; }
 
@@ -1683,15 +1697,15 @@ route('GET', /^\/api\/canvases\/([^/]+)\/attachments\/([^/]+)$/, (req, res, m) =
  * A segObj segment keeps a file in a segment's place. The segment shows a card the pad draws (a square with the kind's
  * icon and the file name); the file is kept with the card's source id, like an attachment's original, marked obj (its
  * kind). Only canvases made with segObj support take them, each at most the canvas's limit. A commit may not merge,
- * subtract, capture or resize a segObj segment (core: ctx.sealed). Formats so far: images (png, jpeg, bmp, gif, webp)
- * and text (plain, markdown, xml). */
+ * subtract, capture or resize a segObj segment (core: ctx.sealed). Formats: images (png, jpeg, bmp, gif, webp), audio
+ * (mp3, wav, opus, ogg, wma, midi, aac, m4a), video (mp4, mov, mkv, avi, webm), text (plain, markdown, xml) and pdf. */
 /** a segObj file for a card the pad is about to commit. body { src, name, mime, b64 } */
 route('POST', /^\/api\/canvases\/([^/]+)\/objects$/, async (req, res, m) => {
   const b = await readJSONBody(req);
   const c = canvasFor(need(actorOf(req, b), 'sync/write'), m);
   if (!c.meta.segObj) throw new SBError('this canvas has no segObj support (make a canvas with it)', 'forbidden');
   if (!SRC_RE.test(b.src || '') || b.src[0] !== 'n') throw new SBError('src must be the source id of the card raster');
-  if (!exchange.OBJ_TYPES[b.mime]) throw new SBError('segObj formats so far: ' + exchange.OBJ_MIMES.join(', '));
+  if (!exchange.OBJ_TYPES[b.mime]) throw new SBError('segObj formats: ' + exchange.OBJ_MIMES.join(', ') + ' (any other file can be a virtual segObj)');
   const bytes = core.b64decode(String(b.b64 || ''));
   if (!bytes.length) throw new SBError('the file is empty');
   if (bytes.length > c.meta.segObj.maxBytes) throw new SBError(`the file is over this canvas's segObj limit (${c.meta.segObj.maxBytes} bytes)`, 'too-large');
@@ -1701,6 +1715,84 @@ route('POST', /^\/api\/canvases\/([^/]+)\/objects$/, async (req, res, m) => {
   const name = String(b.name || '').replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200) || 'object.' + exchange.OBJ_EXT[b.mime];
   c.putAttachment(b.src, { name, mime: b.mime, obj: exchange.OBJ_TYPES[b.mime] }, Buffer.from(bytes));
   send(res, 201, { src: b.src, name, mime: b.mime, size: bytes.length, obj: exchange.OBJ_TYPES[b.mime] });
+});
+/* ---------------- virtual segObj: the server copy ----------------
+ * A file in no segObj format, or over the canvas's segObj limit, can only be a virtual segObj: a card on the pad's
+ * virtual layer (never committed, kept on that pad) that points at a file. The file may stay on that pad only (a local
+ * file it links), or be kept here so other pads can get it: unversioned (a replacement takes the old file's place, its
+ * rev counts up), never shown by the server, only downloaded. The body is the raw file (no JSON, no Content-Encoding),
+ * its name in X-SB-Name (URI-encoded); at most SB_VOBJ_MAX bytes (default 512 MiB). */
+const VID_RE = /^v[a-z0-9]{12}$/;
+const VOBJ_MAX = (() => { const n = Number(process.env.SB_VOBJ_MAX); return Number.isFinite(n) && n >= 1024 ? Math.floor(n) : 512 * 1048576; })();
+const vobjName = req => { let n = ''; try { n = decodeURIComponent(String(req.headers['x-sb-name'] || '')); } catch (e) { /* as sent */ } return n.replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200) || 'file'; };
+/** the request body into a file, streamed (never whole in memory) -> { size, hash, head } (hash: core.hashBytes) */
+function receiveFile(req, file, limit) {
+  return new Promise((resolve, reject) => {
+    const enc = String(req.headers['content-encoding'] || 'identity').trim().toLowerCase();
+    if (enc !== 'identity') { req.resume(); return reject(new SBError('send the file as it is (no Content-Encoding)', 'encoding')); }
+    const len = Number(req.headers['content-length']);
+    if (len > limit) { req.resume(); return reject(new SBError(`a virtual segObj is at most ${limit} bytes`, 'too-large')); }
+    const part = file + '.part', out = fs.createWriteStream(part), h = core.hasher(), heads = [];
+    let n = 0, failed = false, head = 0;
+    const fail = e => { if (failed) return; failed = true; req.unpipe(out); out.destroy(); unlinkQuiet(part); req.resume(); reject(e); };
+    req.on('data', d => {
+      n += d.length;
+      if (n > limit) return fail(new SBError(`a virtual segObj is at most ${limit} bytes`, 'too-large'));
+      h.update(d); if (head < 64) { heads.push(d.subarray(0, 64 - head)); head += Math.min(d.length, 64 - head); }
+    });
+    req.on('error', fail); out.on('error', fail);
+    out.on('finish', () => {
+      if (failed) return;
+      if (!n) { unlinkQuiet(part); return reject(new SBError('the file is empty')); }
+      fs.renameSync(part, file);
+      resolve({ size: n, hash: h.digest(), head: new Uint8Array(Buffer.concat(heads)) });
+    });
+    req.pipe(out);
+  });
+}
+/** a file's type for the list: a segObj type when its first bytes or its name say so, else what the client says */
+function vobjMime(head, name, claimed) {
+  const s = exchange.sniff(head) || (exchange.media(head) || [])[0];
+  if (s) { const n = exchange.mimeByName(name); return n && exchange.OBJ_TYPES[n] === exchange.OBJ_TYPES[s] ? n : s; }
+  const c = String(claimed || '').split(';')[0].trim().toLowerCase();
+  return exchange.mimeByName(name) || (/^[a-z]+\/[a-z0-9.+-]{1,80}$/.test(c) && c !== 'application/octet-stream' ? c : 'application/octet-stream');
+}
+async function storeVobj(req, c, vid, rev) {
+  const d = path.join(c.dir, 'vobjs'); fs.mkdirSync(d, { recursive: true });
+  const name = vobjName(req), r = await receiveFile(req, c.vobjFile(vid), VOBJ_MAX);
+  const meta = { name, mime: vobjMime(r.head, name, req.headers['content-type']), size: r.size, hash: r.hash, rev, at: Date.now() };
+  writeAtomic(path.join(d, vid + '.json'), JSON.stringify(meta));
+  return Object.assign({ vid, canvas: c.id }, meta);
+}
+const vobjOf = (c, m) => { const meta = c.vobjMeta(m[2]); if (!meta || !fs.existsSync(c.vobjFile(m[2]))) throw new SBError('no such virtual segObj', 'not-found'); return meta; };
+route('GET', /^\/api\/canvases\/([^/]+)\/vobjs$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m);
+  send(res, 200, { canvas: c.id, max: VOBJ_MAX, items: c.vobjs().map(v => Object.assign({ canvas: c.id }, v)) });
+});
+/** a new server copy (raw body): only on a canvas with segObj support */
+route('POST', /^\/api\/canvases\/([^/]+)\/vobjs$/, async (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/write'), m);
+  if (!c.meta.segObj) { req.resume(); throw new SBError('this canvas has no segObj support (make a canvas with it)', 'forbidden'); }
+  send(res, 201, await storeVobj(req, c, 'v' + crypto.randomBytes(6).toString('hex'), 1));
+});
+/** a replacement in place (raw body): same vid, rev + 1, the old file is gone */
+route('POST', /^\/api\/canvases\/([^/]+)\/vobjs\/([^/]+)$/, async (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/write'), m);
+  let old; try { old = vobjOf(c, m); } catch (e) { req.resume(); throw e; }
+  send(res, 200, await storeVobj(req, c, m[2], (old.rev | 0) + 1));
+});
+route('GET', /^\/api\/canvases\/([^/]+)\/vobjs\/([^/]+)$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sync/read'), m), meta = vobjOf(c, m), file = c.vobjFile(m[2]);
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', 'Access-Control-Expose-Headers': 'Content-Disposition, X-SB-Rev, X-SB-Hash',
+    'X-SB-Rev': String(meta.rev | 0), 'X-SB-Hash': String(meta.hash || ''),
+    'Content-Disposition': `attachment; filename="${meta.name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(meta.name)}` });
+  fs.createReadStream(file).pipe(res);
+});
+route('DELETE', /^\/api\/canvases\/([^/]+)\/vobjs\/([^/]+)$/, (req, res, m) => {
+  const c = canvasFor(need(actorOf(req, null), 'sys/segment'), m); vobjOf(c, m);
+  unlinkQuiet(c.vobjFile(m[2])); unlinkQuiet(path.join(c.dir, 'vobjs', m[2] + '.json'));
+  send(res, 200, { ok: true });
 });
 /** the segObj size limit of a canvas with segObj support. body { maxBytes } (sys/canvas) */
 route('POST', /^\/api\/canvases\/([^/]+)\/segobj$/, async (req, res, m) => {
@@ -1723,7 +1815,7 @@ gas2Api = require('./gas2/server.js')({ route, send, html, readJSONBody, readJSO
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Content-Encoding, X-SB-Instance');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Content-Encoding, X-SB-Instance, X-SB-Name');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const pathname = decodeURI(new URL(req.url, 'http://x').pathname);
   if (setupPending() && gas2Api.setupGate(req, res, pathname)) return; // no root password yet: only gas2 answers

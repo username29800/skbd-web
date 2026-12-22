@@ -19,7 +19,7 @@
  *                                   = 기본, virtual = 가상). Written after a source GC; every source it names is in
  *                                   sources (derived ones too). The server fills common / default from the committed
  *                                   state; the pad adds virtual (its own, never committed) and with it
- *                   virtual: { order: [id..], segs: { id: {src,x,y,w,h} } }   the virtual segments (pad export only)
+ *                   virtual: { order: [id..], segs: { id: {src,x,y,w,h,vobj?} } }   the virtual segments (pad export only; vobj: a virtual segObj card's record as JSON text)
  *   kind 'segment'  segment: { id, canvas, x, y, w, h, src }   raster: base64 blob   attachments (its own, if any)
  *   kind 'snippet'  snippet: { name, store, comment, by }       raster: base64 blob
  *   kind 'client'   client: { instance, items: { key: JSON value } }  a pad's own data that the server does not keep
@@ -44,11 +44,21 @@
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
   const ATTACH_MIMES = Object.keys(EXT);
-  /* segObj (segment objects): files kept in a segment's place, shown as an icon card. image and text formats so far. */
+  /* segObj (segment objects): files kept in a segment's place, shown as an icon card. Kinds: image, audio, video, text
+   * and pdf (the spec's formats); any other file, or one over the canvas's limit, can only be a virtual segObj. */
   const OBJ_TYPES = { 'image/png': 'image', 'image/jpeg': 'image', 'image/bmp': 'image', 'image/gif': 'image', 'image/webp': 'image',
-    'text/plain': 'text', 'text/markdown': 'text', 'application/xml': 'text' };
+    'audio/mpeg': 'audio', 'audio/wav': 'audio', 'audio/opus': 'audio', 'audio/ogg': 'audio', 'audio/x-ms-wma': 'audio',
+    'audio/midi': 'audio', 'audio/aac': 'audio', 'audio/mp4': 'audio',
+    'video/mp4': 'video', 'video/quicktime': 'video', 'video/x-matroska': 'video', 'video/x-msvideo': 'video', 'video/webm': 'video',
+    'text/plain': 'text', 'text/markdown': 'text', 'application/xml': 'text', 'application/pdf': 'pdf' };
   const OBJ_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/bmp': 'bmp', 'image/gif': 'gif', 'image/webp': 'webp',
-    'text/plain': 'txt', 'text/markdown': 'md', 'application/xml': 'xml' };
+    'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/opus': 'opus', 'audio/ogg': 'ogg', 'audio/x-ms-wma': 'wma',
+    'audio/midi': 'mid', 'audio/aac': 'aac', 'audio/mp4': 'm4a',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi', 'video/webm': 'webm',
+    'text/plain': 'txt', 'text/markdown': 'md', 'application/xml': 'xml', 'application/pdf': 'pdf' };
+  /** more names a segObj's file may have (the first is OBJ_EXT's) */
+  const OBJ_ALIAS = { midi: 'audio/midi', m4b: 'audio/mp4', mp4a: 'audio/mp4', oga: 'audio/ogg', m4v: 'video/mp4', qt: 'video/quicktime',
+    markdown: 'text/markdown', jpeg: 'image/jpeg', mpga: 'audio/mpeg' };
   const OBJ_MIMES = Object.keys(OBJ_TYPES);
   const SEG_KINDS = ['common', 'default', 'virtual']; // segmentSources: 일반 / 기본 / 가상
   const NUM_ATTRS = new Set(['version', 'width', 'height', 'compressCount', 'cursor', 'created', 'x', 'y', 'w', 'h', 'size', 'segObjMax']);
@@ -67,6 +77,48 @@
     if (at(0, 'BM') && u8.length >= 26 && (u8[14] | u8[15] << 8 | u8[16] << 16) >= 12) return 'image/bmp'; // file header + a DIB header size
     return null;
   }
+  /**
+   * Audio and video containers from their first bytes -> the types they can be, the likeliest first (an MP4 file may be
+   * audio or video: its name decides), or null. Enough to tell what a file is, not to check that it plays.
+   */
+  function media(u8) {
+    const at = (o, s) => s.split('').every((ch, k) => u8[o + k] === ch.charCodeAt(0));
+    if (!u8 || u8.length < 12) return null;
+    if (at(0, 'RIFF') && at(8, 'WAVE')) return ['audio/wav'];
+    if (at(0, 'RIFF') && at(8, 'AVI ')) return ['video/x-msvideo'];
+    if (at(0, 'OggS')) { // Ogg: Opus says so in its first packet
+      for (let i = 26; i + 8 <= Math.min(u8.length, 96); i++) if (at(i, 'OpusHead')) return ['audio/opus', 'audio/ogg'];
+      return ['audio/ogg', 'audio/opus'];
+    }
+    if (at(0, 'MThd')) return ['audio/midi'];
+    if ([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11].every((b, k) => u8[k] === b)) return ['audio/x-ms-wma']; // ASF
+    if (at(0, 'ID3')) return ['audio/mpeg', 'audio/aac'];
+    if (u8[0] === 0xff && (u8[1] & 0xe0) === 0xe0) { // an MPEG audio frame: layer bits 00 = AAC (ADTS), else MP3
+      const layer = (u8[1] >> 1) & 3;
+      if (!layer && (u8[1] & 0xf0) === 0xf0) return ['audio/aac'];
+      if (layer) return ['audio/mpeg'];
+    }
+    if (at(4, 'ftyp')) { // ISO base media: the major brand
+      const brand = String.fromCharCode(u8[8], u8[9], u8[10], u8[11]);
+      if (brand === 'qt  ') return ['video/quicktime', 'video/mp4'];
+      if (/^M4[AB]/.test(brand)) return ['audio/mp4', 'video/mp4'];
+      return ['video/mp4', 'audio/mp4', 'video/quicktime'];
+    }
+    if (at(4, 'moov') || at(4, 'mdat') || at(4, 'wide') || at(4, 'free')) return ['video/quicktime', 'video/mp4']; // old QuickTime
+    if (u8[0] === 0x1a && u8[1] === 0x45 && u8[2] === 0xdf && u8[3] === 0xa3) { // EBML: the doc type names WebM or Matroska
+      const head = String.fromCharCode.apply(null, u8.subarray(0, Math.min(u8.length, 64)));
+      return head.indexOf('webm') >= 0 ? ['video/webm'] : head.indexOf('matroska') >= 0 ? ['video/x-matroska', 'video/webm'] : ['video/webm', 'video/x-matroska'];
+    }
+    return null;
+  }
+  const extOf = name => { const m = /[.]([a-z0-9]+)$/i.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; };
+  /** the segObj type a file's name says (OBJ_EXT or OBJ_ALIAS), or null */
+  function mimeByName(name) {
+    const e = extOf(name); if (!e) return null;
+    if (OBJ_ALIAS[e]) return OBJ_ALIAS[e];
+    for (const m in OBJ_EXT) if (OBJ_EXT[m] === e) return m;
+    return null;
+  }
   /** UTF-8 text without NUL bytes (a text segObj) */
   function isText(u8) {
     if (!u8) return false;
@@ -76,16 +128,21 @@
   /** a segObj's type, checked against its content: the claimed mime when the bytes are that, else null */
   function objectType(u8, mime) {
     const kind = OBJ_TYPES[mime];
-    if (kind === 'image') return sniff(u8) === mime ? mime : null;
+    if (kind === 'image' || kind === 'pdf') return sniff(u8) === mime ? mime : null;
+    if (kind === 'audio' || kind === 'video') { const can = media(u8); return can && can.indexOf(mime) >= 0 ? mime : null; }
     if (kind === 'text') return isText(u8) ? mime : null;
     return null;
   }
-  /** the segObj type of a file by its content (images) or its name (texts); null = not a segObj format (yet) */
+  /** the segObj type of a file by its content (images, pdf, audio, video: its name picks between the types the content
+   *  can be) or its name (texts); null = not a segObj format (only a virtual segObj then) */
   function objectMime(u8, name) {
     const s = sniff(u8);
     if (s && OBJ_TYPES[s]) return s;
-    if (s || !isText(u8)) return null;
-    const m = /[.]([a-z0-9]+)$/i.exec(String(name || '')), e = m ? m[1].toLowerCase() : '';
+    if (s) return null;
+    const can = media(u8);
+    if (can) { const n = mimeByName(name); return n && can.indexOf(n) >= 0 ? n : can[0]; }
+    if (!isText(u8)) return null;
+    const e = extOf(name);
     return e === 'md' || e === 'markdown' ? 'text/markdown' : e === 'xml' ? 'application/xml' : 'text/plain';
   }
 
@@ -330,5 +387,5 @@
   function latin1(s) { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
 
   return { VERSION, KINDS, SEG_KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, OBJ_TYPES, OBJ_EXT, OBJ_MIMES,
-    sniff, isText, objectType, objectMime, encode, decode, parseXML, pdfFromRGB };
+    sniff, media, mimeByName, isText, objectType, objectMime, encode, decode, parseXML, pdfFromRGB };
 });

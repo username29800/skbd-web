@@ -53,15 +53,26 @@
 
   /* ---------------- hashing / encoding ---------------- */
   const te = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  /** hashBytes in parts (a file streamed to disk): hasher().update(a).update(b).digest() === hashBytes(a + b) */
+  function hasher() {
+    let h1 = 0x811c9dc5 | 0, h2 = 0x9747b28c | 0, n = 0;
+    return {
+      update(u8) {
+        for (let i = 0; i < u8.length; i++) {
+          const b = u8[i];
+          h1 = Math.imul(h1 ^ b, 16777619);
+          h2 = Math.imul(h2 ^ b, 0x5bd1e995); h2 ^= h2 >>> 15;
+        }
+        n += u8.length; return this;
+      },
+      digest() {
+        const a = Math.imul(h1 ^ (n & 0xffff), 16777619);
+        return (a >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+      },
+    };
+  }
   function hashBytes(u8) {
-    let h1 = 0x811c9dc5 | 0, h2 = 0x9747b28c | 0;
-    for (let i = 0; i < u8.length; i++) {
-      const b = u8[i];
-      h1 = Math.imul(h1 ^ b, 16777619);
-      h2 = Math.imul(h2 ^ b, 0x5bd1e995); h2 ^= h2 >>> 15;
-    }
-    h1 = Math.imul(h1 ^ (u8.length & 0xffff), 16777619);
-    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+    return hasher().update(u8).digest();
   }
   function hashStr(s) { return hashBytes(te.encode(s)); }
 
@@ -818,7 +829,7 @@
 
   return {
     LIMITS, STATUS, COMPACT_STEPS, OPS, SBError,
-    hashBytes, hashStr, b64encode, b64decode, blobHeader, blobPack, sourceIdForBlob,
+    hasher, hashBytes, hashStr, b64encode, b64decode, blobHeader, blobPack, sourceIdForBlob,
     parseEntry, formatEntry, makeEntry, describeEntry,
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,

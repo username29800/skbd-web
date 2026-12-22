@@ -98,7 +98,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 메뉴 → ⌨ witmed가 패드 위에 텍스트 모드 편집기를 엽니다. 글자 칸 격자의 화면, 맨 아래 상태 줄, 늘 보이는 키 버튼 바로 되어 있고, 구문 강조와 색 테마를 씁니다. 닫기는 `Shift+Q` 또는 버튼 바 끝의 `✕`(저장하지 않은 변경이 있으면 `y`로 확인).
 
 - **파일**: segObj가 아닌 witmed의 파일은 패드의 것입니다. 패드 설정과 함께 인스턴스별로(데이터 저장 방식에 따라 브라우저 데이터나 .sbml 파일에) 보관됩니다. 경로는 `/폴더/이름.확장자`. `Shift+O` 열기(Tab 완성), `Shift+N` 새 파일(스크래치 버퍼), `Shift+S` 저장(같은 이름이면 그 파일, 다른 이름이면 폴더를 물어 새 파일; 이미 있는 이름은 받지 않음). 다시 열면 마지막 파일이 열립니다.
-- **텍스트 segObj**: segObj 캔버스에서 텍스트 segObj 카드를 선택한 채 ⌨ witmed를 누르면(또는 exchange → `edit segObj in witmed`) 그 내용이 열립니다. `Shift+S`에서 이름을 그대로 두면 segObj에 저장됩니다(새 카드, 커밋 대기).
+- **텍스트 segObj**: segObj 캔버스에서 텍스트 segObj 카드를 선택한 채 ⌨ witmed를 누르면(또는 exchange → `segObj ▸` → `edit segObj in witmed`) 그 내용이 열립니다. `Shift+S`에서 이름을 그대로 두면 segObj에 저장됩니다(새 카드, 커밋 대기).
 - **스니펫**: 창의 `s` · `l` · `p` · `Shift+D`가 쓰는 텍스트 스니펫도 패드에 보관됩니다(그림 스니펫과 따로).
 - **문법 규칙 파일**: ⚙ settings → `witmed syntax rules ▸`에서 XML·JSON 규칙 파일을 넣고 지웁니다. 그 확장자의 파일에 강조가 적용됩니다.
 - **색 테마**: 처음에는 패드의 색 테마를 따릅니다. `t`가 편집기 테마를 차례로 바꾸고(한 바퀴 돌면 다시 패드 테마), `Shift+T`가 다크·라이트를 바꿉니다.
@@ -256,6 +256,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   - 캔버스를 `.skbd`·`.sbml`로 내보내면 먼저 참조 없는 원본을 정리하고, 지금 있는 모든 세그먼트(일반·기본·가상)의 원본을 파일에 넣습니다. 가상 세그먼트는 커밋하지 않아도 지금 모습 그대로 들어가고, 그 파일을 가져오면 이 패드에 가상 세그먼트로 다시 놓입니다.
 - **가져오기** (`import file…`): 캔버스 파일은 새 캔버스가 되고, 스니펫·세그먼트 파일은 스니펫이 됩니다.
 - **첨부** (`attach file…`): png, jpeg, webp, pdf를 고른 뒤 왼쪽 위가 될 곳을 탭합니다. 첨부를 선택하면 `open original`로 원본을 받을 수 있습니다.
+- **segObj** (`segObj ▸`, segObj 지원 캔버스): `add segObj…`로 파일을 카드로 놓습니다. 이미지, 오디오(mp3, wav, opus, ogg, wma, midi, aac, m4a), 비디오(mp4, mov, mkv, avi, webm), 텍스트(txt, md, xml), pdf는 segObj가 됩니다. 카드를 선택하면 `open segObj`(화면 가득 보기·재생)와 `download`가 생깁니다.
+  - **가상 segObj**: 그 밖의 파일이나 한도보다 큰 파일은 `keep it on the server`(서버에도 보관, 다른 패드는 `virtual segObjs on the server ▸`에서 받음) 또는 `this device only`로 가상 segObj 카드가 됩니다. 이 패드에만 있고 커밋되지 않습니다. 카드는 이 패드에 연결된 파일만 엽니다: 직접 올렸거나 `download`로 받은 파일, 또는 `link the file on this device…`로 고른 같은 파일. 서버 사본은 `replace the server copy…`로 바꿀 수 있습니다.
 
 ## keyboard — 화면 키보드와 입력 칸
 
