@@ -158,7 +158,7 @@
   class Model {
     /** o: { name, ext, eid, host, view: { rows, cols, gutter }, settings: { w, h, esc } }
      *  host (all optional, may return promises): snippets() -> [{ name, text, store }], saveSnippet(name, text),
-     *  deleteSnippet(snippet), commit(text, message) -> { version }, saveAs(name, ext, text, folderPath) -> { name, ext, eid } | null,
+     *  deleteSnippet(snippet), commit(text, message) -> { version } | { note }, saveAs(name, ext, text, folderPath) -> { name, ext, eid } | null,
      *  folders() -> [folder path], here() -> the open file's folder path, paths() -> [file path], open(path) -> { text, name, ext, eid } | null,
      *  reset() (a new scratch buffer), quit(), asked() (a prompt is up: draw it), saveSettings(settings), saveWrap(on), theme(), dark(), help();
      *  wrap: lines wrapped on the screen; history: the keyword history array (default: the page's) */
@@ -890,7 +890,7 @@
       const text = this.getText();
       if (this.eid && (nm === this.fullName() || nm === this.name)) {
         if (text === this.base) { this.msg = _t('바뀐 내용이 없습니다'); return true; }
-        try { const r = await this.host.commit(text, 'witmed: ' + this.fullName()); this.base = text; this.msg = _t('저장했습니다: {0} (version {1})', this.fullName(), r && r.version != null ? r.version : '?'); }
+        try { const r = await this.host.commit(text, 'witmed: ' + this.fullName()); this.base = text; this.msg = r && r.note ? _t('저장했습니다: {0} ({1})', this.fullName(), r.note) : _t('저장했습니다: {0} (version {1})', this.fullName(), r && r.version != null ? r.version : '?'); }
         catch (e) { this.msg = (_t('저장 실패') + ': ') + e.message; }
         return true;
       }

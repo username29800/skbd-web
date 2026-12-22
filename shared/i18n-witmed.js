@@ -47,6 +47,7 @@
     "설정 형식: 40x8 .": ["設定の形式: 40x8 .","Settings format: 40x8 .","Formato de ajustes: 40x8 .","Format des réglages : 40x8 .","Format der Einstellungen: 40x8 .","Formato das configurações: 40x8 ."],
     "파일 이름": ["ファイル名","File name","Nombre del archivo","Nom du fichier","Dateiname","Nome do arquivo"],
     "바뀐 내용이 없습니다": ["変更はありません","Nothing changed","No hay cambios","Aucune modification","Keine Änderungen","Nada mudou"],
+    "저장했습니다: {0} ({1})": ["保存しました: {0} ({1})","Saved: {0} ({1})","Guardado: {0} ({1})","Enregistré : {0} ({1})","Gespeichert: {0} ({1})","Salvo: {0} ({1})"],
     "저장했습니다: {0} (version {1})": ["保存しました: {0} (version {1})","Saved: {0} (version {1})","Guardado: {0} (version {1})","Enregistré : {0} (version {1})","Gespeichert: {0} (version {1})","Salvo: {0} (version {1})"],
     "저장 실패": ["保存失敗","Save failed","Error al guardar","Échec de l'enregistrement","Speichern fehlgeschlagen","Falha ao salvar"],
     "저장할 경로 (Tab 완성)": ["保存先のパス (Tab で補完)","Path to save in (Tab completes)","Ruta donde guardar (Tab completa)","Chemin où enregistrer (Tab complète)","Pfad zum Speichern (Tab ergänzt)","Caminho onde salvar (Tab completa)"],

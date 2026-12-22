@@ -1696,6 +1696,8 @@ route('POST', /^\/api\/canvases\/([^/]+)\/objects$/, async (req, res, m) => {
   if (!bytes.length) throw new SBError('the file is empty');
   if (bytes.length > c.meta.segObj.maxBytes) throw new SBError(`the file is over this canvas's segObj limit (${c.meta.segObj.maxBytes} bytes)`, 'too-large');
   if (exchange.objectType(bytes, b.mime) !== b.mime) throw new SBError('file content is not ' + b.mime);
+  // a card shows one file: the same card again is fine only with the same file
+  if (c.attMeta(b.src) && fs.existsSync(c.attFile(b.src)) && !Buffer.from(bytes).equals(fs.readFileSync(c.attFile(b.src)))) throw new SBError('this card already shows another file', 'conflict');
   const name = String(b.name || '').replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200) || 'object.' + exchange.OBJ_EXT[b.mime];
   c.putAttachment(b.src, { name, mime: b.mime, obj: exchange.OBJ_TYPES[b.mime] }, Buffer.from(bytes));
   send(res, 201, { src: b.src, name, mime: b.mime, size: bytes.length, obj: exchange.OBJ_TYPES[b.mime] });

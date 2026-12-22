@@ -85,6 +85,8 @@ async function commit(id, version, keep, lines) {
     assert.strictEqual((await up('so', { mime: 'application/pdf' })).status, 400, 'not a segObj format yet');
     r = await up('so');
     assert.strictEqual(r.status, 201, JSON.stringify(r.data)); assert.strictEqual(r.data.obj, 'text');
+    assert.strictEqual((await up('so')).status, 201, 'the same file for the same card again');
+    assert.strictEqual((await up('so', { b64: core.b64encode(enc('other text')) })).status, 409, 'a card shows one file');
     r = await commit('so', 0, 0, [F(core.makeEntry('o1', 'NEW', [10, 10, 16, 16, 'b64:' + core.b64encode(card)])), F(core.makeEntry('a1', 'NEW', [50, 10, 4, 4, 'b64:' + core.b64encode(blobBytes(4, 4, [0, 0, 0, 255]))]))]);
     assert.strictEqual(r.status, 200, JSON.stringify(r.data));
     assert.deepStrictEqual(r.data.attachments[cid], { name: 'notes.md', mime: 'text/markdown', size: text.length, obj: 'text' });
