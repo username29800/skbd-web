@@ -15,11 +15,11 @@
   const isRoot = !INST;
   const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
   const QS = new URLSearchParams(location.search);
-  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash'), WITMED_KEY = instKey('sboard.witmed');
-  /* client data storage model (client/store.js): the settings (cfg), the temp buffer (stash) and witmed's files and
-     snippets (witmed) live in the browser's data (cache-oriented) or in an .sbml file whose location the browser keeps
-     (file-oriented); per instance */
-  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY, witmed: WITMED_KEY },
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash'), WITMED_KEY = instKey('sboard.witmed'), VOBJ_KEY = instKey('sboard.vobjs');
+  /* client data storage model (client/store.js): the settings (cfg), the temp buffer (stash), witmed's files and
+     snippets (witmed) and the virtual segObjs' records (vobjs) live in the browser's data (cache-oriented) or in an
+     .sbml file whose location the browser keeps (file-oriented); per instance */
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY, witmed: WITMED_KEY, vobjs: VOBJ_KEY },
     onLoad: items => storeLoaded(items), onState: () => schedule() });
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
@@ -57,6 +57,7 @@
       document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
       applyTheme(); applyModeLayout();
     }
+    if (items.vobjs && S.canvasId) S.vobjs = Object.assign(vobjsFor(S.canvasId), S.vobjs);
     if (items.stash && S.model && S.canvasId && !hasWork()) enqueue(async () => restoreStash());
     toast(_t('client data read from {0}', STORE.info().file)); schedule();
   }
@@ -82,6 +83,7 @@
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
     preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
     vl: null, // the virtual layer (shared/virtual.js, Layer): segments never committed, over the canvas, with their own log
+    vobjs: {}, vobjFiles: new Map(), vobjMax: 0, // virtual segObjs: { cardSourceId: record } of this canvas (vobjRecord), the files linked here this session, the server's size limit
     attachments: {}, attach: null, segObj: null, // attachments: { previewSourceId: {name, mime, size, obj?} } of this canvas (obj: a segObj's kind); attach = file waiting to be placed; segObj: { maxBytes } on a canvas with segObj support
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -191,6 +193,8 @@
       const carry = moved && S.vl && !S.vl.empty ? layerSources() : null; // the layer's rasters are only in this pad's cache
       newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false;
       if (carry) for (const [id, b] of carry.bytes) cache.putBytes(id, b); else S.vl = null;
+      // the virtual segObjs' records go with the layer (their server copies stay on the canvas that keeps them)
+      S.vobjs = Object.assign(vobjsFor(p.id), carry ? S.vobjs : {}); if (!carry) S.vobjFiles = new Map();
     }
     S.model = new core.CanvasModel(p);
     S.model.allSources();
@@ -201,6 +205,7 @@
     if (!S.vl) S.vl = newLayer();
     else if (compacted) S.vl.fold();
     S.canvasId = p.id; S.canvasName = p.name || ''; S.behind = null; // a payload is the latest
+    if (moved) saveVobjs();
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments); S.segObj = p.segObj || null;
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
@@ -210,7 +215,7 @@
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.segObj = null; S.vl = newLayer();
+    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.segObj = null; S.vl = newLayer(); S.vobjs = vobjsFor('local');
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -952,6 +957,7 @@
       }
       const sid = as.get(g.src);
       virtual.order.push(id); virtual.segs[id] = { src: sid, x: g.x, y: g.y, w: g.w, h: g.h }; ss.virtual[id] = sid;
+      if (S.vobjs[g.src]) virtual.segs[id].vobj = JSON.stringify(S.vobjs[g.src]); // a virtual segObj's record (its file is not in the file)
     }
     doc.virtual = virtual;
     return ids.length;
@@ -968,9 +974,10 @@
       try { bytes = core.b64decode(doc.sources[g.src] || ''); if (core.sourceIdForBlob(bytes) !== g.src) continue; await UI.decodeBlob(bytes); } catch (e) { continue; }
       cache.putBytes(g.src, bytes);
       segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; order.push(id);
+      if (typeof g.vobj === 'string') { try { const r = cleanVobj(JSON.parse(g.vobj)); if (r) S.vobjs[g.src] = r; } catch (e) { /* a card only */ } }
     }
     if (!order.length) return 0;
-    S.vl.reset({ segs, order });
+    S.vl.reset({ segs, order }); saveVobjs();
     stash(); schedule();
     return order.length;
   }
@@ -1025,7 +1032,7 @@
     chooseFile(accept, async file => {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
       if (mime && X.ATTACH_MIMES.indexOf(mime) >= 0) return prepareAttachment(file.name, mime, bytes);
-      if (mime) return toast(S.segObj ? _t('{0} comes in as a segObj (exchange → add segObj)', file.name) : _t('{0} can only be a segObj, on a canvas made with segObj support', file.name));
+      if (mime || X.media(bytes)) return toast(S.segObj ? _t('{0} comes in as a segObj (exchange → segObj → add segObj)', file.name) : _t('{0} can only be a segObj, on a canvas made with segObj support', file.name));
       const text = new TextDecoder().decode(bytes);
       const r = await api('POST', '/api/import', { data: text });
       if (r.kind !== 'canvas') return toast(_t('imported {0} as snippet "{1}" — segment → from snippet to place it', r.from, r.name));
@@ -1042,57 +1049,246 @@
    * kind's icon, the file name and its size), the server keeps the file with the card's source id (POST .../objects).
    * A segObj segment can be moved, duplicated, ordered and deleted, but never merged, subtracted, captured or resized
    * (core: ctx.sealed), and new ink never goes into it. Images and text so far. */
-  const isObjSrc = src => !!(S.attachments[src] && S.attachments[src].obj);
+  const isObjSrc = src => !!(S.attachments[src] && S.attachments[src].obj) || !!S.vobjs[src];
   const isObjSeg = id => { const g = id && work().segs[id]; return !!(g && isObjSrc(g.src)); };
   function objectOf(seg) { const a = attachmentOf(seg); return a && a.obj ? a : null; }
+  const objKind = mime => X.OBJ_TYPES[mime] || 'file';
+  /**
+   * Virtual segObjs: a file in no segObj format, or over the canvas's segObj limit, gets a card on this pad's virtual
+   * layer (never committed). Its record { name, mime, size, hash, vid?, canvas?, rev?, path? } is kept by this pad (the
+   * client data, item vobjs, per canvas: the data storage model decides where), keyed by the card's source id. The file
+   * itself is either kept on the server (vid: unversioned, replaceable, downloaded by hand) or only on this device. A
+   * card opens a file this pad has linked (downloaded or chosen here, checked by its hash); path is where the user says
+   * it lives on this device (a browser cannot open a path by itself).
+   */
+  function vobjOf(seg) { const g = seg && work().segs[seg], v = g && S.vobjs[g.src]; return v ? Object.assign({ src: g.src }, v) : null; }
+  function vobjsFor(id) { const all = STORE.get('vobjs'); return Object.assign({}, all && all[id]); }
+  /** the records the virtual layer still uses (its overlay snapshot, its log, its state) into the client data */
+  function saveVobjs() {
+    if (!S.canvasId) return;
+    const used = new Set(), L = S.vl;
+    if (L) {
+      for (const st of [L.snap, L.state]) for (const id of st.order) used.add(st.segs[id].src);
+      for (const step of L.steps) for (const e of step.entries) if (e.op === 'NEW' && /^src:/.test(e.params[4])) used.add(e.params[4].slice(4));
+    }
+    const keep = {}; for (const src in S.vobjs) if (used.has(src)) keep[src] = S.vobjs[src];
+    S.vobjs = keep;
+    const all = Object.assign({}, STORE.get('vobjs'));
+    if (Object.keys(keep).length) all[S.canvasId] = keep; else delete all[S.canvasId];
+    STORE.set('vobjs', all);
+  }
+  /** a record as kept (also from a file or the server's list): null when it is not one */
+  function cleanVobj(v) {
+    if (!v || typeof v !== 'object' || !/^[0-9a-f]{16}$/.test(v.hash)) return null;
+    const r = { name: String(v.name || 'file').replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200), mime: /^[a-z]+\/[a-z0-9.+-]{1,80}$/.test(v.mime) ? v.mime : 'application/octet-stream',
+      size: Number.isSafeInteger(v.size) && v.size >= 0 ? v.size : 0, hash: v.hash };
+    if (/^v[a-z0-9]{12}$/.test(v.vid) && typeof v.canvas === 'string' && /^[^/]{1,80}$/.test(v.canvas)) Object.assign(r, { vid: v.vid, canvas: v.canvas, rev: Number.isSafeInteger(v.rev) && v.rev > 0 ? v.rev : 1 });
+    if (typeof v.path === 'string' && v.path) r.path = v.path.slice(0, 1000);
+    return r;
+  }
+  /** core.hashBytes of a file, read in parts (a large file is never whole in memory) */
+  async function hashFile(blob) {
+    const h = core.hasher(), step = 8 << 20;
+    for (let o = 0; o < blob.size; o += step) h.update(new Uint8Array(await blob.slice(o, o + step).arrayBuffer()));
+    return h.digest();
+  }
+  /** a file's type: a segObj type when its first bytes or its name say so, else what the browser says */
+  function fileMime(head, name, type) {
+    const s = X.sniff(head) || (X.media(head) || [])[0];
+    if (s) { const n = X.mimeByName(name); return n && X.OBJ_TYPES[n] === X.OBJ_TYPES[s] ? n : s; }
+    return X.mimeByName(name) || (/^[a-z]+\/[a-z0-9.+-]{1,80}$/.test(type || '') && type !== 'application/octet-stream' ? type : 'application/octet-stream');
+  }
+  /** the type a file is shown or opened with here: media and PDF as they are, text as plain text, anything else only
+   *  as a download (a page or a script in a file must never run as this site) */
+  const safeType = mime => { const k = objKind(mime); return k === 'text' ? 'text/plain;charset=utf-8' : k === 'file' ? 'application/octet-stream' : mime; };
   function addObject() {
     if (!S.online || S.canvasId === 'local') return toast(_t('import needs the server (this pad is offline)'));
     if (!S.segObj) return toast(_t('this canvas has no segObj support (canvas → new canvas, segObj on)'));
-    chooseFile('image/*,.txt,.md,.markdown,.xml,text/plain,text/markdown,application/xml,text/xml', async file => {
-      const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.objectMime(bytes, file.name);
-      if (!mime) return toast(_t('{0}: segObj takes images (png, jpeg, bmp, gif, webp) and text (txt, md, xml) so far', file.name));
-      if (bytes.length > S.segObj.maxBytes) return toast(_t('{0} is over this canvas\'s segObj limit ({1})', file.name, fmtSize(S.segObj.maxBytes)));
-      const kind = X.OBJ_TYPES[mime];
-      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes) };
-      setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
+    chooseFile('', async file => {
+      const max = S.segObj.maxBytes;
+      if (!file.size) return toast(_t('a segObj cannot be empty'));
+      if (file.size <= max) {
+        const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.objectMime(bytes, file.name);
+        if (mime) {
+          S.attach = { name: file.name, mime, bytes, obj: X.OBJ_TYPES[mime], raster: objectCard({ name: file.name, mime, size: bytes.length, hash: core.hashBytes(bytes) }) };
+          setTool('attach'); return toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
+        }
+      }
+      openMenu(virtualChoice(file, file.size > max ? _t('over this canvas\'s segObj limit ({0})', fmtSize(max)) : _t('not a segObj format')));
+    });
+  }
+  /** a file that can only be a virtual segObj: keep it on the server too, or on this device only */
+  const virtualChoice = (file, why) => () => ({
+    title: _t('{0}: {1} · it can be a virtual segObj', file.name, why), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('keep it on the server   other pads can download it'), () => { back(); enqueue(() => uploadVobj(file)); }),
+      it(_t('this device only   the card opens the file here'), () => { back(); enqueue(() => localVobj(file)); }),
+    ],
+  });
+  /** a file to the server's copies of this canvas (raw body, streamed by the browser) -> the record */
+  async function sendVobj(file, vid) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + `/api/canvases/${encodeURIComponent(vid ? vid.canvas : S.canvasId)}/vobjs${vid ? '/' + vid.vid : ''}`,
+      { method: 'POST', headers: instHeaders({ 'X-SB-Name': encodeURIComponent(file.name || 'file'), 'Content-Type': 'application/octet-stream' }), body: file });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { S.authNeeded = true; schedule(); }
+    if (!r.ok) throw new Error(d.error || _t('HTTP {0}', r.status));
+    return cleanVobj(d);
+  }
+  async function uploadVobj(file) {
+    needServer();
+    toast(_t('sending {0} ({1})…', file.name, fmtSize(file.size)));
+    placeVobj(await sendVobj(file), file);
+  }
+  async function localVobj(file) {
+    const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    placeVobj({ name: String(file.name || 'file').slice(0, 200), mime: fileMime(head, file.name, file.type), size: file.size, hash: await hashFile(file) }, file);
+  }
+  /** a virtual segObj's card waits for the tap that places it (placeAttachment); file: what it opens here, if any */
+  function placeVobj(rec, file) {
+    S.attach = { vobj: rec, file: file || null, raster: objectCard(Object.assign({ virtual: rec.vid ? 'server' : 'local' }, rec)) };
+    setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', rec.name, S.attach.raster.w, S.attach.raster.h));
+  }
+  /** a virtual segObj's card again for a changed record (a replaced or newly downloaded file): DEL + NEW with the same
+   *  id where it is, on the virtual layer -> the card's source id */
+  async function recard(seg, rec) {
+    const g = work().segs[seg];
+    const raster = objectCard(Object.assign({ virtual: rec.vid ? 'server' : 'local' }, rec)), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
+    S.vobjs[src] = rec;
+    if (src !== g.src && !applyLocal([core.makeEntry(seg, 'DEL', []), await newEntry(seg, g.x, g.y, raster, rb)], true)) throw new Error(_t('the segObj could not be changed'));
+    saveVobjs();
+    return src;
+  }
+  /** the server copy into a file (saved by hand: the browser's download); the card then opens it here */
+  async function downloadVobj(seg) {
+    const v = vobjOf(seg); if (!v || !v.vid) return toast(_t('{0} is on this device only', seg));
+    needServer();
+    const r = await fetch(cfg.server.replace(/\/$/, '') + `/api/canvases/${encodeURIComponent(v.canvas)}/vobjs/${v.vid}`, { headers: instHeaders({}) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || _t('HTTP {0}', r.status)); }
+    const blob = await r.blob(), rev = Number(r.headers.get('X-SB-Rev')) || v.rev, hash = r.headers.get('X-SB-Hash') || await hashFile(blob);
+    saveFile(v.name, blob);
+    let src = v.src;
+    if (hash !== v.hash || rev !== v.rev) { // replaced on the server since this card was made: the card follows
+      const rec = Object.assign({}, S.vobjs[v.src], { hash, rev, size: blob.size });
+      src = await recard(seg, rec); toast(_t('{0} was replaced on the server (rev {1}): the card shows it now', v.name, rev));
+    } else toast(_t('downloaded {0} · open segObj opens it here now', v.name));
+    S.vobjFiles.set(src, blob);
+  }
+  /** a file on this device for a card (after a download, or another session): only the same content */
+  function linkVobj(seg) {
+    const v = vobjOf(seg); if (!v) return;
+    chooseFile('', async file => {
+      if (file.size !== v.size || await hashFile(file) !== v.hash) return toast(_t('{0} is not the file this card shows (its content differs)', file.name));
+      S.vobjFiles.set(v.src, file); toast(_t('linked {0} · open segObj opens it here now', file.name));
+    });
+  }
+  /** a new file for a server copy (the same vid, rev + 1; the old file is gone): the card follows */
+  function replaceVobj(seg) {
+    const v = vobjOf(seg); if (!v || !v.vid) return;
+    chooseFile('', async file => {
+      if (!file.size) return toast(_t('a segObj cannot be empty'));
+      const rec = await sendVobj(file, v); if (v.path) rec.path = v.path;
+      S.vobjFiles.set(await recard(seg, rec), file);
+      toast(_t('replaced {0} on the server (rev {1})', rec.name, rec.rev));
+    });
+  }
+  function setVobjPath(seg) {
+    const v = vobjOf(seg); if (!v) return;
+    openKeyboard(_t('where {0} is on this device', v.name), v.path || '', val => {
+      const r = S.vobjs[v.src]; if (!r) return;
+      val = String(val || '').trim().slice(0, 1000); if (val) r.path = val; else delete r.path;
+      saveVobjs(); toast(val ? _t('path of {0}: {1}', v.name, val) : _t('path of {0} cleared', v.name));
+    });
+  }
+  /** the device's own app for a linked file (a new tab: the browser shows it or hands it to its app) */
+  function openVobjApp(seg) {
+    const v = vobjOf(seg); if (!v) return;
+    const f = S.vobjFiles.get(v.src);
+    if (!f) return toast(v.path ? _t('{0} is not linked here yet: link the file at {1}', v.name, v.path) : _t('{0} is not linked here yet: download it or link the file', v.name));
+    const url = URL.createObjectURL(new Blob([f], { type: safeType(v.mime) }));
+    if (objKind(v.mime) === 'file') saveFile(v.name, f); else window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  /** the server's copies of this canvas: put a card on this pad, download, delete */
+  function serverVobjs() {
+    needServer();
+    enqueue(async () => {
+      const list = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}/vobjs`);
+      S.vobjMax = list.max;
+      openMenu(() => ({
+        title: _t('virtual segObjs on the server · {0}', list.items.length), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
+          list.items.map(v => it(`${v.name}   ${fmtSize(v.size)} · rev ${v.rev}`, () => openMenu(() => ({
+            title: v.name, layout: 'wide', items: [
+              it(('◀  ' + _t('back')), back),
+              it(_t('put a card here   a virtual segObj on this pad'), () => { S.menu.length = 0; const r = cleanVobj(v); if (r) placeVobj(r, null); }),
+              it(_t('download   {0}', fmtSize(v.size)), () => enqueue(async () => saveFile(v.name, await fetchFile(`/api/canvases/${encodeURIComponent(v.canvas)}/vobjs/${v.vid}`)))),
+              can('sys/segment') && it(_t('delete the server copy'), () => enqueue(async () => {
+                await api('DELETE', `/api/canvases/${encodeURIComponent(v.canvas)}/vobjs/${v.vid}`);
+                toast(_t('deleted the server copy of {0}', v.name)); S.menu.length = 0;
+              })),
+            ].filter(Boolean),
+          })))),
+          list.items.length ? [] : [it(_t('none yet'), null, { info: true })]),
+      }));
     });
   }
   /** the card a segObj segment shows: a square with the kind's icon, the file name, its size and a mark of its content
-   *  (the first hex digits of its hash), so two files of the same name and size never share a card (and a source id) */
-  function objectCard(name, kind, mime, bytes) {
-    const n = 160, size = bytes.length, hash = core.hashBytes(bytes), mark = hash.slice(0, 6);
+   *  (the first hex digits of its hash), so two files of the same name and size never share a card (and a source id).
+   *  A virtual segObj's card has a dashed edge and says where its file is (server / local). */
+  function objectCard(o) {
+    const n = 160, kind = objKind(o.mime), hash = o.hash, mark = hash.slice(0, 6);
     const r = makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
+      const dash = d => { if (g.setLineDash) g.setLineDash(d); };
       g.fillStyle = '#f8f9fa'; g.fillRect(1, 1, n - 2, n - 2);
-      g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, n - 2, n - 2);
+      g.strokeStyle = '#868e96'; g.lineWidth = 2; if (o.virtual) dash([7, 5]); g.strokeRect(1, 1, n - 2, n - 2); dash([]);
       g.strokeStyle = '#495057'; g.fillStyle = '#495057'; g.lineWidth = 3;
+      const page = () => { g.beginPath(); g.moveTo(54, 18); g.lineTo(96, 18); g.lineTo(108, 30); g.lineTo(108, 82); g.lineTo(54, 82); g.closePath(); g.stroke(); };
       if (kind === 'image') { // a picture frame with a sun and a hill
         g.strokeRect(44, 22, 72, 56);
         g.beginPath(); g.arc(98, 38, 7, 0, Math.PI * 2); g.fill();
         g.beginPath(); g.moveTo(47, 75); g.lineTo(70, 48); g.lineTo(86, 64); g.lineTo(96, 56); g.lineTo(113, 75); g.closePath(); g.fill();
-      } else { // a page with a folded corner and lines of text
-        g.beginPath(); g.moveTo(54, 18); g.lineTo(96, 18); g.lineTo(108, 30); g.lineTo(108, 82); g.lineTo(54, 82); g.closePath(); g.stroke();
+      } else if (kind === 'audio') { // two notes on a beam
+        g.beginPath(); g.ellipse(64, 70, 9, 7, -0.4, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(102, 62, 9, 7, -0.4, 0, Math.PI * 2); g.fill();
+        g.fillRect(70, 30, 4, 40); g.fillRect(108, 22, 4, 40);
+        g.beginPath(); g.moveTo(70, 30); g.lineTo(112, 22); g.lineTo(112, 32); g.lineTo(70, 40); g.closePath(); g.fill();
+      } else if (kind === 'video') { // a frame with a play mark
+        g.strokeRect(40, 24, 80, 54);
+        g.beginPath(); g.moveTo(72, 36); g.lineTo(96, 51); g.lineTo(72, 66); g.closePath(); g.fill();
+      } else if (kind === 'pdf') { // a page with a PDF band
+        page(); g.fillStyle = '#e03131'; g.fillRect(58, 46, 46, 18);
+        g.fillStyle = '#ffffff'; g.font = '700 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PDF', 81, 56);
+      } else if (kind === 'text') { // a page with a folded corner and lines of text
+        page();
         g.lineWidth = 2; for (let y = 38; y <= 70; y += 10) { g.beginPath(); g.moveTo(62, y); g.lineTo(100, y); g.stroke(); }
+      } else { // any other file: a blank page
+        page(); g.beginPath(); g.moveTo(96, 18); g.lineTo(96, 30); g.lineTo(108, 30); g.stroke();
       }
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = '#111111'; g.font = '600 14px system-ui, sans-serif';
-      let t = name; while (t.length > 2 && g.measureText(t).width > n - 16) t = t.slice(0, -2) + '…';
+      let t = o.name; while (t.length > 2 && g.measureText(t).width > n - 16) t = t.slice(0, -2) + '…';
       g.fillText(t, n / 2, 106);
       g.fillStyle = '#495057'; g.font = '12px system-ui, sans-serif';
-      g.fillText(`${(X.OBJ_EXT[mime] || kind).toUpperCase()} · ${fmtSize(size)}`, n / 2, 128);
-      g.fillStyle = '#868e96'; g.font = '10px ui-monospace, monospace'; g.fillText('#' + mark, n / 2, 146);
+      const ext = X.OBJ_EXT[o.mime] || (/[.]([a-z0-9]{1,8})$/i.exec(o.name) || [])[1] || kind;
+      g.fillText(`${String(ext).toUpperCase()} · ${fmtSize(o.size)}`, n / 2, 128);
+      g.fillStyle = '#868e96'; g.font = '10px ui-monospace, monospace';
+      g.fillText('#' + mark + (o.virtual ? ' · ' + (o.virtual === 'server' ? _t('virtual · server') : _t('virtual · local')) : ''), n / 2, 146);
     });
     // the hash's 64 bits as a strip of pixels along the bottom edge, written into the raster itself: the card differs
-    // with the content however the text above was drawn
+    // with the content however the text above was drawn; a virtual card's strip is a shade lighter (never the same
+    // card as a segObj of the same file)
     for (let b = 0; b < 64; b++) {
-      const on = (parseInt(hash[b >> 2], 16) >> (3 - (b & 3))) & 1, o = ((n - 4) * n + 16 + b * 2) * 4;
-      for (const k of [0, 4]) r.data.set(on ? [73, 80, 87, 255] : [222, 226, 230, 255], o + k);
+      const on = (parseInt(hash[b >> 2], 16) >> (3 - (b & 3))) & 1, o2 = ((n - 4) * n + 16 + b * 2) * 4;
+      for (const k of [0, 4]) r.data.set(on ? (o.virtual === 'server' ? [52, 58, 64, 255] : o.virtual ? [95, 61, 196, 255] : [73, 80, 87, 255]) : [222, 226, 230, 255], o2 + k);
     }
     return r;
   }
+  /** an over-limit message for a segObj file bigger than the canvas's limit now */
+  const overLimit = o => !!(S.segObj && o.size > S.segObj.maxBytes);
   /** a text segObj into witmed: Shift+S with the same name saves it back to the segObj (saveObject) */
   async function editObject(seg) {
     const o = objectOf(seg); if (!o || o.obj !== 'text') return toast(_t('{0} is not a text segObj', seg));
     needServer();
+    if (overLimit(o)) return openMenu(overLimitMenu(seg, o));
     if (witmedEd && !witmedEd.closed) return toast(_t('witmed is open: close it first (Shift+Q)'));
     const text = await (await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`)).text();
     const dot = o.name.lastIndexOf('.');
@@ -1109,41 +1305,97 @@
     const bytes = new TextEncoder().encode(text);
     if (!bytes.length) throw new Error(_t('a segObj cannot be empty'));
     if (S.segObj && bytes.length > S.segObj.maxBytes) throw new Error(_t('{0} is over this canvas\'s segObj limit ({1})', o.name, fmtSize(S.segObj.maxBytes)));
-    const raster = objectCard(o.name, 'text', o.mime, bytes), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
+    const raster = objectCard({ name: o.name, mime: o.mime, size: bytes.length, hash: core.hashBytes(bytes) }), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
     const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/objects`, { src, name: o.name, mime: o.mime, b64: core.b64encode(bytes) });
     S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size, obj: meta.obj };
     if (!applyLocal([core.makeEntry(seg, 'DEL', []), await newEntry(seg, g.x, g.y, raster, rb)], true)) throw new Error(_t('the segObj could not be changed'));
     schedule();
     return { note: _t('segObj {0}, commit to keep it', seg) };
   }
-  /** open a segObj: an image or the text in a full-screen view over the pad (read-only); Esc, ✕ or a tap outside closes */
+  /** a segObj over the canvas's limit now (the limit went down): only a virtual segObj of a downloaded copy opens it */
+  const overLimitMenu = (seg, o) => () => ({
+    title: _t('{0} is over this canvas\'s segObj limit now ({1})', o.name, fmtSize(S.segObj.maxBytes)), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('download it as a virtual segObj   a card on this pad that opens the file'), () => { S.menu.length = 0; enqueue(() => objectToVirtual(seg)); }),
+    ],
+  });
+  async function objectToVirtual(seg) {
+    const o = objectOf(seg), g = work().segs[seg]; if (!o || !g) return;
+    const blob = await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`);
+    saveFile(o.name, blob);
+    const rec = { name: o.name, mime: o.mime, size: blob.size, hash: await hashFile(blob) };
+    const raster = objectCard(Object.assign({ virtual: 'local' }, rec)), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb), nid = core.randomId('o');
+    const had = S.vobjs[src]; S.vobjs[src] = rec;
+    if (!applyLocal([await newEntry(nid, g.x + 24, g.y + 24, raster, rb)], false, { virtual: true })) { if (!had) delete S.vobjs[src]; return; }
+    S.vobjFiles.set(src, blob); saveVobjs(); S.sel = [nid];
+    toast(_t('downloaded {0} as virtual segObj {1} (kept on this pad, never committed)', o.name, nid));
+  }
+  /** open a segObj: the file in a full-screen view over the pad (read-only). A virtual segObj opens the file linked here. */
   async function openObject(seg) {
+    const v = vobjOf(seg);
+    if (v) {
+      const f = S.vobjFiles.get(v.src);
+      if (!f) return toast(v.vid ? _t('download {0} first (segObj → download), or link the downloaded file', v.name) : _t('{0} is not linked here yet: link the file', v.name));
+      return showObject(v, f);
+    }
     const o = objectOf(seg); if (!o) return toast(_t('{0} is not a segObj', seg));
     needServer();
-    const blob = await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`);
+    if (overLimit(o)) return openMenu(overLimitMenu(seg, o));
+    showObject(o, await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`));
+  }
+  /** the view: images, audio, video and PDF by the browser's own players, text as text; anything else only to the
+   *  device's app. Esc, ✕ or a tap outside closes. */
+  async function showObject(o, blob) {
+    const kind = objKind(o.mime), url = URL.createObjectURL(new Blob([blob], { type: safeType(o.mime) }));
     const box = document.createElement('div'); box.id = 'segobj-view';
     box.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
     const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:12px;align-items:center;color:#f1f3f5;font:14px system-ui,sans-serif;margin-bottom:10px;max-width:100%';
     const title = document.createElement('span'); title.textContent = `${o.name} · ${fmtSize(o.size)}`; title.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-    const close = document.createElement('button'); close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', _t('close'));
-    close.style.cssText = 'font:16px system-ui;padding:4px 10px;border-radius:6px;border:0;cursor:pointer';
-    bar.append(title, close); box.appendChild(bar);
-    let url = null;
-    if (o.obj === 'image') {
-      url = URL.createObjectURL(new Blob([blob], { type: o.mime }));
-      const img = document.createElement('img'); img.src = url; img.alt = o.name; img.style.cssText = 'max-width:100%;max-height:calc(100% - 48px);object-fit:contain;background:#fff';
-      box.appendChild(img);
+    const btn = (t, label) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (label) b.setAttribute('aria-label', label); b.style.cssText = 'font:14px system-ui;padding:4px 10px;border-radius:6px;border:0;cursor:pointer;white-space:nowrap'; return b; };
+    const app = btn(_t('open with this device\'s app')), close = btn('✕', _t('close'));
+    app.onclick = () => { if (kind === 'file') saveFile(o.name, blob); else window.open(url, '_blank', 'noopener'); };
+    bar.append(title, app, close); box.appendChild(bar);
+    const fit = 'max-width:100%;max-height:calc(100% - 48px)';
+    let view;
+    if (kind === 'image') { view = document.createElement('img'); view.src = url; view.alt = o.name; view.style.cssText = fit + ';object-fit:contain;background:#fff'; }
+    else if (kind === 'audio') { view = document.createElement('audio'); view.controls = true; view.src = url; view.style.cssText = 'width:min(100%,640px)'; }
+    else if (kind === 'video') { view = document.createElement('video'); view.controls = true; view.src = url; view.style.cssText = fit + ';background:#000'; }
+    else if (kind === 'pdf') { view = document.createElement('iframe'); view.src = url; view.title = o.name; view.style.cssText = 'width:min(100%,960px);height:calc(100% - 48px);border:0;background:#fff'; }
+    else if (kind === 'text') {
+      const cap = 4 << 20, part = blob.size > cap ? blob.slice(0, cap) : blob;
+      view = document.createElement('pre'); view.textContent = await part.text() + (part !== blob ? '\n…' + _t('(the first {0} only: open with this device\'s app for the rest)', fmtSize(cap)) : ''); // shown as text, never as markup
+      view.style.cssText = 'margin:0;max-width:min(100%,960px);width:100%;max-height:calc(100% - 48px);overflow:auto;background:#fff;color:#111;padding:14px;font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;box-sizing:border-box';
     } else {
-      const pre = document.createElement('pre'); pre.textContent = await blob.text(); // shown as text, never as markup
-      pre.style.cssText = 'margin:0;max-width:min(100%,960px);width:100%;max-height:calc(100% - 48px);overflow:auto;background:#fff;color:#111;padding:14px;font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;box-sizing:border-box';
-      box.appendChild(pre);
+      view = document.createElement('p'); view.textContent = _t('no view here for this kind of file: open it with this device\'s app');
+      view.style.cssText = 'color:#f1f3f5;font:15px system-ui,sans-serif';
     }
-    const done = () => { box.remove(); if (url) URL.revokeObjectURL(url); document.removeEventListener('keydown', key, true); };
+    box.appendChild(view);
+    const done = () => { box.remove(); if (view.pause) view.pause(); setTimeout(() => URL.revokeObjectURL(url), 60000); document.removeEventListener('keydown', key, true); };
     const key = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(); } }; // the pad's keys wait while it is open
     close.onclick = done; box.addEventListener('click', e => { if (e.target === box) done(); });
     document.addEventListener('keydown', key, true);
     document.body.appendChild(box); close.focus();
   }
+  /** segObj: add one, and what the selected one can do (a segObj, or a virtual segObj) */
+  const objectMenu = () => {
+    const p = primary(), o = p && objectOf(p), v = p && vobjOf(p);
+    return {
+      title: _t('segObj'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it(_t('add segObj…   image, audio, video, text, pdf (any other file: virtual)'), addObject),
+        o && it(_t('open segObj   {0}', o.name), () => enqueue(() => openObject(p))),
+        o && o.obj === 'text' && self.SBWitmedUI && it(_t('edit segObj in witmed   {0}', o.name), () => enqueue(() => editObject(p))),
+        o && it(_t('download   {0}  ({1})', o.name, fmtSize(o.size)), () => exportSegment(p, 'original')),
+        v && it(_t('open segObj   {0}', v.name) + (S.vobjFiles.has(v.src) ? '' : '   ' + _t('(not linked here)')), () => enqueue(() => openObject(p))),
+        v && it(_t('open with this device\'s app'), () => openVobjApp(p)),
+        v && v.vid && it(_t('download   {0}  ({1})', v.name, fmtSize(v.size)), () => enqueue(() => downloadVobj(p))),
+        v && it(_t('link the file on this device…'), () => linkVobj(p)),
+        v && it(_t('path on this device   {0}', v.path || _t('(none)')), () => setVobjPath(p)),
+        v && v.vid && it(_t('replace the server copy…   rev {0}', v.rev), () => replaceVobj(p)),
+        it(_t('virtual segObjs on the server ▸'), serverVobjs),
+      ].filter(Boolean),
+    };
+  };
   /** the segObj size limit of this canvas: presets */
   const segObjMenu = () => ({
     title: _t('segObj limit · {0}', fmtSize(S.segObj.maxBytes)), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
@@ -1182,6 +1434,15 @@
   /** Upload the original (linked to the preview's source id), then add the preview as a new, unmerged segment. */
   async function placeAttachment(P) {
     const at = S.attach; if (!at) return toast(_t('choose a file first (exchange → attach file)'));
+    if (at.vobj) { // a virtual segObj: a card on the virtual layer (its record and file stay on this pad)
+      const rb = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(rb), nid = core.randomId('o'), had = S.vobjs[src];
+      S.vobjs[src] = at.vobj;
+      if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, rb)], false, { virtual: true })) {
+        if (at.file) S.vobjFiles.set(src, at.file);
+        saveVobjs(); S.sel = [nid]; toast(_t('added virtual segObj {0} as {1} (kept on this pad, never committed)', at.vobj.name, nid));
+      } else if (!had) delete S.vobjs[src];
+      S.attach = null; S.tool = 'select'; return;
+    }
     needServer();
     const bytes = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(bytes);
     const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/${at.obj ? 'objects' : 'attachments'}`, { src, name: at.name, mime: at.mime, b64: core.b64encode(at.bytes) });
@@ -1213,10 +1474,8 @@
         })),
         it(_t('import file…   .skbd / .sbml → canvas or snippet'), () => importFile('.skbd,.sbml,application/json,application/xml,text/xml')),
         it(_t('attach file…   png / jpeg / webp / pdf → attachment'), () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
-        S.segObj && it(_t('add segObj…   image / text → a segObj segment'), addObject),
-        att && att.obj && it(_t('open segObj   {0}', att.name), () => enqueue(() => openObject(p))),
-        att && att.obj === 'text' && self.SBWitmedUI && it(_t('edit segObj in witmed   {0}', att.name), () => enqueue(() => editObject(p))),
-        att && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
+        S.segObj && it(_t('segObj ▸   files on the canvas'), () => openMenu(objectMenu)),
+        att && !att.obj && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
       ].filter(Boolean),
     };
   };

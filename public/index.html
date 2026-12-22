@@ -346,7 +346,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 메뉴 → ⌨ witmed가 패드 위에 텍스트 모드 편집기를 엽니다. 글자 칸 격자의 화면, 맨 아래 상태 줄, 늘 보이는 키 버튼 바로 되어 있고, 구문 강조와 색 테마를 씁니다. 닫기는 `Shift+Q` 또는 버튼 바 끝의 `✕`(저장하지 않은 변경이 있으면 `y`로 확인).
 
 - **파일**: segObj가 아닌 witmed의 파일은 패드의 것입니다. 패드 설정과 함께 인스턴스별로(데이터 저장 방식에 따라 브라우저 데이터나 .sbml 파일에) 보관됩니다. 경로는 `/폴더/이름.확장자`. `Shift+O` 열기(Tab 완성), `Shift+N` 새 파일(스크래치 버퍼), `Shift+S` 저장(같은 이름이면 그 파일, 다른 이름이면 폴더를 물어 새 파일; 이미 있는 이름은 받지 않음). 다시 열면 마지막 파일이 열립니다.
-- **텍스트 segObj**: segObj 캔버스에서 텍스트 segObj 카드를 선택한 채 ⌨ witmed를 누르면(또는 exchange → `edit segObj in witmed`) 그 내용이 열립니다. `Shift+S`에서 이름을 그대로 두면 segObj에 저장됩니다(새 카드, 커밋 대기).
+- **텍스트 segObj**: segObj 캔버스에서 텍스트 segObj 카드를 선택한 채 ⌨ witmed를 누르면(또는 exchange → `segObj ▸` → `edit segObj in witmed`) 그 내용이 열립니다. `Shift+S`에서 이름을 그대로 두면 segObj에 저장됩니다(새 카드, 커밋 대기).
 - **스니펫**: 창의 `s` · `l` · `p` · `Shift+D`가 쓰는 텍스트 스니펫도 패드에 보관됩니다(그림 스니펫과 따로).
 - **문법 규칙 파일**: ⚙ settings → `witmed syntax rules ▸`에서 XML·JSON 규칙 파일을 넣고 지웁니다. 그 확장자의 파일에 강조가 적용됩니다.
 - **색 테마**: 처음에는 패드의 색 테마를 따릅니다. `t`가 편집기 테마를 차례로 바꾸고(한 바퀴 돌면 다시 패드 테마), `Shift+T`가 다크·라이트를 바꿉니다.
@@ -504,6 +504,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   - 캔버스를 `.skbd`·`.sbml`로 내보내면 먼저 참조 없는 원본을 정리하고, 지금 있는 모든 세그먼트(일반·기본·가상)의 원본을 파일에 넣습니다. 가상 세그먼트는 커밋하지 않아도 지금 모습 그대로 들어가고, 그 파일을 가져오면 이 패드에 가상 세그먼트로 다시 놓입니다.
 - **가져오기** (`import file…`): 캔버스 파일은 새 캔버스가 되고, 스니펫·세그먼트 파일은 스니펫이 됩니다.
 - **첨부** (`attach file…`): png, jpeg, webp, pdf를 고른 뒤 왼쪽 위가 될 곳을 탭합니다. 첨부를 선택하면 `open original`로 원본을 받을 수 있습니다.
+- **segObj** (`segObj ▸`, segObj 지원 캔버스): `add segObj…`로 파일을 카드로 놓습니다. 이미지, 오디오(mp3, wav, opus, ogg, wma, midi, aac, m4a), 비디오(mp4, mov, mkv, avi, webm), 텍스트(txt, md, xml), pdf는 segObj가 됩니다. 카드를 선택하면 `open segObj`(화면 가득 보기·재생)와 `download`가 생깁니다.
+  - **가상 segObj**: 그 밖의 파일이나 한도보다 큰 파일은 `keep it on the server`(서버에도 보관, 다른 패드는 `virtual segObjs on the server ▸`에서 받음) 또는 `this device only`로 가상 segObj 카드가 됩니다. 이 패드에만 있고 커밋되지 않습니다. 카드는 이 패드에 연결된 파일만 엽니다: 직접 올렸거나 `download`로 받은 파일, 또는 `link the file on this device…`로 고른 같은 파일. 서버 사본은 `replace the server copy…`로 바꿀 수 있습니다.
 
 ## keyboard — 화면 키보드와 입력 칸
 
@@ -896,17 +898,58 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     "show the virtual layer log": ["가상 레이어 기록 보기", "仮想レイヤーの履歴を見る", "ver el historial de la capa virtual", "voir l'historique du calque virtuel", "Verlauf der virtuellen Ebene zeigen", "ver o histórico da camada virtual"],
     "show the main canvas log": ["메인 캔버스 기록 보기", "メインキャンバスの履歴を見る", "ver el historial del lienzo principal", "voir l'historique du canevas principal", "Verlauf der Hauptleinwand zeigen", "ver o histórico da tela principal"],
     "a segObj segment cannot be merged, subtracted, captured or resized": ["segObj 세그먼트는 합치기, 빼기, 캡처, 크기 바꾸기를 할 수 없습니다", "segObj セグメントは結合、差し引き、キャプチャ、サイズ変更ができません", "un segmento segObj no se puede fusionar, restar, capturar ni redimensionar", "un segment segObj ne peut être ni fusionné, ni soustrait, ni capturé, ni redimensionné", "ein segObj-Segment kann nicht zusammengeführt, abgezogen, erfasst oder skaliert werden", "um segmento segObj não pode ser mesclado, subtraído, capturado nem redimensionado"],
-    "{0} comes in as a segObj (exchange → add segObj)": ["{0}은(는) segObj로 넣습니다 (교환 → add segObj)", "{0} は segObj として追加します (交換 → add segObj)", "{0} entra como segObj (intercambio → add segObj)", "{0} s'ajoute comme segObj (échange → add segObj)", "{0} kommt als segObj hinein (Austausch → add segObj)", "{0} entra como segObj (troca → add segObj)"],
     "{0} can only be a segObj, on a canvas made with segObj support": ["{0}은(는) segObj 지원으로 만든 캔버스에서 segObj로만 넣을 수 있습니다", "{0} は segObj 対応で作ったキャンバスで segObj としてのみ追加できます", "{0} solo puede ser un segObj, en un lienzo creado con soporte segObj", "{0} ne peut être qu'un segObj, sur un canevas créé avec la prise en charge segObj", "{0} kann nur ein segObj sein, auf einer Leinwand mit segObj-Unterstützung", "{0} só pode ser um segObj, numa tela criada com suporte a segObj"],
     "this canvas has no segObj support (canvas → new canvas, segObj on)": ["이 캔버스는 segObj를 지원하지 않습니다 (캔버스 → 새 캔버스, segObj 켜기)", "このキャンバスは segObj に対応していません (キャンバス → 新規キャンバス、segObj オン)", "este lienzo no tiene soporte segObj (lienzo → nuevo lienzo, segObj activado)", "ce canevas ne prend pas en charge segObj (canevas → nouveau canevas, segObj activé)", "diese Leinwand hat keine segObj-Unterstützung (Leinwand → neue Leinwand, segObj an)", "esta tela não tem suporte a segObj (tela → nova tela, segObj ligado)"],
-    "{0}: segObj takes images (png, jpeg, bmp, gif, webp) and text (txt, md, xml) so far": ["{0}: segObj는 지금 이미지(png, jpeg, bmp, gif, webp)와 텍스트(txt, md, xml)를 받습니다", "{0}: segObj は今のところ画像 (png, jpeg, bmp, gif, webp) とテキスト (txt, md, xml) に対応します", "{0}: por ahora segObj admite imágenes (png, jpeg, bmp, gif, webp) y texto (txt, md, xml)", "{0} : segObj accepte pour l'instant les images (png, jpeg, bmp, gif, webp) et le texte (txt, md, xml)", "{0}: segObj nimmt bisher Bilder (png, jpeg, bmp, gif, webp) und Text (txt, md, xml)", "{0}: por enquanto o segObj aceita imagens (png, jpeg, bmp, gif, webp) e texto (txt, md, xml)"],
     "{0} is over this canvas's segObj limit ({1})": ["{0}이(가) 이 캔버스의 segObj 한도({1})를 넘습니다", "{0} はこのキャンバスの segObj 上限 ({1}) を超えています", "{0} supera el límite segObj de este lienzo ({1})", "{0} dépasse la limite segObj de ce canevas ({1})", "{0} überschreitet das segObj-Limit dieser Leinwand ({1})", "{0} passa do limite segObj desta tela ({1})"],
     "{0} is not a segObj": ["{0}은(는) segObj가 아닙니다", "{0} は segObj ではありません", "{0} no es un segObj", "{0} n'est pas un segObj", "{0} ist kein segObj", "{0} não é um segObj"],
     "close": ["닫기", "閉じる", "cerrar", "fermer", "schließen", "fechar"],
     "segObj limit · {0}": ["segObj 한도 · {0}", "segObj 上限 · {0}", "límite segObj · {0}", "limite segObj · {0}", "segObj-Limit · {0}", "limite segObj · {0}"],
+    "{0} comes in as a segObj (exchange → segObj → add segObj)": ["{0}은(는) segObj로 넣습니다 (교환 → segObj → segObj 넣기)", "{0} は segObj として追加します (交換 → segObj → segObj を追加)", "{0} entra como segObj (intercambio → segObj → añadir segObj)", "{0} s'ajoute comme segObj (échange → segObj → ajouter un segObj)", "{0} kommt als segObj hinein (Austausch → segObj → segObj hinzufügen)", "{0} entra como segObj (troca → segObj → adicionar segObj)"],
+    "over this canvas's segObj limit ({0})": ["이 캔버스의 segObj 한도({0})를 넘습니다", "このキャンバスの segObj 上限 ({0}) を超えています", "supera el límite segObj de este lienzo ({0})", "au-delà de la limite segObj de ce canevas ({0})", "über dem segObj-Limit dieser Leinwand ({0})", "acima do limite segObj desta tela ({0})"],
+    "not a segObj format": ["segObj 형식이 아닙니다", "segObj の形式ではありません", "no es un formato segObj", "pas un format segObj", "kein segObj-Format", "não é um formato segObj"],
+    "{0}: {1} · it can be a virtual segObj": ["{0}: {1} · 가상 segObj로만 넣을 수 있습니다", "{0}: {1} · 仮想 segObj としてのみ追加できます", "{0}: {1} · solo puede ser un segObj virtual", "{0} : {1} · seulement comme segObj virtuel", "{0}: {1} · nur als virtuelles segObj möglich", "{0}: {1} · só pode ser um segObj virtual"],
+    "keep it on the server   other pads can download it": ["서버에 보관   다른 패드도 내려받을 수 있습니다", "サーバーに保管   ほかのパッドもダウンロードできます", "guardarlo en el servidor   otros pads pueden descargarlo", "le garder sur le serveur   les autres pads peuvent le télécharger", "auf dem Server behalten   andere Pads können es herunterladen", "guardar no servidor   outros pads podem baixá-lo"],
+    "this device only   the card opens the file here": ["이 기기에만   카드가 이 기기의 파일을 엽니다", "この端末のみ   カードがこの端末のファイルを開きます", "solo este dispositivo   la tarjeta abre el archivo aquí", "cet appareil seulement   la carte ouvre le fichier ici", "nur dieses Gerät   die Karte öffnet die Datei hier", "só este dispositivo   o cartão abre o arquivo aqui"],
+    "sending {0} ({1})…": ["{0}({1})를 보내는 중…", "{0} ({1}) を送信中…", "enviando {0} ({1})…", "envoi de {0} ({1})…", "{0} ({1}) wird gesendet…", "enviando {0} ({1})…"],
+    "{0} is on this device only": ["{0}은(는) 이 기기에만 있습니다", "{0} はこの端末にしかありません", "{0} solo está en este dispositivo", "{0} n'est que sur cet appareil", "{0} ist nur auf diesem Gerät", "{0} está só neste dispositivo"],
+    "{0} was replaced on the server (rev {1}): the card shows it now": ["{0}이(가) 서버에서 교체되었습니다 (rev {1}): 카드도 새 파일로 바꿨습니다", "{0} はサーバーで差し替えられました (rev {1}): カードも新しいファイルにしました", "{0} se reemplazó en el servidor (rev {1}): la tarjeta ya lo muestra", "{0} a été remplacé sur le serveur (rév. {1}) : la carte le montre maintenant", "{0} wurde auf dem Server ersetzt (Rev. {1}): die Karte zeigt es jetzt", "{0} foi substituído no servidor (rev {1}): o cartão já o mostra"],
+    "downloaded {0} · open segObj opens it here now": ["{0}을(를) 내려받았습니다 · 이제 segObj 열기로 여기서 열 수 있습니다", "{0} をダウンロードしました · segObj を開くでここで開けます", "{0} descargado · abrir segObj ya lo abre aquí", "{0} téléchargé · ouvrir le segObj l'ouvre ici maintenant", "{0} heruntergeladen · segObj öffnen öffnet es jetzt hier", "{0} baixado · abrir segObj já o abre aqui"],
+    "{0} is not the file this card shows (its content differs)": ["{0}은(는) 이 카드의 파일이 아닙니다 (내용이 다릅니다)", "{0} はこのカードのファイルではありません (内容が違います)", "{0} no es el archivo de esta tarjeta (su contenido es distinto)", "{0} n'est pas le fichier de cette carte (son contenu diffère)", "{0} ist nicht die Datei dieser Karte (der Inhalt ist anders)", "{0} não é o arquivo deste cartão (o conteúdo é diferente)"],
+    "linked {0} · open segObj opens it here now": ["{0}을(를) 연결했습니다 · 이제 segObj 열기로 여기서 열 수 있습니다", "{0} をリンクしました · segObj を開くでここで開けます", "{0} vinculado · abrir segObj ya lo abre aquí", "{0} lié · ouvrir le segObj l'ouvre ici maintenant", "{0} verknüpft · segObj öffnen öffnet es jetzt hier", "{0} vinculado · abrir segObj já o abre aqui"],
+    "replaced {0} on the server (rev {1})": ["서버의 {0}을(를) 교체했습니다 (rev {1})", "サーバーの {0} を差し替えました (rev {1})", "{0} reemplazado en el servidor (rev {1})", "{0} remplacé sur le serveur (rév. {1})", "{0} auf dem Server ersetzt (Rev. {1})", "{0} substituído no servidor (rev {1})"],
+    "where {0} is on this device": ["이 기기에서 {0}이(가) 있는 곳", "この端末での {0} の場所", "dónde está {0} en este dispositivo", "emplacement de {0} sur cet appareil", "wo {0} auf diesem Gerät liegt", "onde {0} está neste dispositivo"],
+    "path of {0}: {1}": ["{0}의 경로: {1}", "{0} のパス: {1}", "ruta de {0}: {1}", "chemin de {0} : {1}", "Pfad von {0}: {1}", "caminho de {0}: {1}"],
+    "path of {0} cleared": ["{0}의 경로를 지웠습니다", "{0} のパスを消しました", "ruta de {0} borrada", "chemin de {0} effacé", "Pfad von {0} gelöscht", "caminho de {0} apagado"],
+    "{0} is not linked here yet: link the file at {1}": ["{0}은(는) 아직 여기에 연결되지 않았습니다: {1}의 파일을 연결하세요", "{0} はまだここにリンクされていません: {1} のファイルをリンクしてください", "{0} aún no está vinculado aquí: vincula el archivo de {1}", "{0} n'est pas encore lié ici : liez le fichier de {1}", "{0} ist hier noch nicht verknüpft: die Datei unter {1} verknüpfen", "{0} ainda não está vinculado aqui: vincule o arquivo em {1}"],
+    "{0} is not linked here yet: download it or link the file": ["{0}은(는) 아직 여기에 연결되지 않았습니다: 내려받거나 파일을 연결하세요", "{0} はまだここにリンクされていません: ダウンロードするかファイルをリンクしてください", "{0} aún no está vinculado aquí: descárgalo o vincula el archivo", "{0} n'est pas encore lié ici : téléchargez-le ou liez le fichier", "{0} ist hier noch nicht verknüpft: herunterladen oder die Datei verknüpfen", "{0} ainda não está vinculado aqui: baixe-o ou vincule o arquivo"],
+    "virtual segObjs on the server · {0}": ["서버의 가상 segObj · {0}", "サーバーの仮想 segObj · {0}", "segObj virtuales en el servidor · {0}", "segObj virtuels sur le serveur · {0}", "virtuelle segObjs auf dem Server · {0}", "segObjs virtuais no servidor · {0}"],
+    "put a card here   a virtual segObj on this pad": ["카드 놓기   이 패드의 가상 segObj", "カードを置く   このパッドの仮想 segObj", "poner una tarjeta aquí   un segObj virtual en este pad", "poser une carte ici   un segObj virtuel sur ce pad", "hier eine Karte ablegen   ein virtuelles segObj auf diesem Pad", "colocar um cartão aqui   um segObj virtual neste pad"],
+    "download   {0}": ["내려받기   {0}", "ダウンロード   {0}", "descargar   {0}", "télécharger   {0}", "herunterladen   {0}", "baixar   {0}"],
+    "delete the server copy": ["서버 사본 지우기", "サーバーのコピーを削除", "borrar la copia del servidor", "supprimer la copie du serveur", "Serverkopie löschen", "apagar a cópia do servidor"],
+    "deleted the server copy of {0}": ["{0}의 서버 사본을 지웠습니다", "{0} のサーバーのコピーを削除しました", "copia del servidor de {0} borrada", "copie du serveur de {0} supprimée", "Serverkopie von {0} gelöscht", "cópia do servidor de {0} apagada"],
+    "none yet": ["아직 없습니다", "まだありません", "aún no hay ninguno", "aucun pour l'instant", "noch keine", "nenhum ainda"],
+    "virtual · server": ["가상 · 서버", "仮想 · サーバー", "virtual · servidor", "virtuel · serveur", "virtuell · Server", "virtual · servidor"],
+    "virtual · local": ["가상 · 로컬", "仮想 · ローカル", "virtual · local", "virtuel · local", "virtuell · lokal", "virtual · local"],
+    "{0} is over this canvas's segObj limit now ({1})": ["{0}이(가) 지금 이 캔버스의 segObj 한도({1})를 넘습니다", "{0} は現在このキャンバスの segObj 上限 ({1}) を超えています", "{0} supera ahora el límite segObj de este lienzo ({1})", "{0} dépasse maintenant la limite segObj de ce canevas ({1})", "{0} liegt jetzt über dem segObj-Limit dieser Leinwand ({1})", "{0} agora passa do limite segObj desta tela ({1})"],
+    "download it as a virtual segObj   a card on this pad that opens the file": ["가상 segObj로 내려받기   이 패드에서 파일을 여는 카드", "仮想 segObj としてダウンロード   このパッドでファイルを開くカード", "descargarlo como segObj virtual   una tarjeta en este pad que abre el archivo", "le télécharger comme segObj virtuel   une carte sur ce pad qui ouvre le fichier", "als virtuelles segObj herunterladen   eine Karte auf diesem Pad, die die Datei öffnet", "baixá-lo como segObj virtual   um cartão neste pad que abre o arquivo"],
+    "downloaded {0} as virtual segObj {1} (kept on this pad, never committed)": ["{0}을(를) 가상 segObj {1}(으)로 내려받았습니다 (이 패드에만 남고 커밋되지 않습니다)", "{0} を仮想 segObj {1} としてダウンロードしました (このパッドだけに残り、コミットされません)", "{0} descargado como segObj virtual {1} (queda en este pad, nunca se confirma)", "{0} téléchargé comme segObj virtuel {1} (reste sur ce pad, jamais validé)", "{0} als virtuelles segObj {1} heruntergeladen (bleibt auf diesem Pad, wird nie committet)", "{0} baixado como segObj virtual {1} (fica neste pad, nunca entra em commit)"],
+    "download {0} first (segObj → download), or link the downloaded file": ["먼저 {0}을(를) 내려받거나 (segObj → 내려받기), 내려받은 파일을 연결하세요", "先に {0} をダウンロードするか (segObj → ダウンロード)、ダウンロードしたファイルをリンクしてください", "descarga primero {0} (segObj → descargar) o vincula el archivo descargado", "téléchargez d'abord {0} (segObj → télécharger) ou liez le fichier téléchargé", "zuerst {0} herunterladen (segObj → herunterladen) oder die heruntergeladene Datei verknüpfen", "baixe {0} primeiro (segObj → baixar) ou vincule o arquivo baixado"],
+    "{0} is not linked here yet: link the file": ["{0}은(는) 아직 여기에 연결되지 않았습니다: 파일을 연결하세요", "{0} はまだここにリンクされていません: ファイルをリンクしてください", "{0} aún no está vinculado aquí: vincula el archivo", "{0} n'est pas encore lié ici : liez le fichier", "{0} ist hier noch nicht verknüpft: die Datei verknüpfen", "{0} ainda não está vinculado aqui: vincule o arquivo"],
+    "open with this device's app": ["이 기기의 앱으로 열기", "この端末のアプリで開く", "abrir con la app de este dispositivo", "ouvrir avec l'app de cet appareil", "mit der App dieses Geräts öffnen", "abrir com o app deste dispositivo"],
+    "(the first {0} only: open with this device's app for the rest)": ["(앞부분 {0}만 보입니다: 나머지는 이 기기의 앱으로 여세요)", "(先頭の {0} のみ: 残りはこの端末のアプリで開いてください)", "(solo los primeros {0}: abre el resto con la app de este dispositivo)", "(seulement les premiers {0} : ouvrez le reste avec l'app de cet appareil)", "(nur die ersten {0}: den Rest mit der App dieses Geräts öffnen)", "(só os primeiros {0}: abra o resto com o app deste dispositivo)"],
+    "no view here for this kind of file: open it with this device's app": ["이 종류의 파일은 여기서 볼 수 없습니다: 이 기기의 앱으로 여세요", "この種類のファイルはここでは表示できません: この端末のアプリで開いてください", "este tipo de archivo no se ve aquí: ábrelo con la app de este dispositivo", "pas d'aperçu ici pour ce type de fichier : ouvrez-le avec l'app de cet appareil", "keine Ansicht für diese Dateiart: mit der App dieses Geräts öffnen", "este tipo de arquivo não tem visualização aqui: abra com o app deste dispositivo"],
+    "add segObj…   image, audio, video, text, pdf (any other file: virtual)": ["segObj 넣기…   이미지, 오디오, 비디오, 텍스트, pdf (그 밖의 파일: 가상)", "segObj を追加…   画像、音声、動画、テキスト、pdf (ほかのファイル: 仮想)", "añadir segObj…   imagen, audio, vídeo, texto, pdf (otro archivo: virtual)", "ajouter un segObj…   image, audio, vidéo, texte, pdf (autre fichier : virtuel)", "segObj hinzufügen…   Bild, Audio, Video, Text, PDF (andere Datei: virtuell)", "adicionar segObj…   imagem, áudio, vídeo, texto, pdf (outro arquivo: virtual)"],
+    "download   {0}  ({1})": ["내려받기   {0}  ({1})", "ダウンロード   {0}  ({1})", "descargar   {0}  ({1})", "télécharger   {0}  ({1})", "herunterladen   {0}  ({1})", "baixar   {0}  ({1})"],
+    "(not linked here)": ["(여기에 연결 안 됨)", "(ここにリンクなし)", "(sin vincular aquí)", "(non lié ici)", "(hier nicht verknüpft)", "(não vinculado aqui)"],
+    "link the file on this device…": ["이 기기의 파일 연결…", "この端末のファイルをリンク…", "vincular el archivo de este dispositivo…", "lier le fichier de cet appareil…", "Datei auf diesem Gerät verknüpfen…", "vincular o arquivo deste dispositivo…"],
+    "path on this device   {0}": ["이 기기의 경로   {0}", "この端末のパス   {0}", "ruta en este dispositivo   {0}", "chemin sur cet appareil   {0}", "Pfad auf diesem Gerät   {0}", "caminho neste dispositivo   {0}"],
+    "(none)": ["(없음)", "(なし)", "(ninguna)", "(aucun)", "(keiner)", "(nenhum)"],
+    "replace the server copy…   rev {0}": ["서버 사본 교체…   rev {0}", "サーバーのコピーを差し替え…   rev {0}", "reemplazar la copia del servidor…   rev {0}", "remplacer la copie du serveur…   rév. {0}", "Serverkopie ersetzen…   Rev. {0}", "substituir a cópia do servidor…   rev {0}"],
+    "virtual segObjs on the server ▸": ["서버의 가상 segObj ▸", "サーバーの仮想 segObj ▸", "segObj virtuales en el servidor ▸", "segObj virtuels sur le serveur ▸", "virtuelle segObjs auf dem Server ▸", "segObjs virtuais no servidor ▸"],
+    "added virtual segObj {0} as {1} (kept on this pad, never committed)": ["가상 segObj {0}을(를) {1}(으)로 넣었습니다 (이 패드에만 남고 커밋되지 않습니다)", "仮想 segObj {0} を {1} として追加しました (このパッドだけに残り、コミットされません)", "segObj virtual {0} añadido como {1} (queda en este pad, nunca se confirma)", "segObj virtuel {0} ajouté comme {1} (reste sur ce pad, jamais validé)", "virtuelles segObj {0} als {1} hinzugefügt (bleibt auf diesem Pad, wird nie committet)", "segObj virtual {0} adicionado como {1} (fica neste pad, nunca entra em commit)"],
+    "segObj ▸   files on the canvas": ["segObj ▸   캔버스의 파일", "segObj ▸   キャンバスのファイル", "segObj ▸   archivos en el lienzo", "segObj ▸   fichiers sur le canevas", "segObj ▸   Dateien auf der Leinwand", "segObj ▸   arquivos na tela"],
     "segObj limit set to {0}": ["segObj 한도를 {0}(으)로 정했습니다", "segObj 上限を {0} にしました", "límite segObj fijado en {0}", "limite segObj fixée à {0}", "segObj-Limit auf {0} gesetzt", "limite segObj definido em {0}"],
     "added segObj {0} as {1} (commit to keep it)": ["segObj {0}을(를) {1}(으)로 넣었습니다 (커밋하면 남습니다)", "segObj {0} を {1} として追加しました (コミットで保存)", "segObj {0} añadido como {1} (confirma para conservarlo)", "segObj {0} ajouté comme {1} (validez pour le garder)", "segObj {0} als {1} hinzugefügt (committen, um es zu behalten)", "segObj {0} adicionado como {1} (faça commit para manter)"],
-    "add segObj…   image / text → a segObj segment": ["segObj 넣기…   이미지 / 텍스트 → segObj 세그먼트", "segObj を追加…   画像 / テキスト → segObj セグメント", "añadir segObj…   imagen / texto → segmento segObj", "ajouter un segObj…   image / texte → segment segObj", "segObj hinzufügen…   Bild / Text → segObj-Segment", "adicionar segObj…   imagem / texto → segmento segObj"],
     "open segObj   {0}": ["segObj 열기   {0}", "segObj を開く   {0}", "abrir segObj   {0}", "ouvrir le segObj   {0}", "segObj öffnen   {0}", "abrir segObj   {0}"],
     "segObj": ["segObj", "segObj", "segObj", "segObj", "segObj", "segObj"],
     "segObj support: segments that keep a file (image or text). Chosen now, when the canvas is made.": ["segObj 지원: 파일(이미지나 텍스트)을 담는 세그먼트. 캔버스를 만들 때 정합니다.", "segObj 対応: ファイル (画像またはテキスト) を持つセグメント。キャンバスを作るときに決めます。", "Soporte segObj: segmentos que guardan un archivo (imagen o texto). Se elige ahora, al crear el lienzo.", "Prise en charge segObj : des segments qui gardent un fichier (image ou texte). Se choisit maintenant, à la création du canevas.", "segObj-Unterstützung: Segmente, die eine Datei (Bild oder Text) enthalten. Wird jetzt beim Anlegen der Leinwand gewählt.", "Suporte a segObj: segmentos que guardam um arquivo (imagem ou texto). Escolhe-se agora, ao criar a tela."],
@@ -1525,15 +1568,26 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
   /* ---------------- hashing / encoding ---------------- */
   const te = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  /** hashBytes in parts (a file streamed to disk): hasher().update(a).update(b).digest() === hashBytes(a + b) */
+  function hasher() {
+    let h1 = 0x811c9dc5 | 0, h2 = 0x9747b28c | 0, n = 0;
+    return {
+      update(u8) {
+        for (let i = 0; i < u8.length; i++) {
+          const b = u8[i];
+          h1 = Math.imul(h1 ^ b, 16777619);
+          h2 = Math.imul(h2 ^ b, 0x5bd1e995); h2 ^= h2 >>> 15;
+        }
+        n += u8.length; return this;
+      },
+      digest() {
+        const a = Math.imul(h1 ^ (n & 0xffff), 16777619);
+        return (a >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+      },
+    };
+  }
   function hashBytes(u8) {
-    let h1 = 0x811c9dc5 | 0, h2 = 0x9747b28c | 0;
-    for (let i = 0; i < u8.length; i++) {
-      const b = u8[i];
-      h1 = Math.imul(h1 ^ b, 16777619);
-      h2 = Math.imul(h2 ^ b, 0x5bd1e995); h2 ^= h2 >>> 15;
-    }
-    h1 = Math.imul(h1 ^ (u8.length & 0xffff), 16777619);
-    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+    return hasher().update(u8).digest();
   }
   function hashStr(s) { return hashBytes(te.encode(s)); }
 
@@ -2290,7 +2344,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
 
   return {
     LIMITS, STATUS, COMPACT_STEPS, OPS, SBError,
-    hashBytes, hashStr, b64encode, b64decode, blobHeader, blobPack, sourceIdForBlob,
+    hasher, hashBytes, hashStr, b64encode, b64decode, blobHeader, blobPack, sourceIdForBlob,
     parseEntry, formatEntry, makeEntry, describeEntry,
     emptyState, cloneState, stateSources, segmentAt, segmentsIntersecting, applyEntry, validateEntries,
     blankRaster, copyRaster, blitCopy, blitOver, cutOut, computeRecipe, recipeInputs,
@@ -3358,7 +3412,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
  *                                   = 기본, virtual = 가상). Written after a source GC; every source it names is in
  *                                   sources (derived ones too). The server fills common / default from the committed
  *                                   state; the pad adds virtual (its own, never committed) and with it
- *                   virtual: { order: [id..], segs: { id: {src,x,y,w,h} } }   the virtual segments (pad export only)
+ *                   virtual: { order: [id..], segs: { id: {src,x,y,w,h,vobj?} } }   the virtual segments (pad export only; vobj: a virtual segObj card's record as JSON text)
  *   kind 'segment'  segment: { id, canvas, x, y, w, h, src }   raster: base64 blob   attachments (its own, if any)
  *   kind 'snippet'  snippet: { name, store, comment, by }       raster: base64 blob
  *   kind 'client'   client: { instance, items: { key: JSON value } }  a pad's own data that the server does not keep
@@ -3383,11 +3437,21 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', skbd: 'application/json', sbml: 'application/xml' };
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
   const ATTACH_MIMES = Object.keys(EXT);
-  /* segObj (segment objects): files kept in a segment's place, shown as an icon card. image and text formats so far. */
+  /* segObj (segment objects): files kept in a segment's place, shown as an icon card. Kinds: image, audio, video, text
+   * and pdf (the spec's formats); any other file, or one over the canvas's limit, can only be a virtual segObj. */
   const OBJ_TYPES = { 'image/png': 'image', 'image/jpeg': 'image', 'image/bmp': 'image', 'image/gif': 'image', 'image/webp': 'image',
-    'text/plain': 'text', 'text/markdown': 'text', 'application/xml': 'text' };
+    'audio/mpeg': 'audio', 'audio/wav': 'audio', 'audio/opus': 'audio', 'audio/ogg': 'audio', 'audio/x-ms-wma': 'audio',
+    'audio/midi': 'audio', 'audio/aac': 'audio', 'audio/mp4': 'audio',
+    'video/mp4': 'video', 'video/quicktime': 'video', 'video/x-matroska': 'video', 'video/x-msvideo': 'video', 'video/webm': 'video',
+    'text/plain': 'text', 'text/markdown': 'text', 'application/xml': 'text', 'application/pdf': 'pdf' };
   const OBJ_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/bmp': 'bmp', 'image/gif': 'gif', 'image/webp': 'webp',
-    'text/plain': 'txt', 'text/markdown': 'md', 'application/xml': 'xml' };
+    'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/opus': 'opus', 'audio/ogg': 'ogg', 'audio/x-ms-wma': 'wma',
+    'audio/midi': 'mid', 'audio/aac': 'aac', 'audio/mp4': 'm4a',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi', 'video/webm': 'webm',
+    'text/plain': 'txt', 'text/markdown': 'md', 'application/xml': 'xml', 'application/pdf': 'pdf' };
+  /** more names a segObj's file may have (the first is OBJ_EXT's) */
+  const OBJ_ALIAS = { midi: 'audio/midi', m4b: 'audio/mp4', mp4a: 'audio/mp4', oga: 'audio/ogg', m4v: 'video/mp4', qt: 'video/quicktime',
+    markdown: 'text/markdown', jpeg: 'image/jpeg', mpga: 'audio/mpeg' };
   const OBJ_MIMES = Object.keys(OBJ_TYPES);
   const SEG_KINDS = ['common', 'default', 'virtual']; // segmentSources: 일반 / 기본 / 가상
   const NUM_ATTRS = new Set(['version', 'width', 'height', 'compressCount', 'cursor', 'created', 'x', 'y', 'w', 'h', 'size', 'segObjMax']);
@@ -3406,6 +3470,48 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (at(0, 'BM') && u8.length >= 26 && (u8[14] | u8[15] << 8 | u8[16] << 16) >= 12) return 'image/bmp'; // file header + a DIB header size
     return null;
   }
+  /**
+   * Audio and video containers from their first bytes -> the types they can be, the likeliest first (an MP4 file may be
+   * audio or video: its name decides), or null. Enough to tell what a file is, not to check that it plays.
+   */
+  function media(u8) {
+    const at = (o, s) => s.split('').every((ch, k) => u8[o + k] === ch.charCodeAt(0));
+    if (!u8 || u8.length < 12) return null;
+    if (at(0, 'RIFF') && at(8, 'WAVE')) return ['audio/wav'];
+    if (at(0, 'RIFF') && at(8, 'AVI ')) return ['video/x-msvideo'];
+    if (at(0, 'OggS')) { // Ogg: Opus says so in its first packet
+      for (let i = 26; i + 8 <= Math.min(u8.length, 96); i++) if (at(i, 'OpusHead')) return ['audio/opus', 'audio/ogg'];
+      return ['audio/ogg', 'audio/opus'];
+    }
+    if (at(0, 'MThd')) return ['audio/midi'];
+    if ([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11].every((b, k) => u8[k] === b)) return ['audio/x-ms-wma']; // ASF
+    if (at(0, 'ID3')) return ['audio/mpeg', 'audio/aac'];
+    if (u8[0] === 0xff && (u8[1] & 0xe0) === 0xe0) { // an MPEG audio frame: layer bits 00 = AAC (ADTS), else MP3
+      const layer = (u8[1] >> 1) & 3;
+      if (!layer && (u8[1] & 0xf0) === 0xf0) return ['audio/aac'];
+      if (layer) return ['audio/mpeg'];
+    }
+    if (at(4, 'ftyp')) { // ISO base media: the major brand
+      const brand = String.fromCharCode(u8[8], u8[9], u8[10], u8[11]);
+      if (brand === 'qt  ') return ['video/quicktime', 'video/mp4'];
+      if (/^M4[AB]/.test(brand)) return ['audio/mp4', 'video/mp4'];
+      return ['video/mp4', 'audio/mp4', 'video/quicktime'];
+    }
+    if (at(4, 'moov') || at(4, 'mdat') || at(4, 'wide') || at(4, 'free')) return ['video/quicktime', 'video/mp4']; // old QuickTime
+    if (u8[0] === 0x1a && u8[1] === 0x45 && u8[2] === 0xdf && u8[3] === 0xa3) { // EBML: the doc type names WebM or Matroska
+      const head = String.fromCharCode.apply(null, u8.subarray(0, Math.min(u8.length, 64)));
+      return head.indexOf('webm') >= 0 ? ['video/webm'] : head.indexOf('matroska') >= 0 ? ['video/x-matroska', 'video/webm'] : ['video/webm', 'video/x-matroska'];
+    }
+    return null;
+  }
+  const extOf = name => { const m = /[.]([a-z0-9]+)$/i.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; };
+  /** the segObj type a file's name says (OBJ_EXT or OBJ_ALIAS), or null */
+  function mimeByName(name) {
+    const e = extOf(name); if (!e) return null;
+    if (OBJ_ALIAS[e]) return OBJ_ALIAS[e];
+    for (const m in OBJ_EXT) if (OBJ_EXT[m] === e) return m;
+    return null;
+  }
   /** UTF-8 text without NUL bytes (a text segObj) */
   function isText(u8) {
     if (!u8) return false;
@@ -3415,16 +3521,21 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /** a segObj's type, checked against its content: the claimed mime when the bytes are that, else null */
   function objectType(u8, mime) {
     const kind = OBJ_TYPES[mime];
-    if (kind === 'image') return sniff(u8) === mime ? mime : null;
+    if (kind === 'image' || kind === 'pdf') return sniff(u8) === mime ? mime : null;
+    if (kind === 'audio' || kind === 'video') { const can = media(u8); return can && can.indexOf(mime) >= 0 ? mime : null; }
     if (kind === 'text') return isText(u8) ? mime : null;
     return null;
   }
-  /** the segObj type of a file by its content (images) or its name (texts); null = not a segObj format (yet) */
+  /** the segObj type of a file by its content (images, pdf, audio, video: its name picks between the types the content
+   *  can be) or its name (texts); null = not a segObj format (only a virtual segObj then) */
   function objectMime(u8, name) {
     const s = sniff(u8);
     if (s && OBJ_TYPES[s]) return s;
-    if (s || !isText(u8)) return null;
-    const m = /[.]([a-z0-9]+)$/i.exec(String(name || '')), e = m ? m[1].toLowerCase() : '';
+    if (s) return null;
+    const can = media(u8);
+    if (can) { const n = mimeByName(name); return n && can.indexOf(n) >= 0 ? n : can[0]; }
+    if (!isText(u8)) return null;
+    const e = extOf(name);
     return e === 'md' || e === 'markdown' ? 'text/markdown' : e === 'xml' ? 'application/xml' : 'text/plain';
   }
 
@@ -3669,7 +3780,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function latin1(s) { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
 
   return { VERSION, KINDS, SEG_KINDS, DOC_FORMATS, IMAGE_FORMATS, MIME, EXT, ATTACH_MIMES, OBJ_TYPES, OBJ_EXT, OBJ_MIMES,
-    sniff, isText, objectType, objectMime, encode, decode, parseXML, pdfFromRGB };
+    sniff, media, mimeByName, isText, objectType, objectMime, encode, decode, parseXML, pdfFromRGB };
 });
 
 </script>
@@ -5897,11 +6008,11 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   const isRoot = !INST;
   const instKey = k => INST ? `${k}@${INST}` : k; // pad state and settings are kept per instance
   const QS = new URLSearchParams(location.search);
-  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash'), WITMED_KEY = instKey('sboard.witmed');
-  /* client data storage model (client/store.js): the settings (cfg), the temp buffer (stash) and witmed's files and
-     snippets (witmed) live in the browser's data (cache-oriented) or in an .sbml file whose location the browser keeps
-     (file-oriented); per instance */
-  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY, witmed: WITMED_KEY },
+  const CFG_KEY = instKey('sboard.cfg'), STASH_KEY = instKey('sboard.stash'), WITMED_KEY = instKey('sboard.witmed'), VOBJ_KEY = instKey('sboard.vobjs');
+  /* client data storage model (client/store.js): the settings (cfg), the temp buffer (stash), witmed's files and
+     snippets (witmed) and the virtual segObjs' records (vobjs) live in the browser's data (cache-oriented) or in an
+     .sbml file whose location the browser keeps (file-oriented); per instance */
+  const STORE = self.SBStore.create({ prefix: INST || '', instance: INST || '', keys: { cfg: CFG_KEY, stash: STASH_KEY, witmed: WITMED_KEY, vobjs: VOBJ_KEY },
     onLoad: items => storeLoaded(items), onState: () => schedule() });
   const DEFAULT_CFG = {
     server: location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080',
@@ -5939,6 +6050,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       document.body.classList.toggle('menu-popup', POPUP_MODES.includes(cfg.mode));
       applyTheme(); applyModeLayout();
     }
+    if (items.vobjs && S.canvasId) S.vobjs = Object.assign(vobjsFor(S.canvasId), S.vobjs);
     if (items.stash && S.model && S.canvasId && !hasWork()) enqueue(async () => restoreStash());
     toast(_t('client data read from {0}', STORE.info().file)); schedule();
   }
@@ -5964,6 +6076,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     behind: null, // server head ({ id, version, migratedTo }) when this pad's canvas is not the latest: commits wait for FLIP
     preMerge: {}, // pre-merge buffers (shared/premerge.js): { target: [new segment ids] }, merged into each target at commit
     vl: null, // the virtual layer (shared/virtual.js, Layer): segments never committed, over the canvas, with their own log
+    vobjs: {}, vobjFiles: new Map(), vobjMax: 0, // virtual segObjs: { cardSourceId: record } of this canvas (vobjRecord), the files linked here this session, the server's size limit
     attachments: {}, attach: null, segObj: null, // attachments: { previewSourceId: {name, mime, size, obj?} } of this canvas (obj: a segObj's kind); attach = file waiting to be placed; segObj: { maxBytes } on a canvas with segObj support
     snippet: null, flipMarks: null, textPreset: null, toast: '', toastAt: 0, serverAutoFlip: true, lastSync: 0, busy: false,
   };
@@ -6073,6 +6186,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       const carry = moved && S.vl && !S.vl.empty ? layerSources() : null; // the layer's rasters are only in this pad's cache
       newCache(p.id); S.sel = []; S.trail = []; S.viewport = null; S.vpPick = null; keepRevs = false;
       if (carry) for (const [id, b] of carry.bytes) cache.putBytes(id, b); else S.vl = null;
+      // the virtual segObjs' records go with the layer (their server copies stay on the canvas that keeps them)
+      S.vobjs = Object.assign(vobjsFor(p.id), carry ? S.vobjs : {}); if (!carry) S.vobjFiles = new Map();
     }
     S.model = new core.CanvasModel(p);
     S.model.allSources();
@@ -6083,6 +6198,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     if (!S.vl) S.vl = newLayer();
     else if (compacted) S.vl.fold();
     S.canvasId = p.id; S.canvasName = p.name || ''; S.behind = null; // a payload is the latest
+    if (moved) saveVobjs();
     S.pendingBlobs = new Map(); S.lastSync = Date.now();
     S.attachments = Object.assign({}, p.attachments); S.segObj = p.segObj || null;
     if (typeof p.autoFlip === 'boolean') S.serverAutoFlip = p.autoFlip;
@@ -6092,7 +6208,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   function localModel() {
     S.model = new core.CanvasModel({ id: 'local', width: 1600, height: 1000 });
     S.revs = new core.Revisions(S.model.current(), null, 0);
-    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.segObj = null; S.vl = newLayer();
+    S.canvasId = 'local'; S.canvasName = ''; newCache('local'); S.attachments = {}; S.segObj = null; S.vl = newLayer(); S.vobjs = vobjsFor('local');
   }
   /** The server ended this instance (via <instance URL>/term): drop its local state and stop taking input. */
   function instanceGone() {
@@ -6834,6 +6950,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       }
       const sid = as.get(g.src);
       virtual.order.push(id); virtual.segs[id] = { src: sid, x: g.x, y: g.y, w: g.w, h: g.h }; ss.virtual[id] = sid;
+      if (S.vobjs[g.src]) virtual.segs[id].vobj = JSON.stringify(S.vobjs[g.src]); // a virtual segObj's record (its file is not in the file)
     }
     doc.virtual = virtual;
     return ids.length;
@@ -6850,9 +6967,10 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
       try { bytes = core.b64decode(doc.sources[g.src] || ''); if (core.sourceIdForBlob(bytes) !== g.src) continue; await UI.decodeBlob(bytes); } catch (e) { continue; }
       cache.putBytes(g.src, bytes);
       segs[id] = { src: g.src, x: g.x, y: g.y, w: g.w, h: g.h }; order.push(id);
+      if (typeof g.vobj === 'string') { try { const r = cleanVobj(JSON.parse(g.vobj)); if (r) S.vobjs[g.src] = r; } catch (e) { /* a card only */ } }
     }
     if (!order.length) return 0;
-    S.vl.reset({ segs, order });
+    S.vl.reset({ segs, order }); saveVobjs();
     stash(); schedule();
     return order.length;
   }
@@ -6907,7 +7025,7 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     chooseFile(accept, async file => {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.sniff(bytes);
       if (mime && X.ATTACH_MIMES.indexOf(mime) >= 0) return prepareAttachment(file.name, mime, bytes);
-      if (mime) return toast(S.segObj ? _t('{0} comes in as a segObj (exchange → add segObj)', file.name) : _t('{0} can only be a segObj, on a canvas made with segObj support', file.name));
+      if (mime || X.media(bytes)) return toast(S.segObj ? _t('{0} comes in as a segObj (exchange → segObj → add segObj)', file.name) : _t('{0} can only be a segObj, on a canvas made with segObj support', file.name));
       const text = new TextDecoder().decode(bytes);
       const r = await api('POST', '/api/import', { data: text });
       if (r.kind !== 'canvas') return toast(_t('imported {0} as snippet "{1}" — segment → from snippet to place it', r.from, r.name));
@@ -6924,57 +7042,246 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
    * kind's icon, the file name and its size), the server keeps the file with the card's source id (POST .../objects).
    * A segObj segment can be moved, duplicated, ordered and deleted, but never merged, subtracted, captured or resized
    * (core: ctx.sealed), and new ink never goes into it. Images and text so far. */
-  const isObjSrc = src => !!(S.attachments[src] && S.attachments[src].obj);
+  const isObjSrc = src => !!(S.attachments[src] && S.attachments[src].obj) || !!S.vobjs[src];
   const isObjSeg = id => { const g = id && work().segs[id]; return !!(g && isObjSrc(g.src)); };
   function objectOf(seg) { const a = attachmentOf(seg); return a && a.obj ? a : null; }
+  const objKind = mime => X.OBJ_TYPES[mime] || 'file';
+  /**
+   * Virtual segObjs: a file in no segObj format, or over the canvas's segObj limit, gets a card on this pad's virtual
+   * layer (never committed). Its record { name, mime, size, hash, vid?, canvas?, rev?, path? } is kept by this pad (the
+   * client data, item vobjs, per canvas: the data storage model decides where), keyed by the card's source id. The file
+   * itself is either kept on the server (vid: unversioned, replaceable, downloaded by hand) or only on this device. A
+   * card opens a file this pad has linked (downloaded or chosen here, checked by its hash); path is where the user says
+   * it lives on this device (a browser cannot open a path by itself).
+   */
+  function vobjOf(seg) { const g = seg && work().segs[seg], v = g && S.vobjs[g.src]; return v ? Object.assign({ src: g.src }, v) : null; }
+  function vobjsFor(id) { const all = STORE.get('vobjs'); return Object.assign({}, all && all[id]); }
+  /** the records the virtual layer still uses (its overlay snapshot, its log, its state) into the client data */
+  function saveVobjs() {
+    if (!S.canvasId) return;
+    const used = new Set(), L = S.vl;
+    if (L) {
+      for (const st of [L.snap, L.state]) for (const id of st.order) used.add(st.segs[id].src);
+      for (const step of L.steps) for (const e of step.entries) if (e.op === 'NEW' && /^src:/.test(e.params[4])) used.add(e.params[4].slice(4));
+    }
+    const keep = {}; for (const src in S.vobjs) if (used.has(src)) keep[src] = S.vobjs[src];
+    S.vobjs = keep;
+    const all = Object.assign({}, STORE.get('vobjs'));
+    if (Object.keys(keep).length) all[S.canvasId] = keep; else delete all[S.canvasId];
+    STORE.set('vobjs', all);
+  }
+  /** a record as kept (also from a file or the server's list): null when it is not one */
+  function cleanVobj(v) {
+    if (!v || typeof v !== 'object' || !/^[0-9a-f]{16}$/.test(v.hash)) return null;
+    const r = { name: String(v.name || 'file').replace(/[\\/\x00-\x1f]+/g, '_').slice(0, 200), mime: /^[a-z]+\/[a-z0-9.+-]{1,80}$/.test(v.mime) ? v.mime : 'application/octet-stream',
+      size: Number.isSafeInteger(v.size) && v.size >= 0 ? v.size : 0, hash: v.hash };
+    if (/^v[a-z0-9]{12}$/.test(v.vid) && typeof v.canvas === 'string' && /^[^/]{1,80}$/.test(v.canvas)) Object.assign(r, { vid: v.vid, canvas: v.canvas, rev: Number.isSafeInteger(v.rev) && v.rev > 0 ? v.rev : 1 });
+    if (typeof v.path === 'string' && v.path) r.path = v.path.slice(0, 1000);
+    return r;
+  }
+  /** core.hashBytes of a file, read in parts (a large file is never whole in memory) */
+  async function hashFile(blob) {
+    const h = core.hasher(), step = 8 << 20;
+    for (let o = 0; o < blob.size; o += step) h.update(new Uint8Array(await blob.slice(o, o + step).arrayBuffer()));
+    return h.digest();
+  }
+  /** a file's type: a segObj type when its first bytes or its name say so, else what the browser says */
+  function fileMime(head, name, type) {
+    const s = X.sniff(head) || (X.media(head) || [])[0];
+    if (s) { const n = X.mimeByName(name); return n && X.OBJ_TYPES[n] === X.OBJ_TYPES[s] ? n : s; }
+    return X.mimeByName(name) || (/^[a-z]+\/[a-z0-9.+-]{1,80}$/.test(type || '') && type !== 'application/octet-stream' ? type : 'application/octet-stream');
+  }
+  /** the type a file is shown or opened with here: media and PDF as they are, text as plain text, anything else only
+   *  as a download (a page or a script in a file must never run as this site) */
+  const safeType = mime => { const k = objKind(mime); return k === 'text' ? 'text/plain;charset=utf-8' : k === 'file' ? 'application/octet-stream' : mime; };
   function addObject() {
     if (!S.online || S.canvasId === 'local') return toast(_t('import needs the server (this pad is offline)'));
     if (!S.segObj) return toast(_t('this canvas has no segObj support (canvas → new canvas, segObj on)'));
-    chooseFile('image/*,.txt,.md,.markdown,.xml,text/plain,text/markdown,application/xml,text/xml', async file => {
-      const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.objectMime(bytes, file.name);
-      if (!mime) return toast(_t('{0}: segObj takes images (png, jpeg, bmp, gif, webp) and text (txt, md, xml) so far', file.name));
-      if (bytes.length > S.segObj.maxBytes) return toast(_t('{0} is over this canvas\'s segObj limit ({1})', file.name, fmtSize(S.segObj.maxBytes)));
-      const kind = X.OBJ_TYPES[mime];
-      S.attach = { name: file.name, mime, bytes, obj: kind, raster: objectCard(file.name, kind, mime, bytes) };
-      setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
+    chooseFile('', async file => {
+      const max = S.segObj.maxBytes;
+      if (!file.size) return toast(_t('a segObj cannot be empty'));
+      if (file.size <= max) {
+        const bytes = new Uint8Array(await file.arrayBuffer()), mime = X.objectMime(bytes, file.name);
+        if (mime) {
+          S.attach = { name: file.name, mime, bytes, obj: X.OBJ_TYPES[mime], raster: objectCard({ name: file.name, mime, size: bytes.length, hash: core.hashBytes(bytes) }) };
+          setTool('attach'); return toast(_t('tap the top-left corner for {0} ({1}×{2})', file.name, S.attach.raster.w, S.attach.raster.h));
+        }
+      }
+      openMenu(virtualChoice(file, file.size > max ? _t('over this canvas\'s segObj limit ({0})', fmtSize(max)) : _t('not a segObj format')));
+    });
+  }
+  /** a file that can only be a virtual segObj: keep it on the server too, or on this device only */
+  const virtualChoice = (file, why) => () => ({
+    title: _t('{0}: {1} · it can be a virtual segObj', file.name, why), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('keep it on the server   other pads can download it'), () => { back(); enqueue(() => uploadVobj(file)); }),
+      it(_t('this device only   the card opens the file here'), () => { back(); enqueue(() => localVobj(file)); }),
+    ],
+  });
+  /** a file to the server's copies of this canvas (raw body, streamed by the browser) -> the record */
+  async function sendVobj(file, vid) {
+    const r = await fetch(cfg.server.replace(/\/$/, '') + `/api/canvases/${encodeURIComponent(vid ? vid.canvas : S.canvasId)}/vobjs${vid ? '/' + vid.vid : ''}`,
+      { method: 'POST', headers: instHeaders({ 'X-SB-Name': encodeURIComponent(file.name || 'file'), 'Content-Type': 'application/octet-stream' }), body: file });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { S.authNeeded = true; schedule(); }
+    if (!r.ok) throw new Error(d.error || _t('HTTP {0}', r.status));
+    return cleanVobj(d);
+  }
+  async function uploadVobj(file) {
+    needServer();
+    toast(_t('sending {0} ({1})…', file.name, fmtSize(file.size)));
+    placeVobj(await sendVobj(file), file);
+  }
+  async function localVobj(file) {
+    const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    placeVobj({ name: String(file.name || 'file').slice(0, 200), mime: fileMime(head, file.name, file.type), size: file.size, hash: await hashFile(file) }, file);
+  }
+  /** a virtual segObj's card waits for the tap that places it (placeAttachment); file: what it opens here, if any */
+  function placeVobj(rec, file) {
+    S.attach = { vobj: rec, file: file || null, raster: objectCard(Object.assign({ virtual: rec.vid ? 'server' : 'local' }, rec)) };
+    setTool('attach'); toast(_t('tap the top-left corner for {0} ({1}×{2})', rec.name, S.attach.raster.w, S.attach.raster.h));
+  }
+  /** a virtual segObj's card again for a changed record (a replaced or newly downloaded file): DEL + NEW with the same
+   *  id where it is, on the virtual layer -> the card's source id */
+  async function recard(seg, rec) {
+    const g = work().segs[seg];
+    const raster = objectCard(Object.assign({ virtual: rec.vid ? 'server' : 'local' }, rec)), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
+    S.vobjs[src] = rec;
+    if (src !== g.src && !applyLocal([core.makeEntry(seg, 'DEL', []), await newEntry(seg, g.x, g.y, raster, rb)], true)) throw new Error(_t('the segObj could not be changed'));
+    saveVobjs();
+    return src;
+  }
+  /** the server copy into a file (saved by hand: the browser's download); the card then opens it here */
+  async function downloadVobj(seg) {
+    const v = vobjOf(seg); if (!v || !v.vid) return toast(_t('{0} is on this device only', seg));
+    needServer();
+    const r = await fetch(cfg.server.replace(/\/$/, '') + `/api/canvases/${encodeURIComponent(v.canvas)}/vobjs/${v.vid}`, { headers: instHeaders({}) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || _t('HTTP {0}', r.status)); }
+    const blob = await r.blob(), rev = Number(r.headers.get('X-SB-Rev')) || v.rev, hash = r.headers.get('X-SB-Hash') || await hashFile(blob);
+    saveFile(v.name, blob);
+    let src = v.src;
+    if (hash !== v.hash || rev !== v.rev) { // replaced on the server since this card was made: the card follows
+      const rec = Object.assign({}, S.vobjs[v.src], { hash, rev, size: blob.size });
+      src = await recard(seg, rec); toast(_t('{0} was replaced on the server (rev {1}): the card shows it now', v.name, rev));
+    } else toast(_t('downloaded {0} · open segObj opens it here now', v.name));
+    S.vobjFiles.set(src, blob);
+  }
+  /** a file on this device for a card (after a download, or another session): only the same content */
+  function linkVobj(seg) {
+    const v = vobjOf(seg); if (!v) return;
+    chooseFile('', async file => {
+      if (file.size !== v.size || await hashFile(file) !== v.hash) return toast(_t('{0} is not the file this card shows (its content differs)', file.name));
+      S.vobjFiles.set(v.src, file); toast(_t('linked {0} · open segObj opens it here now', file.name));
+    });
+  }
+  /** a new file for a server copy (the same vid, rev + 1; the old file is gone): the card follows */
+  function replaceVobj(seg) {
+    const v = vobjOf(seg); if (!v || !v.vid) return;
+    chooseFile('', async file => {
+      if (!file.size) return toast(_t('a segObj cannot be empty'));
+      const rec = await sendVobj(file, v); if (v.path) rec.path = v.path;
+      S.vobjFiles.set(await recard(seg, rec), file);
+      toast(_t('replaced {0} on the server (rev {1})', rec.name, rec.rev));
+    });
+  }
+  function setVobjPath(seg) {
+    const v = vobjOf(seg); if (!v) return;
+    openKeyboard(_t('where {0} is on this device', v.name), v.path || '', val => {
+      const r = S.vobjs[v.src]; if (!r) return;
+      val = String(val || '').trim().slice(0, 1000); if (val) r.path = val; else delete r.path;
+      saveVobjs(); toast(val ? _t('path of {0}: {1}', v.name, val) : _t('path of {0} cleared', v.name));
+    });
+  }
+  /** the device's own app for a linked file (a new tab: the browser shows it or hands it to its app) */
+  function openVobjApp(seg) {
+    const v = vobjOf(seg); if (!v) return;
+    const f = S.vobjFiles.get(v.src);
+    if (!f) return toast(v.path ? _t('{0} is not linked here yet: link the file at {1}', v.name, v.path) : _t('{0} is not linked here yet: download it or link the file', v.name));
+    const url = URL.createObjectURL(new Blob([f], { type: safeType(v.mime) }));
+    if (objKind(v.mime) === 'file') saveFile(v.name, f); else window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  /** the server's copies of this canvas: put a card on this pad, download, delete */
+  function serverVobjs() {
+    needServer();
+    enqueue(async () => {
+      const list = await api('GET', `/api/canvases/${encodeURIComponent(S.canvasId)}/vobjs`);
+      S.vobjMax = list.max;
+      openMenu(() => ({
+        title: _t('virtual segObjs on the server · {0}', list.items.length), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
+          list.items.map(v => it(`${v.name}   ${fmtSize(v.size)} · rev ${v.rev}`, () => openMenu(() => ({
+            title: v.name, layout: 'wide', items: [
+              it(('◀  ' + _t('back')), back),
+              it(_t('put a card here   a virtual segObj on this pad'), () => { S.menu.length = 0; const r = cleanVobj(v); if (r) placeVobj(r, null); }),
+              it(_t('download   {0}', fmtSize(v.size)), () => enqueue(async () => saveFile(v.name, await fetchFile(`/api/canvases/${encodeURIComponent(v.canvas)}/vobjs/${v.vid}`)))),
+              can('sys/segment') && it(_t('delete the server copy'), () => enqueue(async () => {
+                await api('DELETE', `/api/canvases/${encodeURIComponent(v.canvas)}/vobjs/${v.vid}`);
+                toast(_t('deleted the server copy of {0}', v.name)); S.menu.length = 0;
+              })),
+            ].filter(Boolean),
+          })))),
+          list.items.length ? [] : [it(_t('none yet'), null, { info: true })]),
+      }));
     });
   }
   /** the card a segObj segment shows: a square with the kind's icon, the file name, its size and a mark of its content
-   *  (the first hex digits of its hash), so two files of the same name and size never share a card (and a source id) */
-  function objectCard(name, kind, mime, bytes) {
-    const n = 160, size = bytes.length, hash = core.hashBytes(bytes), mark = hash.slice(0, 6);
+   *  (the first hex digits of its hash), so two files of the same name and size never share a card (and a source id).
+   *  A virtual segObj's card has a dashed edge and says where its file is (server / local). */
+  function objectCard(o) {
+    const n = 160, kind = objKind(o.mime), hash = o.hash, mark = hash.slice(0, 6);
     const r = makeRaster({ x: 0, y: 0, w: n, h: n }, g => {
+      const dash = d => { if (g.setLineDash) g.setLineDash(d); };
       g.fillStyle = '#f8f9fa'; g.fillRect(1, 1, n - 2, n - 2);
-      g.strokeStyle = '#868e96'; g.lineWidth = 2; g.strokeRect(1, 1, n - 2, n - 2);
+      g.strokeStyle = '#868e96'; g.lineWidth = 2; if (o.virtual) dash([7, 5]); g.strokeRect(1, 1, n - 2, n - 2); dash([]);
       g.strokeStyle = '#495057'; g.fillStyle = '#495057'; g.lineWidth = 3;
+      const page = () => { g.beginPath(); g.moveTo(54, 18); g.lineTo(96, 18); g.lineTo(108, 30); g.lineTo(108, 82); g.lineTo(54, 82); g.closePath(); g.stroke(); };
       if (kind === 'image') { // a picture frame with a sun and a hill
         g.strokeRect(44, 22, 72, 56);
         g.beginPath(); g.arc(98, 38, 7, 0, Math.PI * 2); g.fill();
         g.beginPath(); g.moveTo(47, 75); g.lineTo(70, 48); g.lineTo(86, 64); g.lineTo(96, 56); g.lineTo(113, 75); g.closePath(); g.fill();
-      } else { // a page with a folded corner and lines of text
-        g.beginPath(); g.moveTo(54, 18); g.lineTo(96, 18); g.lineTo(108, 30); g.lineTo(108, 82); g.lineTo(54, 82); g.closePath(); g.stroke();
+      } else if (kind === 'audio') { // two notes on a beam
+        g.beginPath(); g.ellipse(64, 70, 9, 7, -0.4, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(102, 62, 9, 7, -0.4, 0, Math.PI * 2); g.fill();
+        g.fillRect(70, 30, 4, 40); g.fillRect(108, 22, 4, 40);
+        g.beginPath(); g.moveTo(70, 30); g.lineTo(112, 22); g.lineTo(112, 32); g.lineTo(70, 40); g.closePath(); g.fill();
+      } else if (kind === 'video') { // a frame with a play mark
+        g.strokeRect(40, 24, 80, 54);
+        g.beginPath(); g.moveTo(72, 36); g.lineTo(96, 51); g.lineTo(72, 66); g.closePath(); g.fill();
+      } else if (kind === 'pdf') { // a page with a PDF band
+        page(); g.fillStyle = '#e03131'; g.fillRect(58, 46, 46, 18);
+        g.fillStyle = '#ffffff'; g.font = '700 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('PDF', 81, 56);
+      } else if (kind === 'text') { // a page with a folded corner and lines of text
+        page();
         g.lineWidth = 2; for (let y = 38; y <= 70; y += 10) { g.beginPath(); g.moveTo(62, y); g.lineTo(100, y); g.stroke(); }
+      } else { // any other file: a blank page
+        page(); g.beginPath(); g.moveTo(96, 18); g.lineTo(96, 30); g.lineTo(108, 30); g.stroke();
       }
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = '#111111'; g.font = '600 14px system-ui, sans-serif';
-      let t = name; while (t.length > 2 && g.measureText(t).width > n - 16) t = t.slice(0, -2) + '…';
+      let t = o.name; while (t.length > 2 && g.measureText(t).width > n - 16) t = t.slice(0, -2) + '…';
       g.fillText(t, n / 2, 106);
       g.fillStyle = '#495057'; g.font = '12px system-ui, sans-serif';
-      g.fillText(`${(X.OBJ_EXT[mime] || kind).toUpperCase()} · ${fmtSize(size)}`, n / 2, 128);
-      g.fillStyle = '#868e96'; g.font = '10px ui-monospace, monospace'; g.fillText('#' + mark, n / 2, 146);
+      const ext = X.OBJ_EXT[o.mime] || (/[.]([a-z0-9]{1,8})$/i.exec(o.name) || [])[1] || kind;
+      g.fillText(`${String(ext).toUpperCase()} · ${fmtSize(o.size)}`, n / 2, 128);
+      g.fillStyle = '#868e96'; g.font = '10px ui-monospace, monospace';
+      g.fillText('#' + mark + (o.virtual ? ' · ' + (o.virtual === 'server' ? _t('virtual · server') : _t('virtual · local')) : ''), n / 2, 146);
     });
     // the hash's 64 bits as a strip of pixels along the bottom edge, written into the raster itself: the card differs
-    // with the content however the text above was drawn
+    // with the content however the text above was drawn; a virtual card's strip is a shade lighter (never the same
+    // card as a segObj of the same file)
     for (let b = 0; b < 64; b++) {
-      const on = (parseInt(hash[b >> 2], 16) >> (3 - (b & 3))) & 1, o = ((n - 4) * n + 16 + b * 2) * 4;
-      for (const k of [0, 4]) r.data.set(on ? [73, 80, 87, 255] : [222, 226, 230, 255], o + k);
+      const on = (parseInt(hash[b >> 2], 16) >> (3 - (b & 3))) & 1, o2 = ((n - 4) * n + 16 + b * 2) * 4;
+      for (const k of [0, 4]) r.data.set(on ? (o.virtual === 'server' ? [52, 58, 64, 255] : o.virtual ? [95, 61, 196, 255] : [73, 80, 87, 255]) : [222, 226, 230, 255], o2 + k);
     }
     return r;
   }
+  /** an over-limit message for a segObj file bigger than the canvas's limit now */
+  const overLimit = o => !!(S.segObj && o.size > S.segObj.maxBytes);
   /** a text segObj into witmed: Shift+S with the same name saves it back to the segObj (saveObject) */
   async function editObject(seg) {
     const o = objectOf(seg); if (!o || o.obj !== 'text') return toast(_t('{0} is not a text segObj', seg));
     needServer();
+    if (overLimit(o)) return openMenu(overLimitMenu(seg, o));
     if (witmedEd && !witmedEd.closed) return toast(_t('witmed is open: close it first (Shift+Q)'));
     const text = await (await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`)).text();
     const dot = o.name.lastIndexOf('.');
@@ -6991,41 +7298,97 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
     const bytes = new TextEncoder().encode(text);
     if (!bytes.length) throw new Error(_t('a segObj cannot be empty'));
     if (S.segObj && bytes.length > S.segObj.maxBytes) throw new Error(_t('{0} is over this canvas\'s segObj limit ({1})', o.name, fmtSize(S.segObj.maxBytes)));
-    const raster = objectCard(o.name, 'text', o.mime, bytes), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
+    const raster = objectCard({ name: o.name, mime: o.mime, size: bytes.length, hash: core.hashBytes(bytes) }), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb);
     const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/objects`, { src, name: o.name, mime: o.mime, b64: core.b64encode(bytes) });
     S.attachments[src] = { name: meta.name, mime: meta.mime, size: meta.size, obj: meta.obj };
     if (!applyLocal([core.makeEntry(seg, 'DEL', []), await newEntry(seg, g.x, g.y, raster, rb)], true)) throw new Error(_t('the segObj could not be changed'));
     schedule();
     return { note: _t('segObj {0}, commit to keep it', seg) };
   }
-  /** open a segObj: an image or the text in a full-screen view over the pad (read-only); Esc, ✕ or a tap outside closes */
+  /** a segObj over the canvas's limit now (the limit went down): only a virtual segObj of a downloaded copy opens it */
+  const overLimitMenu = (seg, o) => () => ({
+    title: _t('{0} is over this canvas\'s segObj limit now ({1})', o.name, fmtSize(S.segObj.maxBytes)), layout: 'wide', items: [
+      it(('◀  ' + _t('back')), back),
+      it(_t('download it as a virtual segObj   a card on this pad that opens the file'), () => { S.menu.length = 0; enqueue(() => objectToVirtual(seg)); }),
+    ],
+  });
+  async function objectToVirtual(seg) {
+    const o = objectOf(seg), g = work().segs[seg]; if (!o || !g) return;
+    const blob = await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`);
+    saveFile(o.name, blob);
+    const rec = { name: o.name, mime: o.mime, size: blob.size, hash: await hashFile(blob) };
+    const raster = objectCard(Object.assign({ virtual: 'local' }, rec)), rb = await UI.encodeRaster(raster), src = core.sourceIdForBlob(rb), nid = core.randomId('o');
+    const had = S.vobjs[src]; S.vobjs[src] = rec;
+    if (!applyLocal([await newEntry(nid, g.x + 24, g.y + 24, raster, rb)], false, { virtual: true })) { if (!had) delete S.vobjs[src]; return; }
+    S.vobjFiles.set(src, blob); saveVobjs(); S.sel = [nid];
+    toast(_t('downloaded {0} as virtual segObj {1} (kept on this pad, never committed)', o.name, nid));
+  }
+  /** open a segObj: the file in a full-screen view over the pad (read-only). A virtual segObj opens the file linked here. */
   async function openObject(seg) {
+    const v = vobjOf(seg);
+    if (v) {
+      const f = S.vobjFiles.get(v.src);
+      if (!f) return toast(v.vid ? _t('download {0} first (segObj → download), or link the downloaded file', v.name) : _t('{0} is not linked here yet: link the file', v.name));
+      return showObject(v, f);
+    }
     const o = objectOf(seg); if (!o) return toast(_t('{0} is not a segObj', seg));
     needServer();
-    const blob = await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`);
+    if (overLimit(o)) return openMenu(overLimitMenu(seg, o));
+    showObject(o, await fetchFile(`/api/canvases/${encodeURIComponent(S.canvasId)}/attachments/${o.src}`));
+  }
+  /** the view: images, audio, video and PDF by the browser's own players, text as text; anything else only to the
+   *  device's app. Esc, ✕ or a tap outside closes. */
+  async function showObject(o, blob) {
+    const kind = objKind(o.mime), url = URL.createObjectURL(new Blob([blob], { type: safeType(o.mime) }));
     const box = document.createElement('div'); box.id = 'segobj-view';
     box.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
     const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:12px;align-items:center;color:#f1f3f5;font:14px system-ui,sans-serif;margin-bottom:10px;max-width:100%';
     const title = document.createElement('span'); title.textContent = `${o.name} · ${fmtSize(o.size)}`; title.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-    const close = document.createElement('button'); close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', _t('close'));
-    close.style.cssText = 'font:16px system-ui;padding:4px 10px;border-radius:6px;border:0;cursor:pointer';
-    bar.append(title, close); box.appendChild(bar);
-    let url = null;
-    if (o.obj === 'image') {
-      url = URL.createObjectURL(new Blob([blob], { type: o.mime }));
-      const img = document.createElement('img'); img.src = url; img.alt = o.name; img.style.cssText = 'max-width:100%;max-height:calc(100% - 48px);object-fit:contain;background:#fff';
-      box.appendChild(img);
+    const btn = (t, label) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (label) b.setAttribute('aria-label', label); b.style.cssText = 'font:14px system-ui;padding:4px 10px;border-radius:6px;border:0;cursor:pointer;white-space:nowrap'; return b; };
+    const app = btn(_t('open with this device\'s app')), close = btn('✕', _t('close'));
+    app.onclick = () => { if (kind === 'file') saveFile(o.name, blob); else window.open(url, '_blank', 'noopener'); };
+    bar.append(title, app, close); box.appendChild(bar);
+    const fit = 'max-width:100%;max-height:calc(100% - 48px)';
+    let view;
+    if (kind === 'image') { view = document.createElement('img'); view.src = url; view.alt = o.name; view.style.cssText = fit + ';object-fit:contain;background:#fff'; }
+    else if (kind === 'audio') { view = document.createElement('audio'); view.controls = true; view.src = url; view.style.cssText = 'width:min(100%,640px)'; }
+    else if (kind === 'video') { view = document.createElement('video'); view.controls = true; view.src = url; view.style.cssText = fit + ';background:#000'; }
+    else if (kind === 'pdf') { view = document.createElement('iframe'); view.src = url; view.title = o.name; view.style.cssText = 'width:min(100%,960px);height:calc(100% - 48px);border:0;background:#fff'; }
+    else if (kind === 'text') {
+      const cap = 4 << 20, part = blob.size > cap ? blob.slice(0, cap) : blob;
+      view = document.createElement('pre'); view.textContent = await part.text() + (part !== blob ? '\n…' + _t('(the first {0} only: open with this device\'s app for the rest)', fmtSize(cap)) : ''); // shown as text, never as markup
+      view.style.cssText = 'margin:0;max-width:min(100%,960px);width:100%;max-height:calc(100% - 48px);overflow:auto;background:#fff;color:#111;padding:14px;font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;box-sizing:border-box';
     } else {
-      const pre = document.createElement('pre'); pre.textContent = await blob.text(); // shown as text, never as markup
-      pre.style.cssText = 'margin:0;max-width:min(100%,960px);width:100%;max-height:calc(100% - 48px);overflow:auto;background:#fff;color:#111;padding:14px;font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;box-sizing:border-box';
-      box.appendChild(pre);
+      view = document.createElement('p'); view.textContent = _t('no view here for this kind of file: open it with this device\'s app');
+      view.style.cssText = 'color:#f1f3f5;font:15px system-ui,sans-serif';
     }
-    const done = () => { box.remove(); if (url) URL.revokeObjectURL(url); document.removeEventListener('keydown', key, true); };
+    box.appendChild(view);
+    const done = () => { box.remove(); if (view.pause) view.pause(); setTimeout(() => URL.revokeObjectURL(url), 60000); document.removeEventListener('keydown', key, true); };
     const key = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(); } }; // the pad's keys wait while it is open
     close.onclick = done; box.addEventListener('click', e => { if (e.target === box) done(); });
     document.addEventListener('keydown', key, true);
     document.body.appendChild(box); close.focus();
   }
+  /** segObj: add one, and what the selected one can do (a segObj, or a virtual segObj) */
+  const objectMenu = () => {
+    const p = primary(), o = p && objectOf(p), v = p && vobjOf(p);
+    return {
+      title: _t('segObj'), layout: 'wide', items: [
+        it(('◀  ' + _t('back')), back),
+        it(_t('add segObj…   image, audio, video, text, pdf (any other file: virtual)'), addObject),
+        o && it(_t('open segObj   {0}', o.name), () => enqueue(() => openObject(p))),
+        o && o.obj === 'text' && self.SBWitmedUI && it(_t('edit segObj in witmed   {0}', o.name), () => enqueue(() => editObject(p))),
+        o && it(_t('download   {0}  ({1})', o.name, fmtSize(o.size)), () => exportSegment(p, 'original')),
+        v && it(_t('open segObj   {0}', v.name) + (S.vobjFiles.has(v.src) ? '' : '   ' + _t('(not linked here)')), () => enqueue(() => openObject(p))),
+        v && it(_t('open with this device\'s app'), () => openVobjApp(p)),
+        v && v.vid && it(_t('download   {0}  ({1})', v.name, fmtSize(v.size)), () => enqueue(() => downloadVobj(p))),
+        v && it(_t('link the file on this device…'), () => linkVobj(p)),
+        v && it(_t('path on this device   {0}', v.path || _t('(none)')), () => setVobjPath(p)),
+        v && v.vid && it(_t('replace the server copy…   rev {0}', v.rev), () => replaceVobj(p)),
+        it(_t('virtual segObjs on the server ▸'), serverVobjs),
+      ].filter(Boolean),
+    };
+  };
   /** the segObj size limit of this canvas: presets */
   const segObjMenu = () => ({
     title: _t('segObj limit · {0}', fmtSize(S.segObj.maxBytes)), layout: 'wide', items: [it(('◀  ' + _t('back')), back)].concat(
@@ -7064,6 +7427,15 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
   /** Upload the original (linked to the preview's source id), then add the preview as a new, unmerged segment. */
   async function placeAttachment(P) {
     const at = S.attach; if (!at) return toast(_t('choose a file first (exchange → attach file)'));
+    if (at.vobj) { // a virtual segObj: a card on the virtual layer (its record and file stay on this pad)
+      const rb = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(rb), nid = core.randomId('o'), had = S.vobjs[src];
+      S.vobjs[src] = at.vobj;
+      if (applyLocal([await newEntry(nid, P[0], P[1], at.raster, rb)], false, { virtual: true })) {
+        if (at.file) S.vobjFiles.set(src, at.file);
+        saveVobjs(); S.sel = [nid]; toast(_t('added virtual segObj {0} as {1} (kept on this pad, never committed)', at.vobj.name, nid));
+      } else if (!had) delete S.vobjs[src];
+      S.attach = null; S.tool = 'select'; return;
+    }
     needServer();
     const bytes = await UI.encodeRaster(at.raster), src = core.sourceIdForBlob(bytes);
     const meta = await api('POST', `/api/canvases/${encodeURIComponent(S.canvasId)}/${at.obj ? 'objects' : 'attachments'}`, { src, name: at.name, mime: at.mime, b64: core.b64encode(at.bytes) });
@@ -7095,10 +7467,8 @@ sboard 패드 사용 안내입니다. 섹션 제목을 누르면 펼쳐지고 �
         })),
         it(_t('import file…   .skbd / .sbml → canvas or snippet'), () => importFile('.skbd,.sbml,application/json,application/xml,text/xml')),
         it(_t('attach file…   png / jpeg / webp / pdf → attachment'), () => importFile('.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf')),
-        S.segObj && it(_t('add segObj…   image / text → a segObj segment'), addObject),
-        att && att.obj && it(_t('open segObj   {0}', att.name), () => enqueue(() => openObject(p))),
-        att && att.obj === 'text' && self.SBWitmedUI && it(_t('edit segObj in witmed   {0}', att.name), () => enqueue(() => editObject(p))),
-        att && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
+        S.segObj && it(_t('segObj ▸   files on the canvas'), () => openMenu(objectMenu)),
+        att && !att.obj && it(_t('open original   {0}  ({1})', att.name, fmtSize(att.size)), () => exportSegment(p, 'original')),
       ].filter(Boolean),
     };
   };
